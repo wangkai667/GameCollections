@@ -5,34 +5,16 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT = path.resolve(__dirname, '..');
+import { ROOT, ensureDirLink, resolveLayaTypesDir } from './env.mjs';
 
 const MVP_GAMES = [
-  { id: 'pachinko-rogue', className: 'PachinkoRogueGameEntry', bg: '#130E24' },
-  { id: 'backpack-forge', className: 'BackpackForgeGameEntry', bg: '#2C1C12' },
-  { id: 'kingdom-defense', className: 'KingdomDefenseGameEntry', bg: '#14333C' },
   { id: 'grid-tactics', className: 'GridTacticsGameEntry', bg: '#12151F' },
   { id: 'dice-multiplier', className: 'DiceMultiplierGameEntry', bg: '#08241C' },
   { id: 'arena-survivor', className: 'ArenaSurvivorGameEntry', bg: '#151218' },
 ];
 
-const LAYA_DTS = '/Applications/LayaAirIDE.app/Contents/Resources/engine/types/LayaAir.d.ts';
-
-function ensureSymlink(target, linkPath) {
-  fs.mkdirSync(path.dirname(linkPath), { recursive: true });
-  try {
-    fs.rmSync(linkPath, { recursive: true, force: true });
-  } catch {
-    // ignore
-  }
-  const type = process.platform === 'win32' ? 'junction' : 'dir';
-  const relTarget = process.platform === 'win32' ? path.resolve(target) : path.relative(path.dirname(linkPath), target);
-  fs.symlinkSync(relTarget, linkPath, type);
-}
+const LAYA_TYPES_DIR = resolveLayaTypesDir();
+const LAYA_DTS = LAYA_TYPES_DIR ? path.join(LAYA_TYPES_DIR, 'LayaAir.d.ts') : '';
 
 for (const g of MVP_GAMES) {
   const dir = path.join(ROOT, 'projects', g.id);
@@ -106,11 +88,11 @@ for (const g of MVP_GAMES) {
   );
 
   // Symlink packages/framework -> src/framework
-  ensureSymlink(path.join(ROOT, 'packages', 'framework'), path.join(dir, 'src', 'framework'));
+  ensureDirLink(path.join(ROOT, 'packages', 'framework'), path.join(dir, 'src', 'framework'));
 
   // Copy LayaAir.d.ts
   const dstDts = path.join(dir, 'engine', 'types', 'LayaAir.d.ts');
-  if (fs.existsSync(LAYA_DTS) && !fs.existsSync(dstDts)) {
+  if (LAYA_DTS && fs.existsSync(LAYA_DTS) && !fs.existsSync(dstDts)) {
     fs.copyFileSync(LAYA_DTS, dstDts);
   }
 

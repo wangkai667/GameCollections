@@ -60,13 +60,17 @@ export class StageViewport {
         );
     }
 
+    /** Zero-allocation conversion from global Laya.stage coordinates into virtual 1280x720 coordinates. */
+    public stageToVirtualInto(stageX: number, stageY: number, out: { x: number; y: number }): { x: number; y: number } {
+        const s = Math.max(0.0001, this._scale);
+        out.x = (stageX - this._offsetX) / s;
+        out.y = (stageY - this._offsetY) / s;
+        return out;
+    }
+
     /** Convert global Laya.stage pointer coordinates into virtual 1280x720 coordinates. */
     public stageToVirtual(stageX: number, stageY: number): { x: number; y: number } {
-        const s = Math.max(0.0001, this._scale);
-        return {
-            x: (stageX - this._offsetX) / s,
-            y: (stageY - this._offsetY) / s,
-        };
+        return this.stageToVirtualInto(stageX, stageY, { x: 0, y: 0 });
     }
 
     public getPointerVirtual(): { x: number; y: number } {

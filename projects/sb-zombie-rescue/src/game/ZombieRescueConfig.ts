@@ -482,6 +482,7 @@ export interface ZrProfileData {
     seasonPass?: SeasonPassState;
     collectedIntel?: string[];
     trueEndingCleared?: boolean;
+    audioMuted?: boolean;
 }
 
 export const ZR_PROFILE_KEY = 'sb_zombie_rescue_profile';
@@ -1166,6 +1167,7 @@ export function createDefaultZrProfile(): ZrProfileData {
         seasonPass: createDefaultSeasonState(),
         collectedIntel: [],
         trueEndingCleared: false,
+        audioMuted: false,
     };
 }
 

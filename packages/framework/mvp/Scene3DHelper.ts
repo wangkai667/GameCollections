@@ -98,6 +98,10 @@ export class Scene3DHelper {
     public static makeUnlitMat(hex: string, alpha = 1): Laya.UnlitMaterial {
         const mat = new Laya.UnlitMaterial();
         mat.albedoColor = this.hexColor(hex, alpha);
+        if (alpha < 0.999) {
+            mat.materialRenderMode = Laya.MaterialRenderMode.RENDERMODE_TRANSPARENT;
+            mat.depthWrite = false;
+        }
         return mat;
     }
 
@@ -343,6 +347,23 @@ export class Scene3DHelper {
         return this.addMeshNode(parent, this.getUnitPlane(), mat, sx, 1, sz, x, y, z, rotYDeg);
     }
 
+    /** Zero-allocation projection into a caller-supplied `{ x, y, visible }` object. */
+    public static projectToVirtualInto(
+        camera: Laya.Camera,
+        vp: StageViewport,
+        wx: number,
+        wy: number,
+        wz: number,
+        out: { x: number; y: number; visible: boolean }
+    ): { x: number; y: number; visible: boolean } {
+        this._projIn.setValue(wx, wy, wz);
+        camera.worldToViewportPoint(this._projIn, this._projOut);
+        const z = this._projOut.z;
+        out.visible = z >= 0 && z <= 1;
+        vp.stageToVirtualInto(this._projOut.x, this._projOut.y, out);
+        return out;
+    }
+
     /** Project a 3D world point into 1280x720 virtual 2D HUD coordinates (returns null if behind camera). */
     public static projectToVirtual(
         camera: Laya.Camera,
@@ -351,11 +372,6 @@ export class Scene3DHelper {
         wy: number,
         wz: number
     ): { x: number; y: number; visible: boolean } {
-        this._projIn.setValue(wx, wy, wz);
-        camera.worldToViewportPoint(this._projIn, this._projOut);
-        const z = this._projOut.z;
-        const visible = z >= 0 && z <= 1;
-        const pt = vp.stageToVirtual(this._projOut.x, this._projOut.y);
-        return { x: pt.x, y: pt.y, visible };
+        return this.projectToVirtualInto(camera, vp, wx, wy, wz, { x: 0, y: 0, visible: false });
     }
 }

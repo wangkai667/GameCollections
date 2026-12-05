@@ -10,15 +10,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { ROOT, loadEsbuild } from './env.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT = path.resolve(__dirname, '..');
-
-const require = createRequire(import.meta.url);
-const esbuild = require('/Applications/LayaAirIDE.app/Contents/Resources/node_modules/esbuild');
+const esbuild = loadEsbuild();
 
 // Strict LayaAir 3.4 runtime harness tracking Graphics draw calls and event dispatches
 let drawCalls = 0;

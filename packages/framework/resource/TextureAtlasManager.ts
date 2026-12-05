@@ -27,19 +27,20 @@ export class TextureAtlasManager {
         const urls = entries.map(([, url]) => url);
         try {
             await Laya.loader.load(urls);
-            for (const [key, url] of entries) {
-                const res = Laya.loader.getRes(url) as Laya.Texture | Laya.Texture2D | null;
-                if (!res) continue;
-                if (res instanceof Laya.Texture) {
-                    this._textures.set(key, res);
-                } else if (typeof Laya.Texture === 'function') {
-                    this._textures.set(key, new Laya.Texture(res));
-                }
-            }
-            this._loaded = this._textures.size > 0;
         } catch {
-            this._loaded = false;
+            // Resilient per-asset fallback so one missing/corrupt texture never blanks the entire atlas
+            await Promise.allSettled(urls.map((u) => Laya.loader.load(u)));
         }
+        for (const [key, url] of entries) {
+            const res = Laya.loader.getRes(url) as Laya.Texture | Laya.Texture2D | null;
+            if (!res) continue;
+            if (res instanceof Laya.Texture) {
+                this._textures.set(key, res);
+            } else if (typeof Laya.Texture === 'function') {
+                this._textures.set(key, new Laya.Texture(res));
+            }
+        }
+        this._loaded = this._textures.size > 0;
     }
 
     public get(key: string): Laya.Texture | null {

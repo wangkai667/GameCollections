@@ -1,3 +1,4 @@
+import { VfxDraw } from '../mvp/VfxDraw';
 import { AudioManager } from '../resource/AudioManager';
 
 export interface TactileButtonStyle {
@@ -41,8 +42,9 @@ export class TactileButton {
         this._onClick = onClick;
         this._audio = audio;
 
+        VfxDraw.ensureLayaTextMetricsFix();
         this.node.mouseEnabled = true;
-        this.label.font = 'system-ui, -apple-system, PingFang SC, Microsoft YaHei, sans-serif';
+        this.label.font = VfxDraw.getSystemFontFamily();
         this.label.bold = true;
         this.label.align = 'center';
         this.label.valign = 'middle';

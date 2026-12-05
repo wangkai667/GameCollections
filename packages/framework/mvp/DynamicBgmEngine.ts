@@ -125,6 +125,9 @@ export class DynamicBgmEngine {
     private _bgmBus: GainNode | null = null;
     private _bgmFilter: BiquadFilterNode | null = null;
     private _boundCtx: AudioContext | null = null;
+    private _boundDest: AudioNode | null = null;
+    private _lastFilterFreq = -1;
+    private _lastMasterGain = -1;
 
     constructor(theme: BgmThemeId) {
         this.theme = theme;
@@ -132,16 +135,30 @@ export class DynamicBgmEngine {
     }
 
     /** Attach lazily to the game's unlocked AudioContext (safe to call repeatedly or headless). */
-    public attachContext(ctx: AudioContext | null): void {
-        if (!ctx || this._boundCtx === ctx) return;
+    public attachContext(ctx: AudioContext | null, destNode: AudioNode | null = null): void {
+        if (!ctx) return;
+        const targetDest = destNode ?? ctx.destination;
+        if (this._boundCtx === ctx) {
+            if (this._bgmBus && this._boundDest !== targetDest) {
+                try {
+                    this._bgmBus.disconnect();
+                } catch {}
+                this._bgmBus.connect(targetDest);
+                this._boundDest = targetDest;
+            }
+            return;
+        }
         this._boundCtx = ctx;
+        this._boundDest = targetDest;
         this._bgmFilter = ctx.createBiquadFilter();
         this._bgmFilter.type = 'lowpass';
         this._bgmFilter.frequency.value = 14000;
         this._bgmBus = ctx.createGain();
         this._bgmBus.gain.value = 0.24;
         this._bgmFilter.connect(this._bgmBus);
-        this._bgmBus.connect(ctx.destination);
+        this._bgmBus.connect(targetDest);
+        this._lastFilterFreq = 14000;
+        this._lastMasterGain = 0.24;
 
         const sr = ctx.sampleRate;
         const buf = ctx.createBuffer(1, Math.floor(sr * 0.14), sr);
@@ -171,9 +188,10 @@ export class DynamicBgmEngine {
         ctxInput: BgmContextInput,
         muted: boolean,
         slowMo = false,
-        audioCtx: AudioContext | null = null
+        audioCtx: AudioContext | null = null,
+        destNode: AudioNode | null = null
     ): BgmIntensityState {
-        if (audioCtx) this.attachContext(audioCtx);
+        if (audioCtx) this.attachContext(audioCtx, destNode);
         const target = resolveBgmIntensity(ctxInput);
         this.state = target;
 
@@ -194,13 +212,18 @@ export class DynamicBgmEngine {
         this.beatPhase = (this._stepAccum % quarterSec) / quarterSec;
 
         if (this._bgmFilter && this._boundCtx) {
-            const t = this._boundCtx.currentTime;
-            this._bgmFilter.frequency.setTargetAtTime(slowMo ? 950 : target === 'explore' ? 4200 : 14500, t, 0.08);
+            const desiredFreq = slowMo ? 950 : target === 'explore' ? 4200 : 14500;
+            if (Math.abs(desiredFreq - this._lastFilterFreq) > 1) {
+                this._lastFilterFreq = desiredFreq;
+                this._bgmFilter.frequency.setTargetAtTime(desiredFreq, this._boundCtx.currentTime, 0.08);
+            }
         }
         if (this._bgmBus && this._boundCtx) {
-            const t = this._boundCtx.currentTime;
             const masterGain = !this.enabled || muted ? 0.0 : ctxInput.playing ? 0.24 : 0.12;
-            this._bgmBus.gain.setTargetAtTime(masterGain, t, 0.06);
+            if (Math.abs(masterGain - this._lastMasterGain) > 0.002) {
+                this._lastMasterGain = masterGain;
+                this._bgmBus.gain.setTargetAtTime(masterGain, this._boundCtx.currentTime, 0.06);
+            }
         }
 
         while (this._stepAccum >= stepSec) {

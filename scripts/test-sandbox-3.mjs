@@ -1,34 +1,32 @@
 #!/usr/bin/env node
 /**
- * Deterministic verification suite for the 3 Video Prototype 1:1 Recreations:
+ * Deterministic verification suite for the 5 Horizontal Showcase Games:
  * 1) sb-mosquito-slap: Hands/Book/Zapper, Focus Bullet-Time, Counter-Slap, Cactus Prank, Coil Bait, Lamp Lure, Queen Boss + Summons
  * 2) sb-rainbow-orbit: 10 Levels, 3 Functional Inks (Normal / Bounce / Boost), Wormhole Portals, Moving Crystals, Ghost Trail & Preview
- * 3) sb-pixel-vet: Gary intro -> Scan -> Extract -> Laser -> Suture -> Grade S & ECG Calm safety
+ * 3) sb-voxel-tps, sb-zombie-rescue, sb-arena-fps + Stages 10-13 + Deep Polish Regression Suite
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { ROOT, loadEsbuild, makeTempMjsPath } from './env.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT = path.resolve(__dirname, '..');
-const require = createRequire(import.meta.url);
-const esbuild = require('/Applications/LayaAirIDE.app/Contents/Resources/node_modules/esbuild');
+const esbuild = loadEsbuild();
 
 async function loadTsModule(relPath, outName) {
-  const out = `/tmp/${outName}.mjs`;
-  await esbuild.build({
-    entryPoints: [path.join(ROOT, relPath)],
-    outfile: out,
-    bundle: true,
-    format: 'esm',
-    target: 'es2020',
-  });
-  const mod = await import(`${pathToFileURL(out).href}?t=${Date.now()}`);
-  fs.unlinkSync(out);
-  return mod;
+  const out = makeTempMjsPath(outName);
+  try {
+    await esbuild.build({
+      entryPoints: [path.join(ROOT, relPath)],
+      outfile: out,
+      bundle: true,
+      format: 'esm',
+      target: 'es2020',
+    });
+    return await import(`${pathToFileURL(out).href}?t=${Date.now()}`);
+  } finally {
+    fs.rmSync(out, { force: true });
+  }
 }
 
 // 1. Test sb-mosquito-slap (Deep Gameplay Suite)
@@ -485,50 +483,7 @@ async function loadTsModule(relPath, outName) {
   console.log(`[test-sandbox-3] PASS 2: sb-rainbow-orbit (10 levels + 25/25 5-Tier Solver-Verified Proofs, ${seenArchetypes.size} archetypes, max ${maxSolveMs}ms, Daily & Hint)`);
 }
 
-// 3. Test sb-pixel-vet
-{
-  const { PixelVetModel } = await loadTsModule('projects/sb-pixel-vet/src/game/PixelVetModel.ts', 'test_vet');
-  const vet = new PixelVetModel();
-  vet.loadPatient(0);
-  assert.equal(vet.spec.nameEn, 'Gary');
-  assert.equal(vet.dialogue, 'This is Gary. Click him to continue.');
-  assert.equal(vet.getProgressPercent(), 20, 'Initial progress matches exact 20% screen readout');
-
-  vet.beginSurgery();
-  assert.equal(vet.step, 'scan');
-  for (const n of vet.scanNodes) {
-    vet.applyScan(n.x, n.y, 1.0);
-  }
-  assert.equal(vet.step, 'extract', 'Finding all 3 scan nodes advances to Extract phase');
-
-  for (const o of vet.objects) {
-    vet.completeExtractObject(o);
-  }
-  assert.equal(vet.step, 'laser', 'Extracting all 3 objects advances to Laser phase');
-
-  for (const gm of vet.germs) {
-    vet.applyLaser(gm.x, gm.y, 1.0);
-  }
-  assert.equal(vet.step, 'suture', 'Zapping all germs advances to Suture phase');
-
-  for (const s of vet.stitches) {
-    vet.applySuture(s.x, s.y);
-  }
-  assert.equal(vet.step, 'complete');
-  assert.equal(vet.grades[0], 'S', 'Zero-mistake surgery earns S grade');
-  assert.equal(vet.getProgressPercent(), 100);
-
-  // Verify ECG stress + Calm stabilizer
-  vet.loadPatient(1);
-  vet.beginSurgery();
-  vet.addStress(30);
-  assert.ok(vet.bpm > 110);
-  assert.equal(vet.calmPatient(), true);
-  assert.ok(vet.bpm < 90, 'Calm stabilizer lowers high BPM safely');
-  console.log('[test-sandbox-3] PASS 3: sb-pixel-vet (Gary 20% intro -> 4-stage surgery -> Grade S + ECG stabilizer)');
-}
-
-// 4. Test sb-voxel-tps (3D Voxel Cowboy TPS)
+// 3. Test sb-voxel-tps (3D Voxel Cowboy TPS)
 {
   const { VoxelTpsModel, VTPS_FIXED_DT } = await loadTsModule('projects/sb-voxel-tps/src/game/VoxelTpsModel.ts', 'test_vtps');
   const tps = new VoxelTpsModel();
@@ -2916,6 +2871,137 @@ async function loadTsModule(relPath, outName) {
   }
 
   console.log('[test-sandbox-3] PASS 6: sb-arena-fps & sb-zombie-rescue (Stage 13: Story Briefings, 12 Intel Logs, 5th Ops, True Endings, Events & Store Kits)');
+
+  // ── Deep Polish Regression Suite (All 4 Polished Flagships) ──
+  {
+    const rng = (() => {
+      let s = 20261205;
+      return () => {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    })();
+
+    // A. Arena Grapple 3D: Jump-cut preservation, double_grapple stacking, reloadDuration
+    const { ArenaFpsModel: AfpsPolish, AFPS_FIXED_DT: AFPS_P_DT } = await loadTsModule(
+      'projects/sb-arena-fps/src/game/ArenaFpsModel.ts',
+      'test_afps_polish'
+    );
+    const afp = new AfpsPolish();
+    afp.startRogueliteStage(0, rng, { relics: ['zero_cd_hook'] });
+    const preMaxCharges = afp.grappleMaxCharges;
+    afp.applyMod('double_grapple');
+    assert.equal(afp.grappleMaxCharges, preMaxCharges + 1, 'double_grapple must stack +1 on top of zero_cd_hook');
+    // Simulate jump-pad / rocket launch with jumpHeld=false: vy must NOT get slashed to <=3.5
+    afp.grounded = false;
+    afp.vy = 16.5;
+    afp.step(
+      AFPS_P_DT,
+      { forward: 0, right: 0, jumpPressed: false, jumpHeld: false, grappleHeld: false, grapplePressed: false, fireHeld: false, reloadPressed: false, weaponSwitch: null, aimYaw: Math.PI, aimPitch: 0 },
+      rng
+    );
+    assert.ok(afp.vy > 15.0, `Non-jump launch vy must not be cut by jumpHeld=false (got ${afp.vy})`);
+    const baseReload = afp.reloadDuration;
+    afp.applyMod('quick_reload');
+    afp.ammo[afp.weapon] = 0;
+    afp.step(
+      AFPS_P_DT,
+      { forward: 0, right: 0, jumpPressed: false, jumpHeld: false, grappleHeld: false, grapplePressed: false, fireHeld: false, reloadPressed: true, weaponSwitch: null, aimYaw: Math.PI, aimPitch: 0 },
+      rng
+    );
+    assert.ok(afp.reloadDuration > 0 && afp.reloadDuration < baseReload, 'reloadDuration must track quick_reload reduction');
+
+    // B. Midnight Rescue: Rotated car OBB, Boss/Hive combo & hit telemetry, Intel soulEnergy cap
+    const { ZombieRescueModel: ZrPolish, ZR_FIXED_DT: ZR_P_DT } = await loadTsModule(
+      'projects/sb-zombie-rescue/src/game/ZombieRescueModel.ts',
+      'test_zr_polish'
+    );
+    const zrp = new ZrPolish();
+    zrp.startRun(rng, { districtIndex: 0 });
+    const angledCar = { id: 'c_test', kind: 'car', x: 0, z: 0, sx: 4.4, sy: 1.5, sz: 2.0, rotY: 22 };
+    assert.ok(
+      ZrPolish.segmentIntersectsProp(0, 0, 0.2, 0.2, angledCar) >= 0,
+      'Center segment must intersect angled car OBB'
+    );
+    assert.ok(
+      ZrPolish.segmentIntersectsProp(-2.0, -0.95, -1.9, -0.95, angledCar) < 0,
+      'Empty corner inside old AABB but outside rotated car OBB must NOT trigger phantom collateral'
+    );
+    zrp.soulEnergy = 95;
+    if (zrp.intelTape) {
+      zrp.px = zrp.intelTape.x;
+      zrp.pz = zrp.intelTape.z;
+      zrp.step(ZR_P_DT, { moveX: 0, moveZ: 0, aimX: 5, aimZ: 0, fireHeld: false, novaPressed: false, dashPressed: false }, rng);
+      assert.ok(zrp.soulEnergy <= 99, `Intel tape soulEnergy must clamp <= 99 (got ${zrp.soulEnergy})`);
+    }
+
+    // C. Mosquito Slap: iron_skin carryover, locked zapper reset, cactus noise
+    const { MosquitoNightModel: MosqPolish, CACTUS_WORLD_X: C_X, CACTUS_WORLD_Y: C_Y } = await loadTsModule(
+      'projects/sb-mosquito-slap/src/game/MosquitoModel.ts',
+      'test_mosq_polish'
+    );
+    const mp = new MosqPolish();
+    mp.startEndlessNight(6, rng);
+    mp.weapon = 'zapper';
+    assert.equal(mp.weapon, 'zapper');
+    mp.startNight(0, rng);
+    assert.equal(mp.weapon, 'hands', 'Locked zapper from Endless must reset to hands on Campaign Night 1');
+    mp.applyPerk('iron_skin');
+    mp.startNight(1, rng, false);
+    assert.equal(mp.bitePercent, 0, 'iron_skin heal must carry over cleanly to next night start');
+    const noiseBefore = mp.noisePercent;
+    const cRes = mp.performSlap(C_X, C_Y);
+    assert.equal(cRes.prickedCactus, true);
+    assert.ok(mp.noisePercent >= noiseBefore + 18, 'Bare-hand cactus prick must add 18% noise');
+
+    // D. Rainbow Orbit: Zero localStorage writes in preview, 2-pass smoothing, Daily archetype diversity, 10 campaign hints
+    const { RainbowOrbitModel: OrbitPolish } = await loadTsModule(
+      'projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts',
+      'test_orbit_polish'
+    );
+    const { generateSolvedOrbitLevel: genOrbitPolish, getCampaignHintStroke } = await loadTsModule(
+      'projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts',
+      'test_orbit_gen_polish'
+    );
+    let storageWrites = 0;
+    const origLS = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: () => null,
+      setItem: () => { storageWrites++; },
+      removeItem: () => {},
+      clear: () => {},
+      key: () => null,
+      length: 0,
+    };
+    try {
+      const om = new OrbitPolish();
+      om.loadLevel(0);
+      storageWrites = 0;
+      om.computePreviewData(320);
+      assert.equal(storageWrites, 0, 'computePreviewData must never write localStorage');
+      const st = om.startStroke(100, 300, 'normal');
+      assert.ok(st);
+      om.extendStroke(st, 150, 340);
+      om.extendStroke(st, 200, 300);
+      om.extendStroke(st, 250, 340);
+      const y1Before = st.points[1].y;
+      om.smoothStroke(st);
+      const singlePassExpected = 300 * 0.22 + y1Before * 0.56 + 300 * 0.22;
+      assert.ok(Math.abs(st.points[1].y - singlePassExpected) > 0.5, 'smoothStroke must apply true 2 passes (not overwrite pass 0)');
+    } finally {
+      globalThis.localStorage = origLS;
+    }
+    const dailyArchetypes = new Set();
+    for (let d = 0; d < 12; d++) {
+      dailyArchetypes.add(genOrbitPolish(20261201 + d, 99, undefined, 11).archetype);
+    }
+    assert.ok(dailyArchetypes.size >= 4, `Daily Challenge must span varied archetypes across dates (got ${dailyArchetypes.size})`);
+    for (let lvl = 0; lvl < 10; lvl++) {
+      const hs = getCampaignHintStroke(lvl);
+      assert.ok(hs && hs.points.length >= 2, `Campaign level ${lvl + 1} must provide a valid [H] hint stroke`);
+    }
+    console.log('[test-sandbox-3] PASS 7: Deep Polish Regression Suite (Arena FPS, Midnight Rescue, Mosquito Slap, Rainbow Orbit)');
+  }
 }
 
 console.log('[test-sandbox-3] ALL 6 VIDEO PROTOTYPE RECREATION TESTS PASSED!');

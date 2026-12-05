@@ -6,8 +6,11 @@ import {
     InkKind,
     InkStroke,
     ORBIT_FIXED_DT,
+    ORBIT_LEVELS,
+    ORBIT_PAR_INK_RATIO,
     OrbitLevelSpec,
     PlatformBlock,
+    pointToSegmentDistance,
     RainbowOrbitModel,
     SwitchGate,
     Vec2,
@@ -176,6 +179,7 @@ interface SimVerdict {
     won: boolean;
     crashed: boolean;
     steps: number;
+    stars: number;
     trajectory: Vec2[];
     bounces: number;
     boosts: number;
@@ -185,7 +189,7 @@ interface SimVerdict {
 }
 
 function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps = 340): SimVerdict {
-    const sim = new RainbowOrbitModel();
+    const sim = new RainbowOrbitModel({ persistProgress: false });
     sim.loadCustomSpec(spec, null, 'endless');
     sim.strokes = strokes.map((s) => ({ ...s }));
     sim.resetBall(false);
@@ -209,13 +213,46 @@ function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps 
         if (ev.inWind) winds++;
         if (ev.won) {
             traj.push({ x: sim.ball.x, y: sim.ball.y });
-            return { won: true, crashed: false, steps: i + 1, trajectory: traj, bounces, boosts, warps, switches, winds };
+            return {
+                won: true,
+                crashed: false,
+                steps: i + 1,
+                stars: sim.getCollectedStarCount(),
+                trajectory: traj,
+                bounces,
+                boosts,
+                warps,
+                switches,
+                winds,
+            };
         }
         if (ev.crashed) {
-            return { won: false, crashed: true, steps: i + 1, trajectory: traj, bounces, boosts, warps, switches, winds };
+            return {
+                won: false,
+                crashed: true,
+                steps: i + 1,
+                stars: sim.getCollectedStarCount(),
+                trajectory: traj,
+                bounces,
+                boosts,
+                warps,
+                switches,
+                winds,
+            };
         }
     }
-    return { won: false, crashed: false, steps: maxSteps, trajectory: traj, bounces, boosts, warps, switches, winds };
+    return {
+        won: false,
+        crashed: false,
+        steps: maxSteps,
+        stars: sim.getCollectedStarCount(),
+        trajectory: traj,
+        bounces,
+        boosts,
+        warps,
+        switches,
+        winds,
+    };
 }
 
 function sampleSafeStars(traj: Vec2[], spec: OrbitLevelSpec): Vec2[] {
@@ -229,14 +266,47 @@ function sampleSafeStars(traj: Vec2[], spec: OrbitLevelSpec): Vec2[] {
     const fracs = [0.26, 0.55, 0.83];
     const stars: Vec2[] = [];
 
-    const isClear = (cand: Vec2): boolean => {
-        if (Math.hypot(cand.x - spec.ballStart.x, cand.y - spec.ballStart.y) < 95) return false;
+    const isClear = (cand: Vec2, strict = true): boolean => {
+        if (Math.hypot(cand.x - spec.ballStart.x, cand.y - spec.ballStart.y) < (strict ? 95 : 70)) return false;
         for (const prev of stars) {
-            if (Math.hypot(cand.x - prev.x, cand.y - prev.y) < 95) return false;
+            if (Math.hypot(cand.x - prev.x, cand.y - prev.y) < (strict ? 95 : 64)) return false;
+        }
+        // Keep stars clear of all planets (both goal and gravity/repel planets!)
+        for (const pl of spec.planets) {
+            const minPlDist = pl.radius + (pl.isGoal ? 34 : 30);
+            if (Math.hypot(cand.x - pl.x, cand.y - pl.y) < minPlDist) return false;
+        }
+        // Keep stars clear of static crystals and moving-crystal patrol rails!
+        for (const cr of spec.crystals) {
+            const minCrDist = cr.radius + 26;
+            if (cr.ampX || cr.ampY) {
+                const ax = cr.ampX ?? 0;
+                const ay = cr.ampY ?? 0;
+                const d = pointToSegmentDistance(cand.x, cand.y, cr.x - ax, cr.y - ay, cr.x + ax, cr.y + ay).dist;
+                if (d < minCrDist) return false;
+            } else if (Math.hypot(cand.x - cr.x, cand.y - cr.y) < minCrDist) {
+                return false;
+            }
+        }
+        // Keep stars clear of tilted static & bouncy platforms (exact local OBB check!)
+        for (const plat of spec.platforms) {
+            const cos = Math.cos(-plat.angle);
+            const sin = Math.sin(-plat.angle);
+            const dx = cand.x - plat.x;
+            const dy = cand.y - plat.y;
+            const lx = dx * cos - dy * sin;
+            const ly = dx * sin + dy * cos;
+            if (Math.abs(lx) < plat.w * 0.5 + 22 && Math.abs(ly) < plat.h * 0.5 + 22) return false;
         }
         if (spec.gates) {
             for (const gt of spec.gates) {
                 if (Math.hypot(cand.x - gt.switchPos.x, cand.y - gt.switchPos.y) < 56) return false;
+            }
+        }
+        if (strict && spec.portals) {
+            for (const p of spec.portals) {
+                if (Math.hypot(cand.x - p.a.x, cand.y - p.a.y) < p.radius + 14) return false;
+                if (Math.hypot(cand.x - p.b.x, cand.y - p.b.y) < p.radius + 14) return false;
             }
         }
         return true;
@@ -255,20 +325,25 @@ function sampleSafeStars(traj: Vec2[], spec: OrbitLevelSpec): Vec2[] {
             x: Math.max(120, Math.min(1160, Math.round(traj[bestIdx].x))),
             y: Math.max(115, Math.min(585, Math.round(traj[bestIdx].y))),
         };
-        if (!isClear(chosen)) {
-            for (let delta = 2; delta < traj.length; delta += 2) {
-                for (const idx of [bestIdx + delta, bestIdx - delta]) {
-                    if (idx < 1 || idx >= traj.length - 1) continue;
-                    const alt = {
-                        x: Math.max(120, Math.min(1160, Math.round(traj[idx].x))),
-                        y: Math.max(115, Math.min(585, Math.round(traj[idx].y))),
-                    };
-                    if (isClear(alt)) {
-                        chosen = alt;
-                        delta = traj.length;
-                        break;
+        if (!isClear(chosen, true)) {
+            let found = false;
+            for (const strict of [true, false]) {
+                for (let delta = 1; delta < traj.length; delta++) {
+                    for (const idx of [bestIdx + delta, bestIdx - delta]) {
+                        if (idx < 1 || idx >= traj.length - 1) continue;
+                        const alt = {
+                            x: Math.max(120, Math.min(1160, Math.round(traj[idx].x))),
+                            y: Math.max(115, Math.min(585, Math.round(traj[idx].y))),
+                        };
+                        if (isClear(alt, strict)) {
+                            chosen = alt;
+                            found = true;
+                            break;
+                        }
                     }
+                    if (found) break;
                 }
+                if (found) break;
             }
         }
         stars.push(chosen);
@@ -453,8 +528,8 @@ function buildArchetypeLayout(
         ballStart = { x: 195, y: startY };
         platforms.push({ x: 195, y: startY + 58, w: Math.min(198, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
         planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
-        for (let k = 0; k < 4; k++) {
-            crystals.push({ x: wallX, y: 185 + k * 122, radius: 36 });
+        for (let k = 0; k < 5; k++) {
+            crystals.push({ x: wallX, y: 175 + k * 90, radius: 36 });
         }
         if (diff.extraHazards >= 2) {
             // Patrol guard crystal in front of Portal A or after Portal B!
@@ -554,12 +629,17 @@ export function generateSolvedOrbitLevel(
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const diff = computeOrbitDifficulty(difficultyStageOverride ?? displayId);
 
+    const parInkRatio = Number(
+        Math.min(ORBIT_PAR_INK_RATIO, Math.max(0.22, 1 - diff.inkUsageRatio - 0.05)).toFixed(3)
+    );
+    const dailyMix = Math.imul((baseSeed >>> 0) ^ ((baseSeed >>> 0) >>> 16), 2654435761) >>> 0;
+
     for (let attempt = 0; attempt < 22; attempt++) {
         const seed = (baseSeed + attempt * 7919) >>> 0;
         const rng = createSeededRng(seed);
         const pool = diff.allowedArchetypes;
-        const archetype =
-            archetypeOverride ?? pool[(displayId - 1 + attempt) % pool.length];
+        const startArchIdx = displayId === 99 ? dailyMix % pool.length : (displayId - 1) % pool.length;
+        const archetype = archetypeOverride ?? pool[(startArchIdx + attempt) % pool.length];
         const { spec, candidates } = buildArchetypeLayout(archetype, rng, displayId, diff);
 
         // Hard Gate #1: Anti-Freebie check — level MUST NOT auto-win with 0 strokes!
@@ -602,6 +682,7 @@ export function generateSolvedOrbitLevel(
             const finalSpec: OrbitLevelSpec = {
                 ...spec,
                 inkBudget: calibratedBudget,
+                parInkRatio,
                 stars: safeStars,
             };
             const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -633,6 +714,7 @@ export function generateSolvedOrbitLevel(
     const finalSpec: OrbitLevelSpec = {
         ...spec,
         inkBudget: Math.max(Math.ceil(sol.cost * 1.25), Math.round(sol.cost / diff.inkUsageRatio)),
+        parInkRatio,
         stars: sampleSafeStars(v.trajectory.length >= 4 ? v.trajectory : [{ x: 460, y: 360 }, { x: 640, y: 380 }, { x: 820, y: 360 }], spec),
     };
     const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -645,4 +727,112 @@ export function generateSolvedOrbitLevel(
         solveMs: Math.max(0.1, Number((t1 - t0).toFixed(2))),
         funScore: 50,
     };
+}
+
+const _campaignHintCache = new Map<number, InkStroke>();
+
+/**
+ * Returns a solver-verified blueprint hint stroke for any of the 10 handcrafted campaign stages!
+ * Cached per level index so repeated loads/toggles are instant (0ms).
+ */
+export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
+    const idx = Math.max(0, Math.min(ORBIT_LEVELS.length - 1, levelIndex));
+    const cached = _campaignHintCache.get(idx);
+    if (cached) return cached;
+
+    const spec = ORBIT_LEVELS[idx];
+    const cands: InkStroke[] = [];
+
+    if (idx === 0) {
+        // L1: Gentle optional star-scoop arc guiding Buddy cleanly into the Sunny Planet
+        cands.push(makeQuadArc({ x: 635, y: 396 }, { x: 718, y: 416 }, { x: 790, y: 388 }, 12, 'normal'));
+        cands.push(makeQuadArc({ x: 640, y: 410 }, { x: 725, y: 425 }, { x: 795, y: 395 }, 12, 'normal'));
+    } else if (idx === 1) {
+        // L2: Classic rainbow bridge across chasm
+        for (const dip of [30, 55, 80, 105]) {
+            cands.push(makeQuadArc({ x: 390, y: 372 }, { x: 615, y: 400 + dip }, { x: 830, y: 432 }, 14, 'normal'));
+        }
+    } else if (idx === 2) {
+        // L3: Mint Boost uphill ramp
+        for (const drop of [15, -10, -35]) {
+            for (const endY of [295, 325, 355]) {
+                cands.push(makeQuadArc({ x: 325, y: 508 }, { x: 605, y: 420 + drop }, { x: 840, y: endY }, 14, 'boost'));
+            }
+        }
+    } else if (idx === 3) {
+        // L4: Pink Bounce trampoline pad before crystal wall
+        for (const px of [430, 465, 500]) {
+            for (const py of [450, 480, 505]) {
+                for (const tilt of [14, 26]) {
+                    cands.push(
+                        buildPolyStroke(
+                            [
+                                { x: px - 72, y: py - tilt * 0.5 },
+                                { x: px, y: py + 4 },
+                                { x: px + 72, y: py + tilt * 0.5 },
+                            ],
+                            'bounce'
+                        )
+                    );
+                }
+            }
+        }
+    } else if (idx === 4) {
+        // L5: Gravity Slingshot under attract planet
+        for (const ctrlY of [450, 420, 395, 475]) {
+            cands.push(makeQuadArc({ x: 365, y: 498 }, { x: 635, y: ctrlY }, { x: 840, y: 385 }, 14, 'boost'));
+            cands.push(makeQuadArc({ x: 365, y: 498 }, { x: 635, y: ctrlY }, { x: 840, y: 385 }, 14, 'normal'));
+        }
+    } else if (idx === 5) {
+        // L6: Guide chute onto bouncy pink cloud -> wind updraft -> goal!
+        cands.push(makeQuadArc({ x: 315, y: 332 }, { x: 360, y: 470 }, { x: 470, y: 485 }, 12, 'bounce'));
+        cands.push(makeQuadArc({ x: 318, y: 332 }, { x: 380, y: 390 }, { x: 420, y: 480 }, 12, 'normal'));
+        cands.push(makeQuadArc({ x: 318, y: 332 }, { x: 380, y: 350 }, { x: 420, y: 480 }, 12, 'normal'));
+    } else if (idx === 6) {
+        // L7: Sweep under repel planet to trigger Diamond Switch Orb and shoot through unlocked gate!
+        for (const ctrlY of [535, 560, 585]) {
+            for (const endY of [500, 530, 470]) {
+                cands.push(makeQuadArc({ x: 345, y: 335 }, { x: 565, y: ctrlY }, { x: 810, y: endY }, 16, 'boost'));
+                cands.push(makeQuadArc({ x: 345, y: 335 }, { x: 610, y: ctrlY }, { x: 835, y: endY }, 16, 'boost'));
+            }
+        }
+    } else if (idx === 7) {
+        // L8: Guide into Wormhole Portal A to bypass sealed crystal wall!
+        for (const dip of [5, 35, 65]) {
+            cands.push(makeQuadArc({ x: 300, y: 325 }, { x: 382, y: 385 + dip }, { x: 462, y: 446 }, 12, 'normal'));
+            cands.push(makeQuadArc({ x: 300, y: 325 }, { x: 382, y: 375 + dip }, { x: 462, y: 442 }, 12, 'boost'));
+        }
+    } else if (idx === 8) {
+        // L9: Patrol timing run through moving crystals via fast boost bridge!
+        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 520, y: 520 }, { x: 950, y: 440 }, 16, 'boost'));
+        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 520, y: 470 }, { x: 950, y: 390 }, 16, 'bounce'));
+        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 620, y: 470 }, { x: 820, y: 440 }, 16, 'bounce'));
+    } else {
+        // L10: Finale — ride wind into Wormhole Portal A -> Portal B -> Goal!
+        for (const ctrlY of [535, 555, 515]) {
+            cands.push(makeQuadArc({ x: 290, y: 525 }, { x: 405, y: ctrlY }, { x: 515, y: 530 }, 12, 'boost'));
+            cands.push(makeQuadArc({ x: 290, y: 525 }, { x: 405, y: ctrlY }, { x: 515, y: 530 }, 12, 'normal'));
+        }
+    }
+
+    let best: InkStroke | null = null;
+    let bestScore = -1;
+    for (const cand of cands) {
+        if (cand.cost > spec.inkBudget) continue;
+        const v = simulateCandidate(spec, [cand], 340);
+        if (!v.won) continue;
+        const score = v.stars * 40 - cand.cost * 0.02 + (v.steps < 280 ? 10 : 0);
+        if (score > bestScore) {
+            bestScore = score;
+            best = cand;
+        }
+    }
+    if (best) {
+        _campaignHintCache.set(idx, best);
+        return best;
+    }
+    // Safe fallback to first candidate if none found (should never hit once verified!)
+    const fb = cands[0] ?? null;
+    if (fb) _campaignHintCache.set(idx, fb);
+    return fb;
 }

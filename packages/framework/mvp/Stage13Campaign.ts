@@ -116,8 +116,8 @@ export const ZR_BRIEFINGS: readonly RadioBriefingSpec[] = [
         speakerEn: 'DISPATCH IRENE',
         callsign: 'OPS-01',
         color: '#22D3EE',
-        lineZh: '霓虹商业广场出现防暴盾尸。用相位闪避绕背，或用魂爆撕开缺口！',
-        lineEn: 'Riot-shield infected at Neon Plaza. Phase-dash behind or blast with Soul Nova!',
+        lineZh: '月夜墓园口混入了背负油桶的自爆丧尸！趁它们远离车辆时点爆连锁清场！',
+        lineEn: 'Fuel-barrel Bombers sighted at Graveyard Gate! Pop them away from parked SUVs!',
     },
     {
         id: 'zr_b2',
@@ -126,8 +126,8 @@ export const ZR_BRIEFINGS: readonly RadioBriefingSpec[] = [
         speakerEn: 'AGENT K',
         callsign: 'GHOST-7',
         color: '#FACC15',
-        lineZh: '我在货运码头留下了金色录音磁带。感染源不是意外，是地下反应堆泄漏。',
-        lineEn: 'I hid golden intel tapes by the docks. This outbreak came from Zero Reactor.',
+        lineZh: '爆燃加油街出现了防暴盾尸——相位冲刺绕背或用魂爆破盾，顺手收走我的金色磁带。',
+        lineEn: 'Riot Shields at Gas Row—phase-dash behind or Soul Nova them, and grab my golden tape.',
     },
     {
         id: 'zr_b3',
@@ -136,8 +136,8 @@ export const ZR_BRIEFINGS: readonly RadioBriefingSpec[] = [
         speakerEn: 'AGENT K',
         callsign: 'GHOST-7',
         color: '#FACC15',
-        lineZh: '医院车库聚集了巨量感染体，先摧毁发光血巢或呼叫冰霜信标减速控场。',
-        lineEn: 'Hospital garage is overrun. Drop Cryo Beacons [R] to freeze choke lanes.',
+        lineZh: '霓虹商业街爆发全兵种混合尸潮！部署 [Q] 炮台与 [R] 冰霜信标封锁十字路口。',
+        lineEn: 'Full mixed horde on Neon Ave! Drop [Q] Sentry & [R] Cryo Beacons to lock lanes.',
     },
     {
         id: 'zr_b4',
@@ -146,8 +146,8 @@ export const ZR_BRIEFINGS: readonly RadioBriefingSpec[] = [
         speakerEn: 'DISPATCH IRENE',
         callsign: 'OPS-01',
         color: '#F43F5E',
-        lineZh: '暴君首领已现身地铁编组场！引诱它撞击障碍进入 1.55× 易伤眩晕！',
-        lineEn: 'Street Boss sighted in Subway Yard! Bait its charge to trigger 1.55x stun!',
+        lineZh: '血月撤离广场警报：巨兽暴君已降临！引诱它撞击油桶或电磁柱触发 1.55× 易伤眩晕！',
+        lineEn: 'Blood-Moon Plaza alert: Juggernaut Boss live! Bait it into barrels/EMPs for 1.55x stun!',
     },
     {
         id: 'zr_b5',

@@ -2,12 +2,17 @@
   "name": "three-in-one-laya-flagships",
   "version": "2.0.0",
   "private": true,
-  "description": "LayaAir 3.4 Monorepo: Three Concept-Matched Flagship Mini-Games (Pachinko Rogue, Backpack Forge, Kingdom Defense)",
+  "description": "LayaAir 3.4 Monorepo: 5 Horizontal 2D/3D Flagship Games + 2 Vertical 2048 Runway MiniGames",
   "type": "module",
   "scripts": {
+    "init": "node scripts/init-game.mjs",
+    "postinstall": "node scripts/init-game.mjs",
     "typecheck": "node scripts/typecheck.mjs",
-    "test": "node scripts/test-3-flagships.mjs",
+    "typecheck:all": "node scripts/typecheck.mjs --all",
+    "test": "node scripts/test-sandbox-3.mjs && node scripts/test-runway-2048.mjs && node scripts/test-zhenxie-2048.mjs",
     "test:shooters": "node scripts/test-sandbox-3.mjs",
+    "test:wechat": "node scripts/test-runway-2048.mjs && node scripts/test-zhenxie-2048.mjs",
+    "test:incremental": "node scripts/test-models.mjs && node scripts/test-runtime-worlds.mjs",
     "build": "node scripts/build-web.mjs",
     "build:shooters": "node scripts/build-sandbox-3.mjs",
     "package:steam": "node scripts/package-steam.mjs",
@@ -15,5 +20,9 @@
     "package:all": "node scripts/package-steam.mjs && node scripts/package-taptap.mjs",
     "build:store-kit": "node scripts/build-store-kit.mjs",
     "preview": "node scripts/serve-dist.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
   }
 }

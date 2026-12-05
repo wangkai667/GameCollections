@@ -117,6 +117,14 @@ export interface InkStroke {
     cost: number;
     /** Live spring boing energy (0..1) triggered when Buddy bounces off this stroke! */
     bounceFlash?: number;
+    /** Purely visual plucked-string spring amplitude (px) — never mutates collision geometry! */
+    wobbleAmp?: number;
+    /** Purely visual plucked-string oscillation phase (radians) */
+    wobblePhase?: number;
+    /** Contact push-normal & normalized impact position along stroke (0..1) */
+    wobbleNx?: number;
+    wobbleNy?: number;
+    wobbleCenterT?: number;
 }
 
 export interface OrbitLevelSpec {
@@ -125,6 +133,8 @@ export interface OrbitLevelSpec {
     hint: string;
     ballStart: Vec2;
     inkBudget: number;
+    /** Optional per-level PAR remaining-ink ratio (defaults to ORBIT_PAR_INK_RATIO = 0.40) */
+    parInkRatio?: number;
     platforms: readonly PlatformBlock[];
     planets: readonly GravityPlanet[];
     crystals: readonly CrystalHazard[];
@@ -275,10 +285,11 @@ export const ORBIT_LEVELS: readonly OrbitLevelSpec[] = [
             { x: 1045, y: 365, radius: 60, gravityRadius: 245, strength: 15500000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
         ],
         crystals: [
-            { x: 640, y: 200, radius: 38 },
-            { x: 640, y: 320, radius: 38 },
-            { x: 640, y: 440, radius: 38 },
-            { x: 640, y: 555, radius: 38 },
+            { x: 640, y: 170, radius: 38 },
+            { x: 640, y: 264, radius: 38 },
+            { x: 640, y: 358, radius: 38 },
+            { x: 640, y: 452, radius: 38 },
+            { x: 640, y: 546, radius: 38 },
         ],
         portals: [
             {
@@ -364,8 +375,11 @@ export interface BallState {
 export interface StepPhysicsResult {
     bounced: boolean;
     bounceStrong: boolean;
+    bounceSpeed?: number;
     boosted: boolean;
     inWind: boolean;
+    inGravityWell?: 'attract' | 'repel' | 'goal';
+    gravityIntensity?: number;
     switchTriggered: boolean;
     switchPos?: Vec2;
     warped: boolean;
@@ -384,6 +398,11 @@ export interface PreviewData {
     willWin: boolean;
     willCrash: boolean;
     crashPos?: Vec2;
+    crashTime?: number;
+}
+
+export interface RainbowOrbitModelOptions {
+    persistProgress?: boolean;
 }
 
 export function getCrystalPos(cr: CrystalHazard, time: number): Vec2 {
@@ -440,9 +459,24 @@ export class RainbowOrbitModel {
     public levelWon = false;
     public levelFailed = false;
     public victoryTimer = 0;
+    public stallTimer = 0;
 
-    constructor() {
-        this._loadProgress();
+    private readonly _persistProgress: boolean;
+    private _redoStack: InkStroke[] = [];
+
+    constructor(opts?: RainbowOrbitModelOptions) {
+        this._persistProgress = opts?.persistProgress ?? true;
+        if (this._persistProgress) {
+            this._loadProgress();
+        }
+    }
+
+    public get isStalled(): boolean {
+        return this.simulating && !this.levelWon && !this.levelFailed && this.stallTimer >= 1.8;
+    }
+
+    public canRedo(): boolean {
+        return this._redoStack.length > 0;
     }
 
     public get spec(): OrbitLevelSpec {
@@ -479,6 +513,7 @@ export class RainbowOrbitModel {
     }
 
     private _loadProgress(): void {
+        if (!this._persistProgress) return;
         try {
             if (typeof localStorage === 'undefined') return;
             const raw = localStorage.getItem(STORAGE_KEY);
@@ -512,6 +547,7 @@ export class RainbowOrbitModel {
     }
 
     private _saveProgress(): void {
+        if (!this._persistProgress) return;
         try {
             if (typeof localStorage === 'undefined') return;
             localStorage.setItem(
@@ -537,6 +573,7 @@ export class RainbowOrbitModel {
         const sp = this.spec;
         if (!keepStrokes) {
             this.strokes = [];
+            this._redoStack = [];
             this.ghostTrail = [];
             this.lastCrashPos = null;
         }
@@ -558,10 +595,16 @@ export class RainbowOrbitModel {
         if (mode === 'endless') this.endlessStage = stageNumber;
         if (mode === 'daily') this.dailyDateKey = dateKey;
         this.strokes = [];
+        this._redoStack = [];
         this.ghostTrail = [];
         this.lastCrashPos = null;
         this.resetBall(false);
         this.stars = spec.stars.map((p) => ({ x: p.x, y: p.y, collected: false }));
+    }
+
+    public clearStrokes(): void {
+        this.strokes = [];
+        this._redoStack = [];
     }
 
     public toggleHint(): boolean {
@@ -580,20 +623,44 @@ export class RainbowOrbitModel {
         this.levelWon = false;
         this.levelFailed = false;
         this.victoryTimer = 0;
+        this.stallTimer = 0;
         this.ball = this._makeBall(sp.ballStart.x, sp.ballStart.y);
         this.stars = sp.stars.map((p) => ({ x: p.x, y: p.y, collected: false }));
         this.gateUnlocked = (sp.gates ?? []).map(() => false);
+        for (const st of this.strokes) {
+            st.bounceFlash = 0;
+            st.wobbleAmp = 0;
+            st.wobblePhase = 0;
+        }
+    }
+
+    public getParInkRatio(): number {
+        if (this.spec.parInkRatio !== undefined) return this.spec.parInkRatio;
+        if (this.playMode === 'endless') {
+            const tierApprox =
+                this.endlessStage <= 3
+                    ? 1
+                    : this.endlessStage <= 7
+                      ? 2
+                      : this.endlessStage <= 12
+                        ? 3
+                        : this.endlessStage <= 19
+                          ? 4
+                          : 5;
+            return Math.max(0.25, ORBIT_PAR_INK_RATIO - (tierApprox - 1) * 0.035);
+        }
+        return ORBIT_PAR_INK_RATIO;
     }
 
     public isParInkEarned(): boolean {
-        return this.getRemainingInk() / Math.max(1, this.spec.inkBudget) >= ORBIT_PAR_INK_RATIO;
+        return this.getRemainingInk() / Math.max(1, this.spec.inkBudget) >= this.getParInkRatio();
     }
 
-    /** Gentle 2-pass Laplacian smoothing so hand-drawn bridges become silky curves! */
+    /** Gentle 2-pass Laplacian smoothing so hand-drawn bridges become silky curves, recomputing exact length & cost! */
     public smoothStroke(stroke: InkStroke): void {
-        const pts = stroke.points;
-        if (pts.length < 4) return;
+        if (stroke.points.length < 4) return;
         for (let pass = 0; pass < 2; pass++) {
+            const pts = stroke.points;
             const next: Vec2[] = [{ x: pts[0].x, y: pts[0].y }];
             for (let i = 1; i < pts.length - 1; i++) {
                 next.push({
@@ -604,6 +671,13 @@ export class RainbowOrbitModel {
             next.push({ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y });
             stroke.points = next;
         }
+        let len = 0;
+        const finalPts = stroke.points;
+        for (let i = 0; i < finalPts.length - 1; i++) {
+            len += Math.hypot(finalPts[i + 1].x - finalPts[i].x, finalPts[i + 1].y - finalPts[i].y);
+        }
+        stroke.length = len;
+        stroke.cost = len * INK_COST_MULT[stroke.kind];
     }
 
     public getUsedInk(): number {
@@ -632,40 +706,83 @@ export class RainbowOrbitModel {
             cost: 0,
         };
         this.strokes.push(stroke);
+        this._redoStack = [];
         return stroke;
     }
 
     public extendStroke(stroke: InkStroke, x: number, y: number): boolean {
         const last = stroke.points[stroke.points.length - 1];
-        const segLen = Math.hypot(x - last.x, y - last.y);
-        if (segLen < 10) return false;
-        const segCost = segLen * INK_COST_MULT[stroke.kind];
-        if (this.getUsedInk() + segCost > this.spec.inkBudget) return false;
-        stroke.points.push({ x, y });
-        stroke.length += segLen;
-        stroke.cost += segCost;
+        const dx = x - last.x;
+        const dy = y - last.y;
+        const totalLen = Math.hypot(dx, dy);
+        if (totalLen < 10) return false;
+        const mult = INK_COST_MULT[stroke.kind];
+        const remInk = this.getRemainingInk();
+        const maxAllowedLen = remInk / mult;
+        if (maxAllowedLen < 1) return false;
+
+        // Clamp final segment cleanly to exact remaining ink budget & subdivide fast jumps to <= 18px
+        const drawLen = Math.min(totalLen, maxAllowedLen);
+        const clamped = drawLen < totalLen;
+        const targetX = last.x + (dx / totalLen) * drawLen;
+        const targetY = last.y + (dy / totalLen) * drawLen;
+        const subSteps = Math.max(1, Math.ceil(drawLen / 18));
+        for (let s = 1; s <= subSteps; s++) {
+            const t = s / subSteps;
+            stroke.points.push({
+                x: last.x + (targetX - last.x) * t,
+                y: last.y + (targetY - last.y) * t,
+            });
+        }
+        stroke.length += drawLen;
+        stroke.cost += clamped ? remInk : drawLen * mult;
         return true;
     }
 
-    public eraseNear(x: number, y: number, radius = 28): boolean {
-        if (this.simulating) return false;
+    public findStrokeIndexNear(x: number, y: number, radius = 28): number {
         for (let i = this.strokes.length - 1; i >= 0; i--) {
             const pts = this.strokes[i].points;
             for (let j = 0; j < pts.length - 1; j++) {
                 const d = pointToSegmentDistance(x, y, pts[j].x, pts[j].y, pts[j + 1].x, pts[j + 1].y).dist;
-                if (d <= radius) {
-                    this.strokes.splice(i, 1);
-                    return true;
-                }
+                if (d <= radius) return i;
             }
+        }
+        return -1;
+    }
+
+    public eraseNear(x: number, y: number, radius = 28): boolean {
+        if (this.simulating) return false;
+        const idx = this.findStrokeIndexNear(x, y, radius);
+        if (idx >= 0) {
+            this.strokes.splice(idx, 1);
+            this._redoStack = [];
+            return true;
         }
         return false;
     }
 
     public undoStroke(): boolean {
         if (this.simulating || this.strokes.length === 0) return false;
-        this.strokes.pop();
+        const popped = this.strokes.pop();
+        if (popped) this._redoStack.push(popped);
         return true;
+    }
+
+    public redoStroke(): boolean {
+        if (this.simulating || this._redoStack.length === 0) return false;
+        const next = this._redoStack[this._redoStack.length - 1];
+        if (this.getUsedInk() + next.cost > this.spec.inkBudget + 0.5) return false;
+        this._redoStack.pop();
+        this.strokes.push(next);
+        return true;
+    }
+
+    /** Immediate, 100% deterministic launch for simulation & headless tests. */
+    public launch(): void {
+        this.resetBall(false);
+        this.simulating = true;
+        // Gentle initial nudge so tilted ramp rolls immediately & smoothly!
+        this.ball.vx = 32;
     }
 
     public togglePlay(): boolean {
@@ -673,11 +790,24 @@ export class RainbowOrbitModel {
             this.resetBall(true);
             return false;
         }
-        this.resetBall(false);
-        this.simulating = true;
-        // Gentle initial nudge so tilted ramp rolls immediately & smoothly!
-        this.ball.vx = 32;
+        this.launch();
         return true;
+    }
+
+    /** Advances purely visual per-stroke bounce flash & elastic plucked-string springs. */
+    public stepStrokeSprings(dt: number): void {
+        for (const st of this.strokes) {
+            if (st.bounceFlash && st.bounceFlash > 0) {
+                st.bounceFlash = Math.max(0, st.bounceFlash - dt * 3.8);
+            }
+            if (st.wobbleAmp && st.wobbleAmp > 0) {
+                const freq = st.kind === 'bounce' ? 38 : st.kind === 'boost' ? 31 : 28;
+                const damp = st.kind === 'bounce' ? 5.2 : 6.8;
+                st.wobblePhase = (st.wobblePhase ?? 0) + dt * freq;
+                st.wobbleAmp *= Math.exp(-damp * dt);
+                if (st.wobbleAmp < 0.05) st.wobbleAmp = 0;
+            }
+        }
     }
 
     public getCollectedStarCount(): number {
@@ -687,14 +817,16 @@ export class RainbowOrbitModel {
     }
 
     /**
-     * Pure non-mutating shadow simulation of the first ~1.2s of flight from ballStart!
-     * Returns points, bounce impact diamonds, star-hit indices & win/crash outcome preview!
+     * Pure non-mutating shadow simulation of flight from ballStart!
+     * Uses `persistProgress: false` so previews NEVER read or write localStorage.
+     * Returns points, bounce impact diamonds, star-hit indices & win/crash outcome preview (with crashTime)!
      */
-    public computePreviewData(maxSteps = 180): PreviewData {
-        const shadow = new RainbowOrbitModel();
+    public computePreviewData(maxSteps = 320): PreviewData {
+        const shadow = new RainbowOrbitModel({ persistProgress: false });
         shadow.levelIndex = this.levelIndex;
         shadow.customSpec = this.customSpec;
         shadow.playMode = this.playMode;
+        shadow.endlessStage = this.endlessStage;
         // Shallow clone stroke wrappers so bounceFlash doesn't mutate live strokes during preview
         shadow.strokes = this.strokes.map((s) => ({ ...s }));
         shadow.resetBall(false);
@@ -706,6 +838,7 @@ export class RainbowOrbitModel {
         let willWin = false;
         let willCrash = false;
         let crashPos: Vec2 | undefined;
+        let crashTime: number | undefined;
 
         for (let i = 0; i < maxSteps; i++) {
             const ev = shadow.stepPhysics(ORBIT_FIXED_DT);
@@ -723,6 +856,7 @@ export class RainbowOrbitModel {
             if (ev.crashed) {
                 willCrash = true;
                 crashPos = { x: shadow.ball.x, y: shadow.ball.y };
+                crashTime = shadow.simTime;
                 break;
             }
         }
@@ -730,7 +864,7 @@ export class RainbowOrbitModel {
         for (let i = 0; i < shadow.stars.length; i++) {
             if (shadow.stars[i].collected) starHits.push(i);
         }
-        return { points, bouncePoints, starHits, willWin, willCrash, crashPos };
+        return { points, bouncePoints, starHits, willWin, willCrash, crashPos, crashTime };
     }
 
     public computePreviewTrail(maxSteps = 44): Vec2[] {
@@ -776,8 +910,11 @@ export class RainbowOrbitModel {
 
         let bounced = false;
         let bounceStrong = false;
+        let bounceSpeed = 0;
         let boosted = false;
         let inWind = false;
+        let inGravityWell: 'attract' | 'repel' | 'goal' | undefined;
+        let gravityIntensity = 0;
         let switchTriggered = false;
         let switchPos: Vec2 | undefined;
         let warped = false;
@@ -788,11 +925,7 @@ export class RainbowOrbitModel {
         const subDt = dt / ORBIT_PHYSICS_SUBSTEPS;
         const sp = this.spec;
 
-        for (const st of this.strokes) {
-            if (st.bounceFlash && st.bounceFlash > 0) {
-                st.bounceFlash = Math.max(0, st.bounceFlash - dt * 3.8);
-            }
-        }
+        this.stepStrokeSprings(dt);
 
         for (let step = 0; step < ORBIT_PHYSICS_SUBSTEPS; step++) {
             this.simTime += subDt;
@@ -821,66 +954,13 @@ export class RainbowOrbitModel {
                     const force = pl.strength / (clampedD * clampedD);
                     ax += (dx / dist) * force;
                     ay += (dy / dist) * force;
-                }
-                // Check Planet Surface Contact!
-                if (dist <= pl.radius + ORBIT_BALL_RADIUS) {
-                    if (pl.isGoal) {
-                        this.levelWon = true;
-                        this.victoryTimer = ORBIT_VICTORY_ORBIT_DURATION;
-                        b.captured = true;
-                        b.orbitAngle = Math.atan2(b.y - pl.y, b.x - pl.x);
-                        b.orbitRadius = pl.radius + ORBIT_BALL_RADIUS + 4;
-                        const starsNow = Math.max(1, this.getCollectedStarCount());
-                        let dirty = false;
-                        if (this.playMode === 'campaign') {
-                            if (starsNow > this.bestStars[this.levelIndex]) {
-                                this.bestStars[this.levelIndex] = starsNow;
-                                dirty = true;
-                            }
-                            if (this.isParInkEarned() && !this.bestParMastery[this.levelIndex]) {
-                                this.bestParMastery[this.levelIndex] = true;
-                                dirty = true;
-                            }
-                        } else if (this.playMode === 'endless') {
-                            if (this.endlessStage > this.bestEndlessStage) {
-                                this.bestEndlessStage = this.endlessStage;
-                                dirty = true;
-                            }
-                        } else if (this.playMode === 'daily' && this.dailyDateKey) {
-                            if (!this.dailyCompletedDates.includes(this.dailyDateKey)) {
-                                this.dailyCompletedDates.push(this.dailyDateKey);
-                                dirty = true;
-                            }
-                        }
-                        if (dirty) this._saveProgress();
-                        return {
-                            bounced,
-                            bounceStrong,
-                            boosted,
-                            inWind,
-                            switchTriggered,
-                            switchPos,
-                            warped,
-                            warpFrom,
-                            warpTo,
-                            warpColor,
-                            starPicked,
-                            won: true,
-                            crashed: false,
-                        };
-                    }
-                    // Elastic deflection off non-goal planets
-                    const nx = -dx / dist;
-                    const ny = -dy / dist;
-                    b.x = pl.x + nx * (pl.radius + ORBIT_BALL_RADIUS + 1);
-                    b.y = pl.y + ny * (pl.radius + ORBIT_BALL_RADIUS + 1);
-                    const vn = b.vx * nx + b.vy * ny;
-                    if (vn < 0) {
-                        const rest = pl.strength < 0 ? 1.18 : 0.72;
-                        b.vx -= (1 + rest) * vn * nx;
-                        b.vy -= (1 + rest) * vn * ny;
-                        bounced = true;
-                        if (pl.strength < 0) bounceStrong = true;
+                    const wellNorm = Math.max(
+                        0.1,
+                        Math.min(1, 1 - (dist - pl.radius) / Math.max(1, pl.gravityRadius - pl.radius))
+                    );
+                    if (wellNorm > gravityIntensity) {
+                        gravityIntensity = wellNorm;
+                        inGravityWell = pl.isGoal ? 'goal' : pl.strength < 0 ? 'repel' : 'attract';
                     }
                 }
             }
@@ -897,11 +977,12 @@ export class RainbowOrbitModel {
             b.y += b.vy * subDt;
             b.rot += (b.vx / ORBIT_BALL_RADIUS) * subDt;
 
-            // 2. Collide with tilted static PlatformBlocks (transformed into local OBB space!)
+            // 2. Collide with tilted static PlatformBlocks (transformed into local OBB space with interior fallback!)
             for (const plat of sp.platforms) {
                 const hitPlat = this._resolveOBBCollision(plat);
-                if (hitPlat) {
+                if (hitPlat.hit) {
                     bounced = true;
+                    if (hitPlat.impactSpeed > bounceSpeed) bounceSpeed = hitPlat.impactSpeed;
                     if (plat.bouncy) bounceStrong = true;
                 }
             }
@@ -916,12 +997,29 @@ export class RainbowOrbitModel {
                             switchTriggered = true;
                             switchPos = { x: gt.switchPos.x, y: gt.switchPos.y };
                         } else {
-                            // Solid elastic prismatic gate segment while locked!
+                            // Solid elastic prismatic gate segment while locked (with interior-penetration fallback!)
                             const hitG = pointToSegmentDistance(b.x, b.y, gt.gateA.x, gt.gateA.y, gt.gateB.x, gt.gateB.y);
                             const minR = ORBIT_BALL_RADIUS + 8;
-                            if (hitG.dist < minR && hitG.dist > 0.0001) {
-                                const nx = (b.x - hitG.cx) / hitG.dist;
-                                const ny = (b.y - hitG.cy) / hitG.dist;
+                            if (hitG.dist < minR) {
+                                let nx: number;
+                                let ny: number;
+                                if (hitG.dist > 0.0001) {
+                                    nx = (b.x - hitG.cx) / hitG.dist;
+                                    ny = (b.y - hitG.cy) / hitG.dist;
+                                } else {
+                                    const gdx = gt.gateB.x - gt.gateA.x;
+                                    const gdy = gt.gateB.y - gt.gateA.y;
+                                    const gLen = Math.hypot(gdx, gdy) || 1;
+                                    nx = -gdy / gLen;
+                                    ny = gdx / gLen;
+                                    const vSpd = Math.hypot(b.vx, b.vy);
+                                    const prefX = vSpd > 0.01 ? -b.vx : -1;
+                                    const prefY = vSpd > 0.01 ? -b.vy : 0;
+                                    if (nx * prefX + ny * prefY < 0) {
+                                        nx = -nx;
+                                        ny = -ny;
+                                    }
+                                }
                                 b.x = hitG.cx + nx * minR;
                                 b.y = hitG.cy + ny * minR;
                                 const vn = b.vx * nx + b.vy * ny;
@@ -929,6 +1027,8 @@ export class RainbowOrbitModel {
                                     b.vx -= 1.82 * vn * nx;
                                     b.vy -= 1.82 * vn * ny;
                                     bounced = true;
+                                    const imp = Math.abs(vn);
+                                    if (imp > bounceSpeed) bounceSpeed = imp;
                                 }
                             }
                         }
@@ -936,69 +1036,123 @@ export class RainbowOrbitModel {
                 }
             }
 
-            // 3. Collide with every player-drawn InkStroke polyline segment (normal / bounce / boost!)
+            // 3. Collide with player-drawn InkStrokes — single closest contact per stroke per substep (eliminates point-density bias!)
+            const minInkR = ORBIT_BALL_RADIUS + 6;
             for (const st of this.strokes) {
                 const pts = st.points;
+                if (pts.length < 2) continue;
+                let bestDist = Infinity;
+                let bestCx = 0;
+                let bestCy = 0;
+                let bestX1 = 0;
+                let bestY1 = 0;
+                let bestX2 = 0;
+                let bestY2 = 0;
+                let bestIdx = 0;
                 for (let i = 0; i < pts.length - 1; i++) {
                     const x1 = pts[i].x;
                     const y1 = pts[i].y;
                     const x2 = pts[i + 1].x;
                     const y2 = pts[i + 1].y;
                     const hit = pointToSegmentDistance(b.x, b.y, x1, y1, x2, y2);
-                    const minR = ORBIT_BALL_RADIUS + 6;
-                    if (hit.dist < minR && hit.dist > 0.0001) {
-                        const nx = (b.x - hit.cx) / hit.dist;
-                        const ny = (b.y - hit.cy) / hit.dist;
-                        b.x = hit.cx + nx * minR;
-                        b.y = hit.cy + ny * minR;
-                        const vn = b.vx * nx + b.vy * ny;
-                        if (vn < 0) {
-                            if (st.kind === 'bounce') {
-                                const restitution = 1.38;
-                                b.vx -= (1 + restitution) * vn * nx;
-                                b.vy -= (1 + restitution) * vn * ny;
-                                // Guarantee joyous trampoline spring launch even from slow roll!
-                                const outN = b.vx * nx + b.vy * ny;
-                                if (outN < 460) {
-                                    b.vx += nx * (460 - outN);
-                                    b.vy += ny * (460 - outN);
-                                }
-                                st.bounceFlash = 1.0;
-                                bounced = true;
-                                bounceStrong = true;
-                            } else if (st.kind === 'boost') {
-                                const restitution = 0.16;
-                                b.vx -= (1 + restitution) * vn * nx;
-                                b.vy -= (1 + restitution) * vn * ny;
-                                const segLen = Math.hypot(x2 - x1, y2 - y1) || 1;
-                                const tx = (x2 - x1) / segLen;
-                                const ty = (y2 - y1) / segLen;
-                                const vt = b.vx * tx + b.vy * ty;
-                                const targetVt = Math.max(540, vt + 150);
-                                b.vx += tx * (targetVt - vt) * 0.45;
-                                b.vy += ty * (targetVt - vt) * 0.45;
-                                st.bounceFlash = 0.65;
-                                boosted = true;
-                            } else {
-                                const restitution = 0.28;
-                                b.vx -= (1 + restitution) * vn * nx;
-                                b.vy -= (1 + restitution) * vn * ny;
-                                b.vx *= 0.996;
-                                b.vy *= 0.996;
-                                if (Math.abs(vn) > 120) {
-                                    st.bounceFlash = 0.45;
-                                    bounced = true;
-                                }
-                            }
-                        } else if (st.kind === 'boost') {
-                            // Continuous tangential propulsion while gliding on Mint Boost ink!
-                            const segLen = Math.hypot(x2 - x1, y2 - y1) || 1;
-                            const tx = (x2 - x1) / segLen;
-                            const ty = (y2 - y1) / segLen;
-                            b.vx += tx * 1100 * subDt;
-                            b.vy += ty * 1100 * subDt;
-                            boosted = true;
+                    if (hit.dist < bestDist) {
+                        bestDist = hit.dist;
+                        bestCx = hit.cx;
+                        bestCy = hit.cy;
+                        bestX1 = x1;
+                        bestY1 = y1;
+                        bestX2 = x2;
+                        bestY2 = y2;
+                        bestIdx = i;
+                    }
+                }
+                if (bestDist < minInkR) {
+                    const centerT = pts.length > 2 ? (bestIdx + 0.5) / (pts.length - 1) : 0.5;
+                    const segLen = Math.hypot(bestX2 - bestX1, bestY2 - bestY1) || 1;
+                    const tx = (bestX2 - bestX1) / segLen;
+                    const ty = (bestY2 - bestY1) / segLen;
+                    let nx: number;
+                    let ny: number;
+                    if (bestDist > 0.0001) {
+                        nx = (b.x - bestCx) / bestDist;
+                        ny = (b.y - bestCy) / bestDist;
+                    } else {
+                        // Interior-penetration fallback so Buddy never tunnels when squeezed onto a stroke
+                        nx = -ty;
+                        ny = tx;
+                        const vSpd = Math.hypot(b.vx, b.vy);
+                        const prefX = vSpd > 0.01 ? -b.vx : 0;
+                        const prefY = vSpd > 0.01 ? -b.vy : -1;
+                        if (nx * prefX + ny * prefY < 0) {
+                            nx = -nx;
+                            ny = -ny;
                         }
+                    }
+                    b.x = bestCx + nx * minInkR;
+                    b.y = bestCy + ny * minInkR;
+                    const vn = b.vx * nx + b.vy * ny;
+                    if (vn < 0) {
+                        const impact = Math.abs(vn);
+                        if (st.kind === 'bounce') {
+                            const restitution = 1.38;
+                            b.vx -= (1 + restitution) * vn * nx;
+                            b.vy -= (1 + restitution) * vn * ny;
+                            // Guarantee joyous trampoline spring launch even from slow roll!
+                            const outN = b.vx * nx + b.vy * ny;
+                            if (outN < 460) {
+                                b.vx += nx * (460 - outN);
+                                b.vy += ny * (460 - outN);
+                            }
+                            st.bounceFlash = 1.0;
+                            st.wobbleAmp = Math.min(13.5, 6.8 + Math.min(6.7, impact * 0.016));
+                            st.wobblePhase = 0.35;
+                            st.wobbleNx = -nx;
+                            st.wobbleNy = -ny;
+                            st.wobbleCenterT = centerT;
+                            bounced = true;
+                            bounceStrong = true;
+                            if (impact > bounceSpeed) bounceSpeed = impact;
+                        } else if (st.kind === 'boost') {
+                            const restitution = 0.16;
+                            b.vx -= (1 + restitution) * vn * nx;
+                            b.vy -= (1 + restitution) * vn * ny;
+                            const vt = b.vx * tx + b.vy * ty;
+                            const targetVt = Math.max(540, vt + 150);
+                            b.vx += tx * (targetVt - vt) * 0.45;
+                            b.vy += ty * (targetVt - vt) * 0.45;
+                            st.bounceFlash = 0.65;
+                            st.wobbleAmp = Math.max(st.wobbleAmp ?? 0, 5.2);
+                            st.wobbleNx = -nx;
+                            st.wobbleNy = -ny;
+                            st.wobbleCenterT = centerT;
+                            boosted = true;
+                        } else {
+                            const restitution = 0.28;
+                            b.vx -= (1 + restitution) * vn * nx;
+                            b.vy -= (1 + restitution) * vn * ny;
+                            b.vx *= 0.996;
+                            b.vy *= 0.996;
+                            if (impact > 120) {
+                                st.bounceFlash = 0.45;
+                                st.wobbleAmp = Math.max(st.wobbleAmp ?? 0, Math.min(4.8, impact * 0.012));
+                                st.wobblePhase = 0.25;
+                                st.wobbleNx = -nx;
+                                st.wobbleNy = -ny;
+                                st.wobbleCenterT = centerT;
+                                bounced = true;
+                                if (impact > bounceSpeed) bounceSpeed = impact;
+                            }
+                        }
+                    } else if (st.kind === 'boost') {
+                        // Continuous tangential propulsion while gliding on Mint Boost ink!
+                        b.vx += tx * 1100 * subDt;
+                        b.vy += ty * 1100 * subDt;
+                        st.bounceFlash = Math.max(st.bounceFlash ?? 0, 0.35);
+                        st.wobbleAmp = Math.max(st.wobbleAmp ?? 0, 3.4);
+                        st.wobbleNx = -nx;
+                        st.wobbleNy = -ny;
+                        st.wobbleCenterT = centerT;
+                        boosted = true;
                     }
                 }
             }
@@ -1035,11 +1189,91 @@ export class RainbowOrbitModel {
                 }
             }
 
-            // 5. Collectible Floating Stars
+            // 5. Collectible Floating Stars — checked BEFORE goal capture so stars adjacent to the goal always count!
             for (const st of this.stars) {
                 if (!st.collected && Math.hypot(b.x - st.x, b.y - st.y) < ORBIT_BALL_RADIUS + 26) {
                     st.collected = true;
                     starPicked = true;
+                }
+            }
+
+            // 5b. Planet Surface Contact (Goal Capture & Non-Goal Elastic Deflection)
+            for (const pl of sp.planets) {
+                const dx = pl.x - b.x;
+                const dy = pl.y - b.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist <= pl.radius + ORBIT_BALL_RADIUS) {
+                    if (pl.isGoal) {
+                        this.levelWon = true;
+                        this.victoryTimer = ORBIT_VICTORY_ORBIT_DURATION;
+                        b.captured = true;
+                        b.orbitAngle = Math.atan2(b.y - pl.y, b.x - pl.x);
+                        b.orbitRadius = pl.radius + ORBIT_BALL_RADIUS + 4;
+                        const starsNow = Math.max(1, this.getCollectedStarCount());
+                        let dirty = false;
+                        if (this.playMode === 'campaign') {
+                            if (starsNow > this.bestStars[this.levelIndex]) {
+                                this.bestStars[this.levelIndex] = starsNow;
+                                dirty = true;
+                            }
+                            if (this.isParInkEarned() && !this.bestParMastery[this.levelIndex]) {
+                                this.bestParMastery[this.levelIndex] = true;
+                                dirty = true;
+                            }
+                        } else if (this.playMode === 'endless') {
+                            if (this.endlessStage > this.bestEndlessStage) {
+                                this.bestEndlessStage = this.endlessStage;
+                                dirty = true;
+                            }
+                        } else if (this.playMode === 'daily' && this.dailyDateKey) {
+                            if (!this.dailyCompletedDates.includes(this.dailyDateKey)) {
+                                this.dailyCompletedDates.push(this.dailyDateKey);
+                                dirty = true;
+                            }
+                        }
+                        if (dirty) this._saveProgress();
+                        return {
+                            bounced,
+                            bounceStrong,
+                            bounceSpeed: bounceSpeed || undefined,
+                            boosted,
+                            inWind,
+                            inGravityWell,
+                            gravityIntensity: gravityIntensity || undefined,
+                            switchTriggered,
+                            switchPos,
+                            warped,
+                            warpFrom,
+                            warpTo,
+                            warpColor,
+                            starPicked,
+                            won: true,
+                            crashed: false,
+                        };
+                    }
+                    // Elastic deflection off non-goal planets
+                    let nx: number;
+                    let ny: number;
+                    if (dist > 0.0001) {
+                        nx = -dx / dist;
+                        ny = -dy / dist;
+                    } else {
+                        const vSpd = Math.hypot(b.vx, b.vy);
+                        nx = vSpd > 0.01 ? -b.vx / vSpd : 0;
+                        ny = vSpd > 0.01 ? -b.vy / vSpd : -1;
+                    }
+                    b.x = pl.x + nx * (pl.radius + ORBIT_BALL_RADIUS + 1);
+                    b.y = pl.y + ny * (pl.radius + ORBIT_BALL_RADIUS + 1);
+                    const vn = b.vx * nx + b.vy * ny;
+                    if (vn < 0) {
+                        const rest = pl.strength < 0 ? 1.18 : 0.72;
+                        b.vx -= (1 + rest) * vn * nx;
+                        b.vy -= (1 + rest) * vn * ny;
+                        bounced = true;
+                        const imp = Math.abs(vn);
+                        if (imp > bounceSpeed) bounceSpeed = imp;
+                        if (pl.strength < 0) bounceStrong = true;
+                    }
                 }
             }
 
@@ -1056,8 +1290,11 @@ export class RainbowOrbitModel {
                     return {
                         bounced,
                         bounceStrong,
+                        bounceSpeed: bounceSpeed || undefined,
                         boosted,
                         inWind,
+                        inGravityWell,
+                        gravityIntensity: gravityIntensity || undefined,
                         switchTriggered,
                         switchPos,
                         warped,
@@ -1080,8 +1317,11 @@ export class RainbowOrbitModel {
                 return {
                     bounced,
                     bounceStrong,
+                    bounceSpeed: bounceSpeed || undefined,
                     boosted,
                     inWind,
+                    inGravityWell,
+                    gravityIntensity: gravityIntensity || undefined,
                     switchTriggered,
                     switchPos,
                     warped,
@@ -1095,14 +1335,25 @@ export class RainbowOrbitModel {
             }
         }
 
+        // Gentle stalled-ball detection (speed < 18 px/s for > 1.8s)
+        const endSpd = Math.hypot(b.vx, b.vy);
+        if (endSpd < 18) {
+            this.stallTimer += dt;
+        } else {
+            this.stallTimer = Math.max(0, this.stallTimer - dt * 2.5);
+        }
+
         b.trail.push({ x: b.x, y: b.y });
         if (b.trail.length > 44) b.trail.shift();
 
         return {
             bounced,
             bounceStrong,
+            bounceSpeed: bounceSpeed || undefined,
             boosted,
             inWind,
+            inGravityWell,
+            gravityIntensity: gravityIntensity || undefined,
             switchTriggered,
             switchPos,
             warped,
@@ -1115,7 +1366,7 @@ export class RainbowOrbitModel {
         };
     }
 
-    private _resolveOBBCollision(plat: PlatformBlock): boolean {
+    private _resolveOBBCollision(plat: PlatformBlock): { hit: boolean; impactSpeed: number } {
         const b = this.ball;
         const cos = Math.cos(-plat.angle);
         const sin = Math.sin(-plat.angle);
@@ -1132,16 +1383,37 @@ export class RainbowOrbitModel {
         const dLy = ly - clampedY;
         const dist = Math.hypot(dLx, dLy);
 
-        if (dist >= ORBIT_BALL_RADIUS || dist < 0.0001) return false;
+        if (dist >= ORBIT_BALL_RADIUS) return { hit: false, impactSpeed: 0 };
 
-        const lnx = dLx / dist;
-        const lny = dLy / dist;
+        let lnx = 0;
+        let lny = -1;
+        let pen = 0;
+        if (dist > 0.0001) {
+            lnx = dLx / dist;
+            lny = dLy / dist;
+            pen = ORBIT_BALL_RADIUS - dist;
+        } else {
+            // Interior penetration fallback so Buddy never tunnels through platforms when squeezed!
+            const penX = hw - Math.abs(lx);
+            const penY = hh - Math.abs(ly);
+            const lvx = b.vx * cos - b.vy * sin;
+            const lvy = b.vx * sin + b.vy * cos;
+            if (penX < penY) {
+                lnx = Math.abs(lx) > 0.0001 ? (lx >= 0 ? 1 : -1) : lvx <= 0 ? 1 : -1;
+                lny = 0;
+                pen = penX + ORBIT_BALL_RADIUS;
+            } else {
+                lnx = 0;
+                lny = Math.abs(ly) > 0.0001 ? (ly >= 0 ? 1 : -1) : lvy >= 0 ? -1 : 1;
+                pen = penY + ORBIT_BALL_RADIUS;
+            }
+        }
+
         const wCos = Math.cos(plat.angle);
         const wSin = Math.sin(plat.angle);
         const nx = lnx * wCos - lny * wSin;
         const ny = lnx * wSin + lny * wCos;
 
-        const pen = ORBIT_BALL_RADIUS - dist;
         b.x += nx * pen;
         b.y += ny * pen;
 
@@ -1154,18 +1426,26 @@ export class RainbowOrbitModel {
                 b.vy = Math.min(b.vy, -560);
                 b.vx += 85;
             }
-            return plat.bouncy === true || Math.abs(vn) > 130;
+            const imp = Math.abs(vn);
+            return { hit: plat.bouncy === true || imp > 130, impactSpeed: imp };
         }
-        return false;
+        return { hit: false, impactSpeed: 0 };
     }
 }
 
 export class RainbowOrbitAudio {
     public muted = false;
     private _ctx: AudioContext | null = null;
+    private _noiseBuf: AudioBuffer | null = null;
     private _boostCooldown = 0;
     private _windCooldown = 0;
     private _drawCooldown = 0;
+    private _eraseCooldown = 0;
+    private _gravCooldown = 0;
+
+    public getContext(): AudioContext | null {
+        return this._ctx;
+    }
 
     public unlock(): void {
         if (this.muted) return;
@@ -1176,10 +1456,170 @@ export class RainbowOrbitAudio {
         if (this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
     }
 
+    public dispose(): void {
+        if (this._ctx) {
+            this._ctx.close().catch(() => {});
+            this._ctx = null;
+        }
+        this._noiseBuf = null;
+    }
+
+    private _getNoiseBuffer(): AudioBuffer | null {
+        if (!this._ctx) return null;
+        if (this._noiseBuf) return this._noiseBuf;
+        const sr = this._ctx.sampleRate || 44100;
+        const len = Math.floor(sr * 0.35);
+        const buf = this._ctx.createBuffer(1, len, sr);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+        this._noiseBuf = buf;
+        return buf;
+    }
+
     public tick(dt: number): void {
         if (this._boostCooldown > 0) this._boostCooldown = Math.max(0, this._boostCooldown - dt);
         if (this._windCooldown > 0) this._windCooldown = Math.max(0, this._windCooldown - dt);
         if (this._drawCooldown > 0) this._drawCooldown = Math.max(0, this._drawCooldown - dt);
+        if (this._eraseCooldown > 0) this._eraseCooldown = Math.max(0, this._eraseCooldown - dt);
+        if (this._gravCooldown > 0) this._gravCooldown = Math.max(0, this._gravCooldown - dt);
+    }
+
+    /**
+     * Speed-modulated tactile draw-pitch whisper (throttled ~55ms while extending a stroke):
+     * - 'normal': soft pastel harp/kalimba whisper gliding smoothly upward as stroke grows
+     * - 'bounce': playful rising bubble pluck
+     * - 'boost': airy ascending synth shimmer
+     */
+    public playDrawTick(kind: InkKind, speed: number, progress: number): void {
+        if (this.muted || !this._ctx || this._drawCooldown > 0) return;
+        this._drawCooldown = 0.055;
+        const prog = Math.max(0, Math.min(1, progress));
+        const spdNorm = Math.max(0, Math.min(1, (speed - 90) / 1350));
+        const now = this._ctx.currentTime;
+
+        if (kind === 'bounce') {
+            // Playful upward bubble pluck!
+            const startF = 520 * Math.pow(2, prog * 0.85 + spdNorm * 0.16);
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(startF, now);
+            osc.frequency.exponentialRampToValueAtTime(startF * 1.4, now + 0.062);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.044 + spdNorm * 0.02, now + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.082);
+            osc.connect(g);
+            g.connect(this._ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.09);
+            return;
+        }
+
+        if (kind === 'boost') {
+            // Airy ascending synth shimmer (dual fifth harmonic)
+            const baseF = 620 * Math.pow(2, prog * 0.92 + spdNorm * 0.2);
+            const ratios = [1, 1.5];
+            ratios.forEach((ratio, idx) => {
+                if (!this._ctx) return;
+                const osc = this._ctx.createOscillator();
+                const g = this._ctx.createGain();
+                osc.type = idx === 0 ? 'triangle' : 'sine';
+                osc.frequency.setValueAtTime(baseF * ratio, now);
+                osc.frequency.exponentialRampToValueAtTime(baseF * ratio * 1.12, now + 0.08);
+                const peak = (idx === 0 ? 0.032 : 0.017) + spdNorm * (idx === 0 ? 0.016 : 0.01);
+                g.gain.setValueAtTime(0.001, now);
+                g.gain.linearRampToValueAtTime(peak, now + 0.007);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + 0.095);
+                osc.connect(g);
+                g.connect(this._ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.105);
+            });
+            return;
+        }
+
+        // 'normal': Soft pastel harp / kalimba whisper gliding smoothly upward
+        const freq = 523.25 * Math.pow(2, prog * 0.96 + spdNorm * 0.14);
+        const fund = this._ctx.createOscillator();
+        const fg = this._ctx.createGain();
+        fund.type = 'sine';
+        fund.frequency.setValueAtTime(freq, now);
+        fund.frequency.exponentialRampToValueAtTime(freq * 1.02, now + 0.085);
+        fg.gain.setValueAtTime(0.001, now);
+        fg.gain.linearRampToValueAtTime(0.038 + spdNorm * 0.018, now + 0.004);
+        fg.gain.exponentialRampToValueAtTime(0.0008, now + 0.092);
+        fund.connect(fg);
+        fg.connect(this._ctx.destination);
+        fund.start(now);
+        fund.stop(now + 0.1);
+
+        const over = this._ctx.createOscillator();
+        const og = this._ctx.createGain();
+        over.type = 'triangle';
+        over.frequency.setValueAtTime(freq * 2, now);
+        og.gain.setValueAtTime(0.011 + spdNorm * 0.007, now);
+        og.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+        over.connect(og);
+        og.connect(this._ctx.destination);
+        over.start(now);
+        over.stop(now + 0.06);
+    }
+
+    /** Crisp soft tactile pop when finishing & smoothing a drawn ink stroke! */
+    public playStrokeFinish(kind: InkKind): void {
+        if (this.muted || !this._ctx) return;
+        const now = this._ctx.currentTime;
+        const startF = kind === 'bounce' ? 580 : kind === 'boost' ? 680 : 500;
+        const endF = kind === 'bounce' ? 980 : kind === 'boost' ? 1120 : 820;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(startF, now);
+        osc.frequency.exponentialRampToValueAtTime(endF, now + 0.048);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.068, now + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.068);
+        osc.connect(g);
+        g.connect(this._ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.075);
+    }
+
+    /** Tiny adorable wind-up chirp during Buddy's 110ms launch anticipation crouch! */
+    public playLaunchWindup(): void {
+        if (this.muted || !this._ctx) return;
+        const now = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.exponentialRampToValueAtTime(510, now + 0.095);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.075, now + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.105);
+        osc.connect(g);
+        g.connect(this._ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.115);
+    }
+
+    /** Snappy celebratory pop-spring as Buddy leaps forward into flight! */
+    public playLaunchPop(): void {
+        if (this.muted || !this._ctx) return;
+        const now = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(480, now);
+        osc.frequency.exponentialRampToValueAtTime(920, now + 0.075);
+        g.gain.setValueAtTime(0.11, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.connect(g);
+        g.connect(this._ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.12);
     }
 
     /** Gentle pentatonic marimba/kalimba tick while sketching an ink arc! */
@@ -1202,25 +1642,73 @@ export class RainbowOrbitAudio {
         osc.stop(now + 0.095);
     }
 
-    /** Warm dual-voice harp + octave sparkle for each collected Star (C5 -> E5 -> G5)! */
+    /** Filtered-noise brush swoosh while click/drag erasing strokes! */
+    public playEraseSwoosh(): void {
+        if (this.muted || !this._ctx || this._eraseCooldown > 0) return;
+        this._eraseCooldown = 0.085;
+        const now = this._ctx.currentTime;
+        const buf = this._getNoiseBuffer();
+        if (buf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = buf;
+            const filter = this._ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.Q.setValueAtTime(1.8, now);
+            filter.frequency.setValueAtTime(1850, now);
+            filter.frequency.exponentialRampToValueAtTime(620, now + 0.11);
+            const g = this._ctx.createGain();
+            g.gain.setValueAtTime(0.13, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            src.connect(filter);
+            filter.connect(g);
+            g.connect(this._ctx.destination);
+            src.start(now);
+            src.stop(now + 0.13);
+        }
+        const osc = this._ctx.createOscillator();
+        const og = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(240, now + 0.07);
+        og.gain.setValueAtTime(0.04, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(og);
+        og.connect(this._ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.09);
+    }
+
+    /** Ascending sparkling pentatonic chord (C5 -> E5 -> G5, blooming with harmonic sparkle on Star 3)! */
     public playStarPickup(count: number): void {
         if (this.muted || !this._ctx) return;
-        const freqs = [523.25, 659.25, 783.99];
-        const f = freqs[Math.max(0, Math.min(2, count - 1))];
+        const clamped = Math.max(1, Math.min(3, count));
+        // C5 (523.25), E5 (659.25), G5 (783.99) — Goal completes on C6 (1046.50)!
+        const chordSteps: readonly number[][] = [
+            [523.25, 1046.5],
+            [523.25, 659.25, 1318.51],
+            [523.25, 659.25, 783.99, 1046.5, 1567.98],
+        ];
+        const notes = chordSteps[clamped - 1];
         const now = this._ctx.currentTime;
-        for (const mult of [1, 2]) {
+        notes.forEach((f, idx) => {
+            if (!this._ctx) return;
+            const isLead = idx === clamped - 1 || idx === notes.length - 1;
+            const t = now + idx * (clamped === 3 ? 0.032 : 0.026);
             const osc = this._ctx.createOscillator();
             const g = this._ctx.createGain();
-            osc.type = mult === 1 ? 'triangle' : 'sine';
-            osc.frequency.setValueAtTime(f * mult, now);
-            osc.frequency.exponentialRampToValueAtTime(f * mult * 1.03, now + 0.24);
-            g.gain.setValueAtTime(mult === 1 ? 0.16 : 0.09, now);
-            g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.type = idx < clamped ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            osc.frequency.exponentialRampToValueAtTime(f * 1.018, t + 0.28);
+            const vol = isLead ? 0.145 : 0.075;
+            const dur = clamped === 3 ? 0.36 : 0.28;
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(vol, t + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.001, t + dur);
             osc.connect(g);
             g.connect(this._ctx.destination);
-            osc.start(now);
-            osc.stop(now + 0.3);
-        }
+            osc.start(t);
+            osc.stop(t + dur + 0.02);
+        });
     }
 
     public playSwitchUnlock(): void {
@@ -1242,21 +1730,64 @@ export class RainbowOrbitAudio {
         });
     }
 
+    /** Airy bandpass-filtered breeze + soft harmonic shimmer inside Cosmic Wind zones! */
     public playWindWhoosh(): void {
         if (this.muted || !this._ctx || this._windCooldown > 0) return;
         this._windCooldown = 0.28;
         const now = this._ctx.currentTime;
+        const buf = this._getNoiseBuffer();
+        if (buf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = buf;
+            const flt = this._ctx.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.Q.setValueAtTime(3.0, now);
+            flt.frequency.setValueAtTime(520, now);
+            flt.frequency.exponentialRampToValueAtTime(1020, now + 0.2);
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.002, now);
+            ng.gain.linearRampToValueAtTime(0.06, now + 0.06);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+            src.connect(flt);
+            flt.connect(ng);
+            ng.connect(this._ctx.destination);
+            src.start(now);
+            src.stop(now + 0.25);
+        }
         const osc = this._ctx.createOscillator();
         const g = this._ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(320, now);
-        osc.frequency.exponentialRampToValueAtTime(540, now + 0.2);
-        g.gain.setValueAtTime(0.055, now);
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.exponentialRampToValueAtTime(560, now + 0.2);
+        g.gain.setValueAtTime(0.032, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
         osc.connect(g);
         g.connect(this._ctx.destination);
         osc.start(now);
         osc.stop(now + 0.24);
+    }
+
+    /** Subtle ethereal celestial shimmer when Buddy swings through a planet gravity well! */
+    public playGravityShimmer(isRepel: boolean, intensity = 0.5): void {
+        if (this.muted || !this._ctx || this._gravCooldown > 0) return;
+        this._gravCooldown = 0.36;
+        const now = this._ctx.currentTime;
+        const base = isRepel ? 587.33 : 440;
+        const vol = 0.018 + Math.max(0, Math.min(1, intensity)) * 0.022;
+        for (const mult of [1, 1.5]) {
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(base * mult, now);
+            osc.frequency.exponentialRampToValueAtTime(base * mult * (isRepel ? 1.1 : 0.94), now + 0.24);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(vol / mult, now + 0.05);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+            osc.connect(g);
+            g.connect(this._ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.28);
+        }
     }
 
     public playChime(freq: number, dur = 0.16, vol = 0.14): void {
@@ -1275,20 +1806,101 @@ export class RainbowOrbitAudio {
         osc.stop(now + dur + 0.02);
     }
 
-    public playBoing(): void {
+    /** Velocity-scaled tactile bounce tap for platforms, bridges & planets! */
+    public playBounce(impactSpeed = 240): void {
         if (this.muted || !this._ctx) return;
+        const norm = Math.max(0, Math.min(1, (impactSpeed - 100) / 520));
+        const baseFreq = 350 + norm * 310 + (Math.random() - 0.5) * 28;
+        const vol = 0.075 + norm * 0.075;
         const now = this._ctx.currentTime;
         const osc = this._ctx.createOscillator();
         const g = this._ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(280, now);
-        osc.frequency.exponentialRampToValueAtTime(760, now + 0.14);
-        g.gain.setValueAtTime(0.18, now);
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + 0.075);
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        osc.connect(g);
+        g.connect(this._ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.11);
+    }
+
+    /** Velocity-scaled elastic pink trampoline / bouncy cloud spring launch! */
+    public playBoing(impactSpeed = 300): void {
+        if (this.muted || !this._ctx) return;
+        const norm = Math.max(0, Math.min(1, (impactSpeed - 120) / 520));
+        const startF = 240 + norm * 120;
+        const endF = 680 + norm * 240;
+        const now = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(startF, now);
+        osc.frequency.exponentialRampToValueAtTime(endF, now + 0.14);
+        g.gain.setValueAtTime(0.16 + norm * 0.04, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
         osc.connect(g);
         g.connect(this._ctx.destination);
         osc.start(now);
         osc.stop(now + 0.24);
+    }
+
+    /** Crisp crystal shatter + descending comic bonk when Buddy crashes! */
+    public playCrash(): void {
+        if (this.muted || !this._ctx) return;
+        const now = this._ctx.currentTime;
+
+        // 1. Descending comic bonk
+        const bonk = this._ctx.createOscillator();
+        const bg = this._ctx.createGain();
+        bonk.type = 'triangle';
+        bonk.frequency.setValueAtTime(240, now);
+        bonk.frequency.exponentialRampToValueAtTime(82, now + 0.25);
+        bg.gain.setValueAtTime(0.2, now);
+        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+        bonk.connect(bg);
+        bg.connect(this._ctx.destination);
+        bonk.start(now);
+        bonk.stop(now + 0.28);
+
+        // 2. Crisp highpass crystal-shatter burst
+        const buf = this._getNoiseBuffer();
+        if (buf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = buf;
+            const flt = this._ctx.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.Q.setValueAtTime(2.4, now);
+            flt.frequency.setValueAtTime(2800, now);
+            flt.frequency.exponentialRampToValueAtTime(1400, now + 0.14);
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.15, now);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            src.connect(flt);
+            flt.connect(ng);
+            ng.connect(this._ctx.destination);
+            src.start(now);
+            src.stop(now + 0.16);
+        }
+
+        // 3. Staggered glass-shard tinkle partials
+        const shards = [1760, 2480, 3120];
+        shards.forEach((f, idx) => {
+            if (!this._ctx) return;
+            const t = now + idx * 0.022;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            osc.frequency.exponentialRampToValueAtTime(f * 0.84, t + 0.09);
+            g.gain.setValueAtTime(0.055, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+            osc.connect(g);
+            g.connect(this._ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.11);
+        });
     }
 
     public playBoostZip(): void {
@@ -1308,42 +1920,94 @@ export class RainbowOrbitAudio {
         osc.stop(now + 0.15);
     }
 
+    /** Crisp playful "whoop-pop" wormhole synth chime! */
     public playWarp(): void {
         if (this.muted || !this._ctx) return;
         const now = this._ctx.currentTime;
-        [440, 660, 990].forEach((f, idx) => {
+
+        // 1. Snappy "whoop" pitch bend (quick dip then zip upward)
+        const whoop = this._ctx.createOscillator();
+        const wg = this._ctx.createGain();
+        whoop.type = 'sine';
+        whoop.frequency.setValueAtTime(340, now);
+        whoop.frequency.exponentialRampToValueAtTime(220, now + 0.028);
+        whoop.frequency.exponentialRampToValueAtTime(980, now + 0.11);
+        wg.gain.setValueAtTime(0.001, now);
+        wg.gain.linearRampToValueAtTime(0.14, now + 0.012);
+        wg.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
+        whoop.connect(wg);
+        wg.connect(this._ctx.destination);
+        whoop.start(now);
+        whoop.stop(now + 0.135);
+
+        // 2. Crisp exit "pop" snap right as Buddy emerges pinched
+        const popT = now + 0.082;
+        const pop = this._ctx.createOscillator();
+        const pg = this._ctx.createGain();
+        pop.type = 'triangle';
+        pop.frequency.setValueAtTime(560, popT);
+        pop.frequency.exponentialRampToValueAtTime(1320, popT + 0.045);
+        pg.gain.setValueAtTime(0.001, popT);
+        pg.gain.linearRampToValueAtTime(0.15, popT + 0.006);
+        pg.gain.exponentialRampToValueAtTime(0.001, popT + 0.075);
+        pop.connect(pg);
+        pg.connect(this._ctx.destination);
+        pop.start(popT);
+        pop.stop(popT + 0.085);
+
+        // 3. Sparkling portal shimmer chime tail
+        [1046.5, 1567.98].forEach((f, idx) => {
             if (!this._ctx) return;
+            const t = now + 0.1 + idx * 0.028;
             const osc = this._ctx.createOscillator();
             const g = this._ctx.createGain();
             osc.type = 'sine';
-            const t = now + idx * 0.04;
             osc.frequency.setValueAtTime(f, t);
-            osc.frequency.exponentialRampToValueAtTime(f * 1.4, t + 0.16);
-            g.gain.setValueAtTime(0.13, t);
+            osc.frequency.exponentialRampToValueAtTime(f * 1.04, t + 0.16);
+            g.gain.setValueAtTime(0.055, t);
             g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
             osc.connect(g);
             g.connect(this._ctx.destination);
             osc.start(t);
-            osc.stop(t + 0.2);
+            osc.stop(t + 0.19);
         });
     }
 
+    /** Radiant ascending pentatonic climax (C5 -> E5 -> G5 -> C6) + celebratory shimmer chord! */
     public playVictory(): void {
         if (this.muted || !this._ctx) return;
+        const now = this._ctx.currentTime;
         const notes = [523.25, 659.25, 783.99, 1046.5];
         notes.forEach((f, i) => {
             if (!this._ctx) return;
-            const t = this._ctx.currentTime + i * 0.075;
+            const t = now + i * 0.068;
             const osc = this._ctx.createOscillator();
             const g = this._ctx.createGain();
-            osc.type = 'triangle';
+            osc.type = i === 3 ? 'sine' : 'triangle';
             osc.frequency.setValueAtTime(f, t);
-            g.gain.setValueAtTime(0.16, t);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(i === 3 ? 0.18 : 0.14, t + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.001, t + (i === 3 ? 0.52 : 0.34));
             osc.connect(g);
             g.connect(this._ctx.destination);
             osc.start(t);
-            osc.stop(t + 0.36);
+            osc.stop(t + 0.56);
+        });
+        // Sparkling top C6+E6+G6 bell halo sustain
+        const chordT = now + 0.21;
+        [1046.5, 1318.51, 1567.98].forEach((f, idx) => {
+            if (!this._ctx) return;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, chordT + idx * 0.018);
+            g.gain.setValueAtTime(0.001, chordT + idx * 0.018);
+            g.gain.linearRampToValueAtTime(0.075, chordT + idx * 0.018 + 0.014);
+            g.gain.exponentialRampToValueAtTime(0.001, chordT + idx * 0.018 + 0.46);
+            osc.connect(g);
+            g.connect(this._ctx.destination);
+            osc.start(chordT + idx * 0.018);
+            osc.stop(chordT + idx * 0.018 + 0.48);
         });
     }
 }

@@ -229,15 +229,36 @@ export class UiFeedbackState {
 export class UiMicroAudio {
     public muted = false;
     private _ctx: AudioContext | null = null;
+    private _ownsCtx = true;
     private _lastHoverMs = 0;
+
+    /** Optionally share an existing AudioContext so we never spawn duplicate hardware contexts. */
+    public attachContext(ctx: AudioContext | null): void {
+        if (!ctx) return;
+        if (this._ctx && this._ctx !== ctx && this._ownsCtx) {
+            this._ctx.close().catch(() => {});
+        }
+        this._ctx = ctx;
+        this._ownsCtx = false;
+    }
 
     public unlock(): void {
         if (this.muted) return;
         const g = globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
         const Ctx = g.AudioContext ?? g.webkitAudioContext;
         if (!Ctx) return;
-        if (!this._ctx) this._ctx = new Ctx();
+        if (!this._ctx) {
+            this._ctx = new Ctx();
+            this._ownsCtx = true;
+        }
         if (this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
+    }
+
+    public dispose(): void {
+        if (this._ctx && this._ownsCtx) {
+            this._ctx.close().catch(() => {});
+        }
+        this._ctx = null;
     }
 
     public playHoverTick(): void {
@@ -402,14 +423,8 @@ export class UiKit {
         const borderW = o.borderW ?? 3;
 
         const drawBody = () => {
-            if (o.activeGlow && (o.active || sp.hoverT > 0.05)) {
-                const ga = o.active ? 0.34 : sp.hoverT * 0.24;
-                VfxDraw.withAlpha(g, ga, () => {
-                    g.drawPath(bx - 5, by - 5, roundRectPath(sw + 10, sh + 10 + lipDepth * 0.5, r + 5), { fillStyle: o.activeGlow! });
-                });
-            }
-            VfxDraw.withAlpha(g, 0.36, () => {
-                g.drawPath(bx, by + lipDepth + 3, roundRectPath(sw, sh, r), { fillStyle: '#090B12' });
+            VfxDraw.withAlpha(g, 0.28, () => {
+                g.drawPath(bx, by + lipDepth + 2.5, roundRectPath(sw, sh, r), { fillStyle: '#090B12' });
             });
             g.drawPath(
                 bx,
@@ -418,20 +433,21 @@ export class UiKit {
                 { fillStyle: o.lipColor },
                 { strokeStyle: border, lineWidth: borderW }
             );
+            const activeBorder = o.active && o.activeGlow ? o.activeGlow : border;
             g.drawPath(
                 bx,
                 by,
                 roundRectPath(sw, sh, r),
                 { fillStyle: o.fill },
-                { strokeStyle: border, lineWidth: borderW }
+                { strokeStyle: activeBorder, lineWidth: o.active ? borderW + 0.5 : borderW }
             );
-            const gloss = (o.glossAlpha ?? 0.28) + sp.hoverT * 0.12;
-            if (sh >= 20) {
+            const gloss = (o.glossAlpha ?? 0.2) + sp.hoverT * 0.08;
+            if (sh >= 22) {
                 VfxDraw.withAlpha(g, gloss, () => {
                     g.drawPath(
                         bx + 6,
                         by + 3.5,
-                        roundRectPath(Math.max(4, sw - 12), Math.max(4, Math.min(12, sh * 0.24)), Math.max(2, r * 0.55)),
+                        roundRectPath(Math.max(4, sw - 12), Math.max(4, Math.min(10, sh * 0.22)), Math.max(2, r * 0.55)),
                         { fillStyle: '#FFFFFF' }
                     );
                 });
@@ -463,18 +479,14 @@ export class UiKit {
         const borderW = o.borderW ?? 3.5;
 
         const drawBody = () => {
-            if (o.activeGlow && (o.active || sp.hoverT > 0.05 || (o.breathe ?? 0) > 0.2)) {
-                VfxDraw.withAlpha(g, 0.28 + sp.hoverT * 0.18, () => {
-                    g.drawCircle(cx, cy + lipDepth * 0.25, r + 7, o.activeGlow!);
-                });
-            }
-            VfxDraw.withAlpha(g, 0.34, () => {
-                g.drawCircle(cx, cy + lipDepth + 3.5, r, '#090B12');
+            VfxDraw.withAlpha(g, 0.26, () => {
+                g.drawCircle(cx, cy + lipDepth + 2.5, r, '#090B12');
             });
             g.drawCircle(cx, cy + lipDepth, r, o.lipColor, border, borderW);
-            g.drawCircle(cx, cy, r, o.fill, border, borderW);
-            VfxDraw.withAlpha(g, 0.3 + sp.hoverT * 0.12, () => {
-                g.drawCircle(cx - r * 0.16, cy - r * 0.32, r * 0.38, '#FFFFFF');
+            const activeBorder = o.active && o.activeGlow ? o.activeGlow : border;
+            g.drawCircle(cx, cy, r, o.fill, activeBorder, borderW);
+            VfxDraw.withAlpha(g, 0.22 + sp.hoverT * 0.08, () => {
+                g.drawCircle(cx - r * 0.16, cy - r * 0.3, r * 0.32, '#FFFFFF');
             });
             if (o.cooldownRatio && o.cooldownRatio > 0.01) {
                 const endDeg = -90 + 360 * Math.min(1, o.cooldownRatio);
@@ -535,18 +547,36 @@ export class UiKit {
         }
     }
 
-    /** Tiny crisp hover-only tooltip pill pointing downward at (cx, bottomY). */
-    public static drawTooltip(g: Laya.Graphics, cx: number, bottomY: number, label: string, dark = true): void {
-        const w = Math.max(58, label.length * 16 + 24);
+    /** Crisp hover-only tooltip pill with automatic horizontal clamping & top-edge auto-flip below. */
+    public static drawTooltip(
+        g: Laya.Graphics,
+        cx: number,
+        anchorY: number,
+        label: string,
+        dark = true,
+        opts?: { maxW?: number; placeBelow?: boolean }
+    ): void {
+        const maxW = opts?.maxW ?? 1280;
+        let charUnits = 0;
+        for (let i = 0; i < label.length; i++) {
+            charUnits += label.charCodeAt(i) > 255 ? 1.0 : 0.62;
+        }
+        const w = Math.max(58, Math.round(charUnits * 15 + 26));
         const h = 28;
-        const x = cx - w * 0.5;
-        const y = bottomY - h - 7;
+        const x = Math.max(10, Math.min(maxW - w - 10, cx - w * 0.5));
+        const below = opts?.placeBelow ?? anchorY < h + 16;
+        const y = below ? anchorY + 7 : anchorY - h - 7;
+        const tipX = Math.max(x + 12, Math.min(x + w - 12, cx));
         const bg = dark ? '#0F172A' : '#18181B';
         const fg = '#FFFFFF';
         const bd = dark ? '#FACC15' : '#FFFFFF';
         g.drawPath(x, y, roundRectPath(w, h, 10), { fillStyle: bg }, { strokeStyle: bd, lineWidth: 2 });
-        g.drawPoly(0, 0, [cx - 5, y + h - 1, cx + 5, y + h - 1, cx, y + h + 5], bg);
-        VfxDraw.drawText(g, label, cx, y + 6, 'bold 13px PingFang SC', fg, 'transparent', 0);
+        if (below) {
+            g.drawPoly(0, 0, [tipX - 5, y + 1, tipX + 5, y + 1, tipX, y - 5], bg);
+        } else {
+            g.drawPoly(0, 0, [tipX - 5, y + h - 1, tipX + 5, y + h - 1, tipX, y + h + 5], bg);
+        }
+        VfxDraw.drawText(g, label, x + w * 0.5, y + 6, 'bold 13px PingFang SC', fg, 'transparent', 0);
     }
 
     /** Crisp miniature keycap corner badge (e.g. "1", "2", "E"). */
@@ -629,15 +659,12 @@ export class UiKit {
         });
         if (opts.accentCol && opts.accentEdge && opts.accentEdge !== 'none') {
             if (opts.accentEdge === 'left') {
-                g.drawRect(x, y + cTL + 2, 3.2, Math.max(4, h - cTL - cBL - 4), opts.accentCol);
+                g.drawRect(x, y + cTL + 2, 3, Math.max(4, h - cTL - cBL - 4), opts.accentCol);
             } else if (opts.accentEdge === 'top') {
-                g.drawRect(x + cTL + 2, y, Math.max(4, w - cTL - cTR - 4), 3, opts.accentCol);
+                g.drawRect(x + cTL + 2, y, Math.max(4, w - cTL - cTR - 4), 2.5, opts.accentCol);
             } else if (opts.accentEdge === 'bottom') {
-                g.drawRect(x + cBL + 2, y + h - 3, Math.max(4, w - cBL - cBR - 4), 3, opts.accentCol);
+                g.drawRect(x + cBL + 2, y + h - 2.5, Math.max(4, w - cBL - cBR - 4), 2.5, opts.accentCol);
             }
-        }
-        if (opts.brackets) {
-            this.drawCornerBrackets(g, x - 3, y - 3, w + 6, h + 6, Math.min(12, h * 0.25), opts.bracketColor ?? opts.accentCol ?? border, 1.4);
         }
     }
 
@@ -671,25 +698,12 @@ export class UiKit {
         const path = chamferPath(sw, sh, cut, 0, cut, 0);
 
         const draw = () => {
-            if ((o.active || sp.hoverT > 0.05) && (o.glowCol ?? o.accentCol)) {
-                VfxDraw.withAlpha(g, o.active ? 0.24 : sp.hoverT * 0.18, () => {
-                    g.drawPath(bx - 3, by - 3, chamferPath(sw + 6, sh + 6, cut + 2, 0, cut + 2, 0), {
-                        fillStyle: o.glowCol ?? o.accentCol!,
-                    });
-                });
-            }
+            const strokeCol = o.active || sp.hoverT > 0.2 ? (o.accentCol ?? o.border) : o.border;
             VfxDraw.withAlpha(g, 0.88, () => {
-                g.drawPath(bx, by, path, { fillStyle: o.fill }, { strokeStyle: o.border, lineWidth: o.active ? 2.0 : 1.4 });
-            });
-            // Subtle top glass edge + bottom tactical slash
-            VfxDraw.withAlpha(g, 0.22 + sp.hoverT * 0.14, () => {
-                g.drawLine(bx + cut + 1, by + 1.5, bx + sw - 2, by + 1.5, '#FFFFFF', 1.2);
+                g.drawPath(bx, by, path, { fillStyle: o.fill }, { strokeStyle: strokeCol, lineWidth: o.active ? 2.0 : 1.4 });
             });
             if (o.accentCol) {
-                g.drawRect(bx + 2, by + sh - 3.2, Math.max(4, sw - cut - 4), 3.2, o.accentCol);
-            }
-            if (o.active || sp.hoverT > 0.25) {
-                this.drawCornerBrackets(g, bx - 3, by - 3, sw + 6, sh + 6, 8, o.accentCol ?? o.border, 1.4);
+                g.drawRect(bx + 2, by + sh - 3, Math.max(4, sw - cut - 4), 3, o.accentCol);
             }
         };
         if (o.disabled) VfxDraw.withAlpha(g, 0.45, draw);
@@ -811,27 +825,14 @@ export class UiKit {
         }
     ): void {
         const poly = o.shape === 'hex' ? hexPoly(o.cx, o.cy, o.r) : octaPoly(o.cx, o.cy, o.r);
-        if (o.ready && o.pulseTime !== undefined) {
-            const p = 0.5 + 0.5 * Math.sin(o.pulseTime * 5);
-            const outerPoly = o.shape === 'hex' ? hexPoly(o.cx, o.cy, o.r + 3.5 + p * 1.5) : octaPoly(o.cx, o.cy, o.r + 3.5 + p * 1.5);
-            VfxDraw.withAlpha(g, 0.14 + p * 0.14, () => {
-                g.drawPoly(0, 0, outerPoly, o.accentCol);
-            });
-        }
-        VfxDraw.withAlpha(g, o.ready ? 0.88 : 0.65, () => {
-            g.drawPoly(0, 0, poly, o.ready ? o.fill : '#0B1120', o.ready ? o.accentCol : '#334155', o.ready ? 2.0 : 1.3);
+        VfxDraw.withAlpha(g, o.ready ? 0.88 : 0.62, () => {
+            g.drawPoly(0, 0, poly, o.ready ? o.fill : '#0B1120', o.ready ? o.accentCol : '#334155', o.ready ? 2.0 : 1.2);
         });
-        // Sleek bottom charge strip inside pod when charging/cooling
         const cr = Math.max(0, Math.min(1, o.chargeRatio));
         if (cr < 0.99) {
             const bw = o.r * 1.15;
-            g.drawRect(o.cx - bw * 0.5, o.cy + o.r * 0.42, bw, 3.5, '#0F172A');
-            if (cr > 0.02) g.drawRect(o.cx - bw * 0.5, o.cy + o.r * 0.42, bw * cr, 3.5, o.accentCol);
-        } else {
-            // Subtle top-edge ready sheen
-            VfxDraw.withAlpha(g, 0.35, () => {
-                g.drawLine(o.cx - o.r * 0.42, o.cy - o.r * 0.78, o.cx + o.r * 0.42, o.cy - o.r * 0.78, '#FFFFFF', 1.6);
-            });
+            g.drawRect(o.cx - bw * 0.5, o.cy + o.r * 0.44, bw, 3.2, '#0F172A');
+            if (cr > 0.02) g.drawRect(o.cx - bw * 0.5, o.cy + o.r * 0.44, bw * cr, 3.2, o.accentCol);
         }
         this.drawTacticalKeycap(g, o.cx + o.r * 0.68, o.cy + o.r * 0.68, o.keyLabel, o.ready ? o.accentCol : '#475569');
     }
@@ -909,68 +910,26 @@ export class UiKit {
         } = {}
     ): void {
         const topFill = opts.topFill ?? '#FFFDF9';
-        const botFill = opts.botFill ?? '#EFE8FF';
         const border = opts.border ?? '#2E265B';
-        const innerHairline = opts.innerHairline ?? '#D4B677';
         const shadowCol = opts.shadowCol ?? '#2E265B';
-        const borderW = opts.borderW ?? 2.4;
-        const shadowY = opts.shadowY ?? 6;
+        const borderW = opts.borderW ?? 2.2;
+        const shadowY = opts.shadowY ?? 5;
         const alpha = opts.fillAlpha ?? 0.96;
 
-        // Layer 1: Soft colored anchor elevation shadow
         if (shadowY > 0) {
-            VfxDraw.withAlpha(g, 0.28, () => {
+            VfxDraw.withAlpha(g, 0.2, () => {
                 g.drawPath(x, y + shadowY, roundRectPath(w, h, r), { fillStyle: shadowCol });
             });
         }
-        // Layer 2: Seamless multi-layer top-to-bottom depth glaze (no harsh mid-card horizontal seam!)
         VfxDraw.withAlpha(g, alpha, () => {
-            g.drawPath(x, y, roundRectPath(w, h, r), { fillStyle: botFill });
+            g.drawPath(
+                x,
+                y,
+                roundRectPath(w, h, r),
+                { fillStyle: topFill },
+                borderW > 0 ? { strokeStyle: border, lineWidth: borderW } : undefined
+            );
         });
-        const layers = 5;
-        for (let i = 0; i < layers; i++) {
-            const frac = 0.22 + (i / (layers - 1)) * 0.62;
-            VfxDraw.withAlpha(g, (alpha * 0.22) * (1 - i * 0.12), () => {
-                g.drawPath(
-                    x + 1,
-                    y + 1,
-                    roundRectPath(Math.max(4, w - 2), Math.max(4, h * frac), Math.max(2, r - 1)),
-                    { fillStyle: topFill }
-                );
-            });
-        }
-        // Layer 3: Outer contour + recessed hairline inner bevel + top specular edge
-        if (borderW > 0) {
-            g.drawPath(x, y, roundRectPath(w, h, r), undefined, { strokeStyle: border, lineWidth: borderW });
-        }
-        if (w > 24 && h > 24) {
-            VfxDraw.withAlpha(g, 0.42, () => {
-                g.drawPath(
-                    x + 4,
-                    y + 4,
-                    roundRectPath(w - 8, h - 8, Math.max(2, r - 4)),
-                    undefined,
-                    { strokeStyle: innerHairline, lineWidth: 1.1 }
-                );
-            });
-            VfxDraw.withAlpha(g, 0.55, () => {
-                g.drawLine(x + r + 2, y + 2.2, x + w - r - 2, y + 2.2, '#FFFFFF', 1.4);
-            });
-        }
-        // Layer 4: Delicate corner star/diamond rivets
-        if (opts.rivets && w >= 60 && h >= 44) {
-            const rc = opts.rivetCol ?? innerHairline;
-            const ins = Math.max(11, Math.min(18, r * 0.65));
-            const corners: Array<[number, number]> = [
-                [x + ins, y + ins],
-                [x + w - ins, y + ins],
-                [x + ins, y + h - ins],
-                [x + w - ins, y + h - ins],
-            ];
-            for (const [rx, ry] of corners) {
-                g.drawPoly(rx, ry, [0, -3.2, 3.2, 0, 0, 3.2, -3.2, 0], rc);
-            }
-        }
     }
 
     /**
@@ -1011,18 +970,11 @@ export class UiKit {
         const by = o.y + (o.h - sh) * 0.5 + liftY;
         const lipDepth = Math.max(1.8, 5.2 - sp.pressT * 3.4);
         const border = o.border ?? '#2E265B';
-        const borderW = o.borderW ?? (o.active ? 2.6 : 2.0);
-        const botFill = o.botFill ?? o.topFill;
+        const borderW = o.borderW ?? (o.active ? 2.4 : 1.8);
 
         const drawBody = () => {
-            if (o.activeGlow && (o.active || sp.hoverT > 0.06)) {
-                const ga = o.active ? 0.3 : sp.hoverT * 0.2;
-                VfxDraw.withAlpha(g, ga, () => {
-                    g.drawPath(bx - 4, by - 4, roundRectPath(sw + 8, sh + 8 + lipDepth * 0.5, r + 4), { fillStyle: o.activeGlow! });
-                });
-            }
-            VfxDraw.withAlpha(g, 0.22, () => {
-                g.drawPath(bx, by + lipDepth + 3, roundRectPath(sw, sh, r), { fillStyle: '#2E265B' });
+            VfxDraw.withAlpha(g, 0.18, () => {
+                g.drawPath(bx, by + lipDepth + 2.5, roundRectPath(sw, sh, r), { fillStyle: '#2E265B' });
             });
             g.drawPath(
                 bx,
@@ -1031,24 +983,19 @@ export class UiKit {
                 { fillStyle: o.lipColor },
                 { strokeStyle: border, lineWidth: borderW }
             );
-            g.drawPath(bx, by, roundRectPath(sw, sh, r), { fillStyle: botFill });
-            VfxDraw.withAlpha(g, 0.78, () => {
-                g.drawPath(
-                    bx + 1.5,
-                    by + 1.5,
-                    roundRectPath(Math.max(4, sw - 3), Math.max(4, sh * 0.54), Math.max(2, r - 1.5)),
-                    { fillStyle: o.topFill }
-                );
-            });
-            g.drawPath(bx, by, roundRectPath(sw, sh, r), undefined, { strokeStyle: border, lineWidth: borderW });
-            VfxDraw.withAlpha(g, 0.52 + sp.hoverT * 0.16, () => {
-                g.drawLine(bx + r * 0.8, by + 2.5, bx + sw - r * 0.8, by + 2.5, '#FFFFFF', 1.8);
-            });
+            const activeBorder = o.active && o.accentCol ? o.accentCol : border;
+            g.drawPath(
+                bx,
+                by,
+                roundRectPath(sw, sh, r),
+                { fillStyle: o.topFill },
+                { strokeStyle: activeBorder, lineWidth: borderW }
+            );
             if (o.active && o.accentCol) {
                 g.drawPath(
                     bx + sw * 0.22,
-                    by + sh - 5.2,
-                    roundRectPath(sw * 0.56, 3.6, 1.8),
+                    by + sh - 5,
+                    roundRectPath(sw * 0.56, 3.4, 1.7),
                     { fillStyle: o.accentCol }
                 );
             }
@@ -1134,10 +1081,199 @@ export class UiKit {
     }
 }
 
+export type UiIconSheetId = 'core' | 'combat' | 'craft';
+
+export type UiIconId =
+    // ui_icons_core.png (4x4)
+    | 'play'
+    | 'pause'
+    | 'stop'
+    | 'reset'
+    | 'sound_on'
+    | 'sound_off'
+    | 'home'
+    | 'close'
+    | 'grid'
+    | 'wrench'
+    | 'lock'
+    | 'star'
+    | 'crown'
+    | 'coin'
+    | 'clock'
+    | 'flag'
+    // ui_icons_combat.png (4x4)
+    | 'shield'
+    | 'bolt'
+    | 'flame'
+    | 'drop'
+    | 'crosshair'
+    | 'target'
+    | 'grapple'
+    | 'hourglass'
+    | 'warning'
+    | 'fist'
+    | 'grenade'
+    | 'turret'
+    | 'cryo'
+    | 'wingman'
+    | 'dual_guns'
+    | 'clap_burst'
+    // ui_icons_craft.png (4x4)
+    | 'moon'
+    | 'eye_focus'
+    | 'bulb_on'
+    | 'bulb_off'
+    | 'coil'
+    | 'fan'
+    | 'wave_bars'
+    | 'bridge_brush'
+    | 'bounce_brush'
+    | 'boost_brush'
+    | 'eraser'
+    | 'undo'
+    | 'trash'
+    | 'portal'
+    | 'wind'
+    | 'diamond_switch';
+
+const ICON_SHEET_LAYOUT: Record<UiIconSheetId, readonly UiIconId[]> = {
+    core: [
+        'play', 'pause', 'stop', 'reset',
+        'sound_on', 'sound_off', 'home', 'close',
+        'grid', 'wrench', 'lock', 'star',
+        'crown', 'coin', 'clock', 'flag',
+    ],
+    combat: [
+        'shield', 'bolt', 'flame', 'drop',
+        'crosshair', 'target', 'grapple', 'hourglass',
+        'warning', 'fist', 'grenade', 'turret',
+        'cryo', 'wingman', 'dual_guns', 'clap_burst',
+    ],
+    craft: [
+        'moon', 'eye_focus', 'bulb_on', 'bulb_off',
+        'coil', 'fan', 'wave_bars', 'bridge_brush',
+        'bounce_brush', 'boost_brush', 'eraser', 'undo',
+        'trash', 'portal', 'wind', 'diamond_switch',
+    ],
+};
+
 /**
- * Pure Vector Commercial Icon Set — crisp at any scale, zero text clutter!
+ * Shared Sprite-Sheet UI Icon Atlas:
+ * Loads transparent 4x4 PNG icon sheets (`assets/textures/ui_icons_<sheet>.png`) and slices all 48 crafted icons
+ * via `Laya.Texture.createFromTexture` (zero extra draw-call texture switches, zero procedural fallbacks at runtime).
+ */
+export class UiIconAtlas {
+    private static readonly _icons = new Map<UiIconId, Laya.Texture>();
+    private static readonly _loadedSheets = new Set<UiIconSheetId>();
+
+    public static async preload(
+        sheets: readonly UiIconSheetId[] = ['core', 'combat', 'craft'],
+        baseUrl = 'assets/textures'
+    ): Promise<void> {
+        if (typeof Laya === 'undefined' || !Laya.loader || typeof Laya.loader.load !== 'function') return;
+        const pending = sheets.filter((s) => !this._loadedSheets.has(s));
+        if (pending.length === 0) return;
+        const urls = pending.map((s) => `${baseUrl}/ui_icons_${s}.png`);
+        await Promise.allSettled(urls.map((u) => Laya.loader.load(u)));
+        for (let i = 0; i < pending.length; i++) {
+            const sheet = pending[i];
+            const url = urls[i];
+            const res = Laya.loader.getRes(url) as Laya.Texture | Laya.Texture2D | null;
+            if (!res) continue;
+            const baseTex = res instanceof Laya.Texture ? res : typeof Laya.Texture === 'function' ? new Laya.Texture(res) : null;
+            if (!baseTex) continue;
+            const bw = baseTex.width || baseTex.sourceWidth || 384;
+            const bh = baseTex.height || baseTex.sourceHeight || 384;
+            const cw = Math.round(bw / 4);
+            const ch = Math.round(bh / 4);
+            const ids = ICON_SHEET_LAYOUT[sheet];
+            for (let idx = 0; idx < ids.length; idx++) {
+                const col = idx % 4;
+                const row = Math.floor(idx / 4);
+                const sub = Laya.Texture.createFromTexture(baseTex, col * cw, row * ch, cw, ch);
+                this._icons.set(ids[idx], sub);
+            }
+            this._loadedSheets.add(sheet);
+        }
+    }
+
+    public static has(id: UiIconId): boolean {
+        return this._icons.has(id);
+    }
+
+    public static draw(
+        g: Laya.Graphics,
+        id: UiIconId,
+        cx: number,
+        cy: number,
+        size: number,
+        alpha = 1,
+        rotation = 0,
+        tint?: string | null
+    ): boolean {
+        const tex = this._icons.get(id);
+        if (!tex) return false;
+        const s = Math.max(4, size);
+        if (Math.abs(rotation) > 0.001) {
+            const m = new Laya.Matrix();
+            m.translate(-s * 0.5, -s * 0.5);
+            m.rotate(rotation);
+            m.translate(cx, cy);
+            g.drawTexture(tex, 0, 0, s, s, m, alpha, tint ?? null, null);
+        } else {
+            g.drawTexture(tex, cx - s * 0.5, cy - s * 0.5, s, s, null, alpha, tint ?? null, null);
+        }
+        return true;
+    }
+}
+
+/**
+ * Image-Backed Commercial Icon Set — renders crafted PNG sprites from `UiIconAtlas` with safe vector fallback in headless tests.
  */
 export class UiIcons {
+    public static drawIcon(
+        g: Laya.Graphics,
+        id: UiIconId,
+        cx: number,
+        cy: number,
+        size: number,
+        alpha = 1,
+        rotation = 0,
+        tint?: string | null
+    ): boolean {
+        return UiIconAtlas.draw(g, id, cx, cy, size, alpha, rotation, tint);
+    }
+
+    public static drawFist(g: Laya.Graphics, cx: number, cy: number, r: number, alpha = 1): void {
+        if (UiIconAtlas.draw(g, 'fist', cx, cy, r * 2.25, alpha)) return;
+        g.drawCircle(cx, cy, r * 0.68, '#38BDF8', '#0F172A', 1.8);
+    }
+
+    public static drawGrenade(g: Laya.Graphics, cx: number, cy: number, r: number, alpha = 1): void {
+        if (UiIconAtlas.draw(g, 'grenade', cx, cy, r * 2.25, alpha)) return;
+        g.drawCircle(cx, cy, r * 0.65, '#4ADE80', '#0F172A', 1.8);
+    }
+
+    public static drawTurret(g: Laya.Graphics, cx: number, cy: number, r: number, alpha = 1): void {
+        if (UiIconAtlas.draw(g, 'turret', cx, cy, r * 2.25, alpha)) return;
+        g.drawRect(cx - r * 0.6, cy - r * 0.45, r * 1.2, r * 0.9, '#38BDF8', '#0F172A', 1.6);
+    }
+
+    public static drawCryo(g: Laya.Graphics, cx: number, cy: number, r: number, alpha = 1): void {
+        if (UiIconAtlas.draw(g, 'cryo', cx, cy, r * 2.25, alpha)) return;
+        g.drawCircle(cx, cy, r * 0.62, '#67E8F9', '#0F172A', 1.6);
+    }
+
+    public static drawWingman(g: Laya.Graphics, cx: number, cy: number, r: number, alpha = 1): void {
+        if (UiIconAtlas.draw(g, 'wingman', cx, cy, r * 2.25, alpha)) return;
+        g.drawPoly(cx, cy, [0, -r * 0.7, r * 0.7, r * 0.4, -r * 0.7, r * 0.4], '#A855F7', '#0F172A', 1.6);
+    }
+
+    public static drawDualGuns(g: Laya.Graphics, cx: number, cy: number, r: number, alpha = 1): void {
+        if (UiIconAtlas.draw(g, 'dual_guns', cx, cy, r * 2.3, alpha)) return;
+        g.drawRect(cx - r * 0.65, cy - r * 0.25, r * 1.3, r * 0.5, '#E2E8F0', '#0F172A', 1.6);
+    }
+
     public static drawStar(
         g: Laya.Graphics,
         cx: number,
@@ -1147,6 +1283,7 @@ export class UiIcons {
         outline = '#18181B',
         fill = '#FDE047'
     ): void {
+        if (UiIconAtlas.draw(g, 'star', cx, cy, r * 2.2, filled ? 1 : 0.26, 0, filled ? null : '#64748B')) return;
         const pts: number[] = [];
         for (let i = 0; i < 10; i++) {
             const a = -Math.PI * 0.5 + (i * Math.PI) / 5;
@@ -1162,6 +1299,7 @@ export class UiIcons {
     }
 
     public static drawPlay(g: Laya.Graphics, cx: number, cy: number, r: number, fill = '#18181B', outline = '#18181B'): void {
+        if (UiIconAtlas.draw(g, 'play', cx + r * 0.06, cy, r * 2.15)) return;
         const pts = [
             cx - r * 0.58, cy - r * 0.78,
             cx + r * 0.88, cy,
@@ -1171,11 +1309,13 @@ export class UiIcons {
     }
 
     public static drawStop(g: Laya.Graphics, cx: number, cy: number, r: number, fill = '#18181B'): void {
+        if (UiIconAtlas.draw(g, 'stop', cx, cy, r * 2.05)) return;
         const s = r * 1.25;
         g.drawPath(cx - s * 0.5, cy - s * 0.5, roundRectPath(s, s, Math.max(3, r * 0.25)), { fillStyle: fill });
     }
 
     public static drawPause(g: Laya.Graphics, cx: number, cy: number, r: number, fill = '#F8FAFC'): void {
+        if (UiIconAtlas.draw(g, 'pause', cx, cy, r * 2.05)) return;
         const bw = Math.max(4, r * 0.42);
         const bh = r * 1.35;
         const gap = r * 0.28;
@@ -1184,6 +1324,7 @@ export class UiIcons {
     }
 
     public static drawSound(g: Laya.Graphics, cx: number, cy: number, r: number, muted: boolean, color = '#18181B'): void {
+        if (UiIconAtlas.draw(g, muted ? 'sound_off' : 'sound_on', cx, cy, r * 2.2)) return;
         const pts = [
             cx - r * 0.78, cy - r * 0.34,
             cx - r * 0.32, cy - r * 0.34,
@@ -1209,6 +1350,7 @@ export class UiIcons {
     }
 
     public static drawGrid(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#18181B'): void {
+        if (UiIconAtlas.draw(g, 'grid', cx, cy, r * 2.1)) return;
         const cell = r * 0.44;
         const step = r * 0.66;
         for (let row = -1; row <= 1; row++) {
@@ -1221,6 +1363,7 @@ export class UiIcons {
     }
 
     public static drawUndo(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#18181B'): void {
+        if (UiIconAtlas.draw(g, 'undo', cx, cy, r * 2.15)) return;
         const pts: number[] = [];
         for (let i = 0; i <= 10; i++) {
             const a = -Math.PI * 0.75 + (i / 10) * Math.PI * 1.25;
@@ -1233,6 +1376,7 @@ export class UiIcons {
     }
 
     public static drawReset(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#18181B'): void {
+        if (UiIconAtlas.draw(g, 'reset', cx, cy, r * 2.15)) return;
         const pts: number[] = [];
         for (let i = 0; i <= 14; i++) {
             const a = -Math.PI * 0.35 + (i / 14) * Math.PI * 1.62;
@@ -1245,6 +1389,7 @@ export class UiIcons {
     }
 
     public static drawTrash(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#475569'): void {
+        if (UiIconAtlas.draw(g, 'trash', cx, cy, r * 2.15)) return;
         g.drawLine(cx - r * 0.68, cy - r * 0.45, cx + r * 0.68, cy - r * 0.45, color, 3);
         g.drawPath(cx - r * 0.26, cy - r * 0.72, roundRectPath(r * 0.52, r * 0.28, 3), { fillStyle: color });
         g.drawPath(cx - r * 0.52, cy - r * 0.35, roundRectPath(r * 1.04, r * 1.08, 4), undefined, { strokeStyle: color, lineWidth: 2.8 });
@@ -1253,12 +1398,14 @@ export class UiIcons {
     }
 
     public static drawClose(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#18181B'): void {
+        if (UiIconAtlas.draw(g, 'close', cx, cy, r * 2.0)) return;
         const d = r * 0.56;
         g.drawLine(cx - d, cy - d, cx + d, cy + d, color, 3.6);
         g.drawLine(cx + d, cy - d, cx - d, cy + d, color, 3.6);
     }
 
     public static drawLock(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#94A3B8'): void {
+        if (UiIconAtlas.draw(g, 'lock', cx, cy, r * 2.15)) return;
         const arc: number[] = [];
         for (let i = 0; i <= 8; i++) {
             const a = Math.PI + (i / 8) * Math.PI;
@@ -1270,11 +1417,13 @@ export class UiIcons {
     }
 
     public static drawMoon(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#FDE047', bgMask = '#181C2E'): void {
+        if (UiIconAtlas.draw(g, 'moon', cx, cy, r * 2.15)) return;
         g.drawCircle(cx, cy, r * 0.78, color);
         g.drawCircle(cx + r * 0.36, cy - r * 0.22, r * 0.65, bgMask);
     }
 
     public static drawEyeFocus(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#38BDF8', active = false): void {
+        if (UiIconAtlas.draw(g, 'eye_focus', cx, cy, r * 2.25, active ? 1 : 0.86)) return;
         const top: number[] = [];
         const bot: number[] = [];
         for (let i = 0; i <= 8; i++) {
@@ -1291,6 +1440,7 @@ export class UiIcons {
     }
 
     public static drawBulb(g: Laya.Graphics, cx: number, cy: number, r: number, lit: boolean): void {
+        if (UiIconAtlas.draw(g, lit ? 'bulb_on' : 'bulb_off', cx, cy, r * 2.25)) return;
         if (lit) {
             for (let i = 0; i < 6; i++) {
                 const a = -Math.PI * 0.85 + (i / 5) * Math.PI * 1.1;
@@ -1302,6 +1452,7 @@ export class UiIcons {
     }
 
     public static drawCoil(g: Laya.Graphics, cx: number, cy: number, r: number, active: boolean): void {
+        if (UiIconAtlas.draw(g, 'coil', cx, cy, r * 2.2, active ? 1 : 0.78)) return;
         const pts: number[] = [];
         const turns = 2.4;
         const steps = 26;
@@ -1318,6 +1469,7 @@ export class UiIcons {
     }
 
     public static drawFlame(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#FB923C'): void {
+        if (UiIconAtlas.draw(g, 'flame', cx, cy, r * 2.2)) return;
         const pts = [
             cx, cy - r * 0.95,
             cx + r * 0.58, cy - r * 0.05,
@@ -1331,6 +1483,7 @@ export class UiIcons {
     }
 
     public static drawShield(g: Laya.Graphics, cx: number, cy: number, r: number, fill = '#38BDF8', outline = '#0F172A'): void {
+        if (UiIconAtlas.draw(g, 'shield', cx, cy, r * 2.2)) return;
         const pts = [
             cx, cy - r * 0.85,
             cx + r * 0.72, cy - r * 0.48,
@@ -1343,6 +1496,7 @@ export class UiIcons {
     }
 
     public static drawCrown(g: Laya.Graphics, cx: number, cy: number, r: number, fill = '#FACC15', outline = '#18181B'): void {
+        if (UiIconAtlas.draw(g, 'crown', cx, cy, r * 2.25)) return;
         const pts = [
             cx - r * 0.82, cy + r * 0.52,
             cx - r * 0.92, cy - r * 0.38,
@@ -1356,6 +1510,7 @@ export class UiIcons {
     }
 
     public static drawDrop(g: Laya.Graphics, cx: number, cy: number, r: number, fill = '#EF4444', outline = '#14110F'): void {
+        if (UiIconAtlas.draw(g, 'drop', cx, cy, r * 2.15)) return;
         const pts = [
             cx, cy - r * 0.9,
             cx + r * 0.62, cy + r * 0.16,
@@ -1369,6 +1524,7 @@ export class UiIcons {
     }
 
     public static drawClapBurst(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#FEF08A'): void {
+        if (UiIconAtlas.draw(g, 'clap_burst', cx, cy, r * 2.25)) return;
         for (let i = 0; i < 8; i++) {
             const a = (i * Math.PI) / 4;
             g.drawLine(cx + Math.cos(a) * r * 0.38, cy + Math.sin(a) * r * 0.38, cx + Math.cos(a) * r * 0.92, cy + Math.sin(a) * r * 0.92, color, 3);
@@ -1377,6 +1533,7 @@ export class UiIcons {
     }
 
     public static drawCrosshair(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#FACC15'): void {
+        if (UiIconAtlas.draw(g, 'crosshair', cx, cy, r * 2.2)) return;
         g.drawCircle(cx, cy, r * 0.62, undefined, color, 2.5);
         g.drawLine(cx - r * 0.92, cy, cx - r * 0.34, cy, color, 2.4);
         g.drawLine(cx + r * 0.34, cy, cx + r * 0.92, cy, color, 2.4);
@@ -1385,6 +1542,7 @@ export class UiIcons {
     }
 
     public static drawWaveBars(g: Laya.Graphics, cx: number, cy: number, r: number, level: number, color = '#38BDF8'): void {
+        if (UiIconAtlas.draw(g, 'wave_bars', cx, cy, r * 2.15, 0.5 + Math.min(1, level) * 0.5)) return;
         const heights = [0.45, 0.95, 0.68, 0.35];
         for (let i = 0; i < 4; i++) {
             const bx = cx - r * 0.72 + i * r * 0.48;
@@ -1395,6 +1553,7 @@ export class UiIcons {
 
     /** Indigo curved rainbow bridge ribbon icon. */
     public static drawBridgeBrush(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#6366F1'): void {
+        if (UiIconAtlas.draw(g, 'bridge_brush', cx, cy, r * 2.25)) return;
         const pts: number[] = [];
         for (let i = 0; i <= 10; i++) {
             const t = i / 10;
@@ -1409,6 +1568,7 @@ export class UiIcons {
 
     /** Pink trampoline curve with upward jump arc & yellow bounce beads. */
     public static drawBounceBrush(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#EC4899'): void {
+        if (UiIconAtlas.draw(g, 'bounce_brush', cx, cy, r * 2.25)) return;
         const pad = [cx - r * 0.82, cy + r * 0.42, cx, cy + r * 0.64, cx + r * 0.82, cy + r * 0.42];
         g.drawLines(0, 0, pad, '#18181B', 9);
         g.drawLines(0, 0, pad, color, 5.2);
@@ -1419,6 +1579,7 @@ export class UiIcons {
 
     /** Mint directional speed boost chevrons (>>>). */
     public static drawBoostBrush(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#14B8A6'): void {
+        if (UiIconAtlas.draw(g, 'boost_brush', cx, cy, r * 2.25)) return;
         const offsets = [-r * 0.52, 0, r * 0.52];
         for (const ox of offsets) {
             const pts = [
@@ -1433,6 +1594,7 @@ export class UiIcons {
 
     /** Tilted pink-and-white cartoon eraser block. */
     public static drawEraser(g: Laya.Graphics, cx: number, cy: number, r: number): void {
+        if (UiIconAtlas.draw(g, 'eraser', cx, cy, r * 2.2)) return;
         const pink = [
             cx - r * 0.72, cy + r * 0.12,
             cx - r * 0.06, cy - r * 0.62,
@@ -1452,6 +1614,7 @@ export class UiIcons {
 
     /** Mini wormhole portal icon for level badges & hints. */
     public static drawPortalIcon(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#A855F7'): void {
+        if (UiIconAtlas.draw(g, 'portal', cx, cy, r * 2.2)) return;
         g.drawCircle(cx, cy, r * 0.78, '#1E1B4B', '#18181B', 2);
         g.drawCircle(cx, cy, r * 0.52, color, '#FFFFFF', 1.6);
         g.drawCircle(cx, cy, r * 0.22, '#FFFFFF');
@@ -1459,6 +1622,7 @@ export class UiIcons {
 
     /** Crisp gold coin / chip emblem replacing "芯片/金币" text. */
     public static drawCoin(g: Laya.Graphics, cx: number, cy: number, r: number, fill = '#FACC15', rim = '#92400E'): void {
+        if (UiIconAtlas.draw(g, 'coin', cx, cy, r * 2.2)) return;
         g.drawCircle(cx, cy, r * 0.88, fill, rim, Math.max(1.5, r * 0.16));
         g.drawCircle(cx, cy, r * 0.56, undefined, '#FEF08A', Math.max(1.1, r * 0.12));
         g.drawPoly(cx, cy, [0, -r * 0.34, r * 0.26, 0, 0, r * 0.34, -r * 0.26, 0], '#FEF9C3');
@@ -1466,6 +1630,7 @@ export class UiIcons {
 
     /** Minimalist clock icon replacing "用时/倒计时" text. */
     public static drawClock(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#E2E8F0'): void {
+        if (UiIconAtlas.draw(g, 'clock', cx, cy, r * 2.2)) return;
         g.drawCircle(cx, cy, r * 0.84, undefined, color, Math.max(1.8, r * 0.18));
         g.drawLine(cx, cy, cx, cy - r * 0.48, color, Math.max(1.8, r * 0.18));
         g.drawLine(cx, cy, cx + r * 0.36, cy + r * 0.18, color, Math.max(1.8, r * 0.18));
@@ -1474,12 +1639,14 @@ export class UiIcons {
 
     /** Clean bullseye target icon replacing "击杀/红靶" text. */
     public static drawTarget(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#F87171'): void {
+        if (UiIconAtlas.draw(g, 'target', cx, cy, r * 2.2)) return;
         g.drawCircle(cx, cy, r * 0.82, undefined, color, Math.max(1.8, r * 0.18));
         g.drawCircle(cx, cy, r * 0.36, color);
     }
 
     /** Crisp stage / room progress flag icon replacing "肉鸽/街区" text. */
     public static drawFlag(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#38BDF8'): void {
+        if (UiIconAtlas.draw(g, 'flag', cx, cy, r * 2.2)) return;
         const px = cx - r * 0.44;
         g.drawLine(px, cy - r * 0.82, px, cy + r * 0.82, '#E2E8F0', Math.max(2.0, r * 0.2));
         g.drawPoly(0, 0, [px + 1, cy - r * 0.78, cx + r * 0.76, cy - r * 0.38, px + 1, cy + r * 0.08], color);
@@ -1487,16 +1654,17 @@ export class UiIcons {
 
     /** Clean Armory / Upgrade wrench icon for the toggleable upgrade drawer button. */
     public static drawWrench(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#FACC15'): void {
+        if (UiIconAtlas.draw(g, 'wrench', cx, cy, r * 2.2)) return;
         const lw = Math.max(2.6, r * 0.32);
         g.drawLine(cx - r * 0.56, cy + r * 0.56, cx + r * 0.32, cy - r * 0.32, color, lw);
         g.drawCircle(cx + r * 0.42, cy - r * 0.42, r * 0.38, undefined, color, Math.max(2.0, r * 0.2));
         g.drawCircle(cx - r * 0.56, cy + r * 0.56, r * 0.18, color);
-        // Notch cut in wrench head
         g.drawLine(cx + r * 0.42, cy - r * 0.42, cx + r * 0.76, cy - r * 0.76, '#0F172A', Math.max(2.2, r * 0.24));
     }
 
     /** Crisp Home / Safehouse icon replacing "回基地" text. */
     public static drawHome(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#F8FAFC'): void {
+        if (UiIconAtlas.draw(g, 'home', cx, cy, r * 2.2)) return;
         const roof = [cx - r * 0.84, cy - r * 0.05, cx, cy - r * 0.82, cx + r * 0.84, cy - r * 0.05];
         g.drawLines(0, 0, roof, color, Math.max(2.2, r * 0.22));
         g.drawPath(
@@ -1510,6 +1678,7 @@ export class UiIcons {
 
     /** Sharp kinetic lightning bolt icon replacing "风格/连击/速度" text. */
     public static drawBolt(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#FACC15'): void {
+        if (UiIconAtlas.draw(g, 'bolt', cx, cy, r * 2.2)) return;
         g.drawPoly(
             cx,
             cy,
@@ -1527,6 +1696,7 @@ export class UiIcons {
 
     /** Clean grapple hook emblem replacing "钩索" text. */
     public static drawGrappleHook(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#38BDF8'): void {
+        if (UiIconAtlas.draw(g, 'grapple', cx, cy, r * 2.25)) return;
         g.drawPoly(cx, cy, [0, -r * 0.92, r * 0.72, r * 0.14, 0, -r * 0.16, -r * 0.72, r * 0.14], color);
         g.drawLine(cx, cy - r * 0.1, cx, cy + r * 0.86, color, Math.max(2.2, r * 0.24));
         g.drawCircle(cx, cy - r * 0.18, Math.max(2.2, r * 0.22), '#FFFFFF');
@@ -1534,6 +1704,7 @@ export class UiIcons {
 
     /** Minimalist hourglass icon replacing "滞空慢动作" text. */
     public static drawHourglass(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#7DD3FC'): void {
+        if (UiIconAtlas.draw(g, 'hourglass', cx, cy, r * 2.2)) return;
         const lw = Math.max(1.8, r * 0.18);
         g.drawLine(cx - r * 0.58, cy - r * 0.78, cx + r * 0.58, cy - r * 0.78, color, lw);
         g.drawLine(cx - r * 0.58, cy + r * 0.78, cx + r * 0.58, cy + r * 0.78, color, lw);
@@ -1543,6 +1714,7 @@ export class UiIcons {
 
     /** Crisp warning triangle icon replacing "误伤/风险" text. */
     public static drawWarningTri(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#F59E0B'): void {
+        if (UiIconAtlas.draw(g, 'warning', cx, cy, r * 2.2)) return;
         g.drawPoly(0, 0, [cx, cy - r * 0.85, cx + r * 0.86, cy + r * 0.72, cx - r * 0.86, cy + r * 0.72], undefined, color, Math.max(1.9, r * 0.18));
         g.drawLine(cx, cy - r * 0.3, cx, cy + r * 0.22, color, Math.max(1.9, r * 0.18));
         g.drawCircle(cx, cy + r * 0.46, Math.max(1.4, r * 0.13), color);
@@ -1550,6 +1722,7 @@ export class UiIcons {
 
     /** Rotating 3-blade ceiling fan icon for Mosquito Slap wind-lane mechanic. */
     public static drawFan(g: Laya.Graphics, cx: number, cy: number, r: number, rotRad: number, active: boolean): void {
+        if (UiIconAtlas.draw(g, 'fan', cx, cy, r * 2.25, active ? 1 : 0.62, rotRad)) return;
         const col = active ? '#67E8F9' : '#94A3B8';
         for (let i = 0; i < 3; i++) {
             const a = rotRad + (i * Math.PI * 2) / 3;
@@ -1564,6 +1737,7 @@ export class UiIcons {
 
     /** Flowing pastel wind gust streaks icon for Rainbow Orbit wind zones. */
     public static drawWind(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#38BDF8'): void {
+        if (UiIconAtlas.draw(g, 'wind', cx, cy, r * 2.2)) return;
         const lw = Math.max(2, r * 0.22);
         g.drawLine(cx - r * 0.75, cy - r * 0.36, cx + r * 0.42, cy - r * 0.36, color, lw);
         g.drawLine(cx - r * 0.85, cy, cx + r * 0.75, cy, color, lw);
@@ -1572,6 +1746,7 @@ export class UiIcons {
 
     /** Prismatic diamond switch icon for Rainbow Orbit laser gate switches. */
     public static drawDiamondSwitch(g: Laya.Graphics, cx: number, cy: number, r: number, active: boolean): void {
+        if (UiIconAtlas.draw(g, 'diamond_switch', cx, cy, r * 2.2, active ? 1 : 0.72)) return;
         const col = active ? '#4ADE80' : '#F59E0B';
         g.drawPoly(cx, cy, [0, -r * 0.9, r * 0.75, 0, 0, r * 0.9, -r * 0.75, 0], col, '#2E265B', 1.8);
         g.drawPoly(cx, cy, [0, -r * 0.42, r * 0.35, 0, 0, r * 0.42, -r * 0.35, 0], '#FFFFFF');

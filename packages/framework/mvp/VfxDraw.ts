@@ -30,6 +30,93 @@ export interface FloatNumber {
  * and wraps `fillBorderText(text, x, y, font, fillColor, textAlign, lineWidth, borderColor)` accurately.
  */
 export class VfxDraw {
+    private static _systemFontFamily: string | null = null;
+    private static _textMetricsPatched = false;
+
+    /**
+     * Resolve a single OS-installed sans-serif/CJK font family.
+     * LayaAir 3.4 `FillTextCmd` strips comma-separated fallback lists down to the first family,
+     * so passing macOS-only `PingFang SC` on Windows triggers mismatched locale font fallbacks
+     * between detached `Browser.context` and DOM-attached `TextRender.ctx`, clipping right edges.
+     */
+    public static getSystemFontFamily(): string {
+        if (this._systemFontFamily !== null) return this._systemFontFamily;
+        const ua = typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '';
+        if (/Windows/i.test(ua)) {
+            this._systemFontFamily = 'Microsoft YaHei';
+        } else if (/(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(ua)) {
+            this._systemFontFamily = 'PingFang SC';
+        } else {
+            this._systemFontFamily = 'sans-serif';
+        }
+        return this._systemFontFamily;
+    }
+
+    /**
+     * One-time idempotent guard fixing LayaAir 3.4's `FillTextCmd.getTextWidth()` vs `TextRender.draw()`
+     * font-measurement mismatch (detached `Browser.canvas` ignores `<html lang="zh-CN">`, while
+     * DOM-attached `TextRender.canvas` inherits it, causing `drawOffscreen` to slice off trailing digits).
+     */
+    public static ensureLayaTextMetricsFix(): void {
+        if (this._textMetricsPatched) return;
+        this._textMetricsPatched = true;
+        if (typeof Laya === 'undefined' || !Laya) return;
+        const layaAny = Laya as unknown as {
+            Browser?: { canvas?: { source?: HTMLCanvasElement }; context?: CanvasRenderingContext2D };
+            Config?: { defaultFont?: string };
+            FillTextCmd?: { prototype?: Record<string, unknown> };
+            Render2DProcessor?: { runner?: { _textRender?: { ctx?: CanvasRenderingContext2D } } };
+        };
+
+        // 1. Sync `<html lang>` onto detached `Browser.canvas.source` so `Laya.Text` & `Browser.context` match DOM fallback.
+        try {
+            const docLang = typeof document !== 'undefined' ? document.documentElement?.lang : '';
+            const src = layaAny.Browser?.canvas?.source;
+            if (src && docLang && src.lang !== docLang) {
+                src.lang = docLang;
+            }
+        } catch {
+            // Headless / non-DOM runtimes (e.g. WeChat Mini Game)
+        }
+
+        // 2. Patch `FillTextCmd.prototype.getTextWidth` to measure on `TextRender.ctx` using the exact font string `TextRender.draw` paints with.
+        const proto = layaAny.FillTextCmd?.prototype as
+            | ({
+                  __vfxMetricsPatched?: boolean;
+                  getTextWidth?: () => number;
+              } & Record<string, unknown>)
+            | undefined;
+        if (proto && !proto.__vfxMetricsPatched && typeof proto.getTextWidth === 'function') {
+            proto.__vfxMetricsPatched = true;
+            const origGetTextWidth = proto.getTextWidth;
+            const fallbackFont = this.getSystemFontFamily();
+            proto.getTextWidth = function (this: {
+                _preMeasuredWidth?: number | null;
+                text?: string | null;
+                bold?: boolean;
+                fontSize?: number;
+                fontFamily?: string | null;
+                font?: string;
+            }): number {
+                if (this._preMeasuredWidth != null) return this._preMeasuredWidth;
+                if (!this.text) return 0;
+                const ctx =
+                    layaAny.Render2DProcessor?.runner?._textRender?.ctx || layaAny.Browser?.context;
+                if (!ctx) return origGetTextWidth.call(this);
+                const fam = this.fontFamily || layaAny.Config?.defaultFont || fallbackFont;
+                const size = this.fontSize || 20;
+                if (ctx.textAlign && ctx.textAlign !== 'start') ctx.textAlign = 'start';
+                ctx.font = `${this.bold ? 'bold ' : ''}${size}px ${fam}`;
+                const m = ctx.measureText(this.text);
+                const rightExtent =
+                    typeof m.actualBoundingBoxRight === 'number' && Number.isFinite(m.actualBoundingBoxRight)
+                        ? m.actualBoundingBoxRight
+                        : 0;
+                return Math.max(m.width, rightExtent);
+            };
+        }
+    }
+
     /** Safely apply translucent alpha without leaking multiplicative globalAlpha in Laya 3.4. */
     public static withAlpha(g: Laya.Graphics, alpha: number, draw: () => void): void {
         const a = Math.max(0, Math.min(1, alpha));
@@ -40,7 +127,7 @@ export class VfxDraw {
         g.restore();
     }
 
-    /** Normalize CSS font strings so LayaAir 3.4 FillTextCmd reliably enables bold + crisp Chinese font. */
+    /** Normalize CSS font strings so LayaAir 3.4 FillTextCmd reliably enables bold + crisp OS-native font. */
     private static _normalizeFont(font: string): { font: string; size: number } {
         const sizeMatch = font.match(/(\d+(?:\.\d+)?)px/i);
         const size = sizeMatch ? Math.max(10, Math.round(parseFloat(sizeMatch[1]))) : 20;
@@ -48,7 +135,7 @@ export class VfxDraw {
         const isItalic = /\bitalic\b/i.test(font);
         const prefix = `${isItalic ? 'italic ' : ''}${isBold ? 'bold ' : ''}`;
         return {
-            font: `${prefix}${size}px PingFang SC`,
+            font: `${prefix}${size}px ${this.getSystemFontFamily()}`,
             size,
         };
     }
@@ -65,6 +152,7 @@ export class VfxDraw {
         lineWidth = 3,
         align: 'left' | 'center' | 'right' = 'center'
     ): void {
+        this.ensureLayaTextMetricsFix();
         const norm = this._normalizeFont(font);
         if (lineWidth <= 0 || !borderColor || borderColor === 'transparent') {
             g.fillText(text, x, y, norm.font, fillColor, align);
@@ -390,7 +478,8 @@ export class VfxDraw {
             g.drawRect(x + 8, y + 4, w - 16, Math.max(4, h * 0.28), '#FFFFFF');
         });
         if (label) {
-            const normFont = `bold ${fontSize}px PingFang SC`;
+            this.ensureLayaTextMetricsFix();
+            const normFont = `bold ${fontSize}px ${this.getSystemFontFamily()}`;
             const tx = x + w * 0.5;
             const ty = y + h * 0.5 - fontSize * 0.54;
             if (this._isDarkHex(textColor)) {

@@ -1,28 +1,24 @@
 #!/usr/bin/env node
 /**
- * Builds the 3 Video Prototype 1:1 Recreations into dist/sandbox/:
- * 1) sb-mosquito-slap  (00:13 @lifemademe — 深夜拍蚊子)
- * 2) sb-rainbow-orbit  (00:02 @RicardoDeZoete — 彩虹引力画线)
- * 3) sb-pixel-vet      (00:21 @rocksymiguel — 疯狂像素动物医院)
+ * Builds the 5 Horizontal 16:9 Showcase Games into dist/sandbox/:
+ * 1) sb-voxel-tps      (体素牛仔 TPS)
+ * 2) sb-zombie-rescue  (暗夜街区双枪)
+ * 3) sb-arena-fps      (灰盒钩索 FPS)
+ * 4) sb-mosquito-slap  (深夜拍蚊子)
+ * 5) sb-rainbow-orbit  (彩虹引力画线)
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { ROOT, isMainModule, loadEsbuild, resolveLayaLibsDir } from './env.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const SANDBOX_DIST = path.join(DIST, 'sandbox');
 
-const require = createRequire(import.meta.url);
-const esbuild = require('/Applications/LayaAirIDE.app/Contents/Resources/node_modules/esbuild');
+const esbuild = loadEsbuild();
 
-const LAYA_LIBS_DIR = '/Applications/LayaAirIDE.app/Contents/Resources/engine/libs';
 const REQUIRED_LIBS = ['laya.core.js', 'laya.webgl_2D.js', 'laya.d3.js', 'laya.webgl_3D.js', 'laya.gltf.js'];
 
-const SANDBOX_GAMES = [
+export const SANDBOX_GAMES = [
   {
     id: 'sb-voxel-tps',
     is3D: true,
@@ -83,18 +79,6 @@ const SANDBOX_GAMES = [
     accent: '#F472B6',
     cardBg: '#1D1833',
   },
-  {
-    id: 'sb-pixel-vet',
-    is3D: false,
-    badge: '00:21 · @rocksymiguel 1:1 复刻',
-    title: '疯狂像素动物医院 (Pixel Vet · Gary)',
-    tag: '科幻复古像素手术室 · 长颈鹿盖瑞 1:1 开场 · X光扫描/镊子钳出/激光灭菌/缝合 + 实时ECG心率',
-    desc: '完全还原视频 00:21："This is Gary. Click him to continue." 躺在钢铁手术台上的长颈鹿盖瑞、青色呼吸管、左侧 DNA 屏与右侧生物罐！含长颈鹿/鳄鱼/企鹅/柴犬 4 台爆笑像素手术。',
-    controls: '点击患者开刀 · 悬停扫描 → 拖拽异物至右侧托盘 → 按住激光灭菌 → 划过缝合 · Space 注射稳心剂',
-    bg: '#0E1522',
-    accent: '#22D3EE',
-    cardBg: '#131E30',
-  },
 ];
 
 function makeSandboxGameHtml(game) {
@@ -136,7 +120,7 @@ function makeSandboxGameHtml(game) {
   <script>
     Laya.Config.useRetinalCanvas = true;
     Laya.Config.isAntialias = true;
-    Laya.Config.defaultFont = 'PingFang SC';
+    Laya.Config.defaultFont = /Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif';
     if (Laya.TextRenderConfig) {
       Laya.TextRenderConfig.maxFontScale = 4;
       Laya.TextRenderConfig.scaleFontWithCtx = true;
@@ -150,6 +134,9 @@ function makeSandboxGameHtml(game) {
       screenMode: Laya.Stage.SCREEN_NONE,
       backgroundColor: '${game.bg}'
     }).then(function () {
+      if (Laya.Browser && Laya.Browser.canvas && Laya.Browser.canvas.source) {
+        Laya.Browser.canvas.source.lang = document.documentElement.lang || 'zh-CN';
+      }
       if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
         Laya.TextRenderConfig.scaleFontWithCtx = false;
         Laya.TextRenderConfig.fontScale = 2;
@@ -167,11 +154,12 @@ function makeSandboxGameHtml(game) {
 }
 
 export async function buildSandbox3() {
+  const layaLibsDir = resolveLayaLibsDir(REQUIRED_LIBS);
   fs.mkdirSync(path.join(DIST, 'libs'), { recursive: true });
   for (const lib of REQUIRED_LIBS) {
     const dst = path.join(DIST, 'libs', lib);
     if (!fs.existsSync(dst)) {
-      fs.copyFileSync(path.join(LAYA_LIBS_DIR, lib), dst);
+      fs.copyFileSync(path.join(layaLibsDir, lib), dst);
     }
   }
 
@@ -229,7 +217,7 @@ export async function buildSandbox3() {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-  <title>视频原型 1:1 复刻合集 — 深夜拍蚊子 / 彩虹引力画线 / 疯狂像素动物医院</title>
+  <title>横屏精品游戏合集 — 5 款 2D/3D 实机可玩 (LayaAir 3.4)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -271,12 +259,12 @@ export async function buildSandbox3() {
   <div class="wrap">
     <header>
       <div>
-        <h1>视频六大爆款原型 · 1:1 玩法与画风复刻 (LayaAir 3.4 2D & 3D)</h1>
-        <p class="sub">含 3 款真 3D 射击复刻（体素牛仔 TPS / 暗夜街区双枪 / 灰盒钩索 FPS）+ 3 款 2D/3D 烘焙复刻（深夜拍蚊子 / 彩虹引力画线 / 像素动物医院）</p>
+        <h1>横屏精品游戏合集 · 5 款 2D &amp; 3D 实机可玩 (LayaAir 3.4)</h1>
+        <p class="sub">含 3 款真 3D 射击游戏（体素牛仔 TPS / 暗夜街区双枪 / 灰盒钩索 FPS）+ 2 款 2D 精品游戏（深夜拍蚊子 / 彩虹引力画线）</p>
       </div>
       <div class="links">
-        <a class="link-btn" href="../index.html">← 3 款主力旗舰</a>
-        <a class="link-btn" href="../wechat/index.html">📱 11 款微信竖屏小游戏</a>
+        <a class="link-btn" href="../index.html">← 返回全部合集总览</a>
+        <a class="link-btn" href="../wechat/index.html">📱 2 款竖屏跑道 2048</a>
       </div>
     </header>
     <div class="grid">
@@ -298,9 +286,10 @@ export async function buildSandbox3() {
 </html>
 `;
   fs.writeFileSync(path.join(SANDBOX_DIST, 'index.html'), hubHtml, 'utf8');
-  console.log('[build-sandbox-3] Built dist/sandbox/index.html 3-in-1 Video Prototype Showcase Hub!');
+  console.log('[build-sandbox-3] Built dist/sandbox/index.html 5-in-1 Horizontal Showcase Hub!');
+  return { games: SANDBOX_GAMES, sizes };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+if (isMainModule(import.meta.url)) {
   await buildSandbox3();
 }

@@ -25,7 +25,6 @@ import {
 import {
     DamageArcTracker,
     formatWeeklyMedalLabel,
-    getAfpsWeeklyCup,
     MultiKillTracker,
     WeeklyMedalRank,
 } from '../framework/mvp/Stage9Endgame';
@@ -45,9 +44,9 @@ import {
 } from '../framework/mvp/Stage10Content';
 import {
     AFPS_EN_MAP,
+    AFPS_MIRAGE_COUNTER_WINDOW_SEC,
     AFPS_SPEEDLINE_THRESHOLD,
     AFPS_TUTORIAL_STEPS,
-    locDesc,
     locName,
     locShort,
     ONBOARDING_REWARD_CREDITS,
@@ -82,7 +81,6 @@ import {
 import {
     AFPS_INTEL_TAPES,
     EncounterEventSpec,
-    formatBriefingTitle,
     getBriefingForStage,
     getNextUncollectedIntel,
     isTrueEndingUnlocked,
@@ -92,13 +90,11 @@ import {
 } from '../framework/mvp/Stage13Campaign';
 import { StageViewport } from '../framework/mvp/StageViewport';
 import {
-    chamferPath,
     easeOutBack,
-    hexPoly,
-    octaPoly,
     roundRectPath,
-    skewPlatePath,
+    UiButtonSpring,
     UiFeedbackState,
+    UiIconAtlas,
     UiIcons,
     UiKit,
     UiMicroAudio,
@@ -108,7 +104,6 @@ import {
     AFPS_ACHIEVEMENTS,
     AFPS_GAUNTLET_FINISH_Z,
     AFPS_MODS,
-    AFPS_MUTATORS,
     AFPS_OPERATORS,
     AFPS_PROFILE_KEY,
     AFPS_PROFILE_VERSION,
@@ -313,19 +308,31 @@ interface DustMote3D {
     speed: number;
 }
 
-const SOUND_CX = W - 86;
-const SOUND_CY = 34;
-const PAUSE_CX = W - 36;
-const PAUSE_CY = 34;
-const WEP_SLOT_W = 44;
-const WEP_SLOT_H = 48;
-const WEP_SLOT_GAP = 8;
-const WEP_SLOT_X0 = W - 332;
-const WEP_SLOT_Y = H - 66;
-const TAC_Q_CX = WEP_SLOT_X0 + 3 * (WEP_SLOT_W + WEP_SLOT_GAP) + WEP_SLOT_W * 0.5;
-const TAC_G_CX = WEP_SLOT_X0 + 4 * (WEP_SLOT_W + WEP_SLOT_GAP) + WEP_SLOT_W * 0.5;
-const TAC_V_CX = WEP_SLOT_X0 + 5 * (WEP_SLOT_W + WEP_SLOT_GAP) + WEP_SLOT_W * 0.5;
-const TAC_CY = H - 104;
+// Mirror's Edge Catalyst × Titanfall 2 Minimalist Visor FPS Palette & Layout Constants
+const VISOR_ORANGE = '#FF5500';
+const VISOR_ORANGE_HI = '#FF7A33';
+const VISOR_CYAN = '#38BDF8';
+const VISOR_WHITE = '#F8FAFC';
+const VISOR_SMOKE = '#0F172A';
+
+const TITLE_MODE_ORDER: readonly ArenaGameMode[] = ['roguelite', 'endless', 'gauntlet', 'tdm', 'weekly_cup', 'daily_gauntlet', 'range'];
+const SOUND_CX = W - 81;
+const SOUND_CY = 33;
+const PAUSE_CX = W - 41;
+const PAUSE_CY = 33;
+const WEP_SLOT_W = 34;
+const WEP_SLOT_H = 40;
+const WEP_SLOT_GAP = 4;
+const WEP_SLOT_X0 = W - 248;
+const WEP_SLOT_Y = H - 62;
+const ABIL_SIZE = 38;
+const ABIL_GAP = 5;
+const ABIL_X0 = WEP_SLOT_X0 - 230;
+const ABIL_Y = H - 61;
+const TAC_Q_CX = ABIL_X0 + 2 * (ABIL_SIZE + ABIL_GAP) + ABIL_SIZE * 0.5;
+const TAC_G_CX = ABIL_X0 + 3 * (ABIL_SIZE + ABIL_GAP) + ABIL_SIZE * 0.5;
+const TAC_V_CX = ABIL_X0 + 4 * (ABIL_SIZE + ABIL_GAP) + ABIL_SIZE * 0.5;
+const TAC_CY = ABIL_Y + ABIL_SIZE * 0.5;
 const MAX_ORB_NODES = 16;
 
 /**
@@ -363,6 +370,15 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private readonly _bossPrefabs: Partial<Record<AfpsBossVariant, Laya.Prefab>> = {};
     private _matTeamBlue!: Laya.BlinnPhongMaterial;
     private _matTeamRed!: Laya.BlinnPhongMaterial;
+    private _matEnemySniper!: Laya.BlinnPhongMaterial;
+    private _matEnemyRusher!: Laya.BlinnPhongMaterial;
+    private _matEnemyShield!: Laya.BlinnPhongMaterial;
+    private _matBotGun!: Laya.BlinnPhongMaterial;
+    private _matDroneCore!: Laya.BlinnPhongMaterial;
+    private _matDroneEye!: Laya.UnlitMaterial;
+    private _matDroneWing!: Laya.UnlitMaterial;
+    private _matRusherBlade!: Laya.UnlitMaterial;
+    private _matSniperPip!: Laya.UnlitMaterial;
     private _matFlashWhite!: Laya.UnlitMaterial;
     private _matFlashGold!: Laya.UnlitMaterial;
     private _matWall!: Laya.BlinnPhongMaterial;
@@ -371,24 +387,59 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _matYellowPipe!: Laya.BlinnPhongMaterial;
     private _matYellowCollar!: Laya.BlinnPhongMaterial;
     private _matEnergyShield!: Laya.UnlitMaterial;
-    private _matTargetHalo!: Laya.UnlitMaterial;
     private _matShadow!: Laya.UnlitMaterial;
-    private _matPipeRing!: Laya.UnlitMaterial;
     private _matStarFlash!: Laya.UnlitMaterial;
     private _matShellBrass!: Laya.BlinnPhongMaterial;
+    // Cached stage gizmo & boss materials (zero per-floor material leaks!)
+    private _matTrimCyan!: Laya.UnlitMaterial;
+    private _matGoldBeam!: Laya.UnlitMaterial;
+    private _matPadBase!: Laya.BlinnPhongMaterial;
+    private _matPadGlow!: Laya.UnlitMaterial;
+    private _matBarrelRed!: Laya.BlinnPhongMaterial;
+    private _matBarrelStripe!: Laya.UnlitMaterial;
+    private _matBarrelCap!: Laya.BlinnPhongMaterial;
+    private _matRingGold!: Laya.UnlitMaterial;
+    private _matRingInner!: Laya.UnlitMaterial;
+    private _matSwitch!: Laya.UnlitMaterial;
+    private _matLaser!: Laya.UnlitMaterial;
+    private _matReward!: Laya.UnlitMaterial;
+    private _matCoreBoss!: Laya.UnlitMaterial;
+    private _matCoreStage!: Laya.UnlitMaterial;
+    private _matCoreBossTrim!: Laya.UnlitMaterial;
+    private _matCoreStageTrim!: Laya.UnlitMaterial;
+    private _matHackBeam!: Laya.UnlitMaterial;
+    private _matHackRing!: Laya.UnlitMaterial;
+    private _matOcAmber!: Laya.UnlitMaterial;
+    private _matOcViolet!: Laya.UnlitMaterial;
+    private _matForgeCyan!: Laya.UnlitMaterial;
+    private _matForgeCrimson!: Laya.UnlitMaterial;
+    private _matBossDark!: Laya.BlinnPhongMaterial;
+    private _matBossArmor!: Laya.BlinnPhongMaterial;
+    private _matBossTrim!: Laya.UnlitMaterial;
+    private _matBossCore!: Laya.UnlitMaterial;
+    private _matBossShieldDome!: Laya.UnlitMaterial;
+    private _matBossSlamRing!: Laya.UnlitMaterial;
     private _texHollowRing: Laya.Texture2D | null = null;
 
-    // First-Person Viewmodel (5 bespoke sculpted Blender 4.2 weapon GLBs!)
+    // First-Person Viewmodel (6 bespoke sculpted Blender 4.2 weapon GLBs!)
     private _gunRoot!: Laya.Sprite3D;
     private _gunFallback!: Laya.Sprite3D;
     private readonly _gunModels: Partial<Record<FpsWeaponId, GlbInstance>> = {};
     private _gunAccentMat!: Laya.UnlitMaterial;
+    private _gunBodyMat!: Laya.BlinnPhongMaterial;
+    private _gunTrimMat!: Laya.BlinnPhongMaterial;
+    private _matGunBody!: Laya.BlinnPhongMaterial;
+    private _matGunOrange!: Laya.BlinnPhongMaterial;
+    private _matRailChassis!: Laya.BlinnPhongMaterial;
+    private _matRailTrim!: Laya.BlinnPhongMaterial;
     private _gunFlashRoot!: Laya.Sprite3D;
     private _gunFlashMat!: Laya.UnlitMaterial;
     private _gunLight!: Laya.PointLightCom;
     private _blueHandRoot!: Laya.Sprite3D;
+    private _grappleMuzzleNode!: Laya.Sprite3D;
     private _lastWeaponVisual: FpsWeaponId = 'rifle';
     private _lastBranchVisual: FpsBranchSlot = 'A';
+    private _lastSkinVisual: AfpsSkinId = 'standard';
     private _equipAnim = 0;
 
     // Zero-GC Pools & Reusable Vectors
@@ -405,7 +456,6 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _matOrbEnemy!: Laya.UnlitMaterial;
     private _matOrbParry!: Laya.UnlitMaterial;
     private _droneNode!: Laya.Sprite3D;
-    private _droneFieldRing!: Laya.Sprite3D;
     private readonly _barrelNodes = new Map<string, Laya.Sprite3D>();
     private readonly _ringNodes = new Map<string, Laya.Sprite3D>();
     private readonly _gateVis = new Map<string, { switchNode: Laya.Sprite3D; barrierNode: Laya.Sprite3D; rewardNode: Laya.Sprite3D }>();
@@ -440,6 +490,18 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private readonly _tmpV1 = new Laya.Vector3();
     private readonly _tmpV2 = new Laya.Vector3();
     private readonly _tmpV3 = new Laya.Vector3(0, 1, 0);
+    private readonly _projA: { x: number; y: number; visible: boolean } = { x: 0, y: 0, visible: false };
+    private readonly _projB: { x: number; y: number; visible: boolean } = { x: 0, y: 0, visible: false };
+    // 120Hz/144Hz Decoupled Camera Interpolation & Live Forward Vector
+    private _prevPx = 0;
+    private _prevPy = 0;
+    private _prevPz = 12;
+    private _liveCamFwdX = 0;
+    private _liveCamFwdY = 0;
+    private _liveCamFwdZ = -1;
+    private _warnSfxCd = 0;
+    private _gpPrevSlide = false;
+    private _gpPrevBranch = false;
 
     private _phase: AfpsPhase = 'title';
     private _armoryOpen = false;
@@ -478,9 +540,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _modalAnim = 0;
     private _shake = 0;
     private _fovPunch = 0;
+    private _speedFov = 0;
     private _muzzleTimer = 0;
     private _hitMarker = 0;
     private _hitMarkerType: 'hit' | 'kill' | 'block' = 'hit';
+    private _hitMarkerCrit = false;
+    private _hitMarkerScale = 1;
     private _dmgArcTimer = 0;
     private _dmgArcAngle = 0;
     private readonly _dmgArcs = new DamageArcTracker();
@@ -489,11 +554,34 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _rankRightBoard: 'gauntlet' | 'weekly' = 'weekly';
     private _hurtVignette = 0;
     private _siphonFlash = 0;
+    private _parryFlash = 0;
+    private _rankUpFlash = 0;
+    private _rankUpColor = VISOR_CYAN;
+    private _grappleLatchSnap = 0;
     private _stylePop = 0;
     private _hpTrail = 1;
     private _strafeRoll = 0;
     private _wallRunRoll = 0;
+    private _wallRunRollVel = 0;
     private _slideEyeDip = 0;
+    private _landDip = 0;
+    private _landDipVel = 0;
+    private _vmLandBob = 0;
+    private _vmLandBobVel = 0;
+    private _vmSwayX = 0;
+    private _vmSwayY = 0;
+    private _prevViewYaw = Math.PI;
+    private _prevViewPitch = 0.08;
+    private _vmKickZ = 0;
+    private _vmKickZVel = 0;
+    private _vmClimbPitch = 0;
+    private _vmClimbPitchVel = 0;
+    private _vmKickRoll = 0;
+    private _vmKickRollVel = 0;
+    private _vmVibX = 0;
+    private _vmVibY = 0;
+    private _vmRecoilStiff = 320;
+    private _vmRecoilDamp = 28;
     private _airLagY = 0;
     private _firstHintTimer = 3.2;
     private _bannerText = '';
@@ -535,6 +623,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _lookTouchId = -1;
     private _lookLastX = 0;
     private _lookLastY = 0;
+    private _fireTouchId = -1;
+    private _grappleTouchId = -1;
+    private _jumpTouchId = -1;
     private _touchFireHeld = false;
 
     private _onKeyDown!: (e: KeyboardEvent) => void;
@@ -555,6 +646,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     }
 
     protected override onInit(): void {
+        void UiIconAtlas.preload(['core', 'combat']);
         this._profile = ProfileStore.load(
             this.platform,
             AFPS_PROFILE_KEY,
@@ -635,7 +727,6 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     isWhiteBeam: true,
                 });
                 this._spawnImpactStar(targetRed.x, targetRed.y + 1.32, targetRed.z, 1.35);
-                this._spawnShockRing(targetRed.x, targetRed.y + 0.06, targetRed.z, 0.5, 3.6, '#FACC15', 0.55);
                 this._spawnImpactBurst(targetRed.x, targetRed.y + 1.32, targetRed.z, true);
                 for (let i = 0; i < MAX_BURST_ORBS; i++) {
                     const o = this._burstOrbs[i];
@@ -880,7 +971,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._model.weapon = 'railgun';
             this._model.overclockTimer = 8.4;
             this._model.wallRunSide = 1;
-            this._wallRunRoll = 11.5;
+            this._wallRunRoll = 7.5;
             this._model.px = 5.4;
             this._model.py = 3.2;
             this._model.pz = 9.5;
@@ -1395,10 +1486,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
 
         this._onKeyDown = (e: KeyboardEvent) => {
             const kb = KEYBIND_PRESETS[this._commercialPrefs.keybindPreset] ?? KEYBIND_PRESETS.standard;
-            if (e.code === kb.up || e.code === 'KeyW') this._keys.w = true;
-            if (e.code === kb.down || e.code === 'KeyS') this._keys.s = true;
-            if (e.code === kb.left || e.code === 'KeyA') this._keys.a = true;
-            if (e.code === kb.right || e.code === 'KeyD') this._keys.d = true;
+            if (e.code === kb.up) this._keys.w = true;
+            if (e.code === kb.down) this._keys.s = true;
+            if (e.code === kb.left) this._keys.a = true;
+            if (e.code === kb.right) this._keys.d = true;
             if (e.code === 'ArrowLeft') this._keys.left = true;
             if (e.code === 'ArrowRight') this._keys.right = true;
             if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this._adsHeld = true;
@@ -1406,12 +1497,14 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 if (e.code === 'Digit1') this._pickModIndex(0);
                 if (e.code === 'Digit2') this._pickModIndex(1);
                 if (e.code === 'Digit3') this._pickModIndex(2);
+                this._requestPointerLockIfPlaying();
                 return;
             }
             if (this._phase === 'event' && this._activeEvent) {
                 if (e.code === 'Digit1') this._pickEncounterChoice(0);
                 if (e.code === 'Digit2') this._pickEncounterChoice(1);
                 if (e.code === 'Digit3') this._pickEncounterChoice(2);
+                this._requestPointerLockIfPlaying();
                 return;
             }
             if (e.code === 'Tab' && this._briefingTimer > 0) {
@@ -1422,6 +1515,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 if (this._phase === 'title' || this._phase === 'result') {
                     this._armoryOpen = false;
                     this._startSelectedMode();
+                    this._requestPointerLockIfPlaying();
                     return;
                 }
                 if (!this._jumpHeld) this._jumpQueued = true;
@@ -1431,12 +1525,14 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._startSelectedMode();
                 return;
             }
-            if (e.code === kb.grapple || (kb.id === 'standard' && e.code === 'KeyE')) {
+            if (e.code === kb.grapple) {
                 if (!this._grappleHeld) this._grappleQueued = true;
                 this._grappleHeld = true;
             }
-            if (e.code === 'KeyQ' && kb.grapple !== 'KeyQ') this._droneQueued = true;
-            if (e.code === 'KeyR' && kb.grapple !== 'KeyR') this._reloadQueued = true;
+            const droneKey = kb.grapple === 'KeyQ' ? 'KeyE' : 'KeyQ';
+            const reloadKey = kb.grapple === 'KeyR' ? 'KeyW' : 'KeyR';
+            if (e.code === droneKey) this._droneQueued = true;
+            if (e.code === reloadKey) this._reloadQueued = true;
             if (e.code === 'KeyG') this._grenadeQueued = true;
             if (e.code === 'KeyV') this._meleeQueued = true;
             if ((e.code === kb.branch || e.code === 'KeyB') && this._phase === 'play') this._branchToggleQueued = true;
@@ -1492,28 +1588,34 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
             if (e.code === 'KeyP' || e.code === 'Escape') {
                 if (this._phase === 'title' && this._armoryOpen) this._armoryOpen = false;
-                else if (this._phase === 'play' && !this._pointerLocked) this._setPhase('pause');
-                else if (this._phase === 'pause') this._setPhase('play');
+                else if (this._phase === 'play' && (e.code === 'KeyP' || !this._pointerLocked)) this._setPhase('pause');
+                else if (this._phase === 'pause') {
+                    this._setPhase('play');
+                    if (!this._touchMode) this._requestPointerLock();
+                }
             }
         };
         this._onKeyUp = (e: KeyboardEvent) => {
             const kb = KEYBIND_PRESETS[this._commercialPrefs.keybindPreset] ?? KEYBIND_PRESETS.standard;
-            if (e.code === kb.up || e.code === 'KeyW') this._keys.w = false;
-            if (e.code === kb.down || e.code === 'KeyS') this._keys.s = false;
-            if (e.code === kb.left || e.code === 'KeyA') this._keys.a = false;
-            if (e.code === kb.right || e.code === 'KeyD') this._keys.d = false;
+            if (e.code === kb.up) this._keys.w = false;
+            if (e.code === kb.down) this._keys.s = false;
+            if (e.code === kb.left) this._keys.a = false;
+            if (e.code === kb.right) this._keys.d = false;
             if (e.code === 'ArrowLeft') this._keys.left = false;
             if (e.code === 'ArrowRight') this._keys.right = false;
             if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this._adsHeld = false;
             if (e.code === 'Space') this._jumpHeld = false;
-            if (e.code === kb.grapple || (kb.id === 'standard' && e.code === 'KeyE')) this._grappleHeld = false;
+            if (e.code === kb.grapple) this._grappleHeld = false;
             if (e.code === kb.slide || e.code === 'KeyC' || e.code === 'ControlLeft') this._slideHeld = false;
         };
         this._onWinMouseMove = (e: MouseEvent) => {
             if (this._phase !== 'play' || !this._pointerLocked) return;
             const sens = this._settings.mouseSens;
-            this._aimYaw -= e.movementX * 0.0025 * sens;
-            this._aimPitch = Math.max(-1.05, Math.min(1.05, this._aimPitch - e.movementY * 0.0023 * sens));
+            // Clamp per-event mouse delta to +-120px to prevent Chromium focus/warp spikes!
+            const dx = Math.max(-120, Math.min(120, e.movementX || 0));
+            const dy = Math.max(-120, Math.min(120, e.movementY || 0));
+            this._aimYaw -= dx * 0.0025 * sens;
+            this._aimPitch = Math.max(-1.05, Math.min(1.05, this._aimPitch - dy * 0.0023 * sens));
         };
         this._onWinMouseDown = (e: MouseEvent) => {
             if (e.button === 2 && this._phase === 'play') {
@@ -1534,7 +1636,11 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         };
         this._onCtxMenu = (e: MouseEvent) => e.preventDefault();
         this._onPointerLockChange = () => {
+            const wasLocked = this._pointerLocked;
             this._pointerLocked = typeof document !== 'undefined' && Boolean(document.pointerLockElement);
+            if (wasLocked && !this._pointerLocked && this._phase === 'play') {
+                this._setPhase('pause');
+            }
         };
         this._onWinBlur = () => {
             this._keys.w = false;
@@ -1547,9 +1653,13 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._adsHeld = false;
             this._grappleHeld = false;
             this._jumpHeld = false;
+            this._slideHeld = false;
             this._joyActive = false;
             this._joyTouchId = -1;
             this._lookTouchId = -1;
+            this._fireTouchId = -1;
+            this._grappleTouchId = -1;
+            this._jumpTouchId = -1;
             this._joyMoveX = 0;
             this._joyMoveY = 0;
             this._touchFireHeld = false;
@@ -1561,15 +1671,18 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const t = e.changedTouches[i];
                 const pt = this._vp.stageToVirtual(t.clientX * Laya.stage.clientScaleX, t.clientY * Laya.stage.clientScaleY);
                 if (Math.hypot(pt.x - (W - 92), pt.y - (H - 188)) <= 42) {
+                    this._fireTouchId = t.identifier;
                     this._touchFireHeld = true;
                     continue;
                 }
                 if (Math.hypot(pt.x - (W - 180), pt.y - (H - 150)) <= 34) {
+                    this._grappleTouchId = t.identifier;
                     this._grappleQueued = true;
                     this._grappleHeld = true;
                     continue;
                 }
                 if (Math.hypot(pt.x - (W - 180), pt.y - (H - 228)) <= 32) {
+                    this._jumpTouchId = t.identifier;
                     this._jumpQueued = true;
                     this._jumpHeld = true;
                     continue;
@@ -1627,8 +1740,23 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 if (id === this._lookTouchId) {
                     this._lookTouchId = -1;
                 }
+                if (id === this._fireTouchId) {
+                    this._fireTouchId = -1;
+                    this._touchFireHeld = false;
+                }
+                if (id === this._grappleTouchId) {
+                    this._grappleTouchId = -1;
+                    this._grappleHeld = false;
+                }
+                if (id === this._jumpTouchId) {
+                    this._jumpTouchId = -1;
+                    this._jumpHeld = false;
+                }
             }
             if (e.touches.length === 0) {
+                this._fireTouchId = -1;
+                this._grappleTouchId = -1;
+                this._jumpTouchId = -1;
                 this._touchFireHeld = false;
                 this._grappleHeld = false;
                 this._jumpHeld = false;
@@ -1677,6 +1805,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             window.removeEventListener('touchcancel', this._onTouchEnd);
             document.removeEventListener('pointerlockchange', this._onPointerLockChange);
         }
+        this._sfx.updateGrappleTension(false, 0);
         this._scene?.destroy(true);
         this._vp?.dispose();
     }
@@ -1970,6 +2099,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         });
         this._aimYaw = Math.PI;
         this._aimPitch = 0.08;
+        this._prevViewYaw = Math.PI;
+        this._prevViewPitch = 0.08;
         this._hpTrail = 1;
         this._applyWeaponVisualTint(this._model.weapon, true);
         this._rebuildStageGeometry();
@@ -2058,8 +2189,24 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         return name.includes('WeaponAccentRail');
     }
 
+    private static _isWeaponBodyNode(name: string): boolean {
+        return name.includes('Body');
+    }
+
+    private static _isWeaponTrimNode(name: string): boolean {
+        return name.includes('Trim') || name.includes('Slate') || name.includes('Capacitor');
+    }
+
     private static _isBossArmorNode(name: string): boolean {
         return name.includes('BossArmor');
+    }
+
+    private _getBotArmorMat(team: 'blue' | 'red', role: ArenaBot['role']): Laya.BlinnPhongMaterial {
+        if (team === 'blue') return this._matTeamBlue;
+        if (role === 'sniper') return this._matEnemySniper;
+        if (role === 'rusher') return this._matEnemyRusher;
+        if (role === 'shield') return this._matEnemyShield;
+        return this._matTeamRed;
     }
 
     private _loadTripoModelsAsync(): void {
@@ -2121,10 +2268,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const inst = Scene3DHelper.instantiateGlb(this._fighterPrefab, rig.animRoot, 2.05, -90, 0);
         const startClip = rig.role === 'target' ? 'idle' : 'run';
         Scene3DHelper.playGlbAnim(inst, startClip, rig.role === 'target' ? 0.9 : 1.25, true);
-        // Selective tint: keep dark tactical rifle & glowing helmet visor crisp!
+        // Selective tint: differentiate sniper/rusher/shield enemy silhouettes while keeping visor & rifle crisp!
         Scene3DHelper.setGlbFilteredMat(
             inst,
-            rig.team === 'blue' ? this._matTeamBlue : this._matTeamRed,
+            this._getBotArmorMat(rig.team, rig.role),
             ArenaFpsGameEntry._isArmorNode
         );
         rig.glb = inst;
@@ -2133,19 +2280,24 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
 
     private _applyWeaponVisualTint(weapon: FpsWeaponId, force = false): void {
         const curSlot = this._model.weaponBranches[weapon] ?? 'A';
-        const changed = this._lastWeaponVisual !== weapon || this._lastBranchVisual !== curSlot;
+        const skin = AFPS_SKINS.find((s) => s.id === this._profile.equippedSkin) ?? AFPS_SKINS[0];
+        const changed =
+            this._lastWeaponVisual !== weapon ||
+            this._lastBranchVisual !== curSlot ||
+            this._lastSkinVisual !== skin.id;
         if (!force && !changed) return;
         if (this._lastWeaponVisual !== weapon) this._equipAnim = 1.0;
         this._lastWeaponVisual = weapon;
         this._lastBranchVisual = curSlot;
+        this._lastSkinVisual = skin.id;
         const wSpec = FPS_WEAPONS[weapon];
         const branchSpec = FPS_WEAPON_BRANCHES[weapon][curSlot];
-        const skin = AFPS_SKINS.find((s) => s.id === this._profile.equippedSkin) ?? AFPS_SKINS[0];
-        const accentHex = curSlot !== 'A' ? branchSpec.accentColor : skin.id === 'standard' ? wSpec.accentColor : skin.accentHex;
+        const isCustomSkin = skin.id !== 'standard';
+        const accentHex = curSlot !== 'A' ? branchSpec.accentColor : !isCustomSkin ? wSpec.accentColor : skin.accentHex;
         const flashHex =
             curSlot !== 'A'
                 ? branchSpec.accentColor
-                : skin.id !== 'standard'
+                : isCustomSkin
                   ? skin.muzzleHex
                   : weapon === 'railgun'
                     ? '#22D3EE'
@@ -2159,6 +2311,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                             ? '#34D399'
                             : '#FEF08A';
         this._gunAccentMat.albedoColor = Scene3DHelper.hexColor(accentHex);
+        this._gunBodyMat.albedoColor = Scene3DHelper.hexColor(skin.bodyHex);
+        this._gunTrimMat.albedoColor = Scene3DHelper.hexColor(skin.accentHex);
+        this._matGunBody.albedoColor = Scene3DHelper.hexColor(isCustomSkin ? skin.bodyHex : '#272D38');
+        this._matGunOrange.albedoColor = Scene3DHelper.hexColor(isCustomSkin ? skin.accentHex : '#C27832');
+        this._matRailChassis.albedoColor = Scene3DHelper.hexColor(isCustomSkin ? skin.bodyHex : '#0F172A');
+        this._matRailTrim.albedoColor = Scene3DHelper.hexColor(isCustomSkin ? skin.accentHex : '#334155');
         this._gunFlashMat.albedoColor = Scene3DHelper.hexColor(flashHex);
         this._gunLight.color = Scene3DHelper.hexColor(flashHex);
 
@@ -2176,6 +2334,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (inst) {
                 inst.root.active = wid === weapon;
                 if (wid === weapon) {
+                    // Apply skin bodyHex + accentHex trim across ALL branches (A/B/C), while WeaponAccentRail showcases Branch B/C glow!
+                    Scene3DHelper.setGlbFilteredMat(inst, isCustomSkin ? this._gunBodyMat : null, ArenaFpsGameEntry._isWeaponBodyNode);
+                    Scene3DHelper.setGlbFilteredMat(inst, isCustomSkin ? this._gunTrimMat : null, ArenaFpsGameEntry._isWeaponTrimNode);
                     Scene3DHelper.setGlbFilteredMat(inst, this._gunAccentMat, ArenaFpsGameEntry._isAccentRailNode);
                 }
             }
@@ -2216,9 +2377,18 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._camera.fieldOfView = BASE_FOV;
         this._scene.addChild(this._camera);
 
-        // Shared team & flash materials
+        // Shared team, enemy-role & flash materials (zero per-bot / per-floor material leaks!)
         this._matTeamBlue = Scene3DHelper.makeLitMat('#2563EB', null, 1, 1, 0.45, 0.6);
         this._matTeamRed = Scene3DHelper.makeLitMat('#DC2626', null, 1, 1, 0.45, 0.6);
+        this._matEnemySniper = Scene3DHelper.makeLitMat('#7C3AED', null, 1, 1, 0.48, 0.62);
+        this._matEnemyRusher = Scene3DHelper.makeLitMat('#EC4899', null, 1, 1, 0.48, 0.65);
+        this._matEnemyShield = Scene3DHelper.makeLitMat('#C2410C', null, 1, 1, 0.42, 0.56);
+        this._matBotGun = Scene3DHelper.makeLitMat('#1E293B');
+        this._matDroneCore = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.5, 0.6);
+        this._matDroneEye = Scene3DHelper.makeUnlitMat('#38BDF8');
+        this._matDroneWing = Scene3DHelper.makeUnlitMat('#A855F7');
+        this._matRusherBlade = Scene3DHelper.makeUnlitMat('#FB7185');
+        this._matSniperPip = Scene3DHelper.makeUnlitMat('#EF4444');
         this._matFlashWhite = Scene3DHelper.makeUnlitMat('#FFFFFF');
         this._matFlashGold = Scene3DHelper.makeUnlitMat('#FDE047');
         this._matEnergyShield = Scene3DHelper.makeUnlitMat('#38BDF8');
@@ -2235,19 +2405,47 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         });
         this._matShadow = Scene3DHelper.makeDecalMat(texShadow, '#FFFFFF', 0.92, false);
 
+        // Razor-thin single-line boundary ring texture (strictly for Hack Zone, Boss Slam & toned-down AoE blasts)
         this._texHollowRing = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
             const c = s * 0.5;
-            const g = ctx.createRadialGradient(c, c, s * 0.28, c, c, s * 0.49);
+            const g = ctx.createRadialGradient(c, c, s * 0.41, c, c, s * 0.49);
             g.addColorStop(0.0, 'rgba(255,255,255,0)');
-            g.addColorStop(0.32, 'rgba(255,255,255,0.06)');
-            g.addColorStop(0.56, 'rgba(255,255,255,0.98)');
-            g.addColorStop(0.76, 'rgba(255,255,255,0.72)');
+            g.addColorStop(0.45, 'rgba(255,255,255,0.68)');
+            g.addColorStop(0.75, 'rgba(255,255,255,0.36)');
             g.addColorStop(1.0, 'rgba(255,255,255,0)');
             ctx.fillStyle = g;
             ctx.fillRect(0, 0, s, s);
         });
-        this._matTargetHalo = Scene3DHelper.makeDecalMat(this._texHollowRing, '#FACC15', 0.92, true);
-        this._matPipeRing = Scene3DHelper.makeDecalMat(this._texHollowRing, '#38BDF8', 0.65, true);
+
+        // Cached stage gizmo & boss materials initialized once
+        this._matTrimCyan = Scene3DHelper.makeUnlitMat('#38BDF8');
+        this._matGoldBeam = Scene3DHelper.makeUnlitMat('#FACC15');
+        this._matPadBase = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.3, 0.35);
+        this._matPadGlow = Scene3DHelper.makeUnlitMat('#38BDF8');
+        this._matBarrelRed = Scene3DHelper.makeLitMat('#DC2626', null, 1, 1, 0.4, 0.5);
+        this._matBarrelStripe = Scene3DHelper.makeUnlitMat('#FACC15');
+        this._matBarrelCap = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.25, 0.3);
+        this._matRingGold = Scene3DHelper.makeUnlitMat('#F59E0B');
+        this._matRingInner = Scene3DHelper.makeUnlitMat('#D97706');
+        this._matSwitch = Scene3DHelper.makeUnlitMat('#22D3EE');
+        this._matLaser = Scene3DHelper.makeUnlitMat('#EF4444', 0.78);
+        this._matReward = Scene3DHelper.makeUnlitMat('#4ADE80');
+        this._matCoreBoss = Scene3DHelper.makeUnlitMat('#38BDF8');
+        this._matCoreStage = Scene3DHelper.makeUnlitMat('#A855F7');
+        this._matCoreBossTrim = Scene3DHelper.makeUnlitMat('#E0F2FE');
+        this._matCoreStageTrim = Scene3DHelper.makeUnlitMat('#F0ABFC');
+        this._matHackBeam = Scene3DHelper.makeUnlitMat('#38BDF8', 0.14);
+        this._matHackRing = Scene3DHelper.makeDecalMat(this._texHollowRing, '#38BDF8', 0.42, true);
+        this._matOcAmber = Scene3DHelper.makeUnlitMat('#F59E0B');
+        this._matOcViolet = Scene3DHelper.makeUnlitMat('#A855F7');
+        this._matForgeCyan = Scene3DHelper.makeUnlitMat('#22D3EE');
+        this._matForgeCrimson = Scene3DHelper.makeUnlitMat('#F43F5E');
+        this._matBossDark = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.35, 0.4);
+        this._matBossArmor = Scene3DHelper.makeLitMat('#B91C1C', null, 1, 1, 0.45, 0.55);
+        this._matBossTrim = Scene3DHelper.makeUnlitMat('#FACC15');
+        this._matBossCore = Scene3DHelper.makeUnlitMat('#22D3EE');
+        this._matBossShieldDome = Scene3DHelper.makeUnlitMat('#38BDF8', 0.24);
+        this._matBossSlamRing = Scene3DHelper.makeDecalMat(this._texHollowRing, '#EF4444', 0.52, true);
 
         const texStar = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
             const c = s * 0.5;
@@ -2307,25 +2505,27 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._gunRoot.transform.localPosition = new Laya.Vector3(0.27, -0.24, -0.50);
 
         this._gunFallback = new Laya.Sprite3D();
-        const matGunBody = Scene3DHelper.makeLitMat('#272D38', null, 1, 1, 0.38, 0.45);
-        const matGunOrange = Scene3DHelper.makeLitMat('#C27832', null, 1, 1, 0.3, 0.35);
+        this._matGunBody = Scene3DHelper.makeLitMat('#272D38', null, 1, 1, 0.38, 0.45);
+        this._matGunOrange = Scene3DHelper.makeLitMat('#C27832', null, 1, 1, 0.3, 0.35);
         this._gunAccentMat = Scene3DHelper.makeUnlitMat('#FACC15');
-        Scene3DHelper.addBox(this._gunFallback, 0.10, 0.14, 0.52, matGunBody, 0, 0, 0);
-        Scene3DHelper.addBox(this._gunFallback, 0.08, 0.10, 0.30, matGunOrange, 0, 0.01, -0.32);
-        Scene3DHelper.addBox(this._gunFallback, 0.04, 0.04, 0.24, matGunBody, 0, 0.03, -0.52);
+        this._gunBodyMat = Scene3DHelper.makeLitMat('#334155', null, 1, 1, 0.45, 0.58);
+        this._gunTrimMat = Scene3DHelper.makeLitMat('#F59E0B', null, 1, 1, 0.5, 0.68);
+        Scene3DHelper.addBox(this._gunFallback, 0.10, 0.14, 0.52, this._matGunBody, 0, 0, 0);
+        Scene3DHelper.addBox(this._gunFallback, 0.08, 0.10, 0.30, this._matGunOrange, 0, 0.01, -0.32);
+        Scene3DHelper.addBox(this._gunFallback, 0.04, 0.04, 0.24, this._matGunBody, 0, 0.03, -0.52);
         Scene3DHelper.addBox(this._gunFallback, 0.11, 0.02, 0.32, this._gunAccentMat, 0, 0.075, -0.06);
         this._gunRoot.addChild(this._gunFallback);
 
         // Dedicated Sculpted 3D First-Person Viewmodel for Weapon #6: ARC RAILGUN!
         this._railgunView = new Laya.Sprite3D();
-        const matRailChassis = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.55, 0.7);
-        const matRailTrim = Scene3DHelper.makeLitMat('#334155', null, 1, 1, 0.45, 0.6);
+        this._matRailChassis = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.55, 0.7);
+        this._matRailTrim = Scene3DHelper.makeLitMat('#334155', null, 1, 1, 0.45, 0.6);
         const matRailCyan = Scene3DHelper.makeUnlitMat('#22D3EE');
         const matRailCore = Scene3DHelper.makeUnlitMat('#A855F7');
-        Scene3DHelper.addBox(this._railgunView, 0.12, 0.14, 0.44, matRailChassis, 0, -0.01, 0.04);
+        Scene3DHelper.addBox(this._railgunView, 0.12, 0.14, 0.44, this._matRailChassis, 0, -0.01, 0.04);
         // Twin parallel electromagnetic accelerator prongs + glowing inner rail strips!
-        Scene3DHelper.addBox(this._railgunView, 0.034, 0.048, 0.56, matRailTrim, -0.048, 0.02, -0.34);
-        Scene3DHelper.addBox(this._railgunView, 0.034, 0.048, 0.56, matRailTrim, 0.048, 0.02, -0.34);
+        Scene3DHelper.addBox(this._railgunView, 0.034, 0.048, 0.56, this._matRailTrim, -0.048, 0.02, -0.34);
+        Scene3DHelper.addBox(this._railgunView, 0.034, 0.048, 0.56, this._matRailTrim, 0.048, 0.02, -0.34);
         Scene3DHelper.addBox(this._railgunView, 0.016, 0.018, 0.54, matRailCyan, -0.026, 0.02, -0.34);
         Scene3DHelper.addBox(this._railgunView, 0.016, 0.018, 0.54, matRailCyan, 0.026, 0.02, -0.34);
         // Pulsing dorsal capacitor cells + open holo-frame sight!
@@ -2346,6 +2546,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         Scene3DHelper.addBox(this._blueHandRoot, 0.076, 0.072, 0.036, matBlueCuff, -0.06, -0.145, -0.09, -18);
         Scene3DHelper.addBox(this._blueHandRoot, 0.078, 0.012, 0.038, matCyanTrim, -0.06, -0.115, -0.09, -18);
         Scene3DHelper.addBox(this._blueHandRoot, 0.068, 0.052, 0.092, matBlueCuff, -0.01, -0.118, -0.175, -8);
+        this._grappleMuzzleNode = new Laya.Sprite3D();
+        this._grappleMuzzleNode.transform.localPosition = new Laya.Vector3(-0.06, -0.125, -0.21);
+        this._blueHandRoot.addChild(this._grappleMuzzleNode);
         this._gunRoot.addChild(this._blueHandRoot);
 
         // Layered 3D Star-Cone Muzzle Flash (replaces plain yellow sphere!)
@@ -2429,7 +2632,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     }
 
     private _applyRoomAtmosphere(): void {
-        const idx = this._model.mode === 'roguelite' ? this._model.stageIndex % ROOM_ATMOSPHERES.length : 0;
+        let idx = 0;
+        if (this._model.mode === 'roguelite') {
+            idx = this._model.stageIndex % ROOM_ATMOSPHERES.length;
+        } else if (this._model.mode === 'endless' || this._model.mode === 'weekly_cup' || this._model.mode === 'custom') {
+            idx = Math.max(0, this._model.endlessFloor - 1) % ROOM_ATMOSPHERES.length;
+        }
         const atm = ROOM_ATMOSPHERES[idx];
         this._scene.fogColor = Scene3DHelper.hexColor(atm.fogHex);
         this._scene.ambientColor = Scene3DHelper.hexColor(atm.ambientHex);
@@ -2446,8 +2654,6 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }
         this._stageRoot = new Laya.Sprite3D();
         this._scene.addChild(this._stageRoot);
-
-        const matTrimCyan = Scene3DHelper.makeUnlitMat('#38BDF8');
 
         for (let i = 0; i < this._model.activeRamps.length; i++) {
             const r = this._model.activeRamps[i];
@@ -2473,7 +2679,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     0.12,
                     0.06,
                     len,
-                    matTrimCyan,
+                    this._matTrimCyan,
                     r.x + side * (r.sx * 0.5 - 0.08),
                     (r.yLow + r.yHigh) * 0.5 + 0.03,
                     (r.zLow + r.zHigh) * 0.5
@@ -2489,22 +2695,19 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 0.78, blk.sy, this._matYellowPipe, blk.x, blk.y, blk.z);
                 Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.05, 0.36, this._matYellowCollar, blk.x, blk.y + blk.sy * 0.38, blk.z);
                 Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.05, 0.36, this._matYellowCollar, blk.x, blk.y - blk.sy * 0.38, blk.z);
-                // Glowing cyan grapple anchor halo around each yellow pipe!
-                Scene3DHelper.addGroundDecal(this._stageRoot, blk.sx * 2.1, blk.sx * 2.1, this._matPipeRing, blk.x, blk.y + blk.sy * 0.15, blk.z);
             } else {
                 const mat = blk.accent === 'wall' || blk.accent === 'parapet' ? this._matWall : this._matPlat;
                 Scene3DHelper.addBox(this._stageRoot, blk.sx, blk.sy, blk.sz, mat, blk.x, blk.y, blk.z);
             }
         }
 
-        // Gauntlet Golden Finish Arch Banner + Glowing Floor Pad
+        // Gauntlet Golden Finish Arch Banner + Clean Flat Floor Finish Line
         if (this._model.mode === 'gauntlet' || this._model.mode === 'daily_gauntlet') {
-            const matGoldBeam = Scene3DHelper.makeUnlitMat('#FACC15');
-            Scene3DHelper.addBox(this._stageRoot, 9.6, 0.65, 0.65, matGoldBeam, 0, 6.2, AFPS_GAUNTLET_FINISH_Z);
-            Scene3DHelper.addGroundDecal(this._stageRoot, 7.6, 4.4, this._matTargetHalo, 0, 0.05, AFPS_GAUNTLET_FINISH_Z);
+            Scene3DHelper.addBox(this._stageRoot, 9.6, 0.55, 0.55, this._matGoldBeam, 0, 6.2, AFPS_GAUNTLET_FINISH_Z);
+            Scene3DHelper.addBox(this._stageRoot, 7.6, 0.05, 0.45, this._matGoldBeam, 0, 0.03, AFPS_GAUNTLET_FINISH_Z);
         }
 
-        // Clear & Rebuild Interactive 3D Stage Gizmos, Objectives & Final Titan Boss!
+        // Clear & Rebuild Interactive 3D Stage Gizmos, Objectives & Final Titan Boss (using cached materials!)
         this._barrelNodes.clear();
         this._ringNodes.clear();
         this._gateVis.clear();
@@ -2513,52 +2716,43 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._overclockNode = null;
         this._bossVis = null;
 
-        // 1. Kinetic Jump Pads (Glowing cyan launch plates + rising chevron halo!)
-        const matPadBase = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.3, 0.35);
-        const matPadGlow = Scene3DHelper.makeUnlitMat('#38BDF8');
-        const matPadRing = Scene3DHelper.makeDecalMat(this._texHollowRing, '#38BDF8', 0.92, true);
+        // 1. Kinetic Jump Pads (Clean physical launch plates, no stacked neon ring decals)
         for (let i = 0; i < this._model.jumpPads.length; i++) {
             const jp = this._model.jumpPads[i];
             const holder = new Laya.Sprite3D();
             holder.transform.localPosition = new Laya.Vector3(jp.x, jp.y, jp.z);
-            Scene3DHelper.addCylinder(holder, 2.2, 0.16, matPadBase, 0, 0.08, 0);
-            Scene3DHelper.addCylinder(holder, 1.55, 0.18, matPadGlow, 0, 0.12, 0);
-            Scene3DHelper.addGroundDecal(holder, 2.6, 2.6, matPadRing, 0, 0.22, 0);
+            Scene3DHelper.addCylinder(holder, 2.2, 0.16, this._matPadBase, 0, 0.08, 0);
+            Scene3DHelper.addCylinder(holder, 1.55, 0.18, this._matPadGlow, 0, 0.12, 0);
             this._stageRoot.addChild(holder);
         }
 
         // 2. Explosive Red Plasma Barrels!
-        const matBarrelRed = Scene3DHelper.makeLitMat('#DC2626', null, 1, 1, 0.4, 0.5);
-        const matBarrelStripe = Scene3DHelper.makeUnlitMat('#FACC15');
-        const matBarrelCap = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.25, 0.3);
         for (let i = 0; i < this._model.barrels.length; i++) {
             const br = this._model.barrels[i];
             const holder = new Laya.Sprite3D();
             holder.transform.localPosition = new Laya.Vector3(br.x, br.y, br.z);
-            Scene3DHelper.addCylinder(holder, 0.92, 1.32, matBarrelRed, 0, 0.66, 0);
-            Scene3DHelper.addCylinder(holder, 0.96, 0.16, matBarrelStripe, 0, 0.92, 0);
-            Scene3DHelper.addCylinder(holder, 0.96, 0.14, matBarrelStripe, 0, 0.40, 0);
-            Scene3DHelper.addCylinder(holder, 0.86, 0.08, matBarrelCap, 0, 1.34, 0);
+            Scene3DHelper.addCylinder(holder, 0.92, 1.32, this._matBarrelRed, 0, 0.66, 0);
+            Scene3DHelper.addCylinder(holder, 0.96, 0.16, this._matBarrelStripe, 0, 0.92, 0);
+            Scene3DHelper.addCylinder(holder, 0.96, 0.14, this._matBarrelStripe, 0, 0.40, 0);
+            Scene3DHelper.addCylinder(holder, 0.86, 0.08, this._matBarrelCap, 0, 1.34, 0);
             this._stageRoot.addChild(holder);
             this._barrelNodes.set(br.id, holder);
         }
 
-        // 3. Floating Golden Parkour Energy Rings!
-        const matRingGold = Scene3DHelper.makeUnlitMat('#FACC15');
-        const matRingInner = Scene3DHelper.makeUnlitMat('#FEF08A');
+        // 3. Sleek Mirror's Edge Aerial Parkour Gates (55%+ slimmer segments, clean muted gold #F59E0B!)
         for (let i = 0; i < this._model.parkourRings.length; i++) {
             const pr = this._model.parkourRings[i];
             const holder = new Laya.Sprite3D();
             holder.transform.localPosition = new Laya.Vector3(pr.x, pr.y, pr.z);
-            const segs = 10;
+            const segs = 12;
             for (let k = 0; k < segs; k++) {
                 const a = (k / segs) * Math.PI * 2;
                 const seg = Scene3DHelper.addBox(
                     holder,
-                    0.26,
-                    1.15,
-                    0.24,
-                    k % 2 === 0 ? matRingGold : matRingInner,
+                    0.11,
+                    0.88,
+                    0.10,
+                    k % 2 === 0 ? this._matRingGold : this._matRingInner,
                     Math.cos(a) * pr.radius,
                     Math.sin(a) * pr.radius,
                     0
@@ -2570,14 +2764,11 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }
 
         // 4. Switch-Gate Laser Barrier Puzzles + Golden Overcharge Cell!
-        const matSwitch = Scene3DHelper.makeUnlitMat('#22D3EE');
-        const matLaser = Scene3DHelper.makeUnlitMat('#EF4444', 0.78);
-        const matReward = Scene3DHelper.makeUnlitMat('#4ADE80');
         for (let i = 0; i < this._model.gatePuzzles.length; i++) {
             const gp = this._model.gatePuzzles[i];
             const switchNode = new Laya.Sprite3D();
             switchNode.transform.localPosition = new Laya.Vector3(gp.switchX, gp.switchY, gp.switchZ);
-            Scene3DHelper.addBox(switchNode, 0.82, 0.82, 0.82, matSwitch, 0, 0, 0);
+            Scene3DHelper.addBox(switchNode, 0.82, 0.82, 0.82, this._matSwitch, 0, 0, 0);
             switchNode.transform.localRotationEuler = new Laya.Vector3(45, 45, 0);
             this._stageRoot.addChild(switchNode);
 
@@ -2585,15 +2776,15 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             barrierNode.transform.localPosition = new Laya.Vector3(gp.gateX, gp.gateY, gp.gateZ);
             for (let b = 0; b < 4; b++) {
                 const by = -gp.sy * 0.38 + (b / 3) * gp.sy * 0.76;
-                Scene3DHelper.addBox(barrierNode, gp.sx, 0.18, 0.22, matLaser, 0, by, 0);
+                Scene3DHelper.addBox(barrierNode, gp.sx, 0.18, 0.22, this._matLaser, 0, by, 0);
             }
-            Scene3DHelper.addBox(barrierNode, 0.35, gp.sy, 0.45, matPadBase, -gp.sx * 0.5, 0, 0);
-            Scene3DHelper.addBox(barrierNode, 0.35, gp.sy, 0.45, matPadBase, gp.sx * 0.5, 0, 0);
+            Scene3DHelper.addBox(barrierNode, 0.35, gp.sy, 0.45, this._matPadBase, -gp.sx * 0.5, 0, 0);
+            Scene3DHelper.addBox(barrierNode, 0.35, gp.sy, 0.45, this._matPadBase, gp.sx * 0.5, 0, 0);
             this._stageRoot.addChild(barrierNode);
 
             const rewardNode = new Laya.Sprite3D();
             rewardNode.transform.localPosition = new Laya.Vector3(gp.rewardX, gp.rewardY, gp.rewardZ);
-            Scene3DHelper.addSphere(rewardNode, 0.75, matReward, 0, 0, 0);
+            Scene3DHelper.addSphere(rewardNode, 0.75, this._matReward, 0, 0, 0);
             this._stageRoot.addChild(rewardNode);
             this._gateVis.set(gp.id, { switchNode, barrierNode, rewardNode });
         }
@@ -2603,71 +2794,68 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._createCoreVisual(this._model.shieldCores[i].id, this._model.shieldCores[i].x, this._model.shieldCores[i].y, this._model.shieldCores[i].z, false);
         }
 
-        // 6. Signal Beacon Hack Zone (Room 3!)
+        // 6. Signal Beacon Hack Zone (Single minimal thin ground boundary line!)
         if (this._model.hackZone) {
             const hz = this._model.hackZone;
             const root = new Laya.Sprite3D();
             root.transform.localPosition = new Laya.Vector3(hz.x, hz.y, hz.z);
-            const ringMat = Scene3DHelper.makeDecalMat(this._texHollowRing, '#38BDF8', 0.92, true);
-            Scene3DHelper.addGroundDecal(root, hz.radius * 2, hz.radius * 2, ringMat, 0, 0.06, 0);
-            const beamMat = Scene3DHelper.makeUnlitMat('#38BDF8', 0.24);
-            const beam = Scene3DHelper.addCylinder(root, 0.22, 12.0, beamMat, 0, 6.0, 0);
-            Scene3DHelper.addCylinder(root, 1.1, 0.35, matPadBase, 0, 0.18, 0);
+            this._matHackRing.albedoColor = Scene3DHelper.hexColor('#38BDF8', 0.42);
+            Scene3DHelper.addGroundDecal(root, hz.radius * 2, hz.radius * 2, this._matHackRing, 0, 0.06, 0);
+            const beam = Scene3DHelper.addCylinder(root, 0.08, 9.0, this._matHackBeam, 0, 4.5, 0);
+            Scene3DHelper.addCylinder(root, 1.1, 0.35, this._matPadBase, 0, 0.18, 0);
             this._stageRoot.addChild(root);
-            this._hackZoneNode = { root, ringMat, beam };
+            this._hackZoneNode = { root, ringMat: this._matHackRing, beam };
         }
 
-        // 6b. Mid-Floor Risk-Reward Tactical Overclock Terminal!
+        // 6b. Mid-Floor Risk-Reward Tactical Overclock Terminal (Clean pedestal, zero neon floor ring)
         if (this._model.overclockTerminal) {
             const ot = this._model.overclockTerminal;
             const root = new Laya.Sprite3D();
             root.transform.localPosition = new Laya.Vector3(ot.x, ot.y, ot.z);
-            const matAmber = Scene3DHelper.makeUnlitMat('#F59E0B');
-            const matViolet = Scene3DHelper.makeUnlitMat('#A855F7');
-            const ringMat = Scene3DHelper.makeDecalMat(this._texHollowRing, '#FACC15', 0.9, true);
-            Scene3DHelper.addCylinder(root, 1.3, 0.36, matPadBase, 0, 0.18, 0);
-            Scene3DHelper.addGroundDecal(root, 4.2, 4.2, ringMat, 0, 0.07, 0);
+            Scene3DHelper.addCylinder(root, 1.3, 0.36, this._matPadBase, 0, 0.18, 0);
             const crystal = new Laya.Sprite3D();
             crystal.transform.localPosition = new Laya.Vector3(0, 1.48, 0);
-            Scene3DHelper.addBox(crystal, 0.65, 1.15, 0.65, matAmber, 0, 0, 0);
-            Scene3DHelper.addBox(crystal, 0.96, 0.18, 0.96, matViolet, 0, 0, 0);
+            Scene3DHelper.addBox(crystal, 0.65, 1.15, 0.65, this._matOcAmber, 0, 0, 0);
+            Scene3DHelper.addBox(crystal, 0.96, 0.18, 0.96, this._matOcViolet, 0, 0, 0);
             root.addChild(crystal);
             this._stageRoot.addChild(root);
             this._overclockNode = { root, crystal };
         }
 
-        // 6c. Mid-Floor Tactical Weapon Overforge Anvil (Branch C +20% Damage!)
+        // 6c. Mid-Floor Tactical Weapon Overforge Anvil (Clean pedestal, zero neon floor ring)
         this._forgeNode = null;
         if (this._model.forgeStation) {
             const fs = this._model.forgeStation;
             const root = new Laya.Sprite3D();
             root.transform.localPosition = new Laya.Vector3(fs.x, fs.y, fs.z);
-            const matCyan = Scene3DHelper.makeUnlitMat('#22D3EE');
-            const matCrimson = Scene3DHelper.makeUnlitMat('#F43F5E');
-            const ringMat = Scene3DHelper.makeDecalMat(this._texHollowRing, '#22D3EE', 0.9, true);
-            Scene3DHelper.addCylinder(root, 1.35, 0.42, matPadBase, 0, 0.21, 0);
-            Scene3DHelper.addGroundDecal(root, 4.4, 4.4, ringMat, 0, 0.08, 0);
+            Scene3DHelper.addCylinder(root, 1.35, 0.42, this._matPadBase, 0, 0.21, 0);
             const anvil = new Laya.Sprite3D();
             anvil.transform.localPosition = new Laya.Vector3(0, 1.42, 0);
-            Scene3DHelper.addBox(anvil, 1.15, 0.28, 0.46, matCyan, 0, 0, 0);
-            Scene3DHelper.addBox(anvil, 0.36, 0.72, 0.36, matCrimson, 0, 0.32, 0);
+            Scene3DHelper.addBox(anvil, 1.15, 0.28, 0.46, this._matForgeCyan, 0, 0, 0);
+            Scene3DHelper.addBox(anvil, 0.36, 0.72, 0.36, this._matForgeCrimson, 0, 0.32, 0);
             root.addChild(anvil);
             this._stageRoot.addChild(root);
             this._forgeNode = { root, anvil };
         }
 
-        // 7. FINAL / ENDLESS BOSS — 3 Distinct Articulated 4.2m Boss Archetypes (OMEGA / VALKYRIE / INFERNO)!
+        // 7. FINAL / ENDLESS BOSS — Articulated 4.2m Boss Archetypes (OMEGA / VALKYRIE / INFERNO / MIRAGE)!
         if (this._model.boss) {
             const b = this._model.boss;
             const root = new Laya.Sprite3D();
             root.transform.localPosition = new Laya.Vector3(b.x, b.y, b.z);
-            const armorHex = b.variant === 'valkyrie' ? '#6D28D9' : b.variant === 'inferno' ? '#9A3412' : '#B91C1C';
-            const trimHex = b.variant === 'valkyrie' ? '#38BDF8' : b.variant === 'inferno' ? '#F97316' : '#FACC15';
-            const coreHex = b.variant === 'valkyrie' ? '#E879F9' : b.variant === 'inferno' ? '#FDE047' : '#22D3EE';
-            const armorMat = Scene3DHelper.makeLitMat(armorHex, null, 1, 1, 0.45, 0.55);
-            const darkMat = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.35, 0.4);
-            const goldMat = Scene3DHelper.makeUnlitMat(trimHex);
-            const coreMat = Scene3DHelper.makeUnlitMat(coreHex);
+            const armorHex =
+                b.variant === 'valkyrie' ? '#6D28D9' : b.variant === 'inferno' ? '#9A3412' : b.variant === 'mirage' ? '#0E7490' : '#B91C1C';
+            const trimHex =
+                b.variant === 'valkyrie' ? '#38BDF8' : b.variant === 'inferno' ? '#F97316' : b.variant === 'mirage' ? '#E879F9' : '#FACC15';
+            const coreHex =
+                b.variant === 'valkyrie' ? '#E879F9' : b.variant === 'inferno' ? '#FDE047' : b.variant === 'mirage' ? '#67E8F9' : '#22D3EE';
+            this._matBossArmor.albedoColor = Scene3DHelper.hexColor(armorHex);
+            this._matBossTrim.albedoColor = Scene3DHelper.hexColor(trimHex);
+            this._matBossCore.albedoColor = Scene3DHelper.hexColor(coreHex);
+            const armorMat = this._matBossArmor;
+            const darkMat = this._matBossDark;
+            const goldMat = this._matBossTrim;
+            const coreMat = this._matBossCore;
             const fallbackParts = new Laya.Sprite3D();
             root.addChild(fallbackParts);
             const glbHolder = new Laya.Sprite3D();
@@ -2714,12 +2902,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const coreNode = Scene3DHelper.addSphere(torso, 0.78, coreMat, 0, 0.08, 0.72);
             fallbackParts.addChild(torso);
             // Phase 2 Invulnerable Aegis Energy Dome
-            const shieldMat = Scene3DHelper.makeUnlitMat('#38BDF8', 0.34);
-            const shieldDome = Scene3DHelper.addSphere(root, 4.9, shieldMat, 0, 2.2, 0);
+            const shieldDome = Scene3DHelper.addSphere(root, 4.9, this._matBossShieldDome, 0, 2.2, 0);
             shieldDome.active = false;
-            // Telegraphed Ground-Slam Warning Ring
-            const slamMat = Scene3DHelper.makeDecalMat(this._texHollowRing, '#EF4444', 0.95, true);
-            const slamRing = Scene3DHelper.addGroundDecal(root, 15.2, 15.2, slamMat, 0, 0.08, 0);
+            // Telegraphed Ground-Slam Warning Ring (unit 1x1 decal scaled dynamically to slamRange * 2 in _sync3D!)
+            const slamRing = Scene3DHelper.addGroundDecal(root, 1.0, 1.0, this._matBossSlamRing, 0, 0.08, 0);
             slamRing.active = false;
 
             this._stageRoot.addChild(root);
@@ -2744,10 +2930,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         if (this._coreNodes.has(id)) return;
         const root = new Laya.Sprite3D();
         root.transform.localPosition = new Laya.Vector3(x, y, z);
-        const pedMat = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.3, 0.4);
-        const coreMat = Scene3DHelper.makeUnlitMat(isBossCrystal ? '#38BDF8' : '#A855F7');
-        const trimMat = Scene3DHelper.makeUnlitMat(isBossCrystal ? '#E0F2FE' : '#F0ABFC');
-        Scene3DHelper.addCylinder(root, 1.35, 0.4, pedMat, 0, 0.2, 0);
+        const coreMat = isBossCrystal ? this._matCoreBoss : this._matCoreStage;
+        const trimMat = isBossCrystal ? this._matCoreBossTrim : this._matCoreStageTrim;
+        Scene3DHelper.addCylinder(root, 1.35, 0.4, this._matPadBase, 0, 0.2, 0);
         const spinner = new Laya.Sprite3D();
         spinner.transform.localPosition = new Laya.Vector3(0, 1.45, 0);
         Scene3DHelper.addBox(spinner, 0.85, 1.55, 0.85, coreMat, 0, 0, 0);
@@ -2780,12 +2965,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._scene.addChild(holder);
             this._impactStars.push({ node: holder, x: 0, y: -50, z: 0, baseScale: 1, rotZ: 0, life: 0, maxLife: 0.12, active: false });
         }
-        // 3D expanding hollow neon shockwave rings (kill / explosion / grapple slam!)
+        // Subdued 3D expanding shockwave rings (strictly for heavy AoE blasts only)
         for (let i = 0; i < MAX_SHOCK_RINGS; i++) {
-            const mat = Scene3DHelper.makeDecalMat(this._texHollowRing, '#FACC15', 0.9, true);
+            const mat = Scene3DHelper.makeDecalMat(this._texHollowRing, '#FACC15', 0.38, true);
             const node = Scene3DHelper.addGroundDecal(this._scene, 1.0, 1.0, mat, 0, -50, 0, 0);
             node.active = false;
-            this._shockRings.push({ node, mat, x: 0, y: -50, z: 0, startR: 0.5, endR: 3.5, life: 0, maxLife: 0.4, active: false });
+            this._shockRings.push({ node, mat, x: 0, y: -50, z: 0, startR: 0.4, endR: 2.6, life: 0, maxLife: 0.28, active: false });
         }
         for (let i = 0; i < MAX_SIPHON_ORBS; i++) {
             this._siphonOrbs.push({ active: false, sx: 0, sy: 0, cx: 0, cy: 0, t: 0, dur: 0.45 });
@@ -2826,7 +3011,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const outerMr = outer.getComponent(Laya.MeshRenderer);
             if (outerMr) this._orbNodes.push({ root: oRoot, outerMr });
         }
-        // Tactical Stasis Hover-Drone [Q] + 5.5m Slow Field Halo Ring!
+        // Tactical Stasis Hover-Drone [Q] (Clean silhouette, zero oversized ground ring!)
         this._droneNode = new Laya.Sprite3D();
         const matDroneBody = Scene3DHelper.makeLitMat('#E2E8F0', null, 1, 1, 0.4, 0.5);
         const matDroneEye = Scene3DHelper.makeUnlitMat('#22D3EE');
@@ -2836,66 +3021,59 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         Scene3DHelper.addSphere(this._droneNode, 0.22, matDroneEye, 0, 0, 0.24);
         this._droneNode.active = false;
         this._scene.addChild(this._droneNode);
-        const matStasisRing = Scene3DHelper.makeDecalMat(this._texHollowRing, '#22D3EE', 0.72, true);
-        this._droneFieldRing = Scene3DHelper.addGroundDecal(this._scene, 11.0, 11.0, matStasisRing, 0, -50, 0);
-        this._droneFieldRing.active = false;
 
-        // 3D Translucent Cyan Hologram Speedrun Ghost Runner + Stage 12 Afterimage Trail!
+        // 3D Translucent Cyan Hologram Speedrun Ghost Runner + Stage 12 Afterimage Trail (subdued & proximity-culled!)
         this._ghostNode = new Laya.Sprite3D();
-        const matGhostBody = Scene3DHelper.makeUnlitMat('#22D3EE', 0.52);
-        const matGhostCore = Scene3DHelper.makeUnlitMat('#E0F2FE', 0.88);
-        const matGhostAccent = Scene3DHelper.makeUnlitMat('#38BDF8', 0.72);
-        Scene3DHelper.addBox(this._ghostNode, 0.64, 1.05, 0.44, matGhostBody, 0, 1.1, 0);
-        Scene3DHelper.addSphere(this._ghostNode, 0.46, matGhostCore, 0, 1.88, 0);
-        Scene3DHelper.addBox(this._ghostNode, 0.36, 0.14, 0.34, matGhostAccent, 0, 1.9, 0.16);
-        Scene3DHelper.addBox(this._ghostNode, 0.24, 0.78, 0.24, matGhostBody, -0.2, 0.4, 0);
-        Scene3DHelper.addBox(this._ghostNode, 0.24, 0.78, 0.24, matGhostBody, 0.2, 0.4, 0);
-        Scene3DHelper.addBox(this._ghostNode, 0.26, 0.28, 0.34, matGhostAccent, -0.46, 1.45, 0);
-        Scene3DHelper.addBox(this._ghostNode, 0.26, 0.28, 0.34, matGhostAccent, 0.46, 1.45, 0);
-        Scene3DHelper.addCylinder(this._ghostNode, 0.12, 3.8, matGhostBody, 0, 1.9, 0);
-        const ghostHalo = Scene3DHelper.addGroundDecal(this._ghostNode, 2.2, 2.2, matStasisRing, 0, 0.08, 0);
-        ghostHalo.active = true;
+        const matGhostBody = Scene3DHelper.makeUnlitMat('#22D3EE', 0.34);
+        const matGhostCore = Scene3DHelper.makeUnlitMat('#7DD3FC', 0.56);
+        const matGhostAccent = Scene3DHelper.makeUnlitMat('#38BDF8', 0.52);
+        Scene3DHelper.addBox(this._ghostNode, 0.56, 1.0, 0.38, matGhostBody, 0, 1.1, 0);
+        Scene3DHelper.addSphere(this._ghostNode, 0.34, matGhostCore, 0, 1.84, 0);
+        Scene3DHelper.addBox(this._ghostNode, 0.32, 0.12, 0.28, matGhostAccent, 0, 1.86, 0.14);
+        Scene3DHelper.addBox(this._ghostNode, 0.22, 0.76, 0.22, matGhostBody, -0.18, 0.4, 0);
+        Scene3DHelper.addBox(this._ghostNode, 0.22, 0.76, 0.22, matGhostBody, 0.18, 0.4, 0);
+        Scene3DHelper.addBox(this._ghostNode, 0.22, 0.24, 0.30, matGhostAccent, -0.42, 1.44, 0);
+        Scene3DHelper.addBox(this._ghostNode, 0.22, 0.24, 0.30, matGhostAccent, 0.42, 1.44, 0);
         this._ghostNode.active = false;
         this._scene.addChild(this._ghostNode);
         this._socialGhostTrail = [];
         for (let gi = 0; gi < 4; gi++) {
             const tr = new Laya.Sprite3D();
-            const matTr = Scene3DHelper.makeUnlitMat('#38BDF8', 0.34 - gi * 0.06);
-            Scene3DHelper.addSphere(tr, 0.36 - gi * 0.05, matTr, 0, 1.25, 0);
+            const matTr = Scene3DHelper.makeUnlitMat('#38BDF8', 0.22 - gi * 0.045);
+            Scene3DHelper.addSphere(tr, 0.22 - gi * 0.035, matTr, 0, 1.25, 0);
             tr.active = false;
             this._scene.addChild(tr);
             this._socialGhostTrail.push(tr);
         }
 
-        // Stage 13: Rotating Golden 3D Collectible Intel Tape + Vertical Hologram Beacon!
+        // Stage 13: Rotating Golden 3D Collectible Intel Tape + Minimal Hairline Beacon!
         this._intelTapeNode = new Laya.Sprite3D();
         const matIntelGold = Scene3DHelper.makeUnlitMat('#FACC15', 0.94);
-        const matIntelBeam = Scene3DHelper.makeUnlitMat('#FDE047', 0.34);
+        const matIntelBeam = Scene3DHelper.makeUnlitMat('#FDE047', 0.16);
         this._intelTapeCore = new Laya.Sprite3D();
         Scene3DHelper.addBox(this._intelTapeCore, 0.72, 0.44, 0.24, matIntelGold, 0, 0, 0);
         Scene3DHelper.addBox(this._intelTapeCore, 0.22, 0.22, 0.28, matGhostCore, -0.18, 0, 0);
         Scene3DHelper.addBox(this._intelTapeCore, 0.22, 0.22, 0.28, matGhostCore, 0.18, 0, 0);
         this._intelTapeNode.addChild(this._intelTapeCore);
-        Scene3DHelper.addCylinder(this._intelTapeNode, 0.26, 6.2, matIntelBeam, 0, 2.6, 0);
+        Scene3DHelper.addCylinder(this._intelTapeNode, 0.04, 4.2, matIntelBeam, 0, 2.0, 0);
         this._intelTapeNode.active = false;
         this._scene.addChild(this._intelTapeNode);
 
-        // 3D Gravity Vortex Singularity Pool (Sniper Branch B!)
+        // 3D Gravity Vortex Singularity Pool (Sniper Branch B — clean core + orbiting arms, no flat halo decal)
         const matVortexCore = Scene3DHelper.makeUnlitMat('#1E0B36');
-        const matVortexGlow = Scene3DHelper.makeUnlitMat('#C084FC', 0.62);
-        const matVortexCyan = Scene3DHelper.makeUnlitMat('#67E8F9', 0.85);
+        const matVortexGlow = Scene3DHelper.makeUnlitMat('#C084FC', 0.55);
+        const matVortexCyan = Scene3DHelper.makeUnlitMat('#67E8F9', 0.78);
         for (let i = 0; i < 2; i++) {
             const root = new Laya.Sprite3D();
             Scene3DHelper.addSphere(root, 1.05, matVortexCore, 0, 0, 0);
-            Scene3DHelper.addSphere(root, 1.55, matVortexGlow, 0, 0, 0);
+            Scene3DHelper.addSphere(root, 1.48, matVortexGlow, 0, 0, 0);
             const ringA = new Laya.Sprite3D();
-            Scene3DHelper.addBox(ringA, 3.4, 0.12, 0.18, matVortexCyan, 0, 0, 0);
-            Scene3DHelper.addBox(ringA, 0.18, 0.12, 3.4, matVortexCyan, 0, 0, 0);
-            Scene3DHelper.addGroundDecal(ringA, 4.4, 4.4, Scene3DHelper.makeDecalMat(this._texHollowRing, '#C084FC', 0.88, true), 0, 0, 0);
+            Scene3DHelper.addBox(ringA, 3.2, 0.10, 0.14, matVortexCyan, 0, 0, 0);
+            Scene3DHelper.addBox(ringA, 0.14, 0.10, 3.2, matVortexCyan, 0, 0, 0);
             root.addChild(ringA);
             const ringB = new Laya.Sprite3D();
-            Scene3DHelper.addBox(ringB, 2.8, 0.14, 0.16, matVortexGlow, 0, 0, 0);
-            Scene3DHelper.addBox(ringB, 0.16, 2.8, 0.14, matVortexGlow, 0, 0, 0);
+            Scene3DHelper.addBox(ringB, 2.6, 0.12, 0.14, matVortexGlow, 0, 0, 0);
+            Scene3DHelper.addBox(ringB, 0.14, 2.6, 0.12, matVortexGlow, 0, 0, 0);
             root.addChild(ringB);
             root.active = false;
             this._scene.addChild(root);
@@ -2947,13 +3125,16 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const baseHex =
             bot.role === 'drone'
                 ? '#0EA5E9'
-                : bot.role === 'rusher'
-                  ? '#F43F5E'
-                  : bot.team === 'red'
-                    ? '#DC2626'
-                    : '#2563EB';
-        const fallbackMat = Scene3DHelper.makeLitMat(baseHex, null, 1, 1, 0.35, 0.45);
-        const matGun = Scene3DHelper.makeLitMat('#1E293B');
+                : bot.team === 'blue'
+                  ? '#2563EB'
+                  : bot.role === 'sniper'
+                    ? '#7C3AED'
+                    : bot.role === 'rusher'
+                      ? '#EC4899'
+                      : bot.role === 'shield'
+                        ? '#C2410C'
+                        : '#DC2626';
+        const fallbackMat = bot.role === 'drone' ? this._matDroneCore : Scene3DHelper.makeLitMat(baseHex, null, 1, 1, 0.35, 0.45);
 
         let legL: Laya.Sprite3D;
         let legR: Laya.Sprite3D;
@@ -2961,15 +3142,11 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         let haloNode: Laya.Sprite3D | null = null;
 
         if (bot.role === 'drone') {
-            // Futuristic hovering quad-thruster Jet-Drone silhouette!
-            const matCore = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.5, 0.6);
-            const matEye = Scene3DHelper.makeUnlitMat('#38BDF8');
-            const matWing = Scene3DHelper.makeUnlitMat('#A855F7');
-            Scene3DHelper.addBox(fallbackRoot, 1.05, 0.65, 1.05, matCore, 0, 0.9, 0);
-            Scene3DHelper.addBox(fallbackRoot, 0.52, 0.28, 0.16, matEye, 0, 0.92, 0.55);
-            legL = Scene3DHelper.addBox(fallbackRoot, 0.95, 0.14, 0.34, matWing, -0.82, 1.0, 0);
-            legR = Scene3DHelper.addBox(fallbackRoot, 0.95, 0.14, 0.34, matWing, 0.82, 1.0, 0);
-            haloNode = Scene3DHelper.addGroundDecal(animRoot, 1.65, 1.65, this._matTargetHalo, 0, 1.48, 0);
+            // Futuristic hovering quad-thruster Jet-Drone silhouette (clean, no overhead ring)
+            Scene3DHelper.addBox(fallbackRoot, 1.05, 0.65, 1.05, this._matDroneCore, 0, 0.9, 0);
+            Scene3DHelper.addBox(fallbackRoot, 0.52, 0.28, 0.16, this._matDroneEye, 0, 0.92, 0.55);
+            legL = Scene3DHelper.addBox(fallbackRoot, 0.95, 0.14, 0.34, this._matDroneWing, -0.82, 1.0, 0);
+            legR = Scene3DHelper.addBox(fallbackRoot, 0.95, 0.14, 0.34, this._matDroneWing, 0.82, 1.0, 0);
         } else {
             legL = Scene3DHelper.addBox(fallbackRoot, 0.34, 0.66, 0.34, fallbackMat, -0.22, 0.33, 0);
             legR = Scene3DHelper.addBox(fallbackRoot, 0.34, 0.66, 0.34, fallbackMat, 0.22, 0.33, 0);
@@ -2977,20 +3154,16 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             Scene3DHelper.addBox(fallbackRoot, 0.62, 0.58, 0.58, fallbackMat, 0, 1.72, 0);
             if (bot.role === 'rusher') {
                 // Twin glowing crimson cyber-blades for Rusher!
-                const matBlade = Scene3DHelper.makeUnlitMat('#FB7185');
-                Scene3DHelper.addBox(fallbackRoot, 0.12, 0.16, 1.15, matBlade, -0.56, 1.08, 0.52);
-                Scene3DHelper.addBox(fallbackRoot, 0.12, 0.16, 1.15, matBlade, 0.56, 1.08, 0.52);
-                haloNode = Scene3DHelper.addBox(animRoot, 0.34, 0.16, 0.16, matBlade, 0, 2.16, 0.12);
+                Scene3DHelper.addBox(fallbackRoot, 0.12, 0.16, 1.15, this._matRusherBlade, -0.56, 1.08, 0.52);
+                Scene3DHelper.addBox(fallbackRoot, 0.12, 0.16, 1.15, this._matRusherBlade, 0.56, 1.08, 0.52);
+                haloNode = Scene3DHelper.addBox(animRoot, 0.34, 0.16, 0.16, this._matRusherBlade, 0, 2.16, 0.12);
             } else {
-                Scene3DHelper.addBox(fallbackRoot, 0.16, 0.18, 0.72, matGun, 0.52, 1.12, 0.35);
+                Scene3DHelper.addBox(fallbackRoot, 0.16, 0.18, 0.72, this._matBotGun, 0.52, 1.12, 0.35);
             }
             if (bot.role === 'shield') {
                 shieldNode = Scene3DHelper.addBox(animRoot, 1.38, 1.62, 0.12, this._matEnergyShield, 0, 1.05, 0.78);
-            } else if (bot.role === 'target') {
-                haloNode = Scene3DHelper.addGroundDecal(animRoot, 1.55, 1.55, this._matTargetHalo, 0, 2.22, 0);
             } else if (bot.role === 'sniper') {
-                const matSnipPip = Scene3DHelper.makeUnlitMat('#EF4444');
-                haloNode = Scene3DHelper.addBox(animRoot, 0.22, 0.22, 0.22, matSnipPip, 0, 2.18, 0.1);
+                haloNode = Scene3DHelper.addBox(animRoot, 0.22, 0.22, 0.22, this._matSniperPip, 0, 2.18, 0.1);
             }
         }
 
@@ -3046,22 +3219,26 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     }
 
     private _spawnShockRing(wx: number, wy: number, wz: number, startR: number, endR: number, hex: string, maxLife: number): void {
+        // Subdued, crisp blast ripple: smaller radius, shorter life, low alpha so sparks/tracers lead combat readability!
         const r = this._shockRings[this._ringCursor];
         this._ringCursor = (this._ringCursor + 1) % MAX_SHOCK_RINGS;
+        const scaledStart = Math.max(0.35, startR * 0.55);
+        const scaledEnd = Math.min(3.4, Math.max(scaledStart + 0.8, endR * 0.44));
+        const dur = Math.max(0.16, maxLife * 0.62);
         r.active = true;
         r.x = wx;
         r.y = wy;
         r.z = wz;
-        r.startR = startR;
-        r.endR = endR;
-        r.life = maxLife;
-        r.maxLife = maxLife;
+        r.startR = scaledStart;
+        r.endR = scaledEnd;
+        r.life = dur;
+        r.maxLife = dur;
         const c = Scene3DHelper.hexColor(hex);
-        r.mat.albedoColor = new Laya.Color(c.r, c.g, c.b, 0.92);
+        r.mat.albedoColor = new Laya.Color(c.r, c.g, c.b, 0.36);
         r.node.active = true;
         this._tmpV1.setValue(wx, wy, wz);
         r.node.transform.localPosition = this._tmpV1;
-        this._tmpV1.setValue(startR, 1, startR);
+        this._tmpV1.setValue(scaledStart, 1, scaledStart);
         r.node.transform.localScale = this._tmpV1;
     }
 
@@ -3087,7 +3264,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     }
 
     private _spawnSiphonOrbs(wx: number, wy: number, wz: number): void {
-        const pt = Scene3DHelper.projectToVirtual(this._camera, this._vp, wx, wy, wz);
+        const pt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, wx, wy, wz, this._projA);
         const sx = pt.visible ? pt.x : W * 0.5;
         const sy = pt.visible ? pt.y : H * 0.5;
         for (let i = 0; i < 3; i++) {
@@ -3193,7 +3370,15 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._mouseDown = false;
             this._adsHeld = false;
             this._grappleHeld = false;
+            this._jumpHeld = false;
+            this._slideHeld = false;
+            this._touchFireHeld = false;
+            this._fireTouchId = -1;
+            this._grappleTouchId = -1;
+            this._jumpTouchId = -1;
             this._sfx.setAirSlowMode(false);
+            this._sfx.updateGrappleTension(false, 0);
+            this._grappleLatchSnap = 0;
             if (typeof document !== 'undefined' && document.pointerLockElement) {
                 document.exitPointerLock?.();
             }
@@ -3224,6 +3409,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._botVis.clear();
     }
 
+    private _requestPointerLockIfPlaying(): void {
+        if (!this._touchMode && this._phase === 'play') {
+            this._requestPointerLock();
+        }
+    }
+
     private _requestPointerLock(): void {
         if (this._pointerLocked || typeof document === 'undefined') return;
         const canvas = document.querySelector('canvas');
@@ -3246,6 +3437,27 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._runEarnedChips = 0;
         this._lastRewardChips = 0;
         this._firstHintTimer = 3.2;
+        this._feedItems.length = 0;
+        this._grappleLatchSnap = 0;
+        this._parryFlash = 0;
+        this._rankUpFlash = 0;
+        this._landDip = 0;
+        this._landDipVel = 0;
+        this._vmLandBob = 0;
+        this._vmLandBobVel = 0;
+        this._vmSwayX = 0;
+        this._vmSwayY = 0;
+        this._vmKickZ = 0;
+        this._vmKickZVel = 0;
+        this._vmClimbPitch = 0;
+        this._vmClimbPitchVel = 0;
+        this._vmKickRoll = 0;
+        this._vmKickRollVel = 0;
+        this._vmVibX = 0;
+        this._vmVibY = 0;
+        this._wallRunRoll = 0;
+        this._wallRunRollVel = 0;
+        this._speedFov = 0;
         this._multiKill.reset();
         this._dmgArcs.reset();
         this._resetVisualPools();
@@ -3261,7 +3473,6 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 collectedIntel: this._profile.collectedIntel ?? [],
             });
             this._triggerBriefing(0);
-            this._showBanner(`R1 · ${this._model.stage?.name ?? ''}`, '#60A5FA');
         } else if (this._selectedMode === 'endless') {
             const runSeed = Math.floor(Math.random() * 0x7fffffff) || 1337;
             this._model.startEndlessFloor(1, Math.random, {
@@ -3272,20 +3483,37 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 runSeed,
                 collectedIntel: this._profile.collectedIntel ?? [],
             });
-            this._showBanner(`∞ F1 · ${this._model.endlessDifficulty?.label ?? '裂空初阶'}`, '#A855F7');
         } else if (this._selectedMode === 'weekly_cup') {
-            this._model.startWeeklyCupFloor(1, Math.random, { upgrades: this._profile.upgrades, weaponBranches: savedBranches, operatorId: opId, relics });
+            this._model.startWeeklyCupFloor(1, Math.random, {
+                upgrades: this._profile.upgrades,
+                weaponBranches: savedBranches,
+                operatorId: opId,
+                relics,
+                collectedIntel: this._profile.collectedIntel ?? [],
+            });
             const cup = this._model.weeklyCup;
             const loc = this._commercialPrefs.locale;
             this._showBanner(`🏆 ${this._model.weeklyWeekKey} · ${cup ? tLoc(loc, cup.nameZh, cup.nameEn) : 'WEEKLY'}`, cup?.accentColor ?? '#F43F5E');
         } else if (this._selectedMode === 'custom') {
-            this._model.startCustomRunFloor(1, this._customCfg, Math.random, { upgrades: this._profile.upgrades, weaponBranches: savedBranches, operatorId: opId, relics });
+            this._model.startCustomRunFloor(1, this._customCfg, Math.random, {
+                upgrades: this._profile.upgrades,
+                weaponBranches: savedBranches,
+                operatorId: opId,
+                relics,
+                collectedIntel: this._profile.collectedIntel ?? [],
+            });
             this._showBanner(`⚙ ${this._model.customCode}`, '#22D3EE');
         } else if (this._selectedMode === 'range') {
             this._model.startFiringRange(Math.random, { upgrades: this._profile.upgrades, weaponBranches: savedBranches, operatorId: opId, relics });
             this._showBanner(tLoc(this._commercialPrefs.locale, '🎯 战术靶场 · 实时 DPS 实验室', '🎯 FIRING RANGE · LIVE DPS LAB'), '#22D3EE');
         } else if (this._selectedMode === 'daily_gauntlet') {
-            this._model.startDailyGauntlet(Math.random, { upgrades: this._profile.upgrades, weaponBranches: savedBranches, operatorId: opId });
+            // Competitive Time-Trial fairness: isolate Daily Gauntlet from Roguelite relics & branch overrides!
+            this._model.startDailyGauntlet(Math.random, {
+                upgrades: this._profile.upgrades,
+                operatorId: 'vanguard',
+                relics: [],
+                weaponBranches: {},
+            });
             this._ghostRecorder.reset();
             const savedG = this._profile.dailyBestGhosts?.[this._model.dailyDateKey] ?? null;
             if (savedG) {
@@ -3300,7 +3528,13 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
             this._showBanner(`✦ DAILY · ${this._model.dailyDateKey}`, '#F59E0B');
         } else if (this._selectedMode === 'gauntlet') {
-            this._model.startGauntlet(Math.random, { upgrades: this._profile.upgrades });
+            // Competitive Time-Trial fairness: isolate Gauntlet from Roguelite relics, operator passives & branch overrides!
+            this._model.startGauntlet(Math.random, {
+                upgrades: this._profile.upgrades,
+                operatorId: 'vanguard',
+                relics: [],
+                weaponBranches: {},
+            });
             this._ghostRecorder.reset();
             if (this._profile.bestGauntletGhost) {
                 this._ghostPlayer.load(this._profile.bestGauntletGhost);
@@ -3316,12 +3550,20 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
             this._showBanner('GO!', '#FACC15');
         } else {
+            // Balanced 3v3 Arena TDM: isolate from Roguelite relic passives while honoring operator & weapon branches!
             this._ghostPlayer.load(null);
-            this._model.startMatch(Math.random, { upgrades: this._profile.upgrades });
+            this._model.startMatch(Math.random, {
+                upgrades: this._profile.upgrades,
+                operatorId: opId,
+                relics: [],
+                weaponBranches: savedBranches,
+            });
             this._showBanner('3v3 · 15', '#60A5FA');
         }
         this._aimYaw = Math.PI;
         this._aimPitch = 0.08;
+        this._prevViewYaw = Math.PI;
+        this._prevViewPitch = 0.08;
         this._hpTrail = 1;
         // Stage 12: Arm Asynchronous 3D Holographic Ghost Racer across all combat modes!
         const spRun = this._getSeasonState();
@@ -3361,6 +3603,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         if (unlockedSyn) {
             this._unlockAchievement('synergy_awakened');
         }
+        const carryRelics = [...this._model.equippedRelics];
+        const carryOp = this._model.operatorId;
+        const carryBranches: Partial<Record<FpsWeaponId, FpsBranchSlot>> = { ...this._model.weaponBranches };
+        const carryIntel = this._profile.collectedIntel ?? [];
         if (this._model.mode === 'endless') {
             const nextFloor = this._model.endlessFloor + 1;
             if (this._model.endlessFloor >= 5) this._unlockAchievement('tower_climber');
@@ -3373,6 +3619,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 upgrades: this._profile.upgrades,
                 keepMods: this._model.modStacks,
                 carryHp: this._model.hp,
+                operatorId: carryOp,
+                relics: carryRelics,
+                weaponBranches: carryBranches,
+                collectedIntel: carryIntel,
             });
         } else if (this._model.mode === 'weekly_cup') {
             const nextFloor = this._model.endlessFloor + 1;
@@ -3383,6 +3633,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 keepMods: this._model.modStacks,
                 carryHp: this._model.hp,
                 carryWeeklyScore: carryScore,
+                operatorId: carryOp,
+                relics: carryRelics,
+                weaponBranches: carryBranches,
+                collectedIntel: carryIntel,
             });
         } else if (this._model.mode === 'custom' && this._model.customConfig) {
             const nextFloor = this._model.endlessFloor + 1;
@@ -3391,7 +3645,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 upgrades: this._profile.upgrades,
                 keepMods: this._model.modStacks,
                 carryHp: this._model.hp,
-                relics: this._profile.equippedRelics,
+                operatorId: carryOp,
+                relics: carryRelics,
+                weaponBranches: carryBranches,
+                collectedIntel: carryIntel,
             });
         } else {
             const nextIdx = this._model.stageIndex + 1;
@@ -3401,13 +3658,17 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 upgrades: this._profile.upgrades,
                 keepMods: this._model.modStacks,
                 carryHp: this._model.hp,
-                relics: this._profile.equippedRelics,
-                collectedIntel: this._profile.collectedIntel ?? [],
+                operatorId: carryOp,
+                relics: carryRelics,
+                weaponBranches: carryBranches,
+                collectedIntel: carryIntel,
             });
             this._triggerBriefing(nextIdx);
         }
         this._aimYaw = Math.PI;
         this._aimPitch = 0.08;
+        this._prevViewYaw = Math.PI;
+        this._prevViewPitch = 0.08;
         this._hpTrail = this._model.hp / this._model.maxHp;
         this._rebuildStageGeometry();
         this._sync3D(0);
@@ -3511,26 +3772,28 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 } else if (this._armoryTab === 'ranks') {
                     if (VfxDraw.hitRect(px, py, 646, 260, 360, 28)) return 'rank_toggle';
                 } else if (this._armoryTab === 'settings') {
-                    const sKeys = ['lang', 'keybind', 'sens', 'fov', 'rumble', 'fps'];
+                    const sKeys = ['lang', 'keybind', 'sens', 'fov', 'shake', 'rumble', 'ghost', 'fps'];
                     for (let i = 0; i < sKeys.length; i++) {
-                        const col = i % 3;
-                        const row = Math.floor(i / 3);
-                        const x = 276 + col * 246;
+                        const col = i % 4;
+                        const row = Math.floor(i / 4);
+                        const x = 272 + col * 186;
                         const y = 266 + row * 112;
-                        if (VfxDraw.hitRect(px, py, x, y, 234, 98)) return `set_${sKeys[i]}`;
+                        if (VfxDraw.hitRect(px, py, x, y, 178, 98)) return `set_${sKeys[i]}`;
                     }
                 }
                 if (!VfxDraw.hitRect(px, py, 250, 184, 780, 332)) return 'armory_close';
                 return null;
             }
-            const modes: ArenaGameMode[] = ['roguelite', 'endless', 'weekly_cup', 'range', 'daily_gauntlet', 'gauntlet', 'tdm'];
-            for (let i = 0; i < modes.length; i++) {
-                const x = 56 + i * 104;
-                if (VfxDraw.hitRect(px, py, x, H - 98, 98, 58)) return `mode_${modes[i]}`;
+            for (let i = 0; i < TITLE_MODE_ORDER.length; i++) {
+                const col = i % 4;
+                const row = Math.floor(i / 4);
+                const x = 48 + col * 95;
+                const y = 282 + row * 48;
+                if (VfxDraw.hitRect(px, py, x, y, 89, 42)) return `mode_${TITLE_MODE_ORDER[i]}`;
             }
-            if (VfxDraw.hitRect(px, py, W - 494, 24, 118, 34)) return 'title_pass_pill';
-            if (VfxDraw.hitRect(px, py, 796, H - 101, 158, 64)) return 'start_btn';
-            if (Math.hypot(px - 1008, py - (H - 69)) <= 34) return 'armory_btn';
+            if (VfxDraw.hitRect(px, py, 48, 396, 242, 58)) return 'start_btn';
+            if (VfxDraw.hitRect(px, py, 302, 396, 56, 58)) return 'armory_btn';
+            if (VfxDraw.hitRect(px, py, 366, 396, 56, 58)) return 'sound_btn';
             return null;
         }
         if (this._phase === 'mod_draft' && this._model.pendingModDraft) {
@@ -3548,9 +3811,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             return null;
         }
         if (this._phase === 'pause') {
-            if (Math.hypot(px - (W * 0.5 - 88), py - (H * 0.5 + 16)) <= 36) return 'p_resume';
-            if (Math.hypot(px - W * 0.5, py - (H * 0.5 + 16)) <= 36) return 'p_restart';
-            if (Math.hypot(px - (W * 0.5 + 88), py - (H * 0.5 + 16)) <= 36) return 'p_home';
+            if (VfxDraw.hitRect(px, py, W * 0.5 - 122, H * 0.5 - 12, 68, 56)) return 'p_resume';
+            if (VfxDraw.hitRect(px, py, W * 0.5 - 34, H * 0.5 - 12, 68, 56)) return 'p_restart';
+            if (VfxDraw.hitRect(px, py, W * 0.5 + 54, H * 0.5 - 12, 68, 56)) return 'p_home';
             return null;
         }
         if (this._phase === 'result') {
@@ -3558,12 +3821,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (VfxDraw.hitRect(px, py, W * 0.5 + 14, 466, 188, 58)) return 'res_home';
             return null;
         }
-        if (Math.hypot(px - SOUND_CX, py - SOUND_CY) <= 20) return 'sound_btn';
-        if (Math.hypot(px - PAUSE_CX, py - PAUSE_CY) <= 20) return 'pause_btn';
-        if (Math.hypot(px - TAC_Q_CX, py - TAC_CY) <= 21) return 'tac_q';
-        if (Math.hypot(px - TAC_G_CX, py - TAC_CY) <= 21) return 'tac_g';
-        if (Math.hypot(px - TAC_V_CX, py - TAC_CY) <= 21) return 'tac_v';
-        if (VfxDraw.hitRect(px, py, WEP_SLOT_X0 - 110, H - 102, 104, 24)) return 'branch_btn';
+        if (VfxDraw.hitRect(px, py, SOUND_CX - 18, SOUND_CY - 18, 36, 36)) return 'sound_btn';
+        if (VfxDraw.hitRect(px, py, PAUSE_CX - 18, PAUSE_CY - 18, 36, 36)) return 'pause_btn';
+        if (VfxDraw.hitRect(px, py, TAC_Q_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_q';
+        if (VfxDraw.hitRect(px, py, TAC_G_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_g';
+        if (VfxDraw.hitRect(px, py, TAC_V_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_v';
+        if (VfxDraw.hitRect(px, py, WEP_SLOT_X0, H - 96, 66, 24)) return 'branch_btn';
         if (this._model.mode === 'range') {
             const rngIds = ['rng_op', 'rng_forge', 'rng_boss', 'rng_reset'];
             for (let i = 0; i < rngIds.length; i++) {
@@ -3581,12 +3844,6 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const pt = this._vp.getPointerVirtual();
         const hit = this._hitTestUi(pt.x, pt.y);
         if (this._ui.setHover(hit)) this._uiSfx.playHoverTick();
-        if (this._phase === 'play' && !this._pointerLocked && !hit) {
-            const nx = (pt.x / W - 0.5) * 2;
-            const ny = (pt.y / H - 0.5) * 2;
-            this._aimYaw = Math.PI - nx * 1.15;
-            this._aimPitch = Math.max(-0.55, Math.min(0.65, -ny * 0.58));
-        }
     }
 
     private _onStageDown(e: Laya.Event): void {
@@ -3641,6 +3898,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     if (unlocked) {
                         this._uiSfx.playStarPop(3);
                         this._startTrueEndingRun();
+                        this._requestPointerLockIfPlaying();
                     } else {
                         this._ui.triggerReject('codex_true_end');
                         this._uiSfx.playReject();
@@ -3674,23 +3932,23 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 return;
             }
             if (hit === 'start_btn') {
-                this._ui.triggerPop('start_btn', pt.x, pt.y, '#38BDF8', 56);
+                this._ui.triggerPop('start_btn', pt.x, pt.y, VISOR_ORANGE, 52);
                 this._uiSfx.playClickPop(1.15);
                 this._startSelectedMode();
+                this._requestPointerLockIfPlaying();
             } else if (hit === 'armory_btn') {
                 this._armoryOpen = true;
                 this._armoryAnim = 0;
-                this._ui.triggerPop('armory_btn', 930, H - 69, '#FACC15', 46);
+                this._ui.triggerPop('armory_btn', 330, 425, VISOR_ORANGE, 42);
                 this._uiSfx.playClickPop(1.12);
-            } else if (hit === 'title_pass_pill') {
-                this._armoryOpen = true;
-                this._armoryTab = 'pass';
-                this._armoryAnim = 0;
-                this._ui.triggerPop('title_pass_pill', W - 435, 41, '#FACC15', 44);
-                this._uiSfx.playClickPop(1.18);
+            } else if (hit === 'sound_btn') {
+                this._sfx.muted = !this._sfx.muted;
+                this._uiSfx.muted = this._sfx.muted;
+                this._ui.triggerPop('sound_btn', 394, 425, VISOR_CYAN, 38);
+                if (!this._sfx.muted) this._uiSfx.playClickPop(1.2);
             } else if (hit && hit.startsWith('mode_')) {
                 this._selectedMode = hit.slice(5) as ArenaGameMode;
-                this._ui.triggerPop(hit, pt.x, pt.y, '#38BDF8', 46);
+                this._ui.triggerPop(hit, pt.x, pt.y, VISOR_ORANGE, 42);
                 this._uiSfx.playClickPop(1.1);
             }
             return;
@@ -3698,12 +3956,14 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         if (this._phase === 'mod_draft') {
             if (hit && hit.startsWith('mod_')) {
                 this._pickModIndex(parseInt(hit.slice(4), 10));
+                this._requestPointerLockIfPlaying();
             }
             return;
         }
         if (this._phase === 'event') {
             if (hit && hit.startsWith('ev_')) {
                 this._pickEncounterChoice(parseInt(hit.slice(3), 10));
+                this._requestPointerLockIfPlaying();
             }
             return;
         }
@@ -3711,6 +3971,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (hit === 'p_restart') {
                 this._uiSfx.playClickPop(0.95);
                 this._startSelectedMode();
+                this._requestPointerLockIfPlaying();
             } else if (hit === 'p_home') {
                 this._uiSfx.playClickPop(0.92);
                 this._armoryOpen = false;
@@ -3718,6 +3979,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             } else {
                 this._uiSfx.playClickPop(1.1);
                 this._setPhase('play');
+                this._requestPointerLockIfPlaying();
             }
             return;
         }
@@ -3725,6 +3987,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (hit === 'res_retry') {
                 this._uiSfx.playClickPop(1.15);
                 this._startSelectedMode();
+                this._requestPointerLockIfPlaying();
             } else if (hit === 'res_home') {
                 this._uiSfx.playClickPop(0.95);
                 this._armoryOpen = false;
@@ -3776,7 +4039,15 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 return;
             }
         }
-        this._requestPointerLock();
+        const canLock =
+            !this._touchMode &&
+            typeof document !== 'undefined' &&
+            typeof document.querySelector('canvas')?.requestPointerLock === 'function';
+        if (!this._pointerLocked && canLock) {
+            this._requestPointerLock();
+            this._firstHintTimer = Math.min(this._firstHintTimer, 0.8);
+            return;
+        }
         this._mouseDown = true;
         this._firstHintTimer = Math.min(this._firstHintTimer, 0.8);
     }
@@ -3883,6 +4154,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._saveProfile();
             this._uiSfx.playStarPop(2);
             this._startSelectedMode();
+            this._requestPointerLockIfPlaying();
             return;
         }
         this._customToast = '';
@@ -3937,6 +4209,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const idx = KEYBIND_PRESET_ORDER.indexOf(this._commercialPrefs.keybindPreset);
             this._commercialPrefs.keybindPreset = KEYBIND_PRESET_ORDER[(idx + 1) % KEYBIND_PRESET_ORDER.length];
             CommercialPrefsStore.save(this.platform, this._commercialPrefs);
+            this._keys.w = false;
+            this._keys.s = false;
+            this._keys.a = false;
+            this._keys.d = false;
+            this._grappleHeld = false;
+            this._slideHeld = false;
         } else if (key === 'sens') {
             const vals = [0.6, 0.8, 1.0, 1.2, 1.5, 1.8];
             const idx = vals.findIndex((v) => Math.abs(v - s.mouseSens) < 0.05);
@@ -3951,6 +4229,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             s.rumbleEnabled = !s.rumbleEnabled;
         } else if (key === 'ghost') {
             s.ghostEnabled = !s.ghostEnabled;
+            this._getSeasonState().ghostEnabled = s.ghostEnabled;
+            this._saveProfile();
         } else if (key === 'fps') {
             if (!s.showFps && s.gfxQuality === 'high') s.showFps = true;
             else if (s.showFps && s.gfxQuality === 'high') s.gfxQuality = 'medium';
@@ -3964,19 +4244,54 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._uiSfx.playClickPop(1.12);
     }
 
+    private _pollExtraGamepadButtons(): { slideHeld: boolean; slideJust: boolean; branchJust: boolean } {
+        let slideHeld = false;
+        let branchHeld = false;
+        if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+            const pads = navigator.getGamepads();
+            for (let i = 0; i < pads.length; i++) {
+                const p = pads[i];
+                if (!p || !p.connected) continue;
+                const b = p.buttons;
+                // L3 (10) or D-Pad Down (13) -> Slide / Dive-Slam
+                slideHeld = Boolean((b[10] && b[10].pressed) || (b[13] && b[13].pressed));
+                // D-Pad Left (14), D-Pad Right (15), or Back/Select (8) -> Weapon Branch [B]
+                branchHeld = Boolean((b[14] && b[14].pressed) || (b[15] && b[15].pressed) || (b[8] && b[8].pressed));
+                break;
+            }
+        }
+        const slideJust = slideHeld && !this._gpPrevSlide;
+        const branchJust = branchHeld && !this._gpPrevBranch;
+        this._gpPrevSlide = slideHeld;
+        this._gpPrevBranch = branchHeld;
+        return { slideHeld, slideJust, branchJust };
+    }
+
     private _onFrame(rawDt: number): void {
         if (rawDt > 0.001) {
             this._fpsSmooth += (Math.min(120, 1 / rawDt) - this._fpsSmooth) * 0.1;
         }
         const dt = Math.min(AFPS_MAX_FRAME_DT, Math.max(0, rawDt));
+        if (this._parryFlash > 0) this._parryFlash = Math.max(0, this._parryFlash - dt * 24);
+        // Crisp 28ms grapple micro-latch snap: freezes world motion briefly on attach while keeping live aim 1:1 responsive!
+        if (this._grappleLatchSnap > 0 && this._phase === 'play') {
+            this._grappleLatchSnap = Math.max(0, this._grappleLatchSnap - dt);
+            this._syncCameraAndViewmodel(dt, 1);
+            this._renderHud();
+            return;
+        }
         this._accum += dt;
         let steps = 0;
         while (this._accum >= AFPS_FIXED_DT && steps < 4) {
             this._stepFixed(AFPS_FIXED_DT);
             this._accum -= AFPS_FIXED_DT;
             steps++;
+            if (this._grappleLatchSnap > 0) break;
         }
         if (steps === 4 && this._accum > AFPS_FIXED_DT) this._accum = 0;
+        // 120Hz/144Hz Decoupled Camera & Viewmodel Sync: smooth interpolated position + live mouse look every render frame!
+        const alpha = this._phase === 'play' ? Math.max(0, Math.min(1, this._accum / AFPS_FIXED_DT)) : 1;
+        this._syncCameraAndViewmodel(dt, alpha);
         this._renderHud();
     }
 
@@ -3989,13 +4304,16 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._hpTrail += (this._model.hp / this._model.maxHp - this._hpTrail) * Math.min(1, dt * 4.5);
         if (this._muzzleTimer > 0) this._muzzleTimer = Math.max(0, this._muzzleTimer - dt);
         if (this._hitMarker > 0) this._hitMarker = Math.max(0, this._hitMarker - dt * 5.0);
+        this._hitMarkerScale += (1 - this._hitMarkerScale) * Math.min(1, dt * 16);
         if (this._dmgArcTimer > 0) this._dmgArcTimer = Math.max(0, this._dmgArcTimer - dt * 1.45);
         if (this._hurtVignette > 0) this._hurtVignette = Math.max(0, this._hurtVignette - dt * 2.2);
         if (this._siphonFlash > 0) this._siphonFlash = Math.max(0, this._siphonFlash - dt * 3.2);
+        if (this._rankUpFlash > 0) this._rankUpFlash = Math.max(0, this._rankUpFlash - dt * 2.6);
         if (this._stylePop > 0) this._stylePop = Math.max(0, this._stylePop - dt * 5.2);
         if (this._equipAnim > 0) this._equipAnim = Math.max(0, this._equipAnim - dt * 6.5);
         if (this._bannerTimer > 0) this._bannerTimer = Math.max(0, this._bannerTimer - dt);
         if (this._bossPhase2AlertTimer > 0) this._bossPhase2AlertTimer = Math.max(0, this._bossPhase2AlertTimer - dt);
+        if (this._warnSfxCd > 0) this._warnSfxCd = Math.max(0, this._warnSfxCd - dt);
         if (this._achToast) {
             this._achToast.timer -= dt;
             if (this._achToast.timer <= 0) this._achToast = null;
@@ -4158,12 +4476,15 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._tmpV1.setValue(curR, 1, curR);
             r.node.transform.localScale = this._tmpV1;
             const col = r.mat.albedoColor;
-            r.mat.albedoColor = new Laya.Color(col.r, col.g, col.b, (1 - t) * 0.9);
+            r.mat.albedoColor = new Laya.Color(col.r, col.g, col.b, (1 - t) * 0.36);
         }
 
         if (this._phase === 'play') {
             if (this._keys.left) this._aimYaw += dt * 2.2;
             if (this._keys.right) this._aimYaw -= dt * 2.2;
+            const gpExtra = gp.connected
+                ? this._pollExtraGamepadButtons()
+                : ((this._gpPrevSlide = false), (this._gpPrevBranch = false), { slideHeld: false, slideJust: false, branchJust: false });
             if (gp.connected) {
                 this._aimYaw -= gp.rx * dt * 2.85 * this._settings.mouseSens;
                 this._aimPitch = Math.max(-1.05, Math.min(1.05, this._aimPitch - gp.ry * dt * 2.15 * this._settings.mouseSens));
@@ -4182,13 +4503,17 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._firstHintTimer = Math.min(this._firstHintTimer, 2.2);
             }
 
+            this._prevPx = this._model.px;
+            this._prevPy = this._model.py;
+            this._prevPz = this._model.pz;
+
             const ev = this._model.step(dt, {
                 forward: fwdIn,
                 right: rightIn,
                 jumpPressed: this._jumpQueued || (gp.connected && gp.aJust),
                 jumpHeld: this._jumpHeld || (gp.connected && gp.a),
-                slidePressed: this._slideQueued,
-                slideHeld: this._slideHeld,
+                slidePressed: this._slideQueued || gpExtra.slideJust,
+                slideHeld: this._slideHeld || gpExtra.slideHeld,
                 adsHeld: this._adsHeld || (gp.connected && gp.lt > 0.35),
                 grappleHeld: this._grappleHeld || (gp.connected && gp.lb),
                 grapplePressed: this._grappleQueued || (gp.connected && gp.lbJust),
@@ -4197,7 +4522,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 grenadePressed: this._grenadeQueued || (gp.connected && gp.rbJust),
                 meleePressed: this._meleeQueued || (gp.connected && gp.bJust),
                 dronePressed: this._droneQueued || (gp.connected && gp.dUpJust),
-                branchTogglePressed: this._branchToggleQueued,
+                branchTogglePressed: this._branchToggleQueued || gpExtra.branchJust,
                 weaponSwitch: this._weaponQueued,
                 aimYaw: this._aimYaw,
                 aimPitch: this._aimPitch,
@@ -4224,8 +4549,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._socialGhostRec.record(AFPS_FIXED_DT, this._model.px, this._model.py, this._model.pz, this._model.yaw, gFlag);
             }
 
-            // Air Bullet-Time WebAudio lowpass sweep
+            // Air Bullet-Time WebAudio lowpass sweep + live rising wire-tension grapple pitch
             this._sfx.setAirSlowMode(this._model.airSlowActive);
+            this._sfx.updateGrappleTension(
+                this._model.grappling && this._model.alive,
+                Math.hypot(this._model.vx, this._model.vy, this._model.vz)
+            );
             this._applyWeaponVisualTint(this._model.weapon);
 
             if (ev.intelCollectedId) {
@@ -4245,6 +4574,55 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._gunFlashRoot.transform.localRotationEuler = this._tmpV1;
                 if (ev.weaponFired !== 'sniper' && ev.weaponFired !== 'launcher' && ev.weaponFired !== 'railgun') {
                     this._ejectShellCasing();
+                }
+                // Distinct per-weapon viewmodel kick-back, muzzle-climb & wrist roll-up recovery springs!
+                const adsDamp = 1 - this._model.adsBlend * 0.38;
+                if (ev.weaponFired === 'shotgun') {
+                    // Punchy Shotgun roll-up + hefty shoulder thump
+                    this._vmRecoilStiff = 195;
+                    this._vmRecoilDamp = 18;
+                    this._vmKickZ = Math.min(0.14, this._vmKickZ + 0.075 * adsDamp);
+                    this._vmKickZVel += 1.45 * adsDamp;
+                    this._vmClimbPitch = Math.min(22, this._vmClimbPitch + 9.5 * adsDamp);
+                    this._vmClimbPitchVel += 145 * adsDamp;
+                    this._vmKickRollVel += 115 * adsDamp;
+                } else if (ev.weaponFired === 'railgun') {
+                    // Heavy Railgun electromagnetic recoil kick + crisp shudder
+                    this._vmRecoilStiff = 170;
+                    this._vmRecoilDamp = 17;
+                    this._vmKickZ = Math.min(0.16, this._vmKickZ + 0.095 * adsDamp);
+                    this._vmKickZVel += 1.75 * adsDamp;
+                    this._vmClimbPitch = Math.min(20, this._vmClimbPitch + 8.5 * adsDamp);
+                    this._vmClimbPitchVel += 130 * adsDamp;
+                    this._vmKickRollVel += (Math.random() > 0.5 ? 1 : -1) * 48 * adsDamp;
+                } else if (ev.weaponFired === 'sniper' || ev.weaponFired === 'launcher') {
+                    this._vmRecoilStiff = 185;
+                    this._vmRecoilDamp = 19;
+                    this._vmKickZ = Math.min(0.15, this._vmKickZ + 0.082 * adsDamp);
+                    this._vmKickZVel += 1.55 * adsDamp;
+                    this._vmClimbPitch = Math.min(18, this._vmClimbPitch + 7.5 * adsDamp);
+                    this._vmClimbPitchVel += 120 * adsDamp;
+                    this._vmKickRollVel += (ev.weaponFired === 'launcher' ? 40 : -32) * adsDamp;
+                } else if (ev.weaponFired === 'smg') {
+                    // Rapid SMG micro-vibration + tight hyper-fast spring recovery
+                    this._vmRecoilStiff = 460;
+                    this._vmRecoilDamp = 34;
+                    this._vmKickZ = Math.min(0.055, this._vmKickZ + 0.022 * adsDamp);
+                    this._vmKickZVel += 0.58 * adsDamp;
+                    this._vmClimbPitch = Math.min(7.5, this._vmClimbPitch + 1.8 * adsDamp);
+                    this._vmClimbPitchVel += 42 * adsDamp;
+                    this._vmKickRollVel += (Math.random() - 0.5) * 95 * adsDamp;
+                    this._vmVibX = (Math.random() - 0.5) * 0.014 * adsDamp;
+                    this._vmVibY = (Math.random() - 0.5) * 0.011 * adsDamp;
+                } else {
+                    // Snappy Rifle kick: crisp tight Z punch + fast authoritative muzzle-climb recovery
+                    this._vmRecoilStiff = 360;
+                    this._vmRecoilDamp = 30;
+                    this._vmKickZ = Math.min(0.08, this._vmKickZ + 0.042 * adsDamp);
+                    this._vmKickZVel += 0.92 * adsDamp;
+                    this._vmClimbPitch = Math.min(11, this._vmClimbPitch + 3.4 * adsDamp);
+                    this._vmClimbPitchVel += 72 * adsDamp;
+                    this._vmKickRollVel += (Math.random() > 0.5 ? 1 : -1) * 28 * adsDamp;
                 }
                 // Restrained micro-shake: ZERO on rifle/SMG, subtle tactile pulse on heavy weapons only!
                 const shotShake =
@@ -4276,7 +4654,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (ev.wallKickTriggered) {
                 this._sfx.playGrapple();
                 this._fovPunch = Math.min(this._fovPunch, -2.4);
-                this._showBanner(tLoc(locB, 'WALL-KICK · +1 钩索!', 'WALL-KICK · +1 GRAPPLE!'), '#38BDF8');
+                this._showBanner('WALL-KICK +1', '#38BDF8');
             }
             if (ev.slideTriggered) {
                 this._sfx.playMelee();
@@ -4285,11 +4663,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (ev.overclockActivated) {
                 this._sfx.playStyleRankUp(5);
                 this._fovPunch = -3.4;
-                if (this._model.overclockTerminal) {
-                    const ot = this._model.overclockTerminal;
-                    this._spawnShockRing(ot.x, ot.y + 0.15, ot.z, 1.0, 9.5, '#FACC15', 0.48);
-                }
-                this._showBanner(tLoc(locB, '⚡ OVERCLOCK 10s · 无限弹药!', '⚡ OVERCLOCK 10s · INF AMMO!'), '#FACC15');
+                this._showBanner('OVERCLOCK 10s', '#FF5500');
             }
             if (ev.branchToggled) {
                 const bSpec = FPS_WEAPON_BRANCHES[ev.branchToggled.weapon][ev.branchToggled.slot];
@@ -4297,30 +4671,43 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._profile.weaponBranches[ev.branchToggled.weapon] = ev.branchToggled.slot;
                 this._saveProfile();
                 this._applyWeaponVisualTint(this._model.weapon, true);
-                this._showBanner(
-                    `${tLoc(locB, '分支', 'MOD')} ${ev.branchToggled.slot} · ${locName(locB, AFPS_EN_MAP, bSpec.id, bSpec.name)}`,
-                    bSpec.accentColor
-                );
+                this._showBanner(`${ev.branchToggled.slot} · ${locShort(locB, AFPS_EN_MAP, bSpec.id, bSpec.shortTag)}`, bSpec.accentColor);
             }
             if (ev.forgeActivated) {
                 this._sfx.playStyleRankUp(6);
                 this._fovPunch = -3.0;
-                if (this._model.forgeStation) {
-                    const fs = this._model.forgeStation;
-                    this._spawnShockRing(fs.x, fs.y + 0.15, fs.z, 0.9, 8.2, '#F43F5E', 0.46);
-                }
                 this._applyWeaponVisualTint(this._model.weapon, true);
-                this._showBanner(tLoc(locB, '⚒ OVERFORGE · 分支 C +20% 伤害!', '⚒ OVERFORGE · BRANCH C +20% DMG!'), '#F43F5E');
+                this._showBanner('FORGE +20%', '#F43F5E');
             }
             if (ev.vortexSpawned) {
-                const vx = ev.vortexSpawned;
                 this._sfx.playSiphon();
-                this._spawnShockRing(vx.x, Math.max(0.15, vx.y - 0.6), vx.z, 0.8, 7.2, '#C084FC', 0.5);
-                this._showBanner(tLoc(locB, '🌀 引力奇点展开!', '🌀 GRAVITY VORTEX!'), '#C084FC');
+                this._showBanner('VORTEX', '#C084FC');
+            }
+            let playedExplosionThisTick = false;
+            const playExplosionOnce = () => {
+                if (!playedExplosionThisTick) {
+                    this._sfx.playExplosion();
+                    playedExplosionThisTick = true;
+                }
+            };
+            if (ev.landImpactSpeed > 5.0) {
+                // Proportional Landing Impact Camera Dip (-0.08m to -0.24m) + crisp spring rebound + viewmodel bob impulse!
+                const landNorm = Math.max(0, Math.min(1, (ev.landImpactSpeed - 5.0) / 17.0));
+                const dipMag = 0.08 + landNorm * 0.16;
+                this._landDip = Math.max(-0.24, Math.min(this._landDip, -dipMag * 0.55));
+                this._landDipVel = Math.min(this._landDipVel, -dipMag * 28.0);
+                this._vmLandBobVel -= (0.026 + landNorm * 0.036) * 28.0;
+            }
+            if (ev.landImpactSpeed > 4.5 && !ev.diveSlamImpact && !ev.slamTriggered) {
+                this._sfx.playLand(ev.landImpactSpeed);
+            }
+            if (ev.telegraphWarn && this._warnSfxCd <= 0) {
+                this._sfx.playTelegraphWarn(ev.telegraphWarn === 'boss');
+                this._warnSfxCd = ev.telegraphWarn === 'boss' ? 0.85 : 0.72;
             }
             if (ev.diveSlamImpact) {
                 const ds = ev.diveSlamImpact;
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._shake = Math.min(SHAKE_MAX, 2.0);
                 this._fovPunch = -3.0;
                 this._spawnShockRing(ds.x, ds.y, ds.z, 0.9, 6.8, '#38BDF8', 0.46);
@@ -4329,7 +4716,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
             for (let i = 0; i < ev.rocketExplosions.length; i++) {
                 const ex = ev.rocketExplosions[i];
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._shake = Math.min(SHAKE_MAX, 1.85);
                 this._fovPunch = Math.min(this._fovPunch, -2.6);
                 this._spawnImpactStar(ex.x, ex.y + 0.45, ex.z, 2.5);
@@ -4341,16 +4728,28 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (ev.grappleAttached) {
                 this._markOnboarding('grapple');
                 this._sfx.playGrapple();
+                // Crisp 28ms micro-latch snap + tactile tug impulse when hook locks onto geometry!
+                if (!ev.grappleYanked) {
+                    this._grappleLatchSnap = 0.028;
+                    this._fovPunch = Math.min(this._fovPunch, -2.2);
+                    this._vmLandBobVel -= 0.28;
+                }
                 this._shake = Math.min(SHAKE_MAX, Math.max(this._shake, 0.35));
                 this._spawnImpactStar(this._model.grappleX, this._model.grappleY, this._model.grappleZ, 1.25);
                 this._spawnSparks(this._model.grappleX, this._model.grappleY, this._model.grappleZ, 7);
+            }
+            if (ev.grappleVaulted) {
+                // Grapple Sling-Vault Release: upward wind-rush whoosh SFX + exhilarating +3.5° FOV kick!
+                this._sfx.playSlingVault();
+                this._fovPunch = Math.max(this._fovPunch, 3.5);
+                this._vmLandBobVel += 0.42;
             }
             if (ev.grenadeThrown) {
                 this._markOnboarding('tactical');
                 this._sfx.playMelee();
             }
             if (ev.grenadeExploded) {
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._shake = Math.min(SHAKE_MAX, 2.0);
                 this._fovPunch = -3.2;
                 const ex = ev.grenadeExploded;
@@ -4360,7 +4759,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._spawnSparks(ex.x, ex.y + 0.5, ex.z, 16);
             }
             if (ev.slamTriggered) {
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._shake = Math.min(SHAKE_MAX, 1.9);
                 this._spawnShockRing(this._model.px, this._model.py + 0.08, this._model.pz, 0.9, 8.2, '#38BDF8', 0.42);
                 this._showBanner('GRAPPLE SLAM!', '#38BDF8');
@@ -4378,12 +4777,14 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (ev.parryTriggered) {
                 this._markOnboarding('tactical');
                 const pt = ev.parryTriggered;
-                this._sfx.playShieldClank();
+                this._sfx.playParryBell();
                 this._sfx.playSiphon();
-                this._fovPunch = Math.min(this._fovPunch, -3.2);
-                this._spawnImpactStar(pt.x, pt.y, pt.z, 2.8);
-                this._spawnShockRing(pt.x, Math.max(0.1, pt.y - 0.5), pt.z, 0.6, 5.8, '#FACC15', 0.42);
-                this._showBanner('PARRY! +60', '#FACC15');
+                // Brief 1-frame crisp white flash pop + instant shield-flash feedback!
+                this._parryFlash = 1.0;
+                this._siphonFlash = 1.0;
+                this._fovPunch = Math.min(this._fovPunch, -3.4);
+                this._spawnImpactStar(pt.x, pt.y, pt.z, 2.6);
+                this._showBanner('PARRY +60', '#FACC15');
                 if (this._settings.rumbleEnabled) this._gamepad.rumble(75, 0.5, 0.85);
                 this._unlockAchievement('parry_master');
                 this._advanceSeasonBounty('parry_or_rescue', 1);
@@ -4391,36 +4792,31 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (ev.droneDeployed) {
                 this._markOnboarding('tactical');
                 this._sfx.playSiphon();
-                this._spawnShockRing(this._model.hoverDrone.x, this._model.py + 0.1, this._model.hoverDrone.z, 0.8, 6.2, '#22D3EE', 0.44);
-                this._showBanner('DRONE ONLINE', '#22D3EE');
+                this._showBanner('DRONE', '#22D3EE');
             }
             if (ev.jumpPadTriggered) {
                 this._sfx.playGrapple();
                 this._fovPunch = Math.min(this._fovPunch, -2.5);
-                this._spawnShockRing(this._model.px, this._model.py + 0.12, this._model.pz, 0.7, 4.6, '#38BDF8', 0.36);
             }
             if (ev.ringCollected) {
                 const rc = ev.ringCollected;
                 this._sfx.playSiphon();
-                this._spawnShockRing(rc.x, rc.y, rc.z, 0.8, 5.2, '#FACC15', 0.38);
-                this._showBanner(rc.timeSaved ? 'RING -1.5s!' : 'RING BOOST!', '#FACC15');
+                this._showBanner(rc.timeSaved ? '-1.5s' : 'BOOST', '#FACC15');
             }
             if (ev.gateOpened) {
-                const go = ev.gateOpened;
                 this._sfx.playStyleRankUp(3);
-                this._spawnShockRing(go.x, go.y, go.z, 0.8, 6.0, '#22D3EE', 0.45);
-                this._showBanner('GATE OPEN!', '#22D3EE');
+                this._showBanner('GATE OPEN', '#22D3EE');
             }
             if (ev.coreDestroyed) {
                 const cd = ev.coreDestroyed;
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._spawnImpactStar(cd.x, cd.y, cd.z, 2.8);
                 this._spawnShockRing(cd.x, Math.max(0.1, cd.y - 1.0), cd.z, 0.9, 8.2, '#A855F7', 0.48);
                 this._showBanner('CORE SHATTERED!', '#C084FC');
             }
             for (let i = 0; i < ev.barrelExplosions.length; i++) {
                 const bx = ev.barrelExplosions[i];
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._shake = Math.min(SHAKE_MAX, 1.9);
                 this._fovPunch = Math.min(this._fovPunch, -2.6);
                 this._spawnImpactStar(bx.x, bx.y + 0.5, bx.z, 2.9);
@@ -4433,22 +4829,23 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._showBanner('SIGNAL HACKED!', '#4ADE80');
             }
             if (ev.bossPhaseChanged) {
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._bossPhase2AlertTimer = 3.2;
                 this._shake = SHAKE_MAX;
                 this._fovPunch = -4.0;
                 if (this._settings.rumbleEnabled) this._gamepad.rumble(180, 0.6, 0.9);
-                this._showBanner(tLoc(locB, '⚠ PHASE 2 · 摧毁护盾晶柱!', '⚠ PHASE 2 · DESTROY AEGIS CRYSTALS!'), '#38BDF8');
+                this._showBanner('PHASE 2', '#38BDF8');
             }
             if (ev.bossSlamHit) {
                 const bs = ev.bossSlamHit;
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._shake = Math.min(SHAKE_MAX, 1.8);
                 if (this._settings.rumbleEnabled) this._gamepad.rumble(120, 0.4, 0.75);
-                this._spawnShockRing(bs.x, bs.y + 0.1, bs.z, 1.2, 15.0, '#EF4444', 0.55);
+                const slamDiam = (this._model.boss?.slamRange ?? 7.8) * 2;
+                this._spawnShockRing(bs.x, bs.y + 0.1, bs.z, 1.2, slamDiam, '#EF4444', 0.55);
             }
             if (ev.bossDefeated) {
-                this._sfx.playExplosion();
+                playExplosionOnce();
                 this._sfx.playStyleRankUp(6);
                 if (this._settings.rumbleEnabled) this._gamepad.rumble(220, 0.7, 1.0);
                 this._unlockAchievement('titan_slayer');
@@ -4473,14 +4870,21 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const order: AfpsStyleRankId[] = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
                 const idx = order.indexOf(ev.styleRankUp);
                 this._sfx.playStyleRankUp(idx);
-                this._stylePop = 1.35;
+                this._stylePop = 1.45;
+                this._rankUpFlash = 1.0;
+                this._rankUpColor =
+                    ev.styleRankUp === 'S' || ev.styleRankUp === 'SS' || ev.styleRankUp === 'SSS'
+                        ? VISOR_ORANGE
+                        : ev.styleRankUp === 'A'
+                          ? VISOR_ORANGE_HI
+                          : VISOR_CYAN;
                 if (idx >= 3) this._advanceSeasonBounty('style_or_combo', 1);
                 if (idx >= 4) this._unlockAchievement('aerial_ace');
             }
             if (ev.shieldHealed > 0) {
                 this._sfx.playSiphon();
                 this._siphonFlash = 1.0;
-                this._showBanner(tLoc(locB, `风格虹吸 +${ev.shieldHealed} 护盾`, `STYLE SIPHON +${ev.shieldHealed} SHIELD`), '#4ADE80');
+                this._showBanner(`+${ev.shieldHealed}`, '#4ADE80');
             }
             if (ev.playerHitAngle !== null) {
                 this._dmgArcAngle = ev.playerHitAngle;
@@ -4499,6 +4903,11 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._spawnImpactBurst(ip.x, ip.y, ip.z, ip.heavy);
                 this._spawnSparks(ip.x, ip.y, ip.z, ip.heavy ? 10 : 4);
             }
+            // Deduplicate per-tick hit/kill/shield SFX so multi-pellet shotgun blasts & railgun pierces stay punchy!
+            let anyPopupHit = false;
+            let anyPopupKill = false;
+            let anyPopupHeadshot = false;
+            let anyPopupBlock = false;
             for (let i = 0; i < ev.popups.length; i++) {
                 const p = ev.popups[i];
                 this._hitMarker = 1.0;
@@ -4506,16 +4915,40 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     this._markOnboarding('air_hit');
                 }
                 if (p.blocked) {
-                    this._hitMarkerType = 'block';
-                    this._sfx.playShieldClank();
+                    anyPopupBlock = true;
                     this._spawnFloat(p.x, p.y, p.z, 'SHIELD', '#38BDF8', 22);
                 } else {
-                    this._hitMarkerType = p.kill ? 'kill' : 'hit';
-                    this._sfx.playHit(p.kill, p.headshot);
+                    anyPopupHit = true;
+                    if (p.kill) anyPopupKill = true;
+                    if (p.headshot) anyPopupHeadshot = true;
                     const tag = p.headshot && !p.kill ? `${p.amount}!` : `${p.amount}`;
                     this._spawnFloat(p.x, p.y, p.z, tag, p.kill ? '#FACC15' : p.headshot ? '#FDE047' : '#FCA5A5', p.kill ? 34 : p.headshot ? 30 : 25);
                     if (p.kill) this._fovPunch = Math.min(this._fovPunch, -2.0);
                 }
+            }
+            // Register rapid multi-kill chain BEFORE kill SFX so ascending pentatonic pitch climbs 1->2->3->4->5+!
+            let multiKillAnn: ReturnType<MultiKillTracker['registerKills']> = null;
+            if (ev.killedBots.length > 0) {
+                const redKills = ev.killedBots.filter((kb) => kb.team === 'red');
+                if (redKills.length > 0) {
+                    this._advanceSeasonBounty('kills', redKills.length);
+                    const airOrHead = redKills.filter((kb) => kb.headshot || !this._model.grounded).length;
+                    if (airOrHead > 0) this._advanceSeasonBounty('aerial_or_crit', airOrHead);
+                }
+                multiKillAnn = this._multiKill.registerKills(ev.killedBots.length);
+            }
+            if (anyPopupHit) {
+                const isAirborneCrit = !this._model.grounded || this._model.grappling || this._model.wallRunSide !== 0;
+                const isCritSnap = anyPopupHeadshot || (anyPopupKill && isAirborneCrit);
+                this._hitMarkerType = anyPopupKill ? 'kill' : 'hit';
+                this._hitMarkerCrit = isCritSnap;
+                this._hitMarkerScale = isCritSnap ? 1.22 : 1.0;
+                this._sfx.playHit(anyPopupKill, anyPopupHeadshot, Math.max(1, this._multiKill.count));
+            } else if (anyPopupBlock) {
+                this._hitMarkerType = 'block';
+                this._hitMarkerCrit = false;
+                this._hitMarkerScale = 1.0;
+                this._sfx.playShieldClank();
             }
             // Dramatic Knockback Death Collapse Ragdoll + Expanding Neon Ring + Flying Siphon Orbs!
             for (let i = 0; i < ev.killedBots.length; i++) {
@@ -4532,23 +4965,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     rig.dyingYaw = kb.yaw;
                     rig.dyingVy = kb.viaMelee ? 5.2 : 2.8;
                 }
-                this._spawnShockRing(kb.x, kb.y + 0.06, kb.z, 0.5, 3.8, kb.headshot ? '#FACC15' : '#38BDF8', 0.42);
                 if (kb.siphonHealed) {
                     this._spawnSiphonOrbs(kb.x, kb.y + 1.2, kb.z);
                 }
             }
-            if (ev.killedBots.length > 0) {
-                const redKills = ev.killedBots.filter((kb) => kb.team === 'red');
-                if (redKills.length > 0) {
-                    this._advanceSeasonBounty('kills', redKills.length);
-                    const airOrHead = redKills.filter((kb) => kb.headshot || !this._model.grounded).length;
-                    if (airOrHead > 0) this._advanceSeasonBounty('aerial_or_crit', airOrHead);
-                }
-                const mk = this._multiKill.registerKills(ev.killedBots.length);
-                if (mk) {
-                    this._sfx.playStyleRankUp(Math.min(6, mk.count + 1));
-                    this._pushFeed(tLoc(this._commercialPrefs.locale, mk.titleZh, mk.titleEn), mk.color);
-                }
+            if (multiKillAnn) {
+                this._pushFeed(tLoc(this._commercialPrefs.locale, multiKillAnn.titleZh, multiKillAnn.titleEn), multiKillAnn.color);
             }
 
             if (ev.modDraftReady && this._model.pendingModDraft) {
@@ -4559,39 +4981,118 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._uiSfx.playStarPop(this._model.winner === 'blue' ? 3 : 0);
                 this._setPhase('result');
             }
+        } else {
+            this._sfx.updateGrappleTension(false, 0);
+            this._prevPx = this._model.px;
+            this._prevPy = this._model.py;
+            this._prevPz = this._model.pz;
         }
 
         this._sync3D(dt);
     }
 
-    private _sync3D(dt: number): void {
+    /** Per-render-frame 120Hz/144Hz smooth camera & viewmodel sway using interpolated player position + live mouse aim! */
+    private _syncCameraAndViewmodel(renderDt: number, alpha: number): void {
         const m = this._model;
+        const animTime = this._time + (this._phase === 'play' ? this._accum : 0);
+        const horizSpd = Math.hypot(m.vx, m.vz);
         const userFov = BASE_FOV + this._settings.fovOffset;
-        const baseTarget = m.grappling ? GRAPPLE_FOV + this._settings.fovOffset : userFov + (ADS_FOV - BASE_FOV) * m.adsBlend;
-        const targetFov = baseTarget + this._fovPunch;
-        this._camera.fieldOfView += (targetFov - this._camera.fieldOfView) * Math.min(1, dt * 12 + 0.08);
+        // Subtle horizontal speed-FOV surge (+5.5 deg smoothly scaled when horizSpd > 13 m/s or during grapple/slide!)
+        const speedNorm = Math.max(0, Math.min(1, (horizSpd - 13) / 9));
+        const speedSurgeTarget =
+            this._phase === 'play' && m.alive
+                ? Math.max(speedNorm, m.slideTimer > 0 ? 0.85 : 0, m.grappling ? 1.0 : 0) * 5.5 * (1 - m.adsBlend * 0.85)
+                : 0;
+        const speedFovBlend = renderDt > 0 ? 1 - Math.exp(-9 * renderDt) : 1;
+        this._speedFov += (speedSurgeTarget - this._speedFov) * speedFovBlend;
+        const baseTarget = m.grappling
+            ? GRAPPLE_FOV + this._settings.fovOffset - 3.5
+            : userFov + (ADS_FOV - BASE_FOV) * m.adsBlend;
+        const targetFov = baseTarget + this._speedFov + this._fovPunch;
+        const fovBlend = renderDt > 0 ? 1 - Math.exp(-14 * renderDt) : 1;
+        this._camera.fieldOfView += (targetFov - this._camera.fieldOfView) * fovBlend;
 
         // Gentle scenic camera breathe on Title screen behind the Armory Hub
-        const titleOrbit = this._phase === 'title' ? Math.sin(this._time * 0.35) * 0.22 : 0;
-        const viewYaw = m.yaw + titleOrbit;
-        const viewPitch = this._phase === 'title' ? 0.1 : m.pitch;
+        const titleOrbit = this._phase === 'title' ? Math.sin(animTime * 0.35) * 0.22 : 0;
+        const viewYaw = this._phase === 'play' ? this._aimYaw : m.yaw + titleOrbit;
+        const viewPitch = this._phase === 'title' ? 0.1 : this._phase === 'play' ? this._aimPitch : m.pitch;
 
         const fwdX = Math.sin(viewYaw) * Math.cos(viewPitch);
         const fwdY = Math.sin(viewPitch);
         const fwdZ = Math.cos(viewYaw) * Math.cos(viewPitch);
+        this._liveCamFwdX = fwdX;
+        this._liveCamFwdY = fwdY;
+        this._liveCamFwdZ = fwdZ;
         const rightCamX = -Math.cos(viewYaw);
         const rightCamZ = Math.sin(viewYaw);
-        const targetWrRoll = this._phase === 'play' ? m.wallRunSide * 11.5 : 0;
-        this._wallRunRoll += (targetWrRoll - this._wallRunRoll) * (dt > 0 ? Math.min(1, dt * 12) : 1);
+
+        // Smooth spring camera Z-roll tilt (+-7.5 deg away from wall when wallRunSide !== 0, damped smoothly at 12/s)
+        const targetWrRoll = this._phase === 'play' ? m.wallRunSide * 7.5 : 0;
         const targetDip = this._phase === 'play' && m.slideTimer > 0 ? -0.62 : 0;
-        this._slideEyeDip += (targetDip - this._slideEyeDip) * (dt > 0 ? Math.min(1, dt * 16) : 1);
+        this._slideEyeDip += (targetDip - this._slideEyeDip) * (renderDt > 0 ? 1 - Math.exp(-16 * renderDt) : 1);
+
+        // Sub-stepped physical springs for wall-run roll, landing impact dip-rebound & per-weapon recoil recovery
+        if (renderDt > 0) {
+            const subSteps = Math.min(4, Math.max(1, Math.ceil(renderDt / 0.016)));
+            const h = renderDt / subSteps;
+            for (let s = 0; s < subSteps; s++) {
+                // Wall-run spring roll (damped smoothly at 12/s)
+                this._wallRunRollVel += (144 * (targetWrRoll - this._wallRunRoll) - 12 * 1.9 * this._wallRunRollVel) * h;
+                this._wallRunRoll += this._wallRunRollVel * h;
+                // Landing impact camera dip-and-rebound spring
+                this._landDipVel += (210 * (0 - this._landDip) - 21 * this._landDipVel) * h;
+                this._landDip = Math.max(-0.26, Math.min(0.06, this._landDip + this._landDipVel * h));
+                // Viewmodel landing bob impulse spring
+                this._vmLandBobVel += (190 * (0 - this._vmLandBob) - 18 * this._vmLandBobVel) * h;
+                this._vmLandBob = Math.max(-0.08, Math.min(0.05, this._vmLandBob + this._vmLandBobVel * h));
+                // Distinct per-weapon recoil kick-back, muzzle-climb & roll recovery springs
+                this._vmKickZVel += (this._vmRecoilStiff * (0 - this._vmKickZ) - this._vmRecoilDamp * this._vmKickZVel) * h;
+                this._vmKickZ = Math.max(-0.025, Math.min(0.18, this._vmKickZ + this._vmKickZVel * h));
+                this._vmClimbPitchVel += (this._vmRecoilStiff * (0 - this._vmClimbPitch) - this._vmRecoilDamp * this._vmClimbPitchVel) * h;
+                this._vmClimbPitch = Math.max(-4, Math.min(24, this._vmClimbPitch + this._vmClimbPitchVel * h));
+                this._vmKickRollVel += (this._vmRecoilStiff * 0.85 * (0 - this._vmKickRoll) - this._vmRecoilDamp * 0.9 * this._vmKickRollVel) * h;
+                this._vmKickRoll = Math.max(-16, Math.min(18, this._vmKickRoll + this._vmKickRollVel * h));
+            }
+            const vibDecay = Math.exp(-26 * renderDt);
+            this._vmVibX *= vibDecay;
+            this._vmVibY *= vibDecay;
+        } else {
+            this._wallRunRoll = targetWrRoll;
+            this._wallRunRollVel = 0;
+        }
+
+        // Mouse-turn inertial lag sway (_vmSwayX, _vmSwayY) on the 3D weapon rig
+        if (renderDt > 0 && this._phase === 'play') {
+            let dYaw = viewYaw - this._prevViewYaw;
+            while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+            while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+            const dPitch = viewPitch - this._prevViewPitch;
+            const swayScale = 1 - m.adsBlend * 0.74;
+            this._vmSwayX = Math.max(-0.036, Math.min(0.036, this._vmSwayX + dYaw * 0.14 * swayScale));
+            this._vmSwayY = Math.max(-0.026, Math.min(0.026, this._vmSwayY - dPitch * 0.12 * swayScale));
+            const swayDecay = Math.exp(-13 * renderDt);
+            this._vmSwayX *= swayDecay;
+            this._vmSwayY *= swayDecay;
+        } else {
+            this._vmSwayX = 0;
+            this._vmSwayY = 0;
+        }
+        this._prevViewYaw = viewYaw;
+        this._prevViewPitch = viewPitch;
+
+        // Interpolate player eye position between previous and current fixed physics tick (snap on teleports/respawns!)
+        const jumpDist = Math.hypot(m.px - this._prevPx, m.py - this._prevPy, m.pz - this._prevPz);
+        const a = jumpDist > 4.0 ? 1 : alpha;
+        const ipx = this._prevPx + (m.px - this._prevPx) * a;
+        const ipy = this._prevPy + (m.py - this._prevPy) * a;
+        const ipz = this._prevPz + (m.pz - this._prevPz) * a;
 
         const shakeAmp = SHAKE_WORLD_AMP * this._settings.shakeScale;
         const sx = (Math.random() - 0.5) * this._shake * shakeAmp;
         const sy = (Math.random() - 0.5) * this._shake * shakeAmp;
-        const eyeX = m.px + sx;
-        const eyeY = m.py + AFPS_EYE_HEIGHT + this._slideEyeDip + sy;
-        const eyeZ = m.pz;
+        const eyeX = ipx + sx;
+        const eyeY = ipy + AFPS_EYE_HEIGHT + this._slideEyeDip + this._landDip + sy;
+        const eyeZ = ipz;
 
         this._tmpV1.setValue(eyeX, eyeY, eyeZ);
         this._camera.transform.position = this._tmpV1;
@@ -4601,36 +5102,48 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._camera.transform.lookAt(this._tmpV2, this._tmpV3, false, true);
         this._tmpV3.setValue(0, 1, 0);
 
-        // Update Live Grapple Lock Preview (only while playing & ready!)
+        // Update Live Grapple Lock Preview along exact live camera forward vector
         if (this._phase === 'play' && m.alive && !m.grappling && m.grappleCharges > 0) {
             this._grapplePreview = m.previewGrappleAnchor(fwdX, fwdY, fwdZ);
         } else {
             this._grapplePreview = null;
         }
 
-        // First-Person Viewmodel: Hide cleanly on Title, smooth strafe tilt + air lag + DEAD-CENTER ADS!
+        // First-Person Viewmodel: Hide cleanly on Title, smooth strafe tilt + inertial sway + per-weapon recoil springs + DEAD-CENTER ADS!
         this._gunRoot.active = this._phase !== 'title';
-        const horizSpd = Math.hypot(m.vx, m.vz);
         const moving = horizSpd > 1.0 && m.grounded;
-        const bobX = moving ? Math.cos(this._time * 6.5) * 0.011 * (1 - m.adsBlend * 0.78) : 0;
-        const bobY = moving ? Math.abs(Math.sin(this._time * 6.5)) * 0.014 * (1 - m.adsBlend * 0.78) : Math.sin(this._time * 2.1) * 0.004;
+        const bobX = moving ? Math.cos(animTime * 6.5) * 0.011 * (1 - m.adsBlend * 0.78) : 0;
+        const bobY = moving ? Math.abs(Math.sin(animTime * 6.5)) * 0.014 * (1 - m.adsBlend * 0.78) : Math.sin(animTime * 2.1) * 0.004;
         const rightIn = (this._keys.d ? 1 : 0) - (this._keys.a ? 1 : 0);
         const targetRoll = -rightIn * 3.8 * (1 - m.adsBlend * 0.75);
-        this._strafeRoll += (targetRoll - this._strafeRoll) * Math.min(1, dt * 10 + 0.1);
+        const vmBlend = renderDt > 0 ? 1 - Math.exp(-12 * renderDt) : 1;
+        this._strafeRoll += (targetRoll - this._strafeRoll) * vmBlend;
         const targetAirY = m.grounded ? 0 : Math.max(-0.045, Math.min(0.045, -m.vy * 0.0038));
-        this._airLagY += (targetAirY - this._airLagY) * Math.min(1, dt * 10 + 0.1);
+        this._airLagY += (targetAirY - this._airLagY) * vmBlend;
 
-        const reloadDip = m.reloadTimer > 0 ? Math.sin((m.reloadTimer / FPS_WEAPONS[m.weapon].reloadSec) * Math.PI) * 0.24 : 0;
+        const reloadDur = Math.max(0.05, m.reloadDuration);
+        const reloadDip = m.reloadTimer > 0 ? Math.sin(Math.max(0, Math.min(1, m.reloadTimer / reloadDur)) * Math.PI) * 0.24 : 0;
         const equipDip = this._equipAnim * this._equipAnim * 0.22;
         const ads = m.adsBlend;
-        // True centered ADS: glides smoothly onto X=0 so you look RIGHT THROUGH any of the 5 hollow holo sights!
-        const gx = (0.265 + bobX) * (1 - ads) + 0.0 * ads;
-        const gy = (-0.235 - bobY + this._airLagY - reloadDip - equipDip) * (1 - ads) + (-0.132 - reloadDip * 0.65 - equipDip * 0.6) * ads;
-        const gz = -0.50 + ads * 0.05 + m.recoil * 0.11;
+        // True centered ADS: glides smoothly onto X=0 so you look RIGHT THROUGH any of the 6 hollow holo sights!
+        const gx = (0.265 + bobX) * (1 - ads) + 0.0 * ads + this._vmSwayX + this._vmVibX;
+        const gy =
+            (-0.235 - bobY + this._airLagY - reloadDip - equipDip) * (1 - ads) +
+            (-0.132 - reloadDip * 0.65 - equipDip * 0.6) * ads +
+            this._vmSwayY +
+            this._vmLandBob * (1 - ads * 0.55) +
+            this._vmVibY;
+        const gz = -0.50 + ads * 0.05 + this._vmKickZ;
         this._tmpV1.setValue(gx, gy, gz);
         this._gunRoot.transform.localPosition = this._tmpV1;
-        // Crisp upward muzzle kick on fire + snappy weapon draw pitch + smooth strafe roll!
-        this._tmpV1.setValue(m.recoil * 9.5 - reloadDip * 35 - equipDip * 52, 0, this._strafeRoll);
+        // Crisp per-weapon muzzle climb + wrist roll-up + mouse-turn yaw lag + strafe roll!
+        const swayYawDeg = this._vmSwayX * 145;
+        const swayPitchDeg = this._vmSwayY * 130;
+        this._tmpV1.setValue(
+            this._vmClimbPitch + swayPitchDeg - reloadDip * 35 - equipDip * 52,
+            swayYawDeg,
+            this._strafeRoll + this._vmKickRoll + this._vmSwayX * 95
+        );
         this._gunRoot.transform.localRotationEuler = this._tmpV1;
 
         const punch = m.meleeSwingTimer > 0 ? Math.sin((m.meleeSwingTimer / 0.24) * Math.PI) : 0;
@@ -4640,12 +5153,22 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._gunFlashRoot.active = this._muzzleTimer > 0 && this._phase !== 'title';
         this._gunLight.intensity = this._muzzleTimer > 0 ? 3.8 : 0;
 
-        // Billboard active 3D starburst flashes toward camera!
+        // Billboard active 3D starburst flashes toward live camera!
         for (let i = 0; i < MAX_IMPACT_STARS; i++) {
             const st = this._impactStars[i];
             if (!st.active) continue;
             this._tmpV1.setValue(eyeX, eyeY, eyeZ);
             st.node.transform.lookAt(this._tmpV1, this._tmpV3, false, false);
+        }
+    }
+
+    private _sync3D(dt: number): void {
+        const m = this._model;
+        if (dt === 0) {
+            this._prevPx = m.px;
+            this._prevPy = m.py;
+            this._prevPz = m.pz;
+            this._syncCameraAndViewmodel(0, 1);
         }
 
         // Gentle ambient sunlit motes drift (halved in medium graphics mode)
@@ -4678,8 +5201,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
 
         if (useGauntletGhost) {
             const gs = this._ghostPlayer.sample(m.gauntletElapsedSec);
-            this._ghostNode.active = gs.active;
-            if (gs.active) {
+            const gDist = Math.hypot(gs.x - m.px, gs.y + 1.2 - (m.py + AFPS_EYE_HEIGHT), gs.z - m.pz);
+            const showGhost = gs.active && gDist >= 4.5;
+            this._ghostNode.active = showGhost;
+            if (showGhost) {
                 const hover = Math.sin(this._time * 6.5) * 0.12;
                 this._tmpV1.setValue(gs.x, gs.y + hover, gs.z);
                 this._ghostNode.transform.localPosition = this._tmpV1;
@@ -4694,8 +5219,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 for (let gi = 0; gi < this._socialGhostTrail.length; gi++) {
                     const past = this._ghostPlayer.sample(Math.max(0, m.gauntletElapsedSec - (gi + 1) * 0.16));
                     const tr = this._socialGhostTrail[gi];
-                    tr.active = past.active;
-                    if (past.active) {
+                    const tDist = Math.hypot(past.x - m.px, past.y + 1.2 - (m.py + AFPS_EYE_HEIGHT), past.z - m.pz);
+                    tr.active = past.active && tDist >= 4.0;
+                    if (tr.active) {
                         this._tmpV1.setValue(past.x, past.y + hover, past.z);
                         tr.transform.localPosition = this._tmpV1;
                     }
@@ -4708,8 +5234,11 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const rec = this._socialGhostPlay.recording;
             const loopT = this._socialGhostElapsed % Math.max(1, rec.totalSec);
             const gp = this._socialGhostPlay.sampleAt(loopT);
-            this._ghostNode.active = gp.active;
-            if (gp.active) {
+            const gDist = Math.hypot(gp.x - m.px, gp.y + 1.2 - (m.py + AFPS_EYE_HEIGHT), gp.z - m.pz);
+            // Proximity-cull ghost within 4.5m of player camera so translucent hologram spheres NEVER clip the periphery!
+            const showGhost = gp.active && gDist >= 4.5;
+            this._ghostNode.active = showGhost;
+            if (showGhost) {
                 const hover = Math.sin(this._time * 6.5) * 0.14;
                 this._tmpV1.setValue(gp.x, gp.y + hover, gp.z);
                 this._ghostNode.transform.localPosition = this._tmpV1;
@@ -4726,8 +5255,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     const pastT = Math.max(0, loopT - (gi + 1) * 0.16);
                     const past = this._socialGhostPlay.sampleAt(pastT);
                     const tr = this._socialGhostTrail[gi];
-                    tr.active = past.active;
-                    if (past.active) {
+                    const tDist = Math.hypot(past.x - m.px, past.y + 1.2 - (m.py + AFPS_EYE_HEIGHT), past.z - m.pz);
+                    tr.active = past.active && tDist >= 4.0;
+                    if (tr.active) {
                         this._tmpV1.setValue(past.x, past.y + hover, past.z);
                         tr.transform.localPosition = this._tmpV1;
                     }
@@ -4809,8 +5339,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         if (this._hackZoneNode && m.hackZone) {
             const hz = m.hackZone;
             this._hackZoneNode.root.active = !hz.completed;
-            this._hackZoneNode.ringMat.albedoColor = Scene3DHelper.hexColor(hz.inside ? '#4ADE80' : '#38BDF8', 0.92);
-            const s = 1 + Math.sin(this._time * (hz.inside ? 9 : 3)) * 0.04;
+            this._hackZoneNode.ringMat.albedoColor = Scene3DHelper.hexColor(hz.inside ? '#4ADE80' : '#38BDF8', 0.42);
+            const s = 1 + Math.sin(this._time * (hz.inside ? 7 : 2.5)) * 0.03;
             this._tmpV1.setValue(s, 1, s);
             this._hackZoneNode.beam.transform.localScale = this._tmpV1;
         }
@@ -4836,15 +5366,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }
         // Tactical Stasis Hover-Drone [Q]
         this._droneNode.active = m.hoverDrone.active;
-        this._droneFieldRing.active = m.hoverDrone.active;
         if (m.hoverDrone.active) {
             const bob = Math.sin(this._time * 5.2) * 0.18;
             this._tmpV1.setValue(m.hoverDrone.x, m.hoverDrone.y + bob, m.hoverDrone.z);
             this._droneNode.transform.localPosition = this._tmpV1;
             this._tmpV1.setValue(0, this._time * 190, 0);
             this._droneNode.transform.localRotationEuler = this._tmpV1;
-            this._tmpV1.setValue(m.hoverDrone.x, Math.max(0.08, m.py + 0.08), m.hoverDrone.z);
-            this._droneFieldRing.transform.localPosition = this._tmpV1;
         }
         // Parryable Energy Orbs (Enemy Crimson -> Parried Gold!)
         for (let i = 0; i < this._orbNodes.length; i++) {
@@ -4890,11 +5417,14 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const coreSc = 1 + Math.sin(this._time * (b.phase === 2 ? 12 : 6)) * 0.14;
                 this._tmpV1.setValue(coreSc, coreSc, coreSc);
                 this._bossVis.coreNode.transform.localScale = this._tmpV1;
-                this._bossVis.shieldDome.active = b.shielded;
+                const bossCamDist = Math.hypot(b.x - m.px, b.y + 2.2 - (m.py + AFPS_EYE_HEIGHT), b.z - m.pz);
+                this._bossVis.shieldDome.active = b.shielded && bossCamDist >= 5.2;
                 this._bossVis.slamRing.active = b.slamTelegraph > 0;
                 if (b.slamTelegraph > 0) {
-                    const p = 1 - b.slamTelegraph / 1.05;
-                    const rs = 0.25 + p * 0.75;
+                    const teleMax = Math.max(0.1, b.slamTelegraphMax ?? (b.variant === 'inferno' ? 0.85 : 1.05));
+                    const slamDiam = (b.slamRange ?? (b.variant === 'inferno' ? 9.6 : 7.8)) * 2;
+                    const p = Math.max(0, Math.min(1, 1 - b.slamTelegraph / teleMax));
+                    const rs = slamDiam * (0.25 + p * 0.75);
                     this._tmpV1.setValue(rs, 1, rs);
                     this._bossVis.slamRing.transform.localScale = this._tmpV1;
                 }
@@ -4907,9 +5437,13 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                           ? b.phase === 2
                               ? '#C2410C'
                               : '#9A3412'
-                          : b.phase === 2
-                            ? '#991B1B'
-                            : '#B91C1C';
+                          : b.variant === 'mirage'
+                            ? b.phase === 2
+                                ? '#0891B2'
+                                : '#0E7490'
+                            : b.phase === 2
+                              ? '#991B1B'
+                              : '#B91C1C';
                 this._bossVis.armorMat.albedoColor = Scene3DHelper.hexColor(
                     b.flashTimer > 0.03 ? '#FFFFFF' : b.staggerTimer > 0 ? '#F59E0B' : baseArmorHex
                 );
@@ -4950,7 +5484,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const vn = this._vortexNodes[i];
             if (i < m.vortexes.length) {
                 const vx = m.vortexes[i];
-                vn.root.active = true;
+                const vDist = Math.hypot(vx.x - m.px, vx.y - (m.py + AFPS_EYE_HEIGHT), vx.z - m.pz);
+                vn.root.active = vDist >= 2.2;
+                if (!vn.root.active) continue;
                 this._tmpV1.setValue(vx.x, vx.y, vx.z);
                 vn.root.transform.localPosition = this._tmpV1;
                 const pulse = 0.88 + Math.sin(this._time * 9 + i) * 0.14;
@@ -5078,9 +5614,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                             ? this._matFlashWhite
                             : nextFlash === 2
                               ? this._matFlashGold
-                              : rig.team === 'blue'
-                                ? this._matTeamBlue
-                                : this._matTeamRed;
+                              : this._getBotArmorMat(rig.team, rig.role);
                     Scene3DHelper.setGlbFilteredMat(rig.glb, mat, ArenaFpsGameEntry._isArmorNode);
                     rig.flashState = nextFlash;
                 }
@@ -5090,26 +5624,223 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 rig.legL.transform.localRotationEuler = this._tmpV1;
                 this._tmpV1.setValue(-sw, 0, 0);
                 rig.legR.transform.localRotationEuler = this._tmpV1;
-                rig.fallbackMat.albedoColor = Scene3DHelper.hexColor(
-                    nextFlash === 1 ? '#FFFFFF' : nextFlash === 2 ? '#FDE047' : rig.baseHex
-                );
+                if (bot.role !== 'drone') {
+                    rig.fallbackMat.albedoColor = Scene3DHelper.hexColor(
+                        nextFlash === 1 ? '#FFFFFF' : nextFlash === 2 ? '#FDE047' : rig.baseHex
+                    );
+                }
             }
         }
     }
 
-    // ==================== Streamlined Commercial HUD, Crosshair, Grapple Lock & Modals ====================
+    // ==================== Mirror's Edge Catalyst × Titanfall 2 Minimalist Visor Primitives ====================
 
-    private _drawGlossyFighterBust(g: Laya.Graphics, cx: number, cy: number, team: 'blue' | 'red', alive: boolean, level: number): void {
-        const body = team === 'blue' ? '#2563EB' : '#DC2626';
-        const hi = team === 'blue' ? '#60A5FA' : '#F87171';
-        const dark = team === 'blue' ? '#1E3A8A' : '#7F1D1D';
-        VfxDraw.withAlpha(g, alive ? 1 : 0.28, () => {
-            g.drawPath(cx - 17, cy + 4, roundRectPath(34, 18, 7), { fillStyle: body }, { strokeStyle: dark, lineWidth: 2 });
-            g.drawPath(cx - 12, cy - 16, roundRectPath(24, 22, 8), { fillStyle: body }, { strokeStyle: dark, lineWidth: 2 });
-            g.drawPath(cx - 8, cy - 13, roundRectPath(12, 6, 3), { fillStyle: hi });
-            g.drawCircle(cx - 14, cy + 16, 8, '#0284C7', '#E0F2FE', 1.5);
-            VfxDraw.drawText(g, `${level}`, cx - 14, cy + 10, 'bold 10px PingFang SC', '#FFFFFF', 'transparent', 0);
+    private _drawVisorPanel(
+        g: Laya.Graphics,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        opts: {
+            fill?: string;
+            fillAlpha?: number;
+            border?: string;
+            borderAlpha?: number;
+            accentCol?: string;
+            accentEdge?: 'left' | 'top' | 'bottom' | 'none';
+            r?: number;
+        } = {}
+    ): void {
+        const fill = opts.fill ?? VISOR_SMOKE;
+        const fillAlpha = opts.fillAlpha ?? 0.42;
+        const border = opts.border ?? VISOR_WHITE;
+        const borderAlpha = opts.borderAlpha ?? 0.24;
+        const r = opts.r ?? 2;
+        const path = r > 0 ? roundRectPath(w, h, r) : null;
+
+        if (fillAlpha > 0) {
+            VfxDraw.withAlpha(g, fillAlpha, () => {
+                if (path) g.drawPath(x, y, path, { fillStyle: fill });
+                else g.drawRect(x, y, w, h, fill);
+            });
+        }
+        if (borderAlpha > 0) {
+            VfxDraw.withAlpha(g, borderAlpha, () => {
+                if (path) g.drawPath(x, y, path, undefined, { strokeStyle: border, lineWidth: 1 });
+                else g.drawRect(x, y, w, h, undefined, border, 1);
+            });
+        }
+        if (opts.accentCol && opts.accentEdge && opts.accentEdge !== 'none') {
+            if (opts.accentEdge === 'left') {
+                g.drawRect(x, y, 3, h, opts.accentCol);
+            } else if (opts.accentEdge === 'top') {
+                g.drawRect(x, y, w, 3, opts.accentCol);
+            } else if (opts.accentEdge === 'bottom') {
+                g.drawRect(x, y + h - 3, w, 3, opts.accentCol);
+            }
+        }
+    }
+
+    private _drawVisorButton(
+        g: Laya.Graphics,
+        o: {
+            x: number;
+            y: number;
+            w: number;
+            h: number;
+            fill?: string;
+            fillAlpha?: number;
+            border?: string;
+            borderAlpha?: number;
+            accentCol?: string;
+            accentEdge?: 'left' | 'top' | 'bottom' | 'none';
+            active?: boolean;
+            solid?: boolean;
+            spring?: UiButtonSpring;
+        }
+    ): { cx: number; cy: number; scale: number; x: number; y: number; w: number; h: number } {
+        const sp = o.spring ?? { hoverT: 0, pressT: 0, popT: 0, shakeT: 0 };
+        const scale = 1 + sp.hoverT * 0.02 - sp.pressT * 0.03 + Math.sin(sp.popT * Math.PI) * 0.045;
+        const shiftX = Math.sin(sp.shakeT * 36) * 4 * sp.shakeT + sp.hoverT * 1.5;
+        const shiftY = sp.pressT * 1.5;
+        const sw = o.w * scale;
+        const sh = o.h * scale;
+        const bx = o.x + (o.w - sw) * 0.5 + shiftX;
+        const by = o.y + (o.h - sh) * 0.5 + shiftY;
+        const accent = o.accentCol ?? VISOR_ORANGE;
+        const fillAlpha = o.solid ? 0.96 : (o.fillAlpha ?? (o.active ? 0.62 : 0.44)) + sp.hoverT * 0.14;
+        const fill = o.fill ?? (o.solid ? VISOR_ORANGE : VISOR_SMOKE);
+        const border = o.solid ? VISOR_WHITE : o.active || sp.hoverT > 0.2 ? accent : (o.border ?? VISOR_WHITE);
+        const borderAlpha = o.solid ? 0.24 + sp.hoverT * 0.42 : o.active ? 0.85 : (o.borderAlpha ?? 0.24) + sp.hoverT * 0.32;
+
+        this._drawVisorPanel(g, bx, by, sw, sh, {
+            fill,
+            fillAlpha: Math.min(1, fillAlpha),
+            border,
+            borderAlpha: Math.min(1, borderAlpha),
+            accentCol: o.solid ? undefined : o.active || o.accentEdge ? accent : undefined,
+            accentEdge: o.accentEdge ?? (o.active ? 'left' : 'none'),
+            r: 2,
         });
+        if (o.solid && sp.hoverT > 0.05) {
+            VfxDraw.withAlpha(g, sp.hoverT * 0.16, () => g.drawRect(bx, by, sw, sh, '#FFFFFF'));
+        }
+        return { cx: bx + sw * 0.5, cy: by + sh * 0.5, scale, x: bx, y: by, w: sw, h: sh };
+    }
+
+    private _drawVisorBar(
+        g: Laya.Graphics,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        ratio: number,
+        trailRatio: number,
+        segments: number,
+        fillCol: string,
+        bgAlpha = 0.36
+    ): void {
+        const clamped = Math.max(0, Math.min(1, ratio));
+        const trail = Math.max(clamped, Math.min(1, trailRatio));
+        const gap = segments > 1 ? 3 : 0;
+        const cellW = (w - gap * (segments - 1)) / Math.max(1, segments);
+        for (let i = 0; i < segments; i++) {
+            const cx = x + i * (cellW + gap);
+            const segStart = i / segments;
+            const segEnd = (i + 1) / segments;
+            VfxDraw.withAlpha(g, bgAlpha, () => g.drawRect(cx, y, cellW, h, VISOR_SMOKE));
+            VfxDraw.withAlpha(g, 0.22, () => g.drawRect(cx, y, cellW, h, undefined, VISOR_WHITE, 1));
+            if (trail > segStart) {
+                const tFrac = Math.min(1, (trail - segStart) / (segEnd - segStart));
+                VfxDraw.withAlpha(g, 0.72, () => g.drawRect(cx, y, Math.max(1, cellW * tFrac), h, '#FFFFFF'));
+            }
+            if (clamped > segStart) {
+                const fFrac = Math.min(1, (clamped - segStart) / (segEnd - segStart));
+                g.drawRect(cx, y, Math.max(1, cellW * fFrac), h, fillCol);
+            }
+        }
+    }
+
+    private _drawVisorKeycap(g: Laya.Graphics, cx: number, cy: number, keyLabel: string, active = true): void {
+        const kw = Math.max(18, keyLabel.length * 6.5 + 8);
+        const kh = 15;
+        VfxDraw.withAlpha(g, active ? 0.72 : 0.42, () => g.drawRect(cx - kw * 0.5, cy - kh * 0.5, kw, kh, VISOR_SMOKE));
+        VfxDraw.withAlpha(g, active ? 0.52 : 0.22, () => g.drawRect(cx - kw * 0.5, cy - kh * 0.5, kw, kh, undefined, VISOR_WHITE, 1));
+        VfxDraw.drawText(g, keyLabel, cx, cy - 5, 'bold 9.5px PingFang SC', active ? VISOR_WHITE : '#94A3B8', 'transparent', 0);
+    }
+
+    private _drawVisorAbilityTile(
+        g: Laya.Graphics,
+        x: number,
+        y: number,
+        size: number,
+        opts: {
+            ready: boolean;
+            chargeRatio: number;
+            keyLabel: string;
+            accentCol: string;
+            active?: boolean;
+            hover?: boolean;
+            drawIcon?: () => void;
+        }
+    ): void {
+        const borderCol = opts.active ? VISOR_ORANGE : opts.hover ? VISOR_WHITE : opts.ready ? VISOR_WHITE : '#64748B';
+        this._drawVisorPanel(g, x, y, size, size, {
+            fill: VISOR_SMOKE,
+            fillAlpha: opts.active ? 0.62 : opts.ready ? 0.42 : 0.28,
+            border: borderCol,
+            borderAlpha: opts.active ? 0.92 : opts.hover ? 0.82 : opts.ready ? 0.30 : 0.16,
+            r: 2,
+        });
+        const cr = Math.max(0, Math.min(1, opts.chargeRatio));
+        VfxDraw.withAlpha(g, 0.24, () => g.drawRect(x + 1, y + size - 3.5, size - 2, 2.5, VISOR_SMOKE));
+        if (cr > 0.02) {
+            g.drawRect(x + 1, y + size - 3.5, (size - 2) * cr, 2.5, opts.active ? VISOR_ORANGE : opts.ready ? opts.accentCol : '#64748B');
+        }
+        if (opts.drawIcon) opts.drawIcon();
+        // Crisp 9px keycap cleanly tucked inside bottom-right corner above charge rule (zero overlap with top-left charge count!)
+        VfxDraw.drawText(
+            g,
+            opts.keyLabel,
+            x + size - 2.5,
+            y + size - 14.5,
+            'bold 9px PingFang SC',
+            opts.ready ? VISOR_WHITE : '#94A3B8',
+            VISOR_SMOKE,
+            2,
+            'right'
+        );
+    }
+
+    private _drawVisorBossBar(
+        g: Laya.Graphics,
+        cx: number,
+        y: number,
+        w: number,
+        title: string,
+        hpRatio: number,
+        phaseNotch: number,
+        shielded: boolean,
+        stunned: boolean,
+        accentCol: string
+    ): void {
+        const bx = cx - w * 0.5;
+        const barY = y + 16;
+        const bh = 7;
+        const col = shielded ? VISOR_CYAN : stunned ? '#FACC15' : accentCol;
+        const ratio = Math.max(0, Math.min(1, hpRatio));
+        VfxDraw.drawText(g, title, cx, y, 'bold 11.5px PingFang SC', stunned ? '#FEF08A' : VISOR_WHITE, VISOR_SMOKE, 2);
+        VfxDraw.withAlpha(g, 0.46, () => g.drawRect(bx, barY, w, bh, VISOR_SMOKE));
+        VfxDraw.withAlpha(g, 0.28, () => g.drawRect(bx, barY, w, bh, undefined, VISOR_WHITE, 1));
+        if (ratio > 0.005) {
+            g.drawRect(bx, barY, w * ratio, bh, col);
+        }
+        g.drawRect(bx - 5, barY - 1, 2.5, bh + 2, col);
+        g.drawRect(bx + w + 2.5, barY - 1, 2.5, bh + 2, col);
+        if (phaseNotch > 0.05 && phaseNotch < 0.95) {
+            const nx = bx + w * phaseNotch;
+            g.drawLine(nx, barY - 2, nx, barY + bh + 2, VISOR_WHITE, 1.5);
+        }
     }
 
     private _drawArchetypeIcon(g: Laya.Graphics, cx: number, cy: number, arch: AfpsModArchetype, col: string, r = 16): void {
@@ -5117,7 +5848,6 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             UiIcons.drawGrappleHook(g, cx, cy, r, col);
         } else if (arch === 'weapon') {
             UiIcons.drawCrosshair(g, cx, cy, r, col);
-            g.drawCircle(cx, cy, Math.max(2.2, r * 0.2), '#FEF08A');
         } else {
             UiIcons.drawBolt(g, cx, cy, r, col);
         }
@@ -5130,12 +5860,23 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         else UiIcons.drawCrosshair(g, cx, cy, r, col);
     }
 
+    private _drawWeaponSlotIcon(g: Laya.Graphics, cx: number, cy: number, wid: FpsWeaponId, r: number, alpha = 1): void {
+        if (wid === 'rifle') UiIcons.drawDualGuns(g, cx, cy, r, alpha);
+        else if (wid === 'smg') UiIcons.drawIcon(g, 'bolt', cx, cy, r * 2.1, alpha) || UiIcons.drawBolt(g, cx, cy, r, '#C084FC');
+        else if (wid === 'shotgun') UiIcons.drawIcon(g, 'flame', cx, cy, r * 2.1, alpha) || UiIcons.drawFlame(g, cx, cy, r, '#FB923C');
+        else if (wid === 'sniper') UiIcons.drawIcon(g, 'crosshair', cx, cy, r * 2.1, alpha) || UiIcons.drawCrosshair(g, cx, cy, r, VISOR_CYAN);
+        else if (wid === 'launcher') UiIcons.drawGrenade(g, cx, cy, r, alpha);
+        else UiIcons.drawCryo(g, cx, cy, r, alpha);
+    }
+
+    // ==================== Minimalist Visor FPS HUD, Reticle & Modals ====================
+
     private _renderHud(): void {
         const g = this._hud.graphics;
         g.clear();
         const m = this._model;
 
-        // Clean modal isolation: hide ALL combat HUD elements behind Title / Mod Draft / Pause / Result!
+        // Clean modal isolation: hide ALL combat HUD elements behind Title / Mod Draft / Pause / Result
         if (this._phase === 'title') {
             this._drawTitleModal(g);
             this._ui.drawRipples(g);
@@ -5150,63 +5891,62 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             return;
         }
 
-        // 0. Feathered Air Bullet-Time Focus Vignette + Speed Lines when Grappling / Flying!
+        // 0. Subtle Air Bullet-Time Edge Tint + High-Speed Wind Streaks + Hurt Vignette
         if (m.airSlowActive) {
-            for (let k = 0; k < 4; k++) {
-                const t = 18 + k * 22;
-                VfxDraw.withAlpha(g, (4 - k) * 0.045, () => {
-                    g.drawRect(0, 0, W, t, '#38BDF8');
-                    g.drawRect(0, H - t, W, t, '#38BDF8');
-                    g.drawRect(0, 0, t, H, '#38BDF8');
-                    g.drawRect(W - t, 0, t, H, '#38BDF8');
+            for (let k = 0; k < 3; k++) {
+                const t = 14 + k * 20;
+                VfxDraw.withAlpha(g, (3 - k) * 0.04, () => {
+                    g.drawRect(0, 0, W, t, VISOR_CYAN);
+                    g.drawRect(0, H - t, W, t, VISOR_CYAN);
+                    g.drawRect(0, 0, t, H, VISOR_CYAN);
+                    g.drawRect(W - t, 0, t, H, VISOR_CYAN);
                 });
             }
-            const hasMods = Object.values(m.modStacks).some((v) => (v ?? 0) > 0);
-            const slowPillY = hasMods ? 96 : 66;
-            UiKit.drawChamferPlate(g, W * 0.5 - 46, slowPillY, 92, 24, {
-                cutTL: 7,
-                cutTR: 7,
-                cutBR: 7,
-                cutBL: 7,
-                fill: '#082F49',
-                fillAlpha: 0.88,
-                border: '#38BDF8',
-                borderW: 1.3,
-                accentCol: '#7DD3FC',
-                accentEdge: 'left',
-            });
-            UiIcons.drawHourglass(g, W * 0.5 - 24, slowPillY + 12, 6.5, '#7DD3FC');
-            VfxDraw.drawText(g, '0.38×', W * 0.5 + 10, slowPillY + 5, 'bold 12px PingFang SC', '#E0F2FE', 'transparent', 0);
         }
 
-        // High-speed grapple / wall-run / slide radial wind streaks
         const spd = Math.hypot(m.vx, m.vy, m.vz);
-        if (m.grappling || m.wallRunSide !== 0 || m.slideTimer > 0 || spd > 14.5) {
-            const intensity = m.grappling || m.wallRunSide !== 0 ? 0.48 : Math.min(0.36, (spd - 14.0) * 0.05);
+        const horizSpd = Math.hypot(m.vx, m.vz);
+        if (m.alive && (m.grappling || m.wallRunSide !== 0 || m.slideTimer > 0 || m.overclockTimer > 0 || horizSpd >= AFPS_SPEEDLINE_THRESHOLD || spd > 14.5)) {
+            const intensity =
+                m.overclockTimer > 0
+                    ? 0.34
+                    : m.grappling || m.wallRunSide !== 0
+                      ? 0.38
+                      : Math.min(0.28, Math.max(0.12, (Math.max(spd, horizSpd) - AFPS_SPEEDLINE_THRESHOLD) * 0.048));
+            const lineCol = m.overclockTimer > 0 ? VISOR_ORANGE_HI : '#E0F2FE';
             VfxDraw.withAlpha(g, intensity, () => {
-                for (let i = 0; i < 16; i++) {
-                    const a = (i / 16) * Math.PI * 2 + Math.sin(this._time * 8 + i) * 0.04;
-                    const r0 = 310 + ((i * 53 + Math.floor(this._time * 260)) % 95);
-                    const r1 = r0 + 135;
+                for (let i = 0; i < 14; i++) {
+                    const a = (i / 14) * Math.PI * 2 + Math.sin(this._time * 8 + i) * 0.04;
+                    const r0 = 330 + ((i * 53 + Math.floor(this._time * 260)) % 95);
+                    const r1 = r0 + 125;
                     g.drawLine(
                         W * 0.5 + Math.cos(a) * r0,
                         H * 0.5 + Math.sin(a) * r0 * 0.62,
                         W * 0.5 + Math.cos(a) * r1,
                         H * 0.5 + Math.sin(a) * r1 * 0.62,
-                        '#E0F2FE',
-                        2.2
+                        lineCol,
+                        1.8
                     );
                 }
             });
         }
 
-        // Feathered hurt / low-HP crimson edge glow
-        const lowHpGlow = m.hp / m.maxHp < 0.28 ? 0.22 + Math.sin(this._time * 7) * 0.1 : 0;
-        const redAlpha = Math.max(this._hurtVignette * 0.32, lowHpGlow);
+        // Brief 1-frame ULTRAKILL crisp white Parry flash pop!
+        if (this._parryFlash > 0.02) {
+            const pf = this._parryFlash;
+            VfxDraw.withAlpha(g, pf * 0.42, () => g.drawRect(0, 0, W, H, '#FFFFFF'));
+            const pr = 26 + (1 - pf) * 44;
+            VfxDraw.withAlpha(g, pf * 0.92, () => {
+                g.drawPoly(W * 0.5, H * 0.5, [0, -pr, pr, 0, 0, pr, -pr, 0], undefined, '#FEF08A', 2.8);
+            });
+        }
+
+        const lowHpGlow = m.alive && m.hp / Math.max(1, m.maxHp) <= 0.3 ? 0.2 + Math.sin(this._time * 7.5) * 0.08 : 0;
+        const redAlpha = Math.max(this._hurtVignette * 0.3, lowHpGlow);
         if (redAlpha > 0.01) {
             for (let k = 0; k < 3; k++) {
-                const t = 20 + k * 24;
-                VfxDraw.withAlpha(g, redAlpha * (0.42 - k * 0.12), () => {
+                const t = 18 + k * 22;
+                VfxDraw.withAlpha(g, redAlpha * (0.4 - k * 0.12), () => {
                     g.drawRect(0, 0, W, t, '#DC2626');
                     g.drawRect(0, H - t, W, t, '#DC2626');
                     g.drawRect(0, 0, t, H, '#DC2626');
@@ -5215,24 +5955,24 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
         }
 
-        // 1. High-Ground Sniper Red Laser Telegraph Lines
+        // 1. High-Ground Sniper Red Laser Telegraph Lines (crisp line + diamond, no circular halo)
         for (let i = 0; i < m.bots.length; i++) {
             const bot = m.bots[i];
             if (!bot.alive || bot.role !== 'sniper' || bot.telegraphTimer <= 0) continue;
-            const p1 = Scene3DHelper.projectToVirtual(this._camera, this._vp, bot.x, bot.y + 1.5, bot.z);
+            const p1 = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, bot.x, bot.y + 1.5, bot.z, this._projA);
             if (!p1.visible) continue;
-            const pulse = 0.45 + Math.sin(this._time * 28) * 0.45;
+            const pulse = 0.45 + Math.sin(this._time * 28) * 0.4;
             VfxDraw.withAlpha(g, pulse, () => {
-                g.drawLine(p1.x, p1.y, W * 0.5, H * 0.56, '#EF4444', 2.8);
-                g.drawCircle(p1.x, p1.y, 10, '#EF4444', '#FEF08A', 2.2);
+                g.drawLine(p1.x, p1.y, W * 0.5, H * 0.56, '#EF4444', 2.2);
+                g.drawPoly(p1.x, p1.y, [0, -6, 6, 0, 0, 6, -6, 0], '#EF4444', '#FEF08A', 1.4);
             });
         }
 
-        // 2. Dual-Layer Bullet Tracers (Near-Plane Clipped!) & Crisp Grapple Tether Cable
+        // 2. Dual-Layer Bullet Tracers & Grapple Tether Cable (Near-Plane Clipped to live camera)
         const camPos = this._camera.transform.position;
-        const camFwdX = Math.sin(m.yaw) * Math.cos(m.pitch);
-        const camFwdY = Math.sin(m.pitch);
-        const camFwdZ = Math.cos(m.yaw) * Math.cos(m.pitch);
+        const camFwdX = this._liveCamFwdX;
+        const camFwdY = this._liveCamFwdY;
+        const camFwdZ = this._liveCamFwdZ;
         const nearClip = 0.48;
         for (let i = 0; i < m.tracers.length; i++) {
             const tr = m.tracers[i];
@@ -5256,1119 +5996,719 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 y2 = y2 + (y1 - y2) * t;
                 z2 = z2 + (z1 - z2) * t;
             }
-            const p1 = Scene3DHelper.projectToVirtual(this._camera, this._vp, x1, y1, z1);
-            const p2 = Scene3DHelper.projectToVirtual(this._camera, this._vp, x2, y2, z2);
+            const p1 = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, x1, y1, z1, this._projA);
+            const p2 = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, x2, y2, z2, this._projB);
             if (!p1.visible || !p2.visible) continue;
             const alpha = Math.min(1, (tr.life / tr.maxLife) * 1.45);
             const haloCol =
                 tr.color === '#C084FC'
                     ? '#A855F7'
                     : tr.color === '#FDBA74'
-                      ? '#F97316'
+                      ? VISOR_ORANGE
                       : tr.isWhiteBeam
                         ? '#FEF08A'
-                        : '#38BDF8';
-            VfxDraw.withAlpha(g, alpha * 0.45, () => {
-                g.drawLine(p1.x, p1.y, p2.x, p2.y, haloCol, tr.isWhiteBeam ? 7.0 : 9.0);
+                        : VISOR_CYAN;
+            VfxDraw.withAlpha(g, alpha * 0.4, () => {
+                g.drawLine(p1.x, p1.y, p2.x, p2.y, haloCol, tr.isWhiteBeam ? 5.5 : 7.0);
             });
             VfxDraw.withAlpha(g, alpha, () => {
-                g.drawLine(p1.x, p1.y, p2.x, p2.y, tr.color, tr.isWhiteBeam ? 2.8 : 4.0);
+                g.drawLine(p1.x, p1.y, p2.x, p2.y, tr.color, tr.isWhiteBeam ? 2.4 : 3.2);
             });
         }
+
         if (m.grappling) {
-            const anchor = Scene3DHelper.projectToVirtual(this._camera, this._vp, m.grappleX, m.grappleY, m.grappleZ);
-            if (anchor.visible) {
-                VfxDraw.withAlpha(g, 0.45, () => g.drawLine(250, H - 24, anchor.x, anchor.y, '#38BDF8', 8.5));
-                g.drawLine(250, H - 24, anchor.x, anchor.y, '#FFFFFF', 3.4);
-                g.drawCircle(anchor.x, anchor.y, 10, '#38BDF8', '#FFFFFF', 2.6);
+            const handPos = this._grappleMuzzleNode.transform.position;
+            let gx1 = handPos.x;
+            let gy1 = handPos.y;
+            let gz1 = handPos.z;
+            let gx2 = m.grappleX;
+            let gy2 = m.grappleY;
+            let gz2 = m.grappleZ;
+            const gd1 = (gx1 - camPos.x) * camFwdX + (gy1 - camPos.y) * camFwdY + (gz1 - camPos.z) * camFwdZ;
+            const gd2 = (gx2 - camPos.x) * camFwdX + (gy2 - camPos.y) * camFwdY + (gz2 - camPos.z) * camFwdZ;
+            const anchorInFront = gd2 >= nearClip;
+            if (gd1 >= nearClip || gd2 >= nearClip) {
+                if (gd1 < nearClip) {
+                    const t = (nearClip - gd1) / Math.max(1e-4, gd2 - gd1);
+                    gx1 = gx1 + (gx2 - gx1) * t;
+                    gy1 = gy1 + (gy2 - gy1) * t;
+                    gz1 = gz1 + (gz2 - gz1) * t;
+                } else if (gd2 < nearClip) {
+                    const t = (nearClip - gd2) / Math.max(1e-4, gd1 - gd2);
+                    gx2 = gx2 + (gx1 - gx2) * t;
+                    gy2 = gy2 + (gy1 - gy2) * t;
+                    gz2 = gz2 + (gz1 - gz2) * t;
+                }
+                const pStart = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, gx1, gy1, gz1, this._projA);
+                const pEnd = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, gx2, gy2, gz2, this._projB);
+                if (pStart.visible && pEnd.visible) {
+                    VfxDraw.withAlpha(g, 0.36, () => g.drawLine(pStart.x, pStart.y, pEnd.x, pEnd.y, VISOR_CYAN, 6.0));
+                    g.drawLine(pStart.x, pStart.y, pEnd.x, pEnd.y, '#FFFFFF', 2.6);
+                    if (anchorInFront) {
+                        g.drawPoly(pEnd.x, pEnd.y, [0, -7, 7, 0, 0, 7, -7, 0], VISOR_CYAN, '#FFFFFF', 1.6);
+                    }
+                }
             }
         } else if (this._grapplePreview) {
             const gp = this._grapplePreview;
-            const pt = Scene3DHelper.projectToVirtual(this._camera, this._vp, gp.x, gp.y, gp.z);
+            const pt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, gp.x, gp.y, gp.z, this._projA);
             if (pt.visible) {
-                const col = gp.yankBot ? '#F97316' : gp.isYellow ? '#FACC15' : '#38BDF8';
-                const r = (gp.yankBot ? 14 : 11) + Math.sin(this._time * 10) * 1.8;
-                VfxDraw.withAlpha(g, 0.92, () => {
-                    g.drawPoly(pt.x, pt.y, [0, -r, r, 0, 0, r, -r, 0], undefined, col, 2.6);
-                    g.drawCircle(pt.x, pt.y, 2.5, '#FFFFFF');
+                const col = gp.yankBot ? VISOR_ORANGE : gp.isYellow ? '#FACC15' : VISOR_CYAN;
+                const r = (gp.yankBot ? 12 : 9.5) + Math.sin(this._time * 10) * 1.4;
+                VfxDraw.withAlpha(g, 0.9, () => {
+                    g.drawPoly(pt.x, pt.y, [0, -r, r, 0, 0, r, -r, 0], undefined, col, 2.0);
+                    g.drawRect(pt.x - 1.5, pt.y - 1.5, 3, 3, '#FFFFFF');
                     if (gp.yankBot) {
-                        VfxDraw.drawText(g, 'RMB', pt.x, pt.y - r - 15, 'bold 10px PingFang SC', '#FDBA74', '#050712', 2);
+                        this._drawVisorKeycap(g, pt.x, pt.y - r - 12, 'RMB', true);
                     }
                 });
             }
         }
 
-        // Diegetic Golden [V] PARRY Window Diamond over close incoming enemy plasma orbs!
+        // Diegetic Golden [V] PARRY Window Diamond over close incoming enemy plasma orbs
         for (let i = 0; i < m.energyOrbs.length; i++) {
             const orb = m.energyOrbs[i];
             if (!orb.active || orb.parried) continue;
             const d = Math.hypot(orb.x - m.px, orb.y - (m.py + 1.2), orb.z - m.pz);
             if (d > 8.2) continue;
-            const pt = Scene3DHelper.projectToVirtual(this._camera, this._vp, orb.x, orb.y, orb.z);
+            const pt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, orb.x, orb.y, orb.z, this._projA);
             if (!pt.visible) continue;
             const readyParry = d <= 4.8;
-            const rad = readyParry ? 20 : 15;
-            VfxDraw.withAlpha(g, readyParry ? 0.96 : 0.65, () => {
-                g.drawPoly(pt.x, pt.y, [0, -rad, rad, 0, 0, rad, -rad, 0], undefined, readyParry ? '#FACC15' : '#FB923C', readyParry ? 3 : 2);
+            const rad = readyParry ? 17 : 13;
+            VfxDraw.withAlpha(g, readyParry ? 0.94 : 0.6, () => {
+                g.drawPoly(pt.x, pt.y, [0, -rad, rad, 0, 0, rad, -rad, 0], undefined, readyParry ? '#FACC15' : VISOR_ORANGE, readyParry ? 2.4 : 1.8);
                 if (readyParry) {
-                    UiKit.drawTacticalKeycap(g, pt.x, pt.y - rad - 13, 'V', '#FACC15');
+                    this._drawVisorKeycap(g, pt.x, pt.y - rad - 11, 'V', true);
                 }
             });
         }
 
-        // 3. Diegetic Damaged Enemy Micro HP Bars
+        // 3. Diegetic Damaged Enemy Micro HP Bars (sharp 1px visor style)
         for (let i = 0; i < m.bots.length; i++) {
             const bot = m.bots[i];
             if (!bot.alive || bot.team !== 'red') continue;
             const damaged = bot.hp < bot.maxHp;
             const isElite = bot.role === 'shield' || bot.role === 'sniper';
             if (!damaged && !isElite) continue;
-            const pt = Scene3DHelper.projectToVirtual(this._camera, this._vp, bot.x, bot.y + 2.38, bot.z);
+            const pt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, bot.x, bot.y + 2.38, bot.z, this._projA);
             if (!pt.visible || pt.x < 30 || pt.x > W - 30 || pt.y < 30 || pt.y > H - 30) continue;
-            const bw = isElite ? 52 : 42;
+            const bw = isElite ? 48 : 38;
             const ratio = Math.max(0, bot.hp / bot.maxHp);
-            VfxDraw.withAlpha(g, 0.86, () => {
-                g.drawPath(pt.x - bw * 0.5 - 1, pt.y - 4, roundRectPath(bw + 2, 7, 3), { fillStyle: '#090E1A' });
-                g.drawRect(pt.x - bw * 0.5, pt.y - 3, bw * ratio, 5, bot.role === 'shield' && !bot.shieldBroken ? '#38BDF8' : '#EF4444');
+            VfxDraw.withAlpha(g, 0.82, () => {
+                g.drawRect(pt.x - bw * 0.5 - 1, pt.y - 3, bw + 2, 6, VISOR_SMOKE);
+                g.drawRect(pt.x - bw * 0.5, pt.y - 2, bw * ratio, 4, bot.role === 'shield' && !bot.shieldBroken ? VISOR_CYAN : VISOR_ORANGE);
             });
         }
 
-        // 3b. Floating Hologram 3D Ghost Rival Nameplate (All Modes + Distance Readout!)
+        // 3b. Minimal World-Space Icon+Metric Tags (Ghost / Intel Tape / Overclock / Forge / Vortex)
         if (this._ghostActivePos.active && this._socialGhostLabel) {
-            const gp = Scene3DHelper.projectToVirtual(this._camera, this._vp, this._ghostActivePos.x, this._ghostActivePos.y, this._ghostActivePos.z);
+            const gp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, this._ghostActivePos.x, this._ghostActivePos.y, this._ghostActivePos.z, this._projA);
             if (gp.visible && gp.x > 42 && gp.x < W - 42 && gp.y > 42 && gp.y < H - 42) {
                 const gDist = Math.round(Math.hypot(this._ghostActivePos.x - m.px, this._ghostActivePos.z - m.pz));
-                VfxDraw.withAlpha(g, 0.94, () => {
-                    g.drawPoly(gp.x, gp.y + 8, [0, -7, 7, 0, 0, 7, -7, 0], '#22D3EE', '#E0F2FE', 1.6);
-                    UiKit.drawChamferPlate(g, gp.x - 56, gp.y - 23, 112, 21, {
-                        cutTL: 5,
-                        cutTR: 0,
-                        cutBR: 5,
-                        cutBL: 0,
-                        fill: '#082F49',
-                        fillAlpha: 0.9,
-                        border: '#22D3EE',
-                        borderW: 1.3,
-                        accentCol: '#67E8F9',
-                        accentEdge: 'left',
-                    });
-                    VfxDraw.drawText(g, `◈ ${this._socialGhostLabel} · ${gDist}m`, gp.x + 2, gp.y - 19, 'bold 10px PingFang SC', '#A5F3FC', 'transparent', 0);
-                });
+                this._drawVisorPanel(g, gp.x - 42, gp.y - 20, 84, 18, { fillAlpha: 0.48, border: VISOR_CYAN, borderAlpha: 0.65, accentCol: VISOR_CYAN, accentEdge: 'left' });
+                VfxDraw.drawText(g, `${gDist}m`, gp.x + 2, gp.y - 16, 'bold 10px PingFang SC', '#E0F2FE', 'transparent', 0);
             }
         }
-        // Stage 13: Floating Golden 3D Collectible Intel Tape Tag + Non-Blocking Tactical Radio Briefing!
         if (m.intelTape && !m.intelTape.collected) {
-            const tp = Scene3DHelper.projectToVirtual(this._camera, this._vp, m.intelTape.x, m.intelTape.y + 1.2, m.intelTape.z);
+            const tp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, m.intelTape.x, m.intelTape.y + 1.15, m.intelTape.z, this._projA);
             if (tp.visible && tp.x > 40 && tp.x < W - 40 && tp.y > 40 && tp.y < H - 40) {
                 const tDist = Math.round(Math.hypot(m.intelTape.x - m.px, m.intelTape.z - m.pz));
-                UiKit.drawChamferPlate(g, tp.x - 54, tp.y - 22, 108, 20, {
-                    cutTL: 5,
-                    cutTR: 0,
-                    cutBR: 5,
-                    cutBL: 0,
-                    fill: '#1F1806',
-                    fillAlpha: 0.9,
-                    border: '#FACC15',
-                    borderW: 1.3,
-                    accentCol: '#FACC15',
-                    accentEdge: 'left',
-                });
-                VfxDraw.drawText(g, `📼 ${m.intelTape.code} · ${tDist}m`, tp.x + 2, tp.y - 18, 'bold 10px PingFang SC', '#FEF08A', 'transparent', 0);
+                this._drawVisorPanel(g, tp.x - 36, tp.y - 20, 72, 18, { fillAlpha: 0.5, border: '#FACC15', borderAlpha: 0.7, accentCol: '#FACC15', accentEdge: 'left' });
+                UiIcons.drawStar(g, tp.x - 22, tp.y - 11, 5.5, true, '#050712', '#FACC15');
+                VfxDraw.drawText(g, `${tDist}m`, tp.x + 8, tp.y - 16, 'bold 10px PingFang SC', '#FEF08A', 'transparent', 0);
             }
-        }
-        if (this._activeBriefing && this._briefingTimer > 0) {
-            this._drawRadioBriefing(g);
-        }
-
-        // 3c. Diegetic Tactical Overclock Terminal Badge + Active Overclock / Wall-Run HUD Strips + Kinetic Speedlines!
-        const locHud = this._commercialPrefs.locale;
-        const horizSpd = Math.hypot(m.vx, m.vz);
-        if (m.alive && (horizSpd >= AFPS_SPEEDLINE_THRESHOLD || m.overclockTimer > 0)) {
-            const intensity = Math.min(1, m.overclockTimer > 0 ? 0.85 : (horizSpd - AFPS_SPEEDLINE_THRESHOLD) / 8.0);
-            const lineCol = m.overclockTimer > 0 ? '#FACC15' : '#67E8F9';
-            VfxDraw.withAlpha(g, 0.24 * intensity, () => {
-                for (let si = 0; si < 16; si++) {
-                    const ang = (si / 16) * Math.PI * 2 + Math.sin(this._time * 6 + si) * 0.03;
-                    const rIn = 460 + ((si * 47) % 70);
-                    const rOut = 740;
-                    g.drawLine(
-                        W * 0.5 + Math.cos(ang) * rIn,
-                        H * 0.5 + Math.sin(ang) * rIn * 0.62,
-                        W * 0.5 + Math.cos(ang) * rOut,
-                        H * 0.5 + Math.sin(ang) * rOut * 0.62,
-                        lineCol,
-                        1.8
-                    );
-                }
-            });
-        }
-        // Subtle peripheral low-HP heartbeat pulse (no cheap full-screen red wash!)
-        if (m.alive && m.hp / Math.max(1, m.maxHp) <= 0.3) {
-            const hb = 0.5 + 0.5 * Math.sin(this._time * 7.5);
-            VfxDraw.withAlpha(g, 0.16 + hb * 0.18, () => {
-                g.drawRect(0, 0, W, 14, '#DC2626');
-                g.drawRect(0, H - 14, W, 14, '#DC2626');
-                g.drawRect(0, 14, 14, H - 28, '#DC2626');
-                g.drawRect(W - 14, 14, 14, H - 28, '#DC2626');
-            });
         }
         if (m.overclockTerminal && !m.overclockTerminal.activated) {
             const ot = m.overclockTerminal;
-            const op = Scene3DHelper.projectToVirtual(this._camera, this._vp, ot.x, ot.y + 2.45, ot.z);
+            const op = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, ot.x, ot.y + 2.4, ot.z, this._projA);
             if (op.visible && op.x > 48 && op.x < W - 48 && op.y > 48 && op.y < H - 48) {
-                VfxDraw.withAlpha(g, 0.94, () => {
-                    UiKit.drawChamferPlate(g, op.x - 58, op.y - 16, 116, 22, {
-                        cutTL: 6,
-                        cutTR: 0,
-                        cutBR: 6,
-                        cutBL: 0,
-                        fill: '#2A1405',
-                        fillAlpha: 0.9,
-                        border: '#FACC15',
-                        borderW: 1.3,
-                        accentCol: '#A855F7',
-                        accentEdge: 'left',
-                    });
-                    VfxDraw.drawText(g, tLoc(locHud, '⚡ 超频终端 +60', '⚡ OVERCLOCK +60'), op.x + 2, op.y - 11, 'bold 10.5px PingFang SC', '#FEF08A', 'transparent', 0);
-                });
+                this._drawVisorPanel(g, op.x - 34, op.y - 14, 68, 20, { fillAlpha: 0.52, border: VISOR_ORANGE, borderAlpha: 0.78, accentCol: VISOR_ORANGE, accentEdge: 'left' });
+                UiIcons.drawBolt(g, op.x - 18, op.y - 4, 6.2, VISOR_ORANGE_HI);
+                VfxDraw.drawText(g, '+60', op.x + 10, op.y - 10, 'bold 10.5px PingFang SC', '#FEF08A', 'transparent', 0);
             }
         }
-        if (m.overclockTimer > 0) {
-            UiKit.drawChamferPlate(g, W * 0.5 - 116, H - 102, 232, 26, {
-                cutTL: 7,
-                cutTR: 7,
-                cutBR: 7,
-                cutBL: 7,
-                fill: '#2E1404',
-                fillAlpha: 0.92,
-                border: '#FACC15',
-                borderW: 1.5,
-                accentCol: '#F59E0B',
-                accentEdge: 'left',
-            });
-            VfxDraw.drawText(
-                g,
-                tLoc(locHud, `⚡ OVERCLOCK ${m.overclockTimer.toFixed(1)}s · 无限弹药`, `⚡ OVERCLOCK ${m.overclockTimer.toFixed(1)}s · INF AMMO`),
-                W * 0.5 + 4,
-                H - 96,
-                'bold 11.5px PingFang SC',
-                '#FEF08A',
-                'transparent',
-                0
-            );
-        }
-        if (m.wallRunSide !== 0) {
-            UiKit.drawChamferPlate(g, W * 0.5 - 88, H - 70, 176, 22, {
-                cutTL: 6,
-                cutTR: 6,
-                cutBR: 6,
-                cutBL: 6,
-                fill: '#082F49',
-                fillAlpha: 0.88,
-                border: '#38BDF8',
-                borderW: 1.3,
-            });
-            VfxDraw.drawText(g, tLoc(locHud, 'WALL-RUN · [SPACE] 蹬墙跳', 'WALL-RUN · [SPACE] VAULT'), W * 0.5, H - 65, 'bold 10.5px PingFang SC', '#E0F2FE', 'transparent', 0);
+        if (m.forgeStation && !m.forgeStation.used) {
+            const fs = m.forgeStation;
+            const fp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, fs.x, fs.y + 2.3, fs.z, this._projA);
+            if (fp.visible && fp.x > 40 && fp.x < W - 40 && fp.y > 40 && fp.y < H - 40) {
+                this._drawVisorPanel(g, fp.x - 36, fp.y - 12, 72, 20, { fillAlpha: 0.52, border: VISOR_CYAN, borderAlpha: 0.78, accentCol: VISOR_CYAN, accentEdge: 'left' });
+                UiIcons.drawWrench(g, fp.x - 20, fp.y - 2, 6.0, VISOR_CYAN);
+                VfxDraw.drawText(g, '+20%', fp.x + 10, fp.y - 8, 'bold 10.5px PingFang SC', '#E0F2FE', 'transparent', 0);
+            }
         }
 
-        // 4. Crisp Translucent Energy Sparks & Compact Impact Puffs
+        // 4. Crisp Energy Sparks & Compact Impact Streaks
         for (let i = 0; i < MAX_BURST_ORBS; i++) {
             const o = this._burstOrbs[i];
             if (!o.active) continue;
-            const base = Scene3DHelper.projectToVirtual(this._camera, this._vp, o.wx, o.wy, o.wz);
+            const base = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, o.wx, o.wy, o.wz, this._projA);
             if (!base.visible) continue;
             const p = o.life / o.maxLife;
             const bx = base.x + o.ox;
             const by = base.y + o.oy;
             if (o.isStreak) {
-                VfxDraw.withAlpha(g, Math.min(1, p * 1.5), () => {
-                    g.drawLine(bx, by, bx - o.vx * 0.036, by - o.vy * 0.036, o.color, o.radius);
+                VfxDraw.withAlpha(g, Math.min(1, p * 1.45), () => {
+                    g.drawLine(bx, by, bx - o.vx * 0.034, by - o.vy * 0.034, o.color, o.radius);
                 });
             } else {
-                const r = o.radius * (0.55 + p * 0.5);
-                VfxDraw.withAlpha(g, p * 0.58, () => {
-                    g.drawCircle(bx, by, r, o.color);
+                const sz = Math.max(2, o.radius * 0.65 * (0.45 + p * 0.5));
+                VfxDraw.withAlpha(g, p * 0.48, () => {
+                    g.drawRect(bx - sz * 0.5, by - sz * 0.5, sz, sz, o.color);
                 });
             }
         }
 
-        // 5. Physical Flying Emerald Shield-Siphon Orbs curving into the Health/Shield Bar
-        const targetX = 172;
-        const targetY = H - 39;
+        // 5. Crisp Flying Shield-Siphon Sparks curving into Bottom-Left Shield Bar (shifted +42px clear of #hub-back)
+        const targetX = 186;
+        const targetY = H - 42;
         for (let i = 0; i < MAX_SIPHON_ORBS; i++) {
             const o = this._siphonOrbs[i];
             if (!o.active) continue;
             const u = 1 - o.t;
             const px = u * u * o.sx + 2 * u * o.t * o.cx + o.t * o.t * targetX;
             const py = u * u * o.sy + 2 * u * o.t * o.cy + o.t * o.t * targetY;
-            VfxDraw.withAlpha(g, 0.42, () => g.drawCircle(px, py, 12, '#4ADE80'));
-            g.drawCircle(px, py, 5.5, '#ECFDF5', '#4ADE80', 2);
+            g.drawPoly(px, py, [0, -5, 5, 0, 0, 5, -5, 0], '#ECFDF5', '#4ADE80', 1.6);
         }
 
         // 6. Floating Damage Numbers
         for (let i = 0; i < MAX_FLOATS; i++) {
             const f = this._floats[i];
             if (!f.active) continue;
-            const pt = Scene3DHelper.projectToVirtual(this._camera, this._vp, f.wx, f.wy, f.wz);
+            const pt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, f.wx, f.wy, f.wz, this._projA);
             if (!pt.visible) continue;
             VfxDraw.withAlpha(g, Math.min(1, (f.life / f.maxLife) * 1.9), () => {
-                VfxDraw.drawText(g, f.text, pt.x, pt.y, `bold ${f.size}px PingFang SC`, f.color, '#090B12', 4);
+                VfxDraw.drawText(g, f.text, pt.x, pt.y, `bold ${f.size}px PingFang SC`, f.color, VISOR_SMOKE, 3);
             });
         }
 
-        // 7. Weapon-Adaptive Tactical FPS Crosshair + Kill/Shield Confirm Markers + Directional Damage Arc
+        // 7. Minimalist Mirror's Edge × Titanfall 2 Crosshair (Zero stacked circles; micro-arcs ONLY when active!)
         if (m.alive) {
             const cx = W * 0.5;
             const cy = H * 0.5;
-            const moveSpread = Math.min(6, Math.hypot(m.vx, m.vz) * 0.35);
-            const spread = (m.adsBlend > 0.5 ? 3.5 : 7.5 + moveSpread) + m.recoil * 14;
-            const chCol = this._grapplePreview?.isYellow ? '#FEF08A' : '#FFFFFF';
-            const dotCol = FPS_WEAPONS[m.weapon].accentColor;
+            const moveSpread = Math.min(5, Math.hypot(m.vx, m.vz) * 0.3);
+            const spread = (m.adsBlend > 0.5 ? 3.5 : 6.5 + moveSpread) + m.recoil * 11;
+            const chCol = this._grapplePreview?.isYellow ? '#FEF08A' : VISOR_WHITE;
+            const dotCol = m.weapon === 'railgun' || m.weapon === 'sniper' ? VISOR_CYAN : VISOR_ORANGE;
 
             if (m.weapon === 'shotgun') {
-                const ringR = (m.adsBlend > 0.5 ? 12 : 18 + moveSpread * 0.7) + m.recoil * 10;
-                g.drawCircle(cx, cy, ringR, undefined, '#0F172A', 4.2);
-                g.drawCircle(cx, cy, ringR, undefined, '#FDBA74', 2.0);
-                g.drawCircle(cx, cy, 2.2, '#FEF08A');
-            } else if (m.weapon === 'railgun') {
-                const br = (m.adsBlend > 0.5 ? 10 : 15) + m.recoil * 10;
-                g.drawLine(cx - br - 12, cy - 5, cx - br, cy - 5, '#0F172A', 4.0);
-                g.drawLine(cx - br - 12, cy + 5, cx - br, cy + 5, '#0F172A', 4.0);
-                g.drawLine(cx + br, cy - 5, cx + br + 12, cy - 5, '#0F172A', 4.0);
-                g.drawLine(cx + br, cy + 5, cx + br + 12, cy + 5, '#0F172A', 4.0);
-                g.drawLine(cx - br - 11, cy - 5, cx - br, cy - 5, '#22D3EE', 2.0);
-                g.drawLine(cx - br - 11, cy + 5, cx - br, cy + 5, '#22D3EE', 2.0);
-                g.drawLine(cx + br, cy - 5, cx + br + 11, cy - 5, '#22D3EE', 2.0);
-                g.drawLine(cx + br, cy + 5, cx + br + 11, cy + 5, '#22D3EE', 2.0);
-                g.drawPoly(cx, cy, [0, -5, 5, 0, 0, 5, -5, 0], '#A855F7', '#E0F2FE', 1.4);
-            } else if (m.weapon === 'launcher') {
-                const br = (m.adsBlend > 0.5 ? 11 : 15) + m.recoil * 8;
-                g.drawLines(0, 0, [cx - br, cy - 9, cx - br - 4, cy, cx - br, cy + 9], '#0F172A', 4.2);
-                g.drawLines(0, 0, [cx + br, cy - 9, cx + br + 4, cy, cx + br, cy + 9], '#0F172A', 4.2);
-                g.drawLines(0, 0, [cx - br, cy - 9, cx - br - 4, cy, cx - br, cy + 9], '#34D399', 2.2);
-                g.drawLines(0, 0, [cx + br, cy - 9, cx + br + 4, cy, cx + br, cy + 9], '#34D399', 2.2);
-                g.drawLine(cx - 5, cy + 12, cx + 5, cy + 12, '#34D399', 1.8);
-                g.drawCircle(cx, cy, 2.4, '#34D399');
+                // Crisp 4-corner shotgun brackets (no heavy glowing circle!)
+                const d = (m.adsBlend > 0.5 ? 10 : 14 + moveSpread * 0.5) + m.recoil * 8;
+                const t = 5;
+                g.drawLines(0, 0, [cx - d, cy - d + t, cx - d, cy - d, cx - d + t, cy - d], VISOR_WHITE, 1.8);
+                g.drawLines(0, 0, [cx + d - t, cy - d, cx + d, cy - d, cx + d, cy - d + t], VISOR_WHITE, 1.8);
+                g.drawLines(0, 0, [cx - d, cy + d - t, cx - d, cy + d, cx - d + t, cy + d], VISOR_WHITE, 1.8);
+                g.drawLines(0, 0, [cx + d - t, cy + d, cx + d, cy + d, cx + d, cy + d - t], VISOR_WHITE, 1.8);
+                g.drawRect(cx - 1.2, cy - 1.2, 2.4, 2.4, VISOR_ORANGE);
             } else {
-                const len = m.weapon === 'sniper' ? 12 : m.weapon === 'smg' ? 6 : m.adsBlend > 0.5 ? 6 : 8.5;
-                const lineCol = m.weapon === 'sniper' ? '#7DD3FC' : m.weapon === 'smg' ? '#E9D5FF' : chCol;
-                g.drawLine(cx - spread - len - 1, cy, cx - spread + 1, cy, '#0F172A', 3.8);
-                g.drawLine(cx + spread - 1, cy, cx + spread + len + 1, cy, '#0F172A', 3.8);
-                g.drawLine(cx, cy - spread - len - 1, cx, cy - spread + 1, '#0F172A', 3.8);
-                g.drawLine(cx, cy + spread - 1, cx, cy + spread + len + 1, '#0F172A', 3.8);
-                g.drawLine(cx - spread - len, cy, cx - spread, cy, lineCol, m.weapon === 'sniper' ? 1.6 : 2.0);
-                g.drawLine(cx + spread, cy, cx + spread + len, cy, lineCol, m.weapon === 'sniper' ? 1.6 : 2.0);
-                g.drawLine(cx, cy - spread - len, cx, cy - spread, lineCol, m.weapon === 'sniper' ? 1.6 : 2.0);
-                g.drawLine(cx, cy + spread, cx, cy + spread + len, lineCol, m.weapon === 'sniper' ? 1.6 : 2.0);
-                g.drawCircle(cx, cy, 2.0, dotCol);
+                const len = m.weapon === 'sniper' || m.weapon === 'railgun' ? 10 : m.weapon === 'smg' ? 5.5 : m.adsBlend > 0.5 ? 5.5 : 7.5;
+                const lineCol = m.weapon === 'railgun' || m.weapon === 'sniper' ? '#E0F2FE' : chCol;
+                g.drawLine(cx - spread - len - 0.5, cy, cx - spread + 0.5, cy, VISOR_SMOKE, 3.0);
+                g.drawLine(cx + spread - 0.5, cy, cx + spread + len + 0.5, cy, VISOR_SMOKE, 3.0);
+                g.drawLine(cx, cy - spread - len - 0.5, cx, cy - spread + 0.5, VISOR_SMOKE, 3.0);
+                g.drawLine(cx, cy + spread - 0.5, cx, cy + spread + len + 0.5, VISOR_SMOKE, 3.0);
+                g.drawLine(cx - spread - len, cy, cx - spread, cy, lineCol, 1.6);
+                g.drawLine(cx + spread, cy, cx + spread + len, cy, lineCol, 1.6);
+                g.drawLine(cx, cy - spread - len, cx, cy - spread, lineCol, 1.6);
+                g.drawLine(cx, cy + spread, cx, cy + spread + len, lineCol, 1.6);
+                g.drawRect(cx - 1.2, cy - 1.2, 2.4, 2.4, dotCol);
             }
 
             if (this._grapplePreview) {
-                const gCol = this._grapplePreview.isYellow ? '#FACC15' : '#38BDF8';
-                VfxDraw.withAlpha(g, 0.9, () => {
-                    g.drawLines(0, 0, [cx - 7, cy + 25, cx, cy + 20, cx + 7, cy + 25], gCol, 2.2);
+                const gCol = this._grapplePreview.isYellow ? '#FACC15' : VISOR_CYAN;
+                VfxDraw.withAlpha(g, 0.88, () => {
+                    g.drawLines(0, 0, [cx - 6, cy + 20, cx, cy + 16, cx + 6, cy + 20], gCol, 1.8);
                 });
             }
 
             if (this._hitMarker > 0.01) {
                 const isKill = this._hitMarkerType === 'kill';
                 const isBlock = this._hitMarkerType === 'block';
-                const hc = isKill ? '#FACC15' : isBlock ? '#38BDF8' : '#FFFFFF';
-                const d = (isKill ? 16 : 12) + (1 - this._hitMarker) * 7;
+                const isCrit = this._hitMarkerCrit && !isBlock;
+                const hc = isKill ? (isCrit ? '#FACC15' : VISOR_ORANGE) : isCrit ? '#FDE047' : isBlock ? VISOR_CYAN : VISOR_WHITE;
+                const snapSc = this._hitMarkerScale;
+                const d = ((isKill ? 14 : 10) + (1 - this._hitMarker) * 5) * snapSc;
+                const inner = 4.5 * snapSc;
+                const lw = (isKill ? 2.6 : 2.0) * (isCrit ? 1.15 : 1.0);
                 VfxDraw.withAlpha(g, this._hitMarker, () => {
                     if (isBlock) {
-                        g.drawPoly(cx, cy, [0, -13, 13, 0, 0, 13, -13, 0], undefined, '#38BDF8', 2.8);
+                        g.drawPoly(cx, cy, [0, -10, 10, 0, 0, 10, -10, 0], undefined, VISOR_CYAN, 2.0);
                     } else {
-                        g.drawLine(cx - d, cy - d, cx - 5, cy - 5, hc, isKill ? 3.5 : 2.6);
-                        g.drawLine(cx + d, cy - d, cx + 5, cy - 5, hc, isKill ? 3.5 : 2.6);
-                        g.drawLine(cx - d, cy + d, cx - 5, cy + 5, hc, isKill ? 3.5 : 2.6);
-                        g.drawLine(cx + d, cy + d, cx + 5, cy + 5, hc, isKill ? 3.5 : 2.6);
-                        if (isKill) {
-                            g.drawCircle(cx, cy, 20 + (1 - this._hitMarker) * 12, undefined, '#EF4444', 2.4);
+                        g.drawLine(cx - d, cy - d, cx - inner, cy - inner, hc, lw);
+                        g.drawLine(cx + d, cy - d, cx + inner, cy - inner, hc, lw);
+                        g.drawLine(cx - d, cy + d, cx - inner, cy + inner, hc, lw);
+                        g.drawLine(cx + d, cy + d, cx + inner, cy + inner, hc, lw);
+                        if (isCrit) {
+                            const cr = d + 3.5;
+                            g.drawLine(cx - cr, cy - cr, cx - d - 1, cy - d - 1, '#FFFFFF', 1.8);
+                            g.drawLine(cx + cr, cy - cr, cx + d + 1, cy - d - 1, '#FFFFFF', 1.8);
+                            g.drawLine(cx - cr, cy + cr, cx - d - 1, cy + d + 1, '#FFFFFF', 1.8);
+                            g.drawLine(cx + cr, cy + cr, cx + d + 1, cy + d + 1, '#FFFFFF', 1.8);
                         }
                     }
                 });
             }
 
-            // Multi-Directional Threat Damage Arcs (up to 4 simultaneous incoming hit vectors!)
+            // Directional incoming damage pointers
             for (let ai = 0; ai < this._dmgArcs.arcs.length; ai++) {
                 const arc = this._dmgArcs.arcs[ai];
-                const alpha = Math.max(0, arc.life / arc.maxLife) * 0.92;
+                const alpha = Math.max(0, arc.life / arc.maxLife) * 0.85;
                 const arcPts: number[] = [];
-                const centerA = -Math.PI * 0.5 + arc.angleRad;
-                const arcR = 86;
-                for (let i = -6; i <= 6; i++) {
-                    const a = centerA + (i / 6) * 0.52;
+                const centerA = -Math.PI * 0.5 - arc.angleRad;
+                const arcR = 82;
+                for (let i = -5; i <= 5; i++) {
+                    const a = centerA + (i / 5) * 0.42;
                     arcPts.push(cx + Math.cos(a) * arcR, cy + Math.sin(a) * arcR);
                 }
-                const tipX = cx + Math.cos(centerA) * (arcR + 13);
-                const tipY = cy + Math.sin(centerA) * (arcR + 13);
-                const b1X = cx + Math.cos(centerA - 0.14) * (arcR - 2);
-                const b1Y = cy + Math.sin(centerA - 0.14) * (arcR - 2);
-                const b2X = cx + Math.cos(centerA + 0.14) * (arcR - 2);
-                const b2Y = cy + Math.sin(centerA + 0.14) * (arcR - 2);
+                const tipX = cx + Math.cos(centerA) * (arcR + 10);
+                const tipY = cy + Math.sin(centerA) * (arcR + 10);
+                const b1X = cx + Math.cos(centerA - 0.12) * (arcR - 2);
+                const b1Y = cy + Math.sin(centerA - 0.12) * (arcR - 2);
+                const b2X = cx + Math.cos(centerA + 0.12) * (arcR - 2);
+                const b2Y = cy + Math.sin(centerA + 0.12) * (arcR - 2);
                 VfxDraw.withAlpha(g, alpha, () => {
-                    g.drawLines(0, 0, arcPts, '#EF4444', 8.0);
+                    g.drawLines(0, 0, arcPts, '#EF4444', 5.0);
                     g.drawPoly(0, 0, [tipX, tipY, b1X, b1Y, b2X, b2Y], '#EF4444');
                 });
             }
 
-            // 7b. Titanfall 2 / Returnal Peripheral Reticle Micro-Arcs (Left: Air-Slow Stamina | Right: Magazine/Reload!)
-            const wCur = FPS_WEAPONS[m.weapon];
-            const airRatio = Math.min(1, m.airSlowEnergy / Math.max(0.1, m.airSlowMax));
-            const magRatio = m.reloadTimer > 0 ? 1 - m.reloadTimer / wCur.reloadSec : m.ammo[m.weapon] / wCur.magSize;
-            const lowMag = m.reloadTimer <= 0 && m.ammo[m.weapon] <= Math.ceil(wCur.magSize * 0.25);
-            VfxDraw.withAlpha(g, m.airSlowActive || !m.grounded ? 0.88 : 0.44, () => {
-                UiKit.drawArcMeter(g, cx, cy, 46, 212, 148, airRatio, m.airSlowActive ? '#7DD3FC' : '#38BDF8', '#090F1E', 2.8);
-            });
-            VfxDraw.withAlpha(g, m.reloadTimer > 0 || lowMag ? 0.92 : 0.48, () => {
-                UiKit.drawArcMeter(
-                    g,
-                    cx,
-                    cy,
-                    46,
-                    32,
-                    -32,
-                    magRatio,
-                    m.reloadTimer > 0 ? '#FACC15' : lowMag ? '#EF4444' : wCur.accentColor,
-                    '#090F1E',
-                    2.8
-                );
-            });
+            // Active-ONLY compact reload / air-slow micro-arc (NEVER shown when idle!)
+            if (m.airSlowActive) {
+                const airRatio = Math.min(1, m.airSlowEnergy / Math.max(0.1, m.airSlowMax));
+                UiKit.drawArcMeter(g, cx, cy, 30, 210, 150, airRatio, VISOR_CYAN, VISOR_SMOKE, 2.2);
+            }
+            if (m.reloadTimer > 0) {
+                const reloadRatio = Math.max(0, Math.min(1, 1 - m.reloadTimer / Math.max(0.05, m.reloadDuration)));
+                UiKit.drawArcMeter(g, cx, cy, 30, 30, -30, reloadRatio, VISOR_ORANGE, VISOR_SMOKE, 2.2);
+            }
         }
 
-        // 8. AAA Sci-Fi Helmet Visor Top Telemetry + Monumental Boss Bar
+        // 8. CORNER 1 — TOP-CENTER (STRICTLY 1 Clean Element: Razor Boss Bar OR Single Slim Status Pill)
         this._drawTopCenterBar(g);
 
-        // 8a. Stage 9 Arcade Multi-Kill Streak Banner (DOUBLE / TRIPLE / QUAD / ULTRA / GODLIKE!)
+        // Brief Arcade Multi-Kill Accent Stamp (only while active, non-stacking clean white/orange text)
         if (this._multiKill.currentBanner && this._multiKill.bannerTimer > 0) {
             const mk = this._multiKill.currentBanner;
-            const locMk = this._commercialPrefs.locale;
             const alpha = Math.min(1, this._multiKill.bannerTimer * 2.2);
-            const popY = 148 - Math.min(10, (1.65 - this._multiKill.bannerTimer) * 18);
             VfxDraw.withAlpha(g, alpha, () => {
-                UiKit.drawChamferPlate(g, W * 0.5 - 122, popY, 244, 34, {
-                    cutTL: 10,
-                    cutTR: 0,
-                    cutBR: 10,
-                    cutBL: 0,
-                    fill: '#080E1C',
-                    fillAlpha: 0.9,
-                    border: mk.color,
-                    borderW: 2.0,
-                    accentCol: mk.color,
-                    accentEdge: 'left',
-                });
-                VfxDraw.drawText(
-                    g,
-                    `✦ ${tLoc(locMk, mk.titleZh, mk.titleEn)}`,
-                    W * 0.5 + 2,
-                    popY + 7,
-                    'bold 17px PingFang SC',
-                    mk.color,
-                    '#050712',
-                    3
-                );
+                VfxDraw.drawText(g, `${mk.count}×`, W * 0.5, 62, 'bold 20px PingFang SC', VISOR_ORANGE, VISOR_SMOKE, 3);
             });
         }
 
-        // 8c. Stage 9 Live 24-Bar DPS Telemetry Panel & Tactical Firing Range Hot-Swap Toolbar!
+        // 9. CORNER 2 — TOP-LEFT (Open Sky! Only Firing Range DPS + Toolbar in Range mode, or micro FPS if enabled)
+        if (this._settings.showFps) {
+            const fpsVal = Math.max(1, Math.round(this._fpsSmooth));
+            const fpsCol = fpsVal >= 50 ? '#4ADE80' : fpsVal >= 30 ? '#FACC15' : '#F87171';
+            VfxDraw.drawText(g, `${fpsVal} FPS`, 24, 18, 'bold 11px PingFang SC', fpsCol, VISOR_SMOKE, 2, 'left');
+        }
         if (m.mode === 'range' || this._showDpsHud) {
             this._drawDpsTelemetryPanel(g);
         }
         if (m.mode === 'range') {
             this._drawRangeToolbar(g);
-        } else if (this._onboarding.isVisible() && !this._showDpsHud) {
-            this._drawOnboardingHud(g);
         }
 
-        // 8b. Optional Commercial Steam/TapTap Live FPS & Quality Monitor Badge (top-left!)
-        if (this._settings.showFps) {
-            const fpsVal = Math.max(1, Math.round(this._fpsSmooth));
-            const fpsCol = fpsVal >= 50 ? '#4ADE80' : fpsVal >= 30 ? '#FACC15' : '#F87171';
-            UiKit.drawChamferPlate(g, 20, 14, 122, 26, {
-                cutTL: 6,
-                cutTR: 0,
-                cutBR: 6,
-                cutBL: 0,
-                fill: '#080E1C',
-                fillAlpha: 0.84,
-                border: '#334155',
-                borderW: 1.1,
-                accentCol: fpsCol,
-                accentEdge: 'left',
+        // 10. CORNER 3 — TOP-RIGHT (Compact Coin Counter + Minimal Borderless Square Sound & Pause Icon Buttons)
+        this._drawVisorPanel(g, W - 196, 16, 90, 34, { fillAlpha: 0.42, border: VISOR_WHITE, borderAlpha: 0.24, r: 2 });
+        UiIcons.drawCoin(g, W - 176, 33, 8.5);
+        VfxDraw.drawText(g, `${this._profile.arenaChips}`, W - 116, 24, 'bold 14.5px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2, 'right');
+
+        const drawTopIconBtn = (cx: number, cy: number, id: string, activeBorder = VISOR_WHITE) => {
+            const sp = this._ui.getSpring(id);
+            const hover = sp.hoverT > 0.1;
+            const s = 34;
+            this._drawVisorPanel(g, cx - s * 0.5, cy - s * 0.5, s, s, {
+                fillAlpha: hover ? 0.64 : 0.42,
+                border: hover ? VISOR_ORANGE : activeBorder,
+                borderAlpha: hover ? 0.92 : 0.26,
+                r: 2,
             });
-            VfxDraw.drawText(
-                g,
-                `${fpsVal} FPS · ${this._settings.gfxQuality === 'high' ? tLoc(locHud, '高', 'HI') : tLoc(locHud, '中', 'MD')}`,
-                84,
-                20,
-                'bold 11.5px PingFang SC',
-                fpsCol,
-                'transparent',
-                0
-            );
+            return { cx, cy, scale: 1 + sp.hoverT * 0.06 - sp.pressT * 0.06 };
+        };
+        const sndBtn = drawTopIconBtn(SOUND_CX, SOUND_CY, 'sound_btn');
+        UiIcons.drawSound(g, sndBtn.cx, sndBtn.cy, 8.2 * sndBtn.scale, this._sfx.muted, VISOR_WHITE);
+        const pauseBtn = drawTopIconBtn(PAUSE_CX, PAUSE_CY, 'pause_btn');
+        UiIcons.drawPause(g, pauseBtn.cx, pauseBtn.cy, 8.2 * pauseBtn.scale, VISOR_WHITE);
+
+        // Compact max-2 fading micro-tag feed below top-right (zero verbose sentences)
+        const maxFeed = Math.min(2, this._feedItems.length);
+        for (let i = 0; i < maxFeed; i++) {
+            const fi = this._feedItems[i];
+            const alpha = Math.min(0.88, fi.life * 1.2);
+            const fy = 60 + i * 22;
+            VfxDraw.withAlpha(g, alpha, () => {
+                g.drawRect(W - 26, fy + 2, 2.5, 14, fi.color);
+                VfxDraw.drawText(g, fi.text.slice(0, 14), W - 34, fy + 2, 'bold 10.5px PingFang SC', fi.color, VISOR_SMOKE, 2, 'right');
+            });
         }
 
-        // 9. Right-Edge Kinetic Style Rank Emblem (DMC × Overwatch angled telemetry!) + Sliding Event Feed
+        // 11. CORNER 4A — BOTTOM-LEFT (Shifted +42px clear of fixed HTML #hub-back button!)
+        const blShift = 42;
         if (m.mode !== 'gauntlet' && m.mode !== 'daily_gauntlet' && (m.stylePoints > 2 || m.styleRank !== 'D')) {
             const rankSpec = resolveStyleRank(m.stylePoints);
-            const sPop = 1 + this._stylePop * 0.22;
-            const rx = W - 66;
-            const ry = H * 0.34;
-            VfxDraw.withAlpha(g, 0.16, () => {
-                g.drawPoly(0, 0, hexPoly(rx, ry, 36 * sPop), rankSpec.color);
-            });
-            VfxDraw.withAlpha(g, 0.72, () => {
-                g.drawPoly(0, 0, hexPoly(rx, ry, 34), '#070D1A', rankSpec.color, 1.8);
-            });
+            const sPop = 1 + this._stylePop * 0.16;
+            const rankCol = rankSpec.id === 'S' || rankSpec.id === 'SS' || rankSpec.id === 'SSS' ? VISOR_ORANGE : rankSpec.id === 'A' ? VISOR_ORANGE_HI : VISOR_CYAN;
+            if (this._rankUpFlash > 0.02) {
+                const rf = this._rankUpFlash;
+                const sweepW = 196 + (1 - rf) * 42;
+                VfxDraw.withAlpha(g, rf * 0.28, () => {
+                    g.drawRect(blShift + 26, H - 96, sweepW, 34, this._rankUpColor);
+                });
+                VfxDraw.withAlpha(g, rf * 0.9, () => {
+                    g.drawRect(blShift + 26, H - 96, 3.5, 34, '#FFFFFF');
+                    g.drawLine(blShift + 26, H - 96, blShift + 26 + sweepW, H - 96, this._rankUpColor, 1.5);
+                });
+            }
+            UiIcons.drawBolt(g, 42 + blShift, H - 78, 9.2 * sPop, rankCol);
             VfxDraw.drawText(
                 g,
                 rankSpec.id,
-                rx,
-                ry - 24,
-                `bold ${Math.round(42 * sPop)}px PingFang SC`,
-                rankSpec.color,
-                '#050712',
-                4
+                58 + blShift,
+                H - 93,
+                `bold ${Math.round(26 * sPop)}px PingFang SC`,
+                rankCol,
+                VISOR_SMOKE,
+                3,
+                'left'
             );
             const fillRatio = Math.min(1, m.stylePoints / 280);
-            UiKit.drawSegmentedBar(g, rx - 34, ry + 38, 68, 6, fillRatio, fillRatio, 4, 3, rankSpec.color, '#FFFFFF', '#0B1324');
-        }
-        // Valorant / Apex Sliding Tactical Event Feed (top-right below buttons!)
-        for (let i = 0; i < this._feedItems.length; i++) {
-            const fi = this._feedItems[i];
-            const alpha = Math.min(1, fi.life * 1.4);
-            const fy = 66 + i * 26;
-            const fw = 152;
-            const fx = W - fw - 18;
-            VfxDraw.withAlpha(g, alpha * 0.78, () => {
-                g.drawPath(fx, fy, chamferPath(fw, 22, 6, 0, 0, 0), { fillStyle: '#080E1C' });
-                g.drawRect(fx + fw - 3, fy, 3, 22, fi.color);
-            });
-            VfxDraw.withAlpha(g, alpha, () => {
-                VfxDraw.drawText(g, fi.text, fx + fw * 0.5 - 3, fy + 4, 'bold 11px PingFang SC', fi.color, 'transparent', 0);
-            });
+            this._drawVisorBar(g, 114 + blShift, H - 78, 86, 4, fillRatio, fillRatio, 4, rankCol, 0.28);
         }
 
-        // 10. Top-Right Chamfered Octagonal Tactical Audio & Pause Pods + Live 4-Layer Adaptive BGM EQ Pill!
-        if (!this._sfx.muted) {
-            const bgm = this._bgm.getSnapshot();
-            const locBgm = this._commercialPrefs.locale;
-            const eqX = SOUND_CX - 118;
-            const eqY = 20;
-            UiKit.drawChamferPlate(g, eqX, eqY, 94, 28, {
-                cutTL: 7,
-                cutTR: 0,
-                cutBR: 7,
-                cutBL: 0,
-                fill: '#080E1C',
-                fillAlpha: 0.84,
-                border: bgm.color,
-                borderW: 1.15,
-                accentCol: bgm.color,
-                accentEdge: 'left',
-            });
-            const barWeights = [bgm.layers.pad, bgm.layers.rhythm, bgm.layers.riff, bgm.layers.frenzy];
-            for (let bi = 0; bi < 4; bi++) {
-                const act = Math.max(0.18, barWeights[bi]);
-                const wave = 0.55 + 0.45 * Math.sin(this._time * (bgm.bpm * 0.14) + bi * 1.45);
-                const bh = Math.round(4 + act * wave * 12);
-                g.drawRect(eqX + 10 + bi * 6, eqY + 21 - bh, 3.8, bh, barWeights[bi] > 0.1 ? bgm.color : '#334155');
-            }
-            VfxDraw.drawText(
-                g,
-                locBgm === 'en' ? bgm.labelEn : bgm.labelZh,
-                eqX + 64,
-                eqY + 7,
-                'bold 10.5px PingFang SC',
-                bgm.color,
-                'transparent',
-                0
-            );
-        }
-        const drawOctaBtn = (cx: number, cy: number, id: string, borderCol: string) => {
-            const sp = this._ui.getSpring(id);
-            const sc = 1 + sp.hoverT * 0.08 - sp.pressT * 0.08;
-            const r = 17 * sc;
-            VfxDraw.withAlpha(g, 0.86, () => {
-                g.drawPoly(0, 0, octaPoly(cx, cy, r), '#080E1C', sp.hoverT > 0.1 ? '#FFFFFF' : borderCol, 1.8);
-            });
-            return { cx, cy, scale: sc };
-        };
-        const sndBtn = drawOctaBtn(SOUND_CX, SOUND_CY, 'sound_btn', '#475569');
-        UiIcons.drawSound(g, sndBtn.cx, sndBtn.cy, 8.2 * sndBtn.scale, this._sfx.muted, '#F8FAFC');
-        const pauseBtn = drawOctaBtn(PAUSE_CX, PAUSE_CY, 'pause_btn', '#FACC15');
-        UiIcons.drawPause(g, pauseBtn.cx, pauseBtn.cy, 8.2 * pauseBtn.scale, '#FEF08A');
-
-        // 11. Bottom-Left Apex Legends × Titanfall 2 Segmented Shield-HP Plate + Slanted Mobility Strip
-        const grpReady = m.grappleCharges > 0;
-        UiKit.drawChamferPlate(g, 64, H - 94, 108, 24, {
-            cutTL: 7,
-            cutTR: 0,
-            cutBR: 7,
-            cutBL: 0,
-            fill: m.grappling ? '#0C4A6E' : '#080E1C',
-            fillAlpha: 0.78,
-            border: grpReady ? '#38BDF8' : '#334155',
-            accentCol: grpReady ? '#38BDF8' : '#475569',
-            accentEdge: 'left',
-        });
-        UiIcons.drawGrappleHook(g, 82, H - 82, 7.2, grpReady ? '#38BDF8' : '#64748B');
-        for (let c = 0; c < m.grappleMaxCharges; c++) {
-            g.drawPath(96 + c * 15, H - 86, skewPlatePath(11, 8, 3), {
-                fillStyle: c < m.grappleCharges ? '#38BDF8' : '#1E293B',
-            });
-        }
-        UiKit.drawTacticalKeycap(g, 152, H - 82, 'RMB', grpReady ? '#38BDF8' : '#475569');
-
-        UiKit.drawChamferPlate(g, 178, H - 94, 98, 24, {
-            cutTL: 7,
-            cutTR: 0,
-            cutBR: 7,
-            cutBL: 0,
-            fill: m.airSlowActive ? '#0C4A6E' : '#080E1C',
-            fillAlpha: 0.78,
-            border: m.airSlowActive ? '#7DD3FC' : '#334155',
-        });
-        UiIcons.drawHourglass(g, 194, H - 82, 6.8, m.airSlowActive ? '#E0F2FE' : '#7DD3FC');
-        UiKit.drawSegmentedBar(
-            g,
-            208,
-            H - 86,
-            58,
-            8,
-            m.airSlowEnergy / Math.max(0.1, m.airSlowMax),
-            m.airSlowEnergy / Math.max(0.1, m.airSlowMax),
-            3,
-            3,
-            '#38BDF8',
-            '#E0F2FE',
-            '#111B30'
-        );
-
-        // Apex Legends Style Chamfered Segmented Shield/HP Plate (5 skewed cells + white drain + bold tabular HP!)
-        const hpCol = this._siphonFlash > 0.15 ? '#86EFAC' : m.hp <= 25 ? '#EF4444' : '#38BDF8';
-        UiKit.drawChamferPlate(g, 64, H - 62, 224, 42, {
-            cutTL: 10,
-            cutTR: 0,
-            cutBR: 12,
-            cutBL: 0,
-            fill: '#080E1C',
-            fillAlpha: 0.84,
-            border: m.hp <= 25 ? '#EF4444' : this._siphonFlash > 0.05 ? '#4ADE80' : '#334155',
-            accentCol: hpCol,
-            accentEdge: 'left',
-            brackets: m.hp <= 25 || this._siphonFlash > 0.1,
-            bracketColor: hpCol,
-        });
-        UiIcons.drawShield(g, 86, H - 41, 9.5, hpCol, '#050712');
-        UiKit.drawSegmentedBar(g, 104, H - 47, 128, 12, m.hp / m.maxHp, this._hpTrail, 5, 5, hpCol, '#FFFFFF', '#132038');
+        const hpCol = this._siphonFlash > 0.15 ? '#4ADE80' : m.hp <= 25 ? '#EF4444' : m.hp / m.maxHp > 0.6 ? VISOR_WHITE : VISOR_CYAN;
+        UiIcons.drawShield(g, 42 + blShift, H - 42, 10.5, hpCol, VISOR_SMOKE);
+        this._drawVisorBar(g, 62 + blShift, H - 48, 152, 11, m.hp / m.maxHp, this._hpTrail, 5, hpCol, 0.38);
         VfxDraw.drawText(
             g,
             `${Math.ceil(m.hp)}`,
-            258,
-            H - 52,
-            'bold 20px PingFang SC',
-            m.hp <= 25 ? '#FCA5A5' : '#FFFFFF',
-            '#050712',
-            2.5
+            226 + blShift,
+            H - 54,
+            'bold 22px PingFang SC',
+            m.hp <= 25 ? '#FCA5A5' : VISOR_WHITE,
+            VISOR_SMOKE,
+            3,
+            'left'
         );
 
-        // 12. Bottom-Right Overwatch 2 × Valorant Borderless Ammo + 5 Chamfered Weapon Blades + 3 Hex Tactical Pods!
+        // 12. CORNER 4B — BOTTOM-RIGHT (Giant Condensed Ammo + Slim Single Row of Square Ability & Weapon Tiles)
         const wSpec = FPS_WEAPONS[m.weapon];
-        const ammoCx = WEP_SLOT_X0 - 52;
-        const ammoRatio = m.reloadTimer > 0 ? 1 - m.reloadTimer / wSpec.reloadSec : m.ammo[m.weapon] / wSpec.magSize;
+        const activeBranch = m.getWeaponBranch(m.weapon);
+        const kbHud = KEYBIND_PRESETS[this._commercialPrefs.keybindPreset] ?? KEYBIND_PRESETS.standard;
+        const branchKeyLbl = kbHud.branch.replace('Key', '');
+        const ammoRatio =
+            m.reloadTimer > 0
+                ? Math.max(0, Math.min(1, 1 - m.reloadTimer / Math.max(0.05, m.reloadDuration)))
+                : m.ammo[m.weapon] / wSpec.magSize;
+
+        // Compact clickable [B] A/B/C branch tag left of giant ammo
+        this._drawVisorButton(g, {
+            x: WEP_SLOT_X0,
+            y: H - 96,
+            w: 66,
+            h: 24,
+            fillAlpha: 0.44,
+            border: activeBranch.slot !== 'A' ? activeBranch.accentColor : VISOR_WHITE,
+            accentCol: activeBranch.slot !== 'A' ? activeBranch.accentColor : VISOR_ORANGE,
+            accentEdge: activeBranch.slot !== 'A' ? 'left' : 'none',
+            active: activeBranch.slot !== 'A',
+            spring: this._ui.getSpring('branch_btn'),
+        });
+        VfxDraw.drawText(
+            g,
+            `${branchKeyLbl} · ${activeBranch.slot}`,
+            WEP_SLOT_X0 + 34,
+            H - 90,
+            'bold 10.5px PingFang SC',
+            activeBranch.slot !== 'A' ? activeBranch.accentColor : '#E2E8F0',
+            'transparent',
+            0
+        );
+
+        // Giant crisp condensed Ammo readout (`24 / 30`) + DualGuns PNG icon
+        UiIcons.drawDualGuns(g, WEP_SLOT_X0 + 88, H - 84, 10.5);
         if (m.reloadTimer > 0) {
-            UiIcons.drawReset(g, ammoCx, H - 48, 12, '#FACC15');
+            UiIcons.drawReset(g, WEP_SLOT_X0 + 148, H - 84, 11.5, VISOR_ORANGE);
         } else {
+            const lowMag = m.ammo[m.weapon] <= Math.ceil(wSpec.magSize * 0.25);
             VfxDraw.drawText(
                 g,
                 m.overclockTimer > 0 ? '∞' : `${m.ammo[m.weapon]}`,
-                ammoCx,
-                H - 68,
+                WEP_SLOT_X0 + 174,
+                H - 103,
                 'bold 34px PingFang SC',
-                m.overclockTimer > 0 ? '#FACC15' : m.ammo[m.weapon] <= Math.ceil(wSpec.magSize * 0.25) ? '#FCA5A5' : '#FFFFFF',
-                '#050712',
-                4
+                m.overclockTimer > 0 ? VISOR_ORANGE : lowMag ? '#FCA5A5' : VISOR_WHITE,
+                VISOR_SMOKE,
+                3,
+                'right'
             );
-        }
-        UiKit.drawSegmentedBar(
-            g,
-            ammoCx - 34,
-            H - 28,
-            68,
-            6,
-            ammoRatio,
-            ammoRatio,
-            5,
-            4,
-            m.reloadTimer > 0 ? '#FACC15' : wSpec.accentColor,
-            '#FFFFFF',
-            '#0F172A'
-        );
-
-        // Active Weapon Tactical Branch Quick-Toggle Pill ([B] A/B/C) + Active Operator Tag!
-        const activeBranch = m.getWeaponBranch(m.weapon);
-        const brX = WEP_SLOT_X0 - 114;
-        const brY = H - 102;
-        UiKit.drawChamferPlate(g, brX, brY, 108, 24, {
-            cutTL: 7,
-            cutTR: 0,
-            cutBR: 7,
-            cutBL: 0,
-            fill: activeBranch.slot === 'C' ? '#3B081B' : activeBranch.slot === 'B' ? '#1E113A' : '#080E1C',
-            fillAlpha: 0.92,
-            border: activeBranch.accentColor,
-            borderW: activeBranch.slot !== 'A' ? 1.6 : 1.1,
-            accentCol: activeBranch.accentColor,
-            accentEdge: 'left',
-        });
-        VfxDraw.drawText(
-            g,
-            `[B] ${activeBranch.slot}·${locShort(locHud, AFPS_EN_MAP, activeBranch.id, activeBranch.shortTag)}`,
-            brX + 56,
-            brY + 5,
-            'bold 10.5px PingFang SC',
-            activeBranch.slot !== 'A' ? activeBranch.accentColor : '#CBD5E1',
-            'transparent',
-            0
-        );
-
-        // Compact Operator Identity Badge above bottom-left shield strip!
-        const opSpec = m.getOperatorSpec();
-        const opShort = this._commercialPrefs.locale === 'en' ? opSpec.nameEn : opSpec.name.split(' · ')[0];
-        UiKit.drawChamferPlate(g, 64, H - 126, 152, 22, {
-            cutTL: 6,
-            cutTR: 0,
-            cutBR: 6,
-            cutBL: 0,
-            fill: '#080E1C',
-            fillAlpha: 0.86,
-            border: opSpec.color,
-            borderW: 1.2,
-            accentCol: opSpec.color,
-            accentEdge: 'left',
-        });
-        VfxDraw.drawText(
-            g,
-            m.forgeDamageBonus > 0 ? `${opShort} · +20%⚒` : opShort,
-            142,
-            H - 121,
-            'bold 10.5px PingFang SC',
-            opSpec.color,
-            'transparent',
-            0
-        );
-        // Equipped Stage 10 Tactical Relic Chips beside Operator badge!
-        for (let ri = 0; ri < m.equippedRelics.length; ri++) {
-            const rSpec = AFPS_RELICS.find((r) => r.id === m.equippedRelics[ri]);
-            if (!rSpec) continue;
-            const rx = 222 + ri * 128;
-            UiKit.drawChamferPlate(g, rx, H - 126, 122, 22, {
-                cutTL: 5,
-                cutTR: 0,
-                cutBR: 5,
-                cutBL: 0,
-                fill: '#080E1C',
-                fillAlpha: 0.86,
-                border: rSpec.color,
-                borderW: 1.1,
-                accentCol: rSpec.color,
-                accentEdge: 'left',
-            });
             VfxDraw.drawText(
                 g,
-                tLoc(this._commercialPrefs.locale, rSpec.nameZh, rSpec.nameEn),
-                rx + 63,
-                H - 121,
-                'bold 10px PingFang SC',
-                rSpec.color,
-                'transparent',
-                0
+                `/ ${wSpec.magSize}`,
+                WEP_SLOT_X0 + 180,
+                H - 88,
+                'bold 14px PingFang SC',
+                '#94A3B8',
+                VISOR_SMOKE,
+                2,
+                'left'
             );
         }
+        // Thin 2px ammo progress rule above weapon strip
+        const stripW = FPS_WEAPON_ORDER.length * WEP_SLOT_W + (FPS_WEAPON_ORDER.length - 1) * WEP_SLOT_GAP;
+        VfxDraw.withAlpha(g, 0.25, () => g.drawRect(WEP_SLOT_X0, H - 68, stripW, 2, VISOR_WHITE));
+        g.drawRect(WEP_SLOT_X0, H - 68, stripW * ammoRatio, 2, m.reloadTimer > 0 || m.overclockTimer > 0 ? VISOR_ORANGE : VISOR_CYAN);
 
-        // Floating world indicator over active 3D Weapon Overforge Anvil!
-        if (m.forgeStation && !m.forgeStation.used) {
-            const fs = m.forgeStation;
-            const fp = Scene3DHelper.projectToVirtual(this._camera, this._vp, fs.x, fs.y + 2.35, fs.z);
-            if (fp.visible && fp.x > 40 && fp.x < W - 40 && fp.y > 40 && fp.y < H - 40) {
-                UiKit.drawChamferPlate(g, fp.x - 58, fp.y - 12, 116, 22, {
-                    cutTL: 6,
-                    cutTR: 6,
-                    cutBR: 6,
-                    cutBL: 6,
-                    fill: '#230816',
-                    fillAlpha: 0.9,
-                    border: '#22D3EE',
-                    borderW: 1.3,
-                });
-                VfxDraw.drawText(g, tLoc(locHud, '⚒ 锻造台 +20%·C', '⚒ FORGE +20%·C'), fp.x, fp.y - 7, 'bold 10.5px PingFang SC', '#67E8F9', 'transparent', 0);
-            }
+        // Single clean horizontal row: 5 flat translucent square Ability Tiles (Grapple, Air-Slow, Drone, Grenade, Fist)
+        const droneKeyLbl = kbHud.grapple === 'KeyQ' ? 'E' : 'Q';
+        const grpReady = m.grappleCharges > 0;
+        const abilDefs: Array<{
+            id: string;
+            key: string;
+            ready: boolean;
+            active: boolean;
+            chargeRatio: number;
+            col: string;
+            kind: 'grapple' | 'slow' | 'drone' | 'grenade' | 'fist';
+        }> = [
+            {
+                id: 'abil_grp',
+                key: 'RMB',
+                ready: grpReady,
+                active: m.grappling,
+                chargeRatio: m.grappleCharges / Math.max(1, m.grappleMaxCharges),
+                col: VISOR_CYAN,
+                kind: 'grapple',
+            },
+            {
+                id: 'abil_slow',
+                key: 'SHF',
+                ready: m.airSlowEnergy > 0.15,
+                active: m.airSlowActive,
+                chargeRatio: m.airSlowEnergy / Math.max(0.1, m.airSlowMax),
+                col: VISOR_CYAN,
+                kind: 'slow',
+            },
+            {
+                id: 'tac_q',
+                key: droneKeyLbl,
+                ready: m.droneCooldown <= 0,
+                active: m.hoverDrone.active,
+                chargeRatio: 1 - Math.max(0, m.droneCooldown / 14.0),
+                col: VISOR_CYAN,
+                kind: 'drone',
+            },
+            {
+                id: 'tac_g',
+                key: 'G',
+                ready: m.grenadeCooldown <= 0,
+                active: false,
+                chargeRatio: 1 - Math.max(0, m.grenadeCooldown / 4.2),
+                col: '#4ADE80',
+                kind: 'grenade',
+            },
+            {
+                id: 'tac_v',
+                key: 'V',
+                ready: m.meleeCooldown <= 0,
+                active: false,
+                chargeRatio: 1 - Math.max(0, m.meleeCooldown / 0.65),
+                col: VISOR_ORANGE,
+                kind: 'fist',
+            },
+        ];
+        for (let i = 0; i < abilDefs.length; i++) {
+            const ab = abilDefs[i];
+            const ax = ABIL_X0 + i * (ABIL_SIZE + ABIL_GAP);
+            const acx = ax + ABIL_SIZE * 0.5;
+            const acy = ABIL_Y + 16;
+            const icAlpha = ab.ready ? 1 : 0.4;
+            this._drawVisorAbilityTile(g, ax, ABIL_Y, ABIL_SIZE, {
+                ready: ab.ready,
+                chargeRatio: ab.chargeRatio,
+                keyLabel: ab.key,
+                accentCol: ab.col,
+                active: ab.active,
+                hover: this._ui.hoverId === ab.id,
+                drawIcon: () => {
+                    if (ab.kind === 'grapple') {
+                        UiIcons.drawIcon(g, 'grapple', acx, acy, 17.5, icAlpha) || UiIcons.drawGrappleHook(g, acx, acy, 8, ab.ready ? VISOR_CYAN : '#64748B');
+                        if (m.grappleMaxCharges > 1) {
+                            VfxDraw.drawText(g, `${m.grappleCharges}`, ax + 3.5, ABIL_Y + 2, 'bold 9px PingFang SC', VISOR_CYAN, VISOR_SMOKE, 1.8, 'left');
+                        }
+                    } else if (ab.kind === 'slow') {
+                        UiIcons.drawIcon(g, 'hourglass', acx, acy, 17.5, icAlpha) || UiIcons.drawHourglass(g, acx, acy, 8, ab.ready ? VISOR_CYAN : '#64748B');
+                    } else if (ab.kind === 'drone') {
+                        UiIcons.drawWingman(g, acx, acy, 8.5, icAlpha);
+                    } else if (ab.kind === 'grenade') {
+                        UiIcons.drawGrenade(g, acx, acy, 8.5, icAlpha);
+                    } else {
+                        UiIcons.drawFist(g, acx, acy, 8.5, icAlpha);
+                    }
+                },
+            });
         }
 
-        // Floating world indicator over active 3D Gravity Vortex Singularities!
-        for (let vi = 0; vi < m.vortexes.length; vi++) {
-            const vx = m.vortexes[vi];
-            const vp = Scene3DHelper.projectToVirtual(this._camera, this._vp, vx.x, vx.y + 1.55, vx.z);
-            if (vp.visible && vp.x > 40 && vp.x < W - 40 && vp.y > 40 && vp.y < H - 40) {
-                UiKit.drawChamferPlate(g, vp.x - 46, vp.y - 12, 92, 22, {
-                    cutTL: 6,
-                    cutTR: 6,
-                    cutBR: 6,
-                    cutBL: 6,
-                    fill: '#1E0B36',
-                    fillAlpha: 0.88,
-                    border: '#C084FC',
-                    borderW: 1.3,
-                });
-                VfxDraw.drawText(g, tLoc(locHud, '🌀 引力奇点', '🌀 VORTEX'), vp.x, vp.y - 7, 'bold 10.5px PingFang SC', '#F3E8FF', 'transparent', 0);
-            }
-        }
+        // Subtle 1px vertical hairline divider between Ability Tiles and Weapon Slots
+        VfxDraw.withAlpha(g, 0.25, () => g.drawLine(WEP_SLOT_X0 - 10, ABIL_Y + 4, WEP_SLOT_X0 - 10, ABIL_Y + ABIL_SIZE - 4, VISOR_WHITE, 1));
 
-        // 6 Spaced 45-Degree Chamfered Tactical Weapon Blades ([1..6]) with Branch A/B/C highlight!
+        // 6 Slim Flat Translucent Weapon Slots ([1..6]) with PNG Icons + Signal-Orange Active Tick
         for (let i = 0; i < FPS_WEAPON_ORDER.length; i++) {
             const wid = FPS_WEAPON_ORDER[i];
-            const sp = FPS_WEAPONS[wid];
             const bSlot = m.weaponBranches[wid] ?? 'A';
             const bSpec = FPS_WEAPON_BRANCHES[wid][bSlot];
             const active = m.weapon === wid;
-            const col = bSlot !== 'A' ? bSpec.accentColor : sp.accentColor;
+            const col = active ? VISOR_ORANGE : bSlot !== 'A' ? bSpec.accentColor : VISOR_WHITE;
             const sx = WEP_SLOT_X0 + i * (WEP_SLOT_W + WEP_SLOT_GAP);
-            const sy = WEP_SLOT_Y - (active ? 6 : 0);
-            UiKit.drawChamferPlate(g, sx, sy, WEP_SLOT_W, WEP_SLOT_H, {
-                cutTL: 8,
-                cutTR: 0,
-                cutBR: 8,
-                cutBL: 0,
-                fill: active ? '#122645' : '#080E1C',
-                fillAlpha: active ? 0.92 : 0.72,
-                border: active ? col : bSlot !== 'A' ? col : '#334155',
-                borderW: active ? 2.0 : 1.1,
-                accentCol: active || bSlot !== 'A' ? col : undefined,
+            const sy = WEP_SLOT_Y;
+            this._drawVisorPanel(g, sx, sy, WEP_SLOT_W, WEP_SLOT_H, {
+                fillAlpha: active ? 0.64 : 0.36,
+                border: col,
+                borderAlpha: active ? 0.92 : this._ui.hoverId === `wep_${i}` ? 0.65 : 0.20,
+                accentCol: active ? VISOR_ORANGE : bSlot !== 'A' ? bSpec.accentColor : undefined,
                 accentEdge: active ? 'bottom' : bSlot !== 'A' ? 'top' : 'none',
-                brackets: active,
-                bracketColor: col,
+                r: 2,
             });
-            if (wid === 'rifle') {
-                g.drawRect(sx + 8, sy + 21, 26, 5.2, col);
-                g.drawRect(sx + 34, sy + 22, 7, 2.8, '#94A3B8');
-                g.drawRect(sx + 18, sy + 26.5, 5.2, 8.5, '#64748B');
-            } else if (wid === 'smg') {
-                g.drawRect(sx + 11, sy + 19, 22, 5.8, col);
-                g.drawRect(sx + 33, sy + 20.5, 6, 2.8, '#E9D5FF');
-                g.drawRect(sx + 23, sy + 25, 4.5, 10.5, '#A855F7');
-                g.drawRect(sx + 13, sy + 25, 5, 7.5, '#64748B');
-            } else if (wid === 'shotgun') {
-                g.drawRect(sx + 8, sy + 19, 29, 4.8, col);
-                g.drawRect(sx + 12, sy + 25, 21, 3.6, '#94A3B8');
-                g.drawRect(sx + 10, sy + 27, 8, 7.5, '#64748B');
-            } else if (wid === 'sniper') {
-                g.drawRect(sx + 6, sy + 22, 36, 4.0, col);
-                g.drawRect(sx + 15, sy + 16, 13, 3.5, '#E0F2FE');
-                g.drawRect(sx + 16, sy + 26.5, 4.8, 8.2, '#64748B');
-            } else if (wid === 'launcher') {
-                g.drawRect(sx + 6, sy + 19, 28, 6.0, col);
-                g.drawCircle(sx + 21, sy + 26, 6.8, '#065F46', '#34D399', 1.5);
-                g.drawRect(sx + 33, sy + 17.5, 4.5, 9, '#6EE7B7');
-            } else {
-                // Weapon #6: Arc Railgun twin electromagnetic rails + glowing violet core!
-                g.drawRect(sx + 6, sy + 17, 30, 3.2, col);
-                g.drawRect(sx + 6, sy + 23.5, 30, 3.2, col);
-                g.drawRect(sx + 10, sy + 20.5, 16, 2.8, '#A855F7');
-                g.drawRect(sx + 8, sy + 27, 6, 7.5, '#64748B');
-            }
-            VfxDraw.drawText(g, `${i + 1}`, sx + 11, sy + 3, 'bold 10px PingFang SC', active ? '#FFFFFF' : '#64748B', 'transparent', 0);
+            this._drawWeaponSlotIcon(g, sx + WEP_SLOT_W * 0.5, sy + 22, wid, 8.8, active ? 1 : 0.62);
+            VfxDraw.drawText(g, `${i + 1}`, sx + 4, sy + 2, 'bold 9px PingFang SC', active ? VISOR_WHITE : '#94A3B8', 'transparent', 0, 'left');
         }
 
-        // 3 Hexagonal AAA Tactical Ability Pods ([Q] Stasis Drone, [G] Frag Grenade, [V] Fist/Parry)
-        const tacs: Array<{ cx: number; key: string; ready: boolean; chargeRatio: number; col: string; fill: string; kind: 'drone' | 'grenade' | 'fist' }> = [
-            { cx: TAC_Q_CX, key: 'Q', ready: m.droneCooldown <= 0, chargeRatio: 1 - Math.max(0, m.droneCooldown / 14.0), col: '#22D3EE', fill: '#083344', kind: 'drone' },
-            { cx: TAC_G_CX, key: 'G', ready: m.grenadeCooldown <= 0, chargeRatio: 1 - Math.max(0, m.grenadeCooldown / 4.2), col: '#A3E635', fill: '#1A2E05', kind: 'grenade' },
-            { cx: TAC_V_CX, key: 'V', ready: m.meleeCooldown <= 0, chargeRatio: 1 - Math.max(0, m.meleeCooldown / 0.65), col: '#3B82F6', fill: '#172554', kind: 'fist' },
-        ];
-        for (let i = 0; i < tacs.length; i++) {
-            const tc = tacs[i];
-            UiKit.drawTacticalPod(g, {
-                cx: tc.cx,
-                cy: TAC_CY,
-                r: 20,
-                shape: 'hex',
-                fill: tc.fill,
-                accentCol: tc.col,
-                ready: tc.ready,
-                chargeRatio: tc.chargeRatio,
-                keyLabel: tc.key,
-            });
-            if (tc.kind === 'drone') {
-                g.drawCircle(tc.cx, TAC_CY - 1, 5.2, tc.ready ? '#06B6D4' : '#334155', '#E0F2FE', 1.2);
-                g.drawLine(tc.cx - 8.5, TAC_CY - 1, tc.cx + 8.5, TAC_CY - 1, tc.ready ? '#67E8F9' : '#475569', 1.6);
-                g.drawLine(tc.cx, TAC_CY - 9.5, tc.cx, TAC_CY + 7.5, tc.ready ? '#67E8F9' : '#475569', 1.6);
-            } else if (tc.kind === 'grenade') {
-                g.drawCircle(tc.cx, TAC_CY + 1, 6.8, tc.ready ? '#65A30D' : '#334155', '#ECFCCB', 1.2);
-                g.drawRect(tc.cx - 2.4, TAC_CY - 9, 4.8, 3.6, '#FACC15');
-            } else {
-                g.drawPath(tc.cx - 7.5, TAC_CY - 7, chamferPath(15, 13, 3, 3, 3, 3), { fillStyle: tc.ready ? '#2563EB' : '#334155' }, { strokeStyle: '#93C5FD', lineWidth: 1.2 });
-            }
-        }
-
-        // 13. OMEGA Phase-2 Energy Tether Beams linking Boss -> Intact Shield Crystals + Holographic Warning!
+        // 13. Boss Phase-2 Crystal Tether Lines & Minimal Break Marker
         if (m.boss && m.boss.alive && m.boss.shielded) {
-            const bPt = Scene3DHelper.projectToVirtual(this._camera, this._vp, m.boss.x, m.boss.y + 2.5, m.boss.z);
-            const pulse = 0.65 + 0.35 * Math.sin(this._time * 12);
+            const bPt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, m.boss.x, m.boss.y + 2.5, m.boss.z, this._projA);
+            const pulse = 0.6 + 0.35 * Math.sin(this._time * 12);
             for (let ci = 0; ci < m.shieldCores.length; ci++) {
                 const cr = m.shieldCores[ci];
                 if (!cr.alive || !cr.isBossCrystal) continue;
-                const cPt = Scene3DHelper.projectToVirtual(this._camera, this._vp, cr.x, cr.y + 1.45, cr.z);
+                const cPt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, cr.x, cr.y + 1.45, cr.z, this._projB);
                 if (bPt.visible && cPt.visible) {
-                    VfxDraw.withAlpha(g, 0.38 * pulse, () => g.drawLine(bPt.x, bPt.y, cPt.x, cPt.y, '#38BDF8', 9));
-                    VfxDraw.withAlpha(g, 0.92, () => g.drawLine(bPt.x, bPt.y, cPt.x, cPt.y, '#E0F2FE', 2.8));
+                    VfxDraw.withAlpha(g, 0.32 * pulse, () => g.drawLine(bPt.x, bPt.y, cPt.x, cPt.y, VISOR_CYAN, 6));
+                    VfxDraw.withAlpha(g, 0.85, () => g.drawLine(bPt.x, bPt.y, cPt.x, cPt.y, '#E0F2FE', 2));
                 }
                 if (cPt.visible && cPt.x > 30 && cPt.x < W - 30 && cPt.y > 40 && cPt.y < H - 40) {
-                    const r = 14 + Math.sin(this._time * 9 + ci) * 2.5;
-                    g.drawPoly(cPt.x, cPt.y, [0, -r, r, 0, 0, r, -r, 0], undefined, '#38BDF8', 2.4);
-                    VfxDraw.drawText(g, tLoc(locHud, '击碎!', 'BREAK!'), cPt.x, cPt.y - r - 15, 'bold 11px PingFang SC', '#7DD3FC', '#050712', 2.5);
+                    const r = 12 + Math.sin(this._time * 9 + ci) * 2;
+                    g.drawPoly(cPt.x, cPt.y, [0, -r, r, 0, 0, r, -r, 0], undefined, VISOR_CYAN, 2.0);
+                    UiIcons.drawTarget(g, cPt.x, cPt.y - r - 12, 6.5, VISOR_CYAN);
                 }
             }
-            if (this._bossPhase2AlertTimer > 0) {
-                const a = Math.min(1, this._bossPhase2AlertTimer * 1.6);
-                VfxDraw.withAlpha(g, a, () => {
-                    UiKit.drawChamferPlate(g, W * 0.5 - 196, 114, 392, 28, {
-                        cutTL: 8,
-                        cutTR: 8,
-                        cutBR: 8,
-                        cutBL: 8,
-                        fill: '#3B0812',
-                        fillAlpha: 0.92,
-                        border: '#38BDF8',
-                        borderW: 1.5,
-                        accentCol: '#FACC15',
-                        accentEdge: 'left',
-                    });
-                    VfxDraw.drawText(
-                        g,
-                        tLoc(locHud, '⚠ OMEGA PHASE 2 · 击碎浮空护盾晶柱破盾!!', '⚠ OMEGA PHASE 2 · SHATTER AEGIS CRYSTALS!!'),
-                        W * 0.5 + 4,
-                        121,
-                        'bold 12px PingFang SC',
-                        '#FEF08A',
-                        '#050712',
-                        2
-                    );
+        }
+
+        // 13a. Mirage Counter Punish Marker (single clean diamond bracket + 1.25×, zero concentric circle stack)
+        if (m.boss && m.boss.alive && m.boss.variant === 'mirage' && m.mirageCounterWindow > 0) {
+            const pulse = 0.74 + 0.26 * Math.sin(this._time * 20);
+            const mp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, m.boss.x, m.boss.y + 2.35, m.boss.z, this._projA);
+            if (mp.visible && mp.x > 40 && mp.x < W - 40 && mp.y > 40 && mp.y < H - 40) {
+                const rad = 22;
+                VfxDraw.withAlpha(g, 0.92 * pulse, () => {
+                    g.drawPoly(mp.x, mp.y, [0, -rad, rad, 0, 0, rad, -rad, 0], undefined, '#FACC15', 2.2);
+                    VfxDraw.drawText(g, '1.25×', mp.x, mp.y - rad - 16, 'bold 12px PingFang SC', '#FEF08A', VISOR_SMOKE, 2);
                 });
             }
         }
 
-        // 13b. Steam / TapTap Achievement Unlock Toast (non-blocking top-right notification!)
+        // 13b. Achievement Unlock Visor Toast (compact icon + title + chips)
         if (this._achToast) {
             const toast = this._achToast;
+            const locHud = this._commercialPrefs.locale;
             const slide = Math.min(1, toast.timer * 3, (3.4 - toast.timer) * 4 + 0.15);
-            const tw = 248;
-            const tx = W - tw - 18 + (1 - slide) * 40;
-            const ty = 64;
+            const tw = 216;
+            const tx = W - tw - 24 + (1 - slide) * 32;
+            const ty = 62;
             VfxDraw.withAlpha(g, Math.max(0.05, Math.min(1, slide)), () => {
-                UiKit.drawChamferPlate(g, tx, ty, tw, 48, {
-                    cutTL: 10,
-                    cutTR: 0,
-                    cutBR: 10,
-                    cutBL: 0,
-                    fill: '#0A1326',
-                    fillAlpha: 0.94,
+                this._drawVisorPanel(g, tx, ty, tw, 36, {
+                    fillAlpha: 0.78,
                     border: '#FACC15',
-                    borderW: 1.6,
-                    accentCol: toast.spec.color,
+                    borderAlpha: 0.75,
+                    accentCol: VISOR_ORANGE,
                     accentEdge: 'left',
                 });
-                UiIcons.drawCrown(g, tx + 26, ty + 24, 10, '#FACC15', '#422006');
+                UiIcons.drawCrown(g, tx + 22, ty + 18, 9, '#FACC15', VISOR_SMOKE);
                 VfxDraw.drawText(
                     g,
-                    `${tLoc(locHud, '成就解锁', 'UNLOCKED')} · ${locName(locHud, AFPS_EN_MAP, toast.spec.id, toast.spec.name)}`,
-                    tx + 132,
-                    ty + 8,
-                    'bold 12px PingFang SC',
-                    '#FEF08A',
+                    locName(locHud, AFPS_EN_MAP, toast.spec.id, toast.spec.name),
+                    tx + 38,
+                    ty + 11,
+                    'bold 11.5px PingFang SC',
+                    VISOR_WHITE,
                     'transparent',
-                    0
+                    0,
+                    'left'
                 );
-                VfxDraw.drawText(
-                    g,
-                    tLoc(locHud, `${toast.spec.desc}  +${toast.spec.rewardChips}`, `REWARD +${toast.spec.rewardChips} CHIPS`),
-                    tx + 138,
-                    ty + 26,
-                    '10px PingFang SC',
-                    '#CBD5E1',
-                    'transparent',
-                    0
-                );
+                VfxDraw.drawText(g, `+${toast.spec.rewardChips}`, tx + tw - 10, ty + 11, 'bold 11.5px PingFang SC', '#FACC15', 'transparent', 0, 'right');
             });
         }
 
-        // 13c. TapTap Mobile Touch Dual-Zone Overlay (ONLY visible when touch input detected!)
+        // 13c. Mobile Touch Dual-Zone Overlay (ONLY visible when touch input detected)
         if (this._touchMode && m.alive) {
             if (this._joyActive) {
-                VfxDraw.withAlpha(g, 0.35, () => g.drawCircle(this._joyOriginX, this._joyOriginY, 54, '#080E1C', '#38BDF8', 2.2));
-                VfxDraw.withAlpha(g, 0.78, () => g.drawCircle(this._joyCurX, this._joyCurY, 22, '#38BDF8', '#E0F2FE', 2));
+                this._drawVisorPanel(g, this._joyOriginX - 46, this._joyOriginY - 46, 92, 92, { fillAlpha: 0.28, border: VISOR_CYAN, borderAlpha: 0.55, r: 4 });
+                this._drawVisorPanel(g, this._joyCurX - 18, this._joyCurY - 18, 36, 36, { fill: VISOR_CYAN, fillAlpha: 0.65, border: VISOR_WHITE, borderAlpha: 0.85, r: 2 });
             }
-            VfxDraw.withAlpha(g, this._touchFireHeld ? 0.92 : 0.65, () => {
-                g.drawCircle(W - 92, H - 188, 38, '#7F1D1D', '#F87171', 2.4);
-                UiIcons.drawTarget(g, W - 92, H - 188, 14, '#FFFFFF');
-                g.drawCircle(W - 180, H - 150, 28, '#0C3B5E', '#38BDF8', 2.0);
-                UiIcons.drawGrappleHook(g, W - 180, H - 150, 11, '#E0F2FE');
-                g.drawCircle(W - 180, H - 228, 26, '#1E293B', '#A855F7', 2.0);
-                VfxDraw.drawText(g, tLoc(locHud, '跳', 'JMP'), W - 180, H - 236, 'bold 13px PingFang SC', '#F3E8FF', 'transparent', 0);
-            });
-        }
-
-        // 14. Auto-Fading Minimal Keycap Strip (switches automatically for Gamepad!)
-        if (this._firstHintTimer > 0 && m.alive && !this._touchMode) {
-            const a = Math.min(0.76, this._firstHintTimer * 0.8);
-            VfxDraw.withAlpha(g, a, () => {
-                UiKit.drawChamferPlate(g, W * 0.5 - 144, H - 38, 288, 24, { cutTL: 6, cutTR: 6, cutBR: 0, cutBL: 0, fill: '#080E1C', fillAlpha: 0.78, border: '#334155' });
-                if (this._gamepad.connected) {
-                    VfxDraw.drawText(
-                        g,
-                        tLoc(locHud, 'LS 移动  ·  RS 瞄准  ·  RT 开火  ·  LB 钩索  ·  B 弹反', 'LS MOVE · RS AIM · RT FIRE · LB HOOK · B PARRY'),
-                        W * 0.5,
-                        H - 32,
-                        'bold 10px PingFang SC',
-                        '#7DD3FC',
-                        'transparent',
-                        0
-                    );
-                } else {
-                    VfxDraw.drawText(g, 'WASD   ·   RMB', W * 0.5 - 66, H - 32, 'bold 11px PingFang SC', '#CBD5E1', 'transparent', 0);
-                    UiIcons.drawGrappleHook(g, W * 0.5 - 4, H - 26, 6.5, '#38BDF8');
-                    VfxDraw.drawText(g, '·   SHIFT', W * 0.5 + 48, H - 32, 'bold 11px PingFang SC', '#CBD5E1', 'transparent', 0);
-                    UiIcons.drawHourglass(g, W * 0.5 + 94, H - 26, 6.5, '#7DD3FC');
-                }
+            VfxDraw.withAlpha(g, this._touchFireHeld ? 0.92 : 0.68, () => {
+                this._drawVisorPanel(g, W - 128, H - 224, 72, 72, { fill: VISOR_ORANGE, fillAlpha: 0.72, border: VISOR_WHITE, borderAlpha: 0.75, r: 3 });
+                UiIcons.drawTarget(g, W - 92, H - 188, 14, VISOR_WHITE);
+                this._drawVisorPanel(g, W - 208, H - 178, 56, 56, { fillAlpha: 0.58, border: VISOR_CYAN, borderAlpha: 0.78, r: 3 });
+                UiIcons.drawGrappleHook(g, W - 180, H - 150, 11, VISOR_CYAN);
+                this._drawVisorPanel(g, W - 206, H - 254, 52, 52, { fillAlpha: 0.58, border: VISOR_WHITE, borderAlpha: 0.55, r: 3 });
+                UiIcons.drawBolt(g, W - 180, H - 228, 10, VISOR_WHITE);
             });
         }
 
         if (!m.alive && m.mode === 'tdm') {
-            VfxDraw.withAlpha(g, 0.52, () => g.drawRect(0, 0, W, H, '#7F1D1D'));
-            VfxDraw.drawText(g, `${m.respawnTimer.toFixed(1)}s`, W * 0.5, H * 0.45, 'bold 42px PingFang SC', '#FFFFFF', '#090B12', 5);
+            VfxDraw.withAlpha(g, 0.45, () => g.drawRect(0, 0, W, H, '#7F1D1D'));
+            VfxDraw.drawText(g, `${m.respawnTimer.toFixed(1)}s`, W * 0.5, H * 0.45, 'bold 42px PingFang SC', '#FFFFFF', VISOR_SMOKE, 4);
         }
 
         this._ui.drawRipples(g);
     }
 
-    /** Stage 11: Zero-Hijack Interactive 3-Step First-Run Micro-Tutorial Checklist (top-left compact card!) */
-    private _drawOnboardingHud(g: Laya.Graphics): void {
-        const ob = this._onboarding;
-        const loc = this._commercialPrefs.locale;
-        const alpha = ob.fadeOutTimer > 0 ? Math.min(1, ob.fadeOutTimer * 0.9) : 0.94;
-        const px = 20;
-        const py = this._settings.showFps ? 48 : 18;
-        const pw = 276;
-        const ph = 128;
-        VfxDraw.withAlpha(g, alpha, () => {
-            UiKit.drawChamferPlate(g, px, py, pw, ph, {
-                cutTL: 10,
-                cutTR: 0,
-                cutBR: 10,
-                cutBL: 0,
-                fill: '#080E1C',
-                fillAlpha: 0.88,
-                border: ob.rewardClaimed ? '#4ADE80' : '#38BDF8',
-                borderW: 1.4,
-                accentCol: ob.rewardClaimed ? '#4ADE80' : '#38BDF8',
-                accentEdge: 'left',
-            });
-            VfxDraw.drawText(
-                g,
-                tLoc(loc, `▸ 战术实训 ${ob.getDoneCount()}/3 (+60c)`, `▸ FIELD OPS ${ob.getDoneCount()}/3 (+60c)`),
-                px + 106,
-                py + 8,
-                'bold 11.5px PingFang SC',
-                ob.rewardClaimed ? '#4ADE80' : '#7DD3FC',
-                'transparent',
-                0
-            );
-            VfxDraw.drawText(g, '[TAB]', px + pw - 26, py + 9, 'bold 9.5px PingFang SC', '#64748B', 'transparent', 0);
-            for (let i = 0; i < ob.steps.length; i++) {
-                const st = ob.steps[i];
-                const done = ob.completed.has(st.id);
-                const sy = py + 32 + i * 30;
-                const boxCol = done ? '#4ADE80' : st.color;
-                g.drawRect(px + 12, sy + 2, 14, 14, done ? '#064E3B' : '#0F172A', boxCol, 1.4);
-                if (done) {
-                    VfxDraw.drawText(g, '✓', px + 19, sy + 1, 'bold 11px PingFang SC', '#4ADE80', 'transparent', 0);
-                }
-                VfxDraw.drawText(
-                    g,
-                    tLoc(loc, `${st.titleZh} · ${st.hintZh}`, `${st.titleEn}: ${st.hintEn}`),
-                    px + 150,
-                    sy + 3,
-                    '10.5px PingFang SC',
-                    done ? '#86EFAC' : '#E2E8F0',
-                    'transparent',
-                    0
-                );
-            }
-        });
-    }
-
     private _drawDpsTelemetryPanel(g: Laya.Graphics): void {
         const snap = this._model.dpsMeter.getSnapshot();
-        const loc = this._commercialPrefs.locale;
         const px = 20;
         const py = 48;
-        const pw = 226;
-        const ph = 148;
-        UiKit.drawChamferPlate(g, px, py, pw, ph, {
-            cutTL: 10,
-            cutTR: 0,
-            cutBR: 12,
-            cutBL: 0,
-            fill: '#080E1C',
-            fillAlpha: 0.88,
-            border: '#22D3EE',
-            borderW: 1.5,
-            accentCol: '#22D3EE',
+        const pw = 224;
+        const ph = 146;
+        this._drawVisorPanel(g, px, py, pw, ph, {
+            fillAlpha: 0.56,
+            border: VISOR_WHITE,
+            borderAlpha: 0.28,
+            accentCol: VISOR_ORANGE,
             accentEdge: 'top',
         });
-        VfxDraw.drawText(g, tLoc(loc, '⚡ 实时 DPS 遥测', '⚡ LIVE DPS TELEMETRY'), px + 88, py + 8, 'bold 11.5px PingFang SC', '#67E8F9', 'transparent', 0);
-        UiKit.drawTacticalKeycap(g, px + pw - 22, py + 15, 'H', '#64748B');
+        UiIcons.drawBolt(g, px + 18, py + 17, 7.5, VISOR_ORANGE);
+        VfxDraw.drawText(g, 'DPS', px + 30, py + 11, 'bold 11px PingFang SC', VISOR_WHITE, 'transparent', 0, 'left');
+        this._drawVisorKeycap(g, px + pw - 20, py + 16, 'H', true);
 
-        VfxDraw.drawText(g, `${snap.currentDps}`, px + 62, py + 28, 'bold 28px PingFang SC', '#FFFFFF', '#050712', 3);
-        VfxDraw.drawText(g, 'DPS', px + 112, py + 41, 'bold 11px PingFang SC', '#38BDF8', 'transparent', 0);
-
-        VfxDraw.drawText(g, tLoc(loc, `峰值 ${snap.peakDps}`, `PEAK ${snap.peakDps}`), px + 178, py + 30, 'bold 11.5px PingFang SC', '#FACC15', 'transparent', 0);
+        VfxDraw.drawText(g, `${snap.currentDps}`, px + 16, py + 30, 'bold 26px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2, 'left');
+        VfxDraw.drawText(g, `PK ${snap.peakDps}`, px + pw - 12, py + 32, 'bold 11px PingFang SC', VISOR_ORANGE_HI, 'transparent', 0, 'right');
         VfxDraw.drawText(
             g,
-            snap.lastTtkSeconds > 0 ? `TTK ${snap.lastTtkSeconds.toFixed(2)}s` : `${tLoc(loc, '暴击', 'CRIT')} ${snap.critRatePct}%`,
-            px + 178,
-            py + 46,
-            'bold 11px PingFang SC',
-            snap.lastTtkSeconds > 0 ? '#4ADE80' : '#F472B6',
+            snap.lastTtkSeconds > 0 ? `TTK ${snap.lastTtkSeconds.toFixed(2)}s` : `CRIT ${snap.critRatePct}%`,
+            px + pw - 12,
+            py + 48,
+            'bold 10.5px PingFang SC',
+            VISOR_CYAN,
             'transparent',
-            0
+            0,
+            'right'
         );
 
-        // 24-Bar Neon Gradient Sparkline Waveform
         const chartX = px + 12;
         const chartY = py + 68;
         const chartW = pw - 24;
         const chartH = 48;
-        g.drawRect(chartX, chartY, chartW, chartH, '#050A14', '#1E293B', 1);
+        VfxDraw.withAlpha(g, 0.55, () => g.drawRect(chartX, chartY, chartW, chartH, VISOR_SMOKE));
+        VfxDraw.withAlpha(g, 0.2, () => g.drawRect(chartX, chartY, chartW, chartH, undefined, VISOR_WHITE, 1));
         const bars = snap.sparkline;
         const barStep = chartW / bars.length;
         for (let i = 0; i < bars.length; i++) {
             const ratio = Math.min(1, bars[i] / Math.max(80, snap.maxBinDps));
             const bh = Math.max(2, Math.round(ratio * (chartH - 6)));
-            const col = ratio > 0.78 ? '#F43F5E' : ratio > 0.45 ? '#FACC15' : '#22D3EE';
+            const col = ratio > 0.78 ? VISOR_ORANGE : ratio > 0.45 ? '#FACC15' : VISOR_CYAN;
             g.drawRect(chartX + i * barStep + 1.5, chartY + chartH - 3 - bh, Math.max(3, barStep - 3), bh, col);
         }
 
-        // Bottom Micro Metrics Row
         VfxDraw.drawText(
             g,
-            tLoc(
-                loc,
-                `总伤 ${snap.totalDamage}  ·  暴击 ${snap.critRatePct}%  ·  单发 ${snap.maxHit}`,
-                `DMG ${snap.totalDamage} · CRIT ${snap.critRatePct}% · MAX ${snap.maxHit}`
-            ),
+            `${snap.totalDamage} · ${snap.critRatePct}% · MAX ${snap.maxHit}`,
             px + pw * 0.5,
             py + 124,
             'bold 10.5px PingFang SC',
@@ -6383,627 +6723,301 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const loc = this._commercialPrefs.locale;
         const op = m.getOperatorSpec();
         const items: Array<{ id: string; key: string; label: string; col: string; active: boolean }> = [
-            { id: 'rng_op', key: 'F1', label: tLoc(loc, `特工: ${op.name}`, `OP: ${op.nameEn}`), col: op.color, active: true },
-            {
-                id: 'rng_forge',
-                key: 'F2',
-                label: m.rangeOverforgeActive ? tLoc(loc, '超锻满配 · ON', 'OVERFORGE · ON') : tLoc(loc, '超锻满配 · OFF', 'OVERFORGE · OFF'),
-                col: m.rangeOverforgeActive ? '#FACC15' : '#94A3B8',
-                active: m.rangeOverforgeActive,
-            },
-            {
-                id: 'rng_boss',
-                key: 'F3',
-                label: m.rangeBossMode ? tLoc(loc, '泰坦木桩 · ON', 'BOSS DUMMY · ON') : tLoc(loc, '召唤泰坦木桩', 'SPAWN BOSS DUMMY'),
-                col: m.rangeBossMode ? '#F97316' : '#94A3B8',
-                active: m.rangeBossMode,
-            },
-            { id: 'rng_reset', key: 'F4', label: tLoc(loc, '重置 DPS / 靶位', 'RESET DPS / DUMMIES'), col: '#38BDF8', active: false },
+            { id: 'rng_op', key: 'F1', label: loc === 'en' ? op.nameEn : op.name.split(' · ')[0], col: op.color, active: true },
+            { id: 'rng_forge', key: 'F2', label: m.rangeOverforgeActive ? 'FORGE ON' : 'FORGE OFF', col: m.rangeOverforgeActive ? VISOR_ORANGE : '#94A3B8', active: m.rangeOverforgeActive },
+            { id: 'rng_boss', key: 'F3', label: m.rangeBossMode ? 'BOSS ON' : 'BOSS OFF', col: m.rangeBossMode ? VISOR_ORANGE : '#94A3B8', active: m.rangeBossMode },
+            { id: 'rng_reset', key: 'F4', label: 'RESET', col: VISOR_CYAN, active: false },
         ];
         for (let i = 0; i < items.length; i++) {
             const it = items[i];
             const y = 206 + i * 32;
             const hover = this._ui.hoverId === it.id;
-            UiKit.drawChamferPlate(g, 20, y, 224, 26, {
-                cutTL: 6,
-                cutTR: 0,
-                cutBR: 6,
-                cutBL: 0,
-                fill: hover ? '#172E54' : it.active ? '#0E1C36' : '#080E1C',
-                fillAlpha: 0.88,
-                border: hover ? '#FFFFFF' : it.col,
-                borderW: 1.2,
+            this._drawVisorPanel(g, 20, y, 224, 26, {
+                fillAlpha: hover ? 0.68 : 0.48,
+                border: hover ? VISOR_WHITE : it.active ? it.col : VISOR_WHITE,
+                borderAlpha: hover ? 0.85 : it.active ? 0.65 : 0.22,
                 accentCol: it.col,
                 accentEdge: 'left',
             });
-            UiKit.drawTacticalKeycap(g, 42, y + 13, it.key, it.col);
-            VfxDraw.drawText(g, it.label, 146, y + 6, 'bold 11px PingFang SC', hover ? '#FFFFFF' : it.col, 'transparent', 0);
+            this._drawVisorKeycap(g, 42, y + 13, it.key, true);
+            VfxDraw.drawText(g, it.label, 146, y + 6, 'bold 11px PingFang SC', hover ? VISOR_WHITE : it.col, 'transparent', 0);
         }
     }
 
     private _drawTopCenterBar(g: Laya.Graphics): void {
         const m = this._model;
-        if (m.mode === 'range') {
-            const loc = this._commercialPrefs.locale;
-            UiKit.drawChamferPlate(g, W * 0.5 - 196, 8, 392, 42, {
-                cutTL: 0,
-                cutTR: 0,
-                cutBR: 14,
-                cutBL: 14,
-                fill: '#080E1C',
-                fillAlpha: 0.88,
-                border: '#22D3EE',
-                accentCol: '#22D3EE',
-                accentEdge: 'top',
-            });
-            VfxDraw.drawText(
-                g,
-                tLoc(loc, '🎯 实战训练靶场  ·  [1-6] 全武器  ·  [B] A/B/C 分支', '🎯 FIRING RANGE  ·  [1-6] ALL WEAPONS  ·  [B] A/B/C'),
-                W * 0.5,
-                21,
-                'bold 12.5px PingFang SC',
-                '#67E8F9',
-                'transparent',
-                0
-            );
-            if (m.boss && m.boss.alive) {
-                UiKit.drawBossBar(g, {
-                    cx: W * 0.5,
-                    y: 60,
-                    w: 368,
-                    title: `OMEGA-09 TARGET DUMMY  //  ${Math.round(m.boss.hp)} / ${m.boss.maxHp} HP`,
-                    hpRatio: m.boss.hp / m.boss.maxHp,
-                    phaseNotch: 0.5,
-                    shielded: false,
-                    stunned: false,
-                    accentCol: '#F97316',
-                });
-            }
+
+        // STRICTLY 1 ELEMENT AT TOP-CENTER:
+        // If Boss is alive, render ONLY the razor-thin horizontal Boss HP bar (no stacked telemetry bar!).
+        if (m.boss && m.boss.alive) {
+            const boss = m.boss;
+            const bCode =
+                boss.variant === 'valkyrie'
+                    ? 'VALKYRIE-07'
+                    : boss.variant === 'inferno'
+                      ? 'INFERNO-X'
+                      : boss.variant === 'mirage'
+                        ? 'MIRAGE-ZERO'
+                        : 'OMEGA-09';
+            const bAccent =
+                boss.variant === 'valkyrie'
+                    ? '#A855F7'
+                    : boss.variant === 'inferno'
+                      ? VISOR_ORANGE
+                      : boss.variant === 'mirage'
+                        ? VISOR_CYAN
+                        : VISOR_ORANGE;
+            const title =
+                m.mode === 'range'
+                    ? `${bCode}  ·  ${Math.round(boss.hp)} / ${boss.maxHp}`
+                    : boss.shielded
+                      ? `${bCode}  ·  SHIELDED`
+                      : `${bCode}  ·  P${boss.phase}`;
+            this._drawVisorBossBar(g, W * 0.5, 14, 380, title, boss.hp / boss.maxHp, 0.55, boss.shielded, boss.staggerTimer > 0, bAccent);
             return;
         }
-        if (m.mode === 'gauntlet' || m.mode === 'daily_gauntlet') {
-            const isDaily = m.mode === 'daily_gauntlet';
-            const rem = m.getRemainingEnemies();
-            UiKit.drawChamferPlate(g, W * 0.5 - 196, 10, 392, 44, {
-                cutTL: 0,
-                cutTR: 0,
-                cutBR: 14,
-                cutBL: 14,
-                fill: '#080E1C',
-                fillAlpha: 0.84,
-                border: isDaily ? '#F59E0B' : '#FACC15',
-                accentCol: isDaily ? '#F59E0B' : '#FACC15',
+
+        // Firing Range minimal single pill
+        if (m.mode === 'range') {
+            this._drawVisorPanel(g, W * 0.5 - 78, 16, 156, 34, {
+                fillAlpha: 0.42,
+                border: VISOR_WHITE,
+                borderAlpha: 0.26,
+                accentCol: VISOR_CYAN,
                 accentEdge: 'top',
             });
-            UiIcons.drawClock(g, W * 0.5 - 160, 32, 9, isDaily ? '#F59E0B' : '#FACC15');
-            VfxDraw.drawText(g, `${m.gauntletElapsedSec.toFixed(2)}s`, W * 0.5 - 92, 19, 'bold 23px PingFang SC', '#FEF08A', '#050712', 3);
+            UiIcons.drawTarget(g, W * 0.5 - 42, 33, 8.5, VISOR_CYAN);
+            VfxDraw.drawText(g, 'RANGE', W * 0.5 + 12, 24, 'bold 13.5px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2);
+            return;
+        }
+
+        // Gauntlet / Daily Speedrun minimal single pill (`Clock 12.45s · Target 3/8` + inline split)
+        if (m.mode === 'gauntlet' || m.mode === 'daily_gauntlet') {
+            const rem = m.getRemainingEnemies();
+            const delta = this._settings.ghostEnabled && this._ghostPlayer.run ? this._ghostPlayer.computeDeltaSec(m.gauntletElapsedSec, m.pz) : null;
+            const pw = delta !== null ? 316 : 244;
+            const px = W * 0.5 - pw * 0.5;
+            this._drawVisorPanel(g, px, 16, pw, 34, {
+                fillAlpha: 0.42,
+                border: VISOR_WHITE,
+                borderAlpha: 0.26,
+                accentCol: VISOR_ORANGE,
+                accentEdge: 'top',
+            });
+            UiIcons.drawClock(g, px + 24, 33, 8.5, VISOR_ORANGE_HI);
+            VfxDraw.drawText(g, `${m.gauntletElapsedSec.toFixed(2)}s`, px + 76, 24, 'bold 16px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2);
+            VfxDraw.withAlpha(g, 0.24, () => g.drawLine(px + 126, 23, px + 126, 43, VISOR_WHITE, 1));
             if (rem > 0) {
-                UiIcons.drawTarget(g, W * 0.5 + 14, 32, 8.5, '#F87171');
-                VfxDraw.drawText(g, `${rem}/${m.bots.length}`, W * 0.5 + 58, 22, 'bold 18px PingFang SC', '#FCA5A5', '#050712', 2);
+                UiIcons.drawTarget(g, px + 148, 33, 8.5, VISOR_ORANGE);
+                VfxDraw.drawText(g, `${rem}/${m.bots.length}`, px + 188, 24, 'bold 15px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2);
             } else {
-                UiIcons.drawFlag(g, W * 0.5 + 18, 32, 9, '#4ADE80');
-                VfxDraw.drawText(g, 'GO!', W * 0.5 + 60, 21, 'bold 19px PingFang SC', '#4ADE80', '#050712', 2);
+                UiIcons.drawFlag(g, px + 148, 33, 8.5, '#4ADE80');
+                VfxDraw.drawText(g, 'GO!', px + 188, 24, 'bold 15px PingFang SC', '#4ADE80', VISOR_SMOKE, 2);
             }
-            if (isDaily) {
-                VfxDraw.drawText(g, '✦ DAILY', W * 0.5 + 144, 24, 'bold 13px PingFang SC', '#FDE047', '#050712', 2);
-            } else {
-                UiKit.drawTacticalKeycap(g, W * 0.5 + 154, 32, 'T', '#FACC15');
-            }
-            // Live Split Delta Pill vs PB / GOLD PAR Ghost!
-            if (this._settings.ghostEnabled && this._ghostPlayer.run) {
-                const delta = this._ghostPlayer.computeDeltaSec(m.gauntletElapsedSec, m.pz);
-                if (delta !== null) {
-                    const ahead = delta <= 0;
-                    const dCol = ahead ? '#4ADE80' : '#FB7185';
-                    const dStr = `${delta > 0 ? '+' : ''}${delta.toFixed(2)}s`;
-                    UiKit.drawChamferPlate(g, W * 0.5 - 108, 60, 216, 24, {
-                        cutTL: 6,
-                        cutTR: 6,
-                        cutBR: 6,
-                        cutBL: 6,
-                        fill: '#081122',
-                        fillAlpha: 0.88,
-                        border: dCol,
-                        borderW: 1.3,
-                        accentCol: '#22D3EE',
-                        accentEdge: 'left',
-                    });
-                    VfxDraw.drawText(
-                        g,
-                        `${dStr}  VS ${this._ghostPlayer.run.label}`,
-                        W * 0.5 + 4,
-                        65,
-                        'bold 12px PingFang SC',
-                        dCol,
-                        'transparent',
-                        0
-                    );
-                }
+            if (delta !== null) {
+                const dCol = delta <= 0 ? '#4ADE80' : '#FB7185';
+                VfxDraw.withAlpha(g, 0.24, () => g.drawLine(px + 228, 23, px + 228, 43, VISOR_WHITE, 1));
+                VfxDraw.drawText(g, `${delta > 0 ? '+' : ''}${delta.toFixed(2)}s`, px + 272, 25, 'bold 12.5px PingFang SC', dCol, 'transparent', 0);
             }
             return;
         }
 
+        // Roguelite / Endless / Weekly Cup / Custom — Single Slim Hairline Visor Strip (`Flag R1/6 · Target 5 · Clock 0:42`)
         if (m.mode === 'roguelite' || m.mode === 'endless' || m.mode === 'weekly_cup' || m.mode === 'custom') {
-            const isCustom = m.mode === 'custom';
             const isWeekly = m.mode === 'weekly_cup' && Boolean(m.weeklyCup);
-            const isEndless = m.mode === 'endless' || isWeekly || isCustom;
-            const ed = m.endlessDifficulty;
+            const isEndless = m.mode === 'endless' || isWeekly || m.mode === 'custom';
             const rem = m.getRemainingEnemies();
-            const accent = isCustom ? '#22D3EE' : isWeekly && m.weeklyCup ? m.weeklyCup.accentColor : isEndless && ed ? ed.color : '#38BDF8';
-            // Sci-Fi Helmet Visor Bar (Flat top flush against viewport edge, chamfered bottom!)
-            UiKit.drawChamferPlate(g, W * 0.5 - 190, 8, 380, 44, {
-                cutTL: 0,
-                cutTR: 0,
-                cutBR: 16,
-                cutBL: 16,
-                fill: '#080E1C',
-                fillAlpha: 0.84,
-                border: isEndless ? accent : '#334155',
-                accentCol: accent,
+            const pw = 296;
+            const px = W * 0.5 - pw * 0.5;
+            this._drawVisorPanel(g, px, 16, pw, 34, {
+                fillAlpha: 0.42,
+                border: VISOR_WHITE,
+                borderAlpha: 0.26,
+                accentCol: VISOR_ORANGE,
                 accentEdge: 'top',
             });
-            if (isCustom) {
-                VfxDraw.drawText(g, `⚙ F${m.endlessFloor}`, W * 0.5 - 144, 20, 'bold 17px PingFang SC', '#67E8F9', '#050712', 2.5);
-                VfxDraw.drawText(g, 'SANDBOX', W * 0.5 - 82, 22, 'bold 11px PingFang SC', '#38BDF8', 'transparent', 0);
-            } else if (isWeekly && m.weeklyCup) {
-                const medalInfo = formatWeeklyMedalLabel(m.weeklyMedal, this._commercialPrefs.locale);
-                VfxDraw.drawText(g, `🏆 F${m.endlessFloor}`, W * 0.5 - 144, 20, 'bold 17px PingFang SC', accent, '#050712', 2.5);
-                VfxDraw.drawText(g, medalInfo.label, W * 0.5 - 82, 22, 'bold 12px PingFang SC', medalInfo.color, 'transparent', 0);
-            } else if (isEndless && ed) {
-                // Endless Floor Crest + 4-Pip Difficulty Diamonds
-                VfxDraw.drawText(g, `∞F${m.endlessFloor}`, W * 0.5 - 144, 20, 'bold 19px PingFang SC', accent, '#050712', 2.5);
-                for (let k = 0; k < 4; k++) {
-                    const col = k < ed.tier ? accent : '#1E293B';
-                    g.drawPoly(W * 0.5 - 98 + k * 12, 30, [0, -4.5, 4.5, 0, 0, 4.5, -4.5, 0], col, k < ed.tier ? '#FFFFFF' : '#475569', 0.9);
-                }
-            } else {
-                // 6 Slanted Room Progress Chevron Cells!
-                for (let k = 0; k < AFPS_ROGUELITE_STAGES.length; k++) {
-                    const col = k < m.stageIndex ? '#4ADE80' : k === m.stageIndex ? '#38BDF8' : '#1E293B';
-                    g.drawPath(W * 0.5 - 158 + k * 16, 25, skewPlatePath(12, 10, 4), { fillStyle: col });
-                }
-            }
-            // Thin vertical hairline dividers
-            VfxDraw.withAlpha(g, 0.35, () => {
-                g.drawLine(W * 0.5 - 48, 17, W * 0.5 - 48, 43, '#64748B', 1);
-                g.drawLine(W * 0.5 + 58, 17, W * 0.5 + 58, 43, '#64748B', 1);
+
+            // Segment 1: Stage / Floor (`Flag + R1/6` or `∞F3`)
+            UiIcons.drawFlag(g, px + 24, 33, 8.5, VISOR_CYAN);
+            const stageTxt = isEndless ? `F${m.endlessFloor}` : `R${m.stageIndex + 1}/${AFPS_ROGUELITE_STAGES.length}`;
+            VfxDraw.drawText(g, stageTxt, px + 66, 24, 'bold 14.5px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2);
+
+            VfxDraw.withAlpha(g, 0.24, () => {
+                g.drawLine(px + 106, 23, px + 106, 43, VISOR_WHITE, 1);
+                g.drawLine(px + 196, 23, px + 196, 43, VISOR_WHITE, 1);
             });
+
+            // Segment 2: Objective / Remaining Enemies (`Target + 5`, `Bolt + 54%`, or Core count)
+            if (m.objectiveType === 'cores' && m.getRemainingCores() > 0) {
+                UiIcons.drawTarget(g, px + 128, 33, 8.5, '#C084FC');
+                VfxDraw.drawText(g, `${m.getRemainingCores()}`, px + 162, 24, 'bold 15px PingFang SC', '#E9D5FF', VISOR_SMOKE, 2);
+            } else if (m.objectiveType === 'hack' && m.hackZone) {
+                const pct = Math.round(m.hackZone.progress * 100);
+                UiIcons.drawBolt(g, px + 126, 33, 8.2, m.hackZone.inside ? '#4ADE80' : VISOR_CYAN);
+                VfxDraw.drawText(g, `${pct}%`, px + 162, 24, 'bold 14.5px PingFang SC', m.hackZone.inside ? '#4ADE80' : VISOR_CYAN, VISOR_SMOKE, 2);
+                // Inline 3px bottom progress stripe along the SAME pill (zero extra stacked box!)
+                g.drawRect(px + 1, 47, (pw - 2) * m.hackZone.progress, 3, m.hackZone.inside ? '#4ADE80' : VISOR_CYAN);
+            } else {
+                UiIcons.drawTarget(g, px + 128, 33, 8.5, VISOR_ORANGE);
+                VfxDraw.drawText(g, `${rem}`, px + 162, 24, 'bold 15px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2);
+            }
+
+            // Segment 3: Timer / Score (`Clock + 0:42`)
             if (isWeekly) {
-                VfxDraw.drawText(g, `${m.weeklyScore}`, W * 0.5 + 5, 19, 'bold 22px PingFang SC', '#FACC15', '#050712', 2.5);
+                UiIcons.drawCrown(g, px + 218, 33, 8.2, '#FACC15', VISOR_SMOKE);
+                VfxDraw.drawText(g, `${m.weeklyScore}`, px + 260, 24, 'bold 14.5px PingFang SC', '#FEF08A', VISOR_SMOKE, 2);
             } else {
                 const mins = Math.floor(m.timeLeft / 60);
                 const secs = Math.floor(m.timeLeft % 60);
-                VfxDraw.drawText(g, `${mins}:${String(secs).padStart(2, '0')}`, W * 0.5 + 5, 19, 'bold 23px PingFang SC', '#FFFFFF', '#050712', 2.5);
-            }
-            if (m.objectiveType === 'cores' && m.getRemainingCores() > 0) {
-                const cRem = m.getRemainingCores();
-                g.drawPoly(W * 0.5 + 96, 30, [0, -8, 7, 0, 0, 8, -7, 0], '#C084FC', '#FFFFFF', 1.4);
-                VfxDraw.drawText(g, `${cRem}`, W * 0.5 + 126, 20, 'bold 20px PingFang SC', '#E9D5FF', '#050712', 2.5);
-            } else if (m.objectiveType === 'hack' && m.hackZone) {
-                const pct = Math.round(m.hackZone.progress * 100);
-                UiIcons.drawBolt(g, W * 0.5 + 90, 30, 8, m.hackZone.inside ? '#4ADE80' : '#38BDF8');
-                VfxDraw.drawText(g, `${pct}%`, W * 0.5 + 128, 21, 'bold 18px PingFang SC', m.hackZone.inside ? '#86EFAC' : '#7DD3FC', '#050712', 2.5);
-            } else {
-                UiIcons.drawTarget(g, W * 0.5 + 96, 30, 8.5, '#F87171');
-                VfxDraw.drawText(g, `${rem}`, W * 0.5 + 126, 20, 'bold 20px PingFang SC', '#FCA5A5', '#050712', 2.5);
-            }
-
-            // Sleek Hack Zone Segmented Bar OR Monumental AAA OMEGA-09 Boss Bar!
-            let nextSubY = 72;
-            if (m.objectiveType === 'hack' && m.hackZone && !m.hackZone.completed) {
-                const hz = m.hackZone;
-                UiKit.drawChamferPlate(g, W * 0.5 - 128, 60, 256, 18, {
-                    cutTL: 6,
-                    cutTR: 6,
-                    cutBR: 6,
-                    cutBL: 6,
-                    fill: '#080E1C',
-                    fillAlpha: 0.84,
-                    border: hz.inside ? '#4ADE80' : '#38BDF8',
-                });
-                UiKit.drawSegmentedBar(
-                    g,
-                    W * 0.5 - 118,
-                    65,
-                    236,
-                    8,
-                    hz.progress,
-                    hz.progress,
-                    10,
-                    4,
-                    hz.inside ? '#4ADE80' : '#38BDF8',
-                    '#FFFFFF',
-                    '#111C32'
-                );
-                nextSubY = 96;
-            } else if (m.boss && m.boss.alive) {
-                const boss = m.boss;
-                const bCode =
-                    boss.variant === 'valkyrie'
-                        ? 'VALKYRIE-07 AERIAL TITAN'
-                        : boss.variant === 'inferno'
-                          ? 'INFERNO-X MOLTEN TITAN'
-                          : boss.variant === 'mirage'
-                            ? 'MIRAGE-ZERO CRYO SOVEREIGN'
-                            : 'OMEGA-09 TITAN MECH';
-                const bAccent =
-                    boss.variant === 'valkyrie'
-                        ? '#A855F7'
-                        : boss.variant === 'inferno'
-                          ? '#F97316'
-                          : boss.variant === 'mirage'
-                            ? '#67E8F9'
-                            : '#EF4444';
-                UiKit.drawBossBar(g, {
-                    cx: W * 0.5,
-                    y: 62,
-                    w: 388,
-                    title: boss.shielded ? `${bCode}  //  AEGIS LOCKED` : `${bCode}  //  PHASE ${boss.phase}`,
-                    hpRatio: boss.hp / boss.maxHp,
-                    phaseNotch: 0.55,
-                    shielded: boss.shielded,
-                    stunned: boss.staggerTimer > 0,
-                    accentCol: bAccent,
-                });
-                nextSubY = 114;
-            }
-
-            // Active Mod Tactical Hex Micro-Medallions + Custom / Weekly Cup / Endless Mutator Ribbons!
-            if (isCustom && m.customCode) {
-                UiKit.drawChamferPlate(g, W * 0.5 - 146, nextSubY - 11, 292, 22, {
-                    cutTL: 6,
-                    cutTR: 6,
-                    cutBR: 6,
-                    cutBL: 6,
-                    fill: '#080E1C',
-                    fillAlpha: 0.9,
-                    border: '#22D3EE',
-                    borderW: 1.3,
-                });
-                VfxDraw.drawText(g, `⚙ CODE: ${m.customCode}`, W * 0.5, nextSubY - 6, 'bold 11px PingFang SC', '#67E8F9', 'transparent', 0);
-                nextSubY += 24;
-            } else if (isWeekly && m.weeklyCup) {
-                const locW = this._commercialPrefs.locale;
-                const cupTitle = `${m.weeklyWeekKey} · ${tLoc(locW, m.weeklyCup.nameZh, m.weeklyCup.nameEn)} · ${tLoc(locW, m.weeklyCup.badgeZh, m.weeklyCup.badgeEn)}`;
-                UiKit.drawChamferPlate(g, W * 0.5 - 166, nextSubY - 11, 332, 22, {
-                    cutTL: 6,
-                    cutTR: 6,
-                    cutBR: 6,
-                    cutBL: 6,
-                    fill: '#080E1C',
-                    fillAlpha: 0.9,
-                    border: m.weeklyCup.accentColor,
-                    borderW: 1.3,
-                });
-                VfxDraw.drawText(g, cupTitle, W * 0.5, nextSubY - 6, 'bold 11px PingFang SC', m.weeklyCup.accentColor, 'transparent', 0);
-                nextSubY += 24;
-            } else if (isEndless && ed) {
-                const mut = AFPS_MUTATORS[m.activeMutator];
-                const badgeTxt = m.activeMutator !== 'none' ? `${ed.label} · ${mut.name}` : ed.label;
-                UiKit.drawChamferPlate(g, W * 0.5 - 106, nextSubY - 11, 212, 22, {
-                    cutTL: 6,
-                    cutTR: 6,
-                    cutBR: 6,
-                    cutBL: 6,
-                    fill: '#080E1C',
-                    fillAlpha: 0.88,
-                    border: m.activeMutator !== 'none' ? mut.color : ed.color,
-                    borderW: 1.2,
-                });
-                VfxDraw.drawText(g, badgeTxt, W * 0.5, nextSubY - 6, 'bold 11.5px PingFang SC', m.activeMutator !== 'none' ? mut.color : ed.color, 'transparent', 0);
-                nextSubY += 24;
-            }
-            const activeSyns = m.getActiveSynergies();
-            if (activeSyns.length > 0) {
-                const sw = 104;
-                const gap = 8;
-                const totalSw = activeSyns.length * sw + (activeSyns.length - 1) * gap;
-                let sx = W * 0.5 - totalSw * 0.5;
-                for (let i = 0; i < activeSyns.length; i++) {
-                    const syn = activeSyns[i];
-                    UiKit.drawChamferPlate(g, sx, nextSubY - 10, sw, 20, {
-                        cutTL: 5,
-                        cutTR: 0,
-                        cutBR: 5,
-                        cutBL: 0,
-                        fill: '#1E1B4B',
-                        fillAlpha: 0.9,
-                        border: syn.color,
-                        borderW: 1.2,
-                        accentCol: syn.color,
-                        accentEdge: 'left',
-                    });
-                    VfxDraw.drawText(g, `✦ ${syn.name}`, sx + sw * 0.5 + 2, nextSubY - 6, 'bold 10.5px PingFang SC', '#FEF08A', 'transparent', 0);
-                    sx += sw + gap;
-                }
-                nextSubY += 24;
-            }
-            const activeMods = Object.entries(m.modStacks).filter(([, v]) => (v ?? 0) > 0) as Array<[AfpsModId, number]>;
-            if (activeMods.length > 0) {
-                const step = 30;
-                const totalW = (activeMods.length - 1) * step;
-                let mx = W * 0.5 - totalW * 0.5;
-                for (let i = 0; i < activeMods.length; i++) {
-                    const [id, st] = activeMods[i];
-                    const spec = AFPS_MODS.find((s) => s.id === id);
-                    if (!spec) continue;
-                    VfxDraw.withAlpha(g, 0.82, () => {
-                        g.drawPoly(0, 0, hexPoly(mx, nextSubY, 12), '#080E1C', spec.color, 1.5);
-                    });
-                    this._drawArchetypeIcon(g, mx, nextSubY, spec.archetype, spec.color, 6.0);
-                    if (st > 1) {
-                        VfxDraw.drawText(g, `${st}`, mx + 10, nextSubY - 2, 'bold 9px PingFang SC', '#FEF08A', '#050712', 2);
-                    }
-                    mx += step;
-                }
-                nextSubY += 22;
-            }
-            // Stage 12: Live Ghost Rival Split Delta Pill under top bar (when racing a 3D Holographic Ghost!)
-            if (this._ghostActivePos.active && this._socialGhostLabel && this._socialGhostDelta !== null) {
-                const delta = this._socialGhostDelta;
-                const ahead = delta <= 0;
-                const dCol = ahead ? '#4ADE80' : '#FB7185';
-                const dStr = `${delta > 0 ? '+' : ''}${delta.toFixed(2)}s`;
-                const locSp = this._commercialPrefs.locale;
-                const tagState = ahead ? tLoc(locSp, '领先', 'AHEAD') : tLoc(locSp, '落后', 'BEHIND');
-                UiKit.drawChamferPlate(g, W * 0.5 - 122, nextSubY - 6, 244, 22, {
-                    cutTL: 6,
-                    cutTR: 0,
-                    cutBR: 6,
-                    cutBL: 0,
-                    fill: '#081122',
-                    fillAlpha: 0.88,
-                    border: dCol,
-                    borderW: 1.25,
-                    accentCol: '#22D3EE',
-                    accentEdge: 'left',
-                });
-                VfxDraw.drawText(
-                    g,
-                    `◈ ${this._socialGhostLabel}  ${dStr} ${tagState}`,
-                    W * 0.5 + 3,
-                    nextSubY - 2,
-                    'bold 11px PingFang SC',
-                    dCol,
-                    'transparent',
-                    0
-                );
+                UiIcons.drawClock(g, px + 216, 33, 8.2, VISOR_WHITE);
+                VfxDraw.drawText(g, `${mins}:${String(secs).padStart(2, '0')}`, px + 260, 24, 'bold 15px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2);
             }
             return;
         }
 
-        // Classic 3v3 Chamfered Visor Scoreboard
-        const sbW = 468;
+        // Classic 3v3 TDM — Minimalist Flat Single Scoreboard Pill
+        const sbW = 280;
         const sbX = W * 0.5 - sbW * 0.5;
-        UiKit.drawChamferPlate(g, sbX, 8, sbW, 50, {
-            cutTL: 0,
-            cutTR: 0,
-            cutBR: 16,
-            cutBL: 16,
-            fill: '#080E1C',
-            fillAlpha: 0.82,
-            border: '#334155',
-            accentCol: '#38BDF8',
+        this._drawVisorPanel(g, sbX, 16, sbW, 34, {
+            fillAlpha: 0.44,
+            border: VISOR_WHITE,
+            borderAlpha: 0.26,
+            accentCol: VISOR_CYAN,
             accentEdge: 'top',
         });
-        const blueAlive = [m.alive, ...m.bots.filter((b) => b.team === 'blue').map((b) => b.alive)];
-        for (let i = 0; i < 3; i++) {
-            this._drawGlossyFighterBust(g, sbX + 36 + i * 44, 34, 'blue', blueAlive[i], i + 1);
-        }
-        VfxDraw.drawText(g, `${m.blueScore}`, W * 0.5 - 64, 17, 'bold 30px PingFang SC', '#60A5FA', '#090B12', 3);
+        g.drawRect(sbX, 16, 4, 34, VISOR_CYAN);
+        g.drawRect(sbX + sbW - 4, 16, 4, 34, VISOR_ORANGE);
+        VfxDraw.drawText(g, `${m.blueScore}`, sbX + 54, 21, 'bold 20px PingFang SC', VISOR_CYAN, VISOR_SMOKE, 2);
         const mins = Math.floor(m.timeLeft / 60);
         const secs = Math.floor(m.timeLeft % 60);
-        VfxDraw.drawText(g, `${mins}:${String(secs).padStart(2, '0')}`, W * 0.5, 21, 'bold 22px PingFang SC', '#FFFFFF', '#090B12', 2.5);
-        VfxDraw.drawText(g, `${m.redScore}`, W * 0.5 + 64, 17, 'bold 30px PingFang SC', '#F87171', '#090B12', 3);
-        const redAlive = m.bots.filter((b) => b.team === 'red').map((b) => b.alive);
-        for (let i = 0; i < 3; i++) {
-            this._drawGlossyFighterBust(g, sbX + sbW - 124 + i * 44, 34, 'red', redAlive[i], i + 1);
-        }
+        UiIcons.drawClock(g, W * 0.5 - 26, 33, 7.5, VISOR_WHITE);
+        VfxDraw.drawText(g, `${mins}:${String(secs).padStart(2, '0')}`, W * 0.5 + 10, 24, 'bold 15px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2);
+        VfxDraw.drawText(g, `${m.redScore}`, sbX + sbW - 54, 21, 'bold 20px PingFang SC', VISOR_ORANGE, VISOR_SMOKE, 2);
     }
 
     private _drawTitleModal(g: Laya.Graphics): void {
         const p = this._profile;
-        const fade = Math.min(1, this._modalAnim * 2.2);
-
-        // Seamless multi-strip feathered cinema vignette (75%+ live 3D arena preserved!)
-        for (let k = 0; k < 12; k++) {
-            const t = 1 - k / 12;
-            const aTop = t * t * 0.44 * fade;
-            const aBot = t * t * 0.58 * fade;
-            VfxDraw.withAlpha(g, aTop, () => g.drawRect(0, k * 10, W, 10.5, '#070E1E'));
-            VfxDraw.withAlpha(g, aBot, () => g.drawRect(0, H - (k + 1) * 13, W, 13.5, '#070E1E'));
-        }
-
-        // Top-Left AAA Architectural Title Block (Titanfall 2 / Overwatch 2 slash rail!)
-        g.drawRect(44, 26, 4.5, 36, '#38BDF8');
-        VfxDraw.drawText(g, 'ARENA GRAPPLE', 184, 25, 'bold 29px PingFang SC', '#FFFFFF', '#09142B', 4);
-        g.drawPath(320, 29, skewPlatePath(44, 24, 6), { fillStyle: '#0284C7' }, { strokeStyle: '#7DD3FC', lineWidth: 1.4 });
-        VfxDraw.drawText(g, '3D', 342, 33, 'bold 13px PingFang SC', '#FFFFFF', 'transparent', 0);
-
-        // Top-Right Chamfered Tactical Telemetry Strip (ZERO rounded bubbles!)
-        const chipY = 24;
-        UiKit.drawChamferPlate(g, W - 158, chipY, 116, 34, { cutTL: 9, cutTR: 0, cutBR: 9, cutBL: 0, fill: '#080E1C', fillAlpha: 0.84, border: '#FACC15', accentCol: '#FACC15', accentEdge: 'left' });
-        UiIcons.drawCoin(g, W - 134, chipY + 17, 9.0);
-        VfxDraw.drawText(g, `${p.arenaChips}`, W - 88, chipY + 7, 'bold 17px PingFang SC', '#FEF08A', '#050712', 2);
-
-        UiKit.drawChamferPlate(g, W - 266, chipY, 96, 34, { cutTL: 9, cutTR: 0, cutBR: 9, cutBL: 0, fill: '#080E1C', fillAlpha: 0.84, border: '#38BDF8', accentCol: '#38BDF8', accentEdge: 'left' });
-        UiIcons.drawFlag(g, W - 242, chipY + 17, 8.5, '#38BDF8');
-        VfxDraw.drawText(g, `${p.bestRogueliteStage}/6`, W - 204, chipY + 7, 'bold 16px PingFang SC', '#E0F2FE', '#050712', 2);
-
-        UiKit.drawChamferPlate(g, W - 364, chipY, 86, 34, { cutTL: 9, cutTR: 0, cutBR: 9, cutBL: 0, fill: '#080E1C', fillAlpha: 0.84, border: '#F472B6', accentCol: '#F472B6', accentEdge: 'left' });
-        UiIcons.drawCrown(g, W - 340, chipY + 17, 8.2, '#F472B6', '#050712');
-        VfxDraw.drawText(g, p.bestStyleRank, W - 306, chipY + 7, 'bold 17px PingFang SC', '#FBCFE8', '#050712', 2);
-
-        // Stage 12: Clickable S1 Season Pass Pill (top-right left of Style Rank) + Equipped Season Title!
-        const spTitle = this._getSeasonState();
-        const stInfo = getSeasonTier(spTitle.xp);
-        const unclaimedSp = getUnclaimedSeasonCount('afps', spTitle);
-        UiKit.drawChamferPlate(g, W - 494, chipY, 118, 34, {
-            cutTL: 9,
-            cutTR: 0,
-            cutBR: 9,
-            cutBL: 0,
-            fill: '#080E1C',
-            fillAlpha: 0.86,
-            border: unclaimedSp > 0 ? '#FACC15' : '#22D3EE',
-            borderW: unclaimedSp > 0 ? 1.6 : 1.2,
-            accentCol: '#22D3EE',
-            accentEdge: 'left',
-        });
-        VfxDraw.drawText(g, `S1 · LV.${stInfo.tier}`, W - 434, chipY + 8, 'bold 14px PingFang SC', '#E0F2FE', '#050712', 2);
-        if (unclaimedSp > 0) {
-            g.drawCircle(W - 384, chipY + 9, 5.5, '#FACC15', '#09142B', 1.4);
-            VfxDraw.drawText(g, `${unclaimedSp}`, W - 384, chipY + 3, 'bold 8.5px PingFang SC', '#09142B', 'transparent', 0);
-        }
-        if (spTitle.equippedTitleId && spTitle.equippedTitleId !== 'none') {
-            const tSpec = getSeasonTitleSpec(spTitle.equippedTitleId);
-            const tLabel = getSeasonTitleLabel(this._commercialPrefs.locale, spTitle.equippedTitleId);
-            VfxDraw.drawText(g, `✦ ${tLabel}`, 144, 62, 'bold 11.5px PingFang SC', tSpec.color, '#050712', 2);
-        }
-
-        // Bottom AAA Chamfered Command Rail (7 Mode Blades: Campaign / Endless / Weekly Cup / Firing Range / Daily / Trial / 3v3!)
         const loc = this._commercialPrefs.locale;
-        const wkPreview = getAfpsWeeklyCup();
-        if (!this._armoryOpen && (this._selectedMode === 'weekly_cup' || this._selectedMode === 'range')) {
-            const isWk = this._selectedMode === 'weekly_cup';
-            const stripCol = isWk ? wkPreview.cup.accentColor : '#22D3EE';
-            UiKit.drawChamferPlate(g, W * 0.5 - 290, H - 154, 580, 42, {
-                cutTL: 10,
-                cutTR: 0,
-                cutBR: 10,
-                cutBL: 0,
-                fill: '#080E1C',
-                fillAlpha: 0.9,
-                border: stripCol,
-                borderW: 1.5,
-                accentCol: stripCol,
-                accentEdge: 'left',
-            });
-            if (isWk) {
-                const bestWk = p.weeklyBestScore?.[wkPreview.weekKey] ?? 0;
-                const bestMedal = formatWeeklyMedalLabel(p.weeklyBestMedal?.[wkPreview.weekKey] ?? 'none', loc);
-                VfxDraw.drawText(
-                    g,
-                    `🏆 ${wkPreview.weekKey} · ${tLoc(loc, wkPreview.cup.nameZh, wkPreview.cup.nameEn)}  (${bestWk > 0 ? `${bestMedal.label} ${bestWk}` : tLoc(loc, '未挑战', 'UNPLAYED')})`,
-                    W * 0.5,
-                    H - 148,
-                    'bold 12.5px PingFang SC',
-                    stripCol,
-                    'transparent',
-                    0
-                );
-                VfxDraw.drawText(
-                    g,
-                    tLoc(loc, wkPreview.cup.rulesZh, wkPreview.cup.rulesEn),
-                    W * 0.5,
-                    H - 130,
-                    '11px PingFang SC',
-                    '#E2E8F0',
-                    'transparent',
-                    0
-                );
-            } else {
-                VfxDraw.drawText(
-                    g,
-                    tLoc(loc, '🎯 实战训练靶场 · 24 柱实时 DPS 波形遥测 + TTK 计时', '🎯 TACTICAL FIRING RANGE · LIVE 24-BAR DPS + TTK TELEMETRY'),
-                    W * 0.5,
-                    H - 148,
-                    'bold 12.5px PingFang SC',
-                    '#67E8F9',
-                    'transparent',
-                    0
-                );
-                VfxDraw.drawText(
-                    g,
-                    tLoc(loc, '全 6 武器 · 18 分支 [B] · 4 特工 [F1] · 超锻构筑 [F2] · 2200 HP 泰坦木桩 [F3] 零停顿热切', 'ALL 6 WEAPONS · 18 BRANCHES [B] · 4 OPS [F1] · OVERFORGE [F2] · BOSS DUMMY [F3]'),
-                    W * 0.5,
-                    H - 130,
-                    '11px PingFang SC',
-                    '#E2E8F0',
-                    'transparent',
-                    0
-                );
-            }
+        const fade = Math.min(1, this._modalAnim * 2.4);
+
+        // Soft left-side atmospheric scrim ONLY (right 65%+ of live sunlit 3D arena stays 100% open & unobstructed!)
+        for (let k = 0; k < 14; k++) {
+            const t = 1 - k / 14;
+            const a = t * t * 0.56 * fade;
+            VfxDraw.withAlpha(g, a, () => g.drawRect(k * 34, 0, 35, H, VISOR_SMOKE));
         }
-        const modeCards: Array<{ id: ArenaGameMode; label: string; col: string }> = [
-            { id: 'roguelite', label: tLoc(loc, '闯关', 'RUN'), col: '#38BDF8' },
-            { id: 'endless', label: tLoc(loc, '∞无限塔', '∞TOWER'), col: '#A855F7' },
-            { id: 'weekly_cup', label: tLoc(loc, '周赛杯', 'WEEKLY'), col: wkPreview.cup.accentColor },
-            { id: 'range', label: tLoc(loc, '靶场', 'RANGE'), col: '#22D3EE' },
-            { id: 'daily_gauntlet', label: tLoc(loc, '每日', 'DAILY'), col: '#F59E0B' },
-            { id: 'gauntlet', label: tLoc(loc, '试炼', 'TRIAL'), col: '#FACC15' },
-            { id: 'tdm', label: '3v3', col: '#F87171' },
-        ];
-        for (let i = 0; i < modeCards.length; i++) {
-            const mc = modeCards[i];
-            const active = this._selectedMode === mc.id;
-            const x = 56 + i * 104;
-            const btn = UiKit.drawChamferButton(g, {
+
+        // Left-Aligned Mirror's Edge Catalyst × Titanfall 2 Architectural Title Block
+        g.drawRect(48, 140, 4, 76, VISOR_ORANGE);
+        VfxDraw.drawText(g, 'ARENA', 66, 134, 'bold 38px PingFang SC', '#FFFFFF', VISOR_SMOKE, 2, 'left');
+        VfxDraw.drawText(g, 'GRAPPLE', 66, 176, 'bold 38px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2, 'left');
+        g.drawRect(256, 184, 38, 24, VISOR_ORANGE);
+        VfxDraw.drawText(g, '3D', 275, 189, 'bold 13px PingFang SC', '#FFFFFF', 'transparent', 0);
+
+        // Minimal 1px hairline rule + compact borderless inline icon stats (Coin · Stage · Rank)
+        VfxDraw.withAlpha(g, 0.26, () => g.drawLine(48, 232, 422, 232, VISOR_WHITE, 1));
+        UiIcons.drawCoin(g, 58, 252, 8.2);
+        VfxDraw.drawText(g, `${p.arenaChips}`, 74, 244, 'bold 14px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 2, 'left');
+        UiIcons.drawFlag(g, 152, 252, 8.2, VISOR_CYAN);
+        VfxDraw.drawText(g, `${p.bestRogueliteStage}/6`, 168, 244, 'bold 14px PingFang SC', '#E0F2FE', VISOR_SMOKE, 2, 'left');
+        UiIcons.drawCrown(g, 234, 252, 8.2, VISOR_ORANGE, VISOR_SMOKE);
+        VfxDraw.drawText(g, p.bestStyleRank, 250, 244, 'bold 14px PingFang SC', VISOR_ORANGE_HI, VISOR_SMOKE, 2, 'left');
+
+        // Compact Flat Horizontal Mode Tabs inside Left Column (icon + 2-4 char name, all 7 modes preserved)
+        const modeMeta: Record<ArenaGameMode, { label: string; icon: 'grapple' | 'bolt' | 'clock' | 'crosshair' | 'crown' | 'star' | 'target' }> = {
+            roguelite: { label: tLoc(loc, '闯关', 'RUN'), icon: 'grapple' },
+            endless: { label: tLoc(loc, '无限', 'TWR'), icon: 'bolt' },
+            gauntlet: { label: tLoc(loc, '试炼', 'TRL'), icon: 'clock' },
+            tdm: { label: '3v3', icon: 'crosshair' },
+            weekly_cup: { label: tLoc(loc, '周赛', 'CUP'), icon: 'crown' },
+            daily_gauntlet: { label: tLoc(loc, '每日', 'DAY'), icon: 'star' },
+            range: { label: tLoc(loc, '靶场', 'RNG'), icon: 'target' },
+            custom: { label: tLoc(loc, '沙盒', 'LAB'), icon: 'target' },
+        };
+        for (let i = 0; i < TITLE_MODE_ORDER.length; i++) {
+            const modeId = TITLE_MODE_ORDER[i];
+            const meta = modeMeta[modeId];
+            const active = this._selectedMode === modeId;
+            const col = i % 4;
+            const row = Math.floor(i / 4);
+            const x = 48 + col * 95;
+            const y = 282 + row * 48;
+            const btn = this._drawVisorButton(g, {
                 x,
-                y: H - 98,
-                w: 98,
-                h: 58,
-                cut: 10,
-                fill: active ? (mc.id === 'endless' ? '#2E1065' : mc.id === 'weekly_cup' ? '#3B0764' : '#122B4E') : '#080E1C',
-                border: active ? mc.col : '#334155',
-                accentCol: active ? mc.col : undefined,
-                glowCol: active ? mc.col : undefined,
+                y,
+                w: 89,
+                h: 42,
+                fillAlpha: active ? 0.64 : 0.42,
+                border: active ? VISOR_ORANGE : VISOR_WHITE,
+                accentCol: VISOR_ORANGE,
+                accentEdge: active ? 'left' : 'none',
                 active,
-                spring: this._ui.getSpring(`mode_${mc.id}`),
+                spring: this._ui.getSpring(`mode_${modeId}`),
             });
-            const icCol = active ? mc.col : '#94A3B8';
-            if (mc.id === 'roguelite') UiIcons.drawGrappleHook(g, btn.cx - 26, btn.cy, 8.5, icCol);
-            else if (mc.id === 'endless') UiIcons.drawBolt(g, btn.cx - 31, btn.cy, 8.5, icCol);
-            else if (mc.id === 'weekly_cup') UiIcons.drawCrown(g, btn.cx - 29, btn.cy, 8.2, icCol, '#050712');
-            else if (mc.id === 'range') UiIcons.drawTarget(g, btn.cx - 25, btn.cy, 8.5, icCol);
-            else if (mc.id === 'daily_gauntlet') UiIcons.drawStar(g, btn.cx - 25, btn.cy, 8.5, true, '#050712', icCol);
-            else if (mc.id === 'gauntlet') UiIcons.drawClock(g, btn.cx - 25, btn.cy, 8.5, icCol);
-            else UiIcons.drawCrosshair(g, btn.cx - 24, btn.cy, 8.5, icCol);
+            const icCol = active ? VISOR_ORANGE_HI : '#CBD5E1';
+            const ix = btn.x + 22;
+            if (meta.icon === 'grapple') UiIcons.drawGrappleHook(g, ix, btn.cy, 8, icCol);
+            else if (meta.icon === 'bolt') UiIcons.drawBolt(g, ix, btn.cy, 8, icCol);
+            else if (meta.icon === 'clock') UiIcons.drawClock(g, ix, btn.cy, 8, icCol);
+            else if (meta.icon === 'crosshair') UiIcons.drawCrosshair(g, ix, btn.cy, 8, icCol);
+            else if (meta.icon === 'crown') UiIcons.drawCrown(g, ix, btn.cy, 8, icCol, VISOR_SMOKE);
+            else if (meta.icon === 'star') UiIcons.drawStar(g, ix, btn.cy, 8, true, VISOR_SMOKE, icCol);
+            else UiIcons.drawTarget(g, ix, btn.cy, 8, icCol);
             VfxDraw.drawText(
                 g,
-                mc.label,
-                btn.cx + (mc.id === 'endless' || mc.id === 'weekly_cup' ? 11 : 13),
-                btn.cy - 8,
-                mc.id === 'endless' || mc.id === 'weekly_cup' ? 'bold 13.5px PingFang SC' : 'bold 14.5px PingFang SC',
+                meta.label,
+                btn.x + 38,
+                btn.cy - 7,
+                'bold 12.5px PingFang SC',
                 active ? '#FFFFFF' : '#CBD5E1',
                 'transparent',
-                0
+                0,
+                'left'
             );
         }
 
-        // Hero Angled Chamfered DEPLOY Button!
-        const endMode = this._selectedMode === 'endless' || this._selectedMode === 'weekly_cup';
-        const playBtn = UiKit.drawChamferButton(g, {
-            x: 796,
-            y: H - 101,
-            w: 158,
-            h: 64,
-            cut: 15,
-            fill: endMode ? '#7C3AED' : this._selectedMode === 'range' ? '#0E7490' : '#1D4ED8',
-            border: endMode ? '#E9D5FF' : '#7DD3FC',
-            accentCol: endMode ? '#C084FC' : '#38BDF8',
-            glowCol: endMode ? '#A855F7' : '#38BDF8',
+        // Bold Signal-Orange Sharp Rectangular PLAY Button + Icon-Only Armory & Sound Buttons
+        const playBtn = this._drawVisorButton(g, {
+            x: 48,
+            y: 396,
+            w: 242,
+            h: 58,
+            fill: VISOR_ORANGE,
+            solid: true,
             active: true,
             spring: this._ui.getSpring('start_btn'),
         });
-        UiIcons.drawPlay(g, playBtn.cx + 4, playBtn.cy, 18 * playBtn.scale, '#FFFFFF', endMode ? '#3B0764' : '#0C4A6E');
+        UiIcons.drawPlay(g, playBtn.cx - 38, playBtn.cy, 12.5 * playBtn.scale, '#FFFFFF', VISOR_ORANGE);
+        VfxDraw.drawText(g, tLoc(loc, '开始', 'PLAY'), playBtn.cx + 12, playBtn.cy - 11, 'bold 21px PingFang SC', '#FFFFFF', 'transparent', 0);
 
-        // Octagonal Armory Upgrade Toggle Pod
-        const canAfford = this._canAffordAnyUpgrade();
-        const armSp = this._ui.getSpring('armory_btn');
-        const armSc = 1 + armSp.hoverT * 0.06 - armSp.pressT * 0.06;
-        const armR = 30 * armSc;
-        if (canAfford && !this._armoryOpen) {
-            const pulse = 0.5 + 0.5 * Math.sin(this._time * 4.5);
-            VfxDraw.withAlpha(g, 0.14 + pulse * 0.16, () => {
-                g.drawPoly(0, 0, octaPoly(1008, H - 69, armR + 5 + pulse * 2), '#FACC15');
-            });
+        const hasNotify = this._canAffordAnyUpgrade() || getUnclaimedSeasonCount('afps', this._getSeasonState()) > 0;
+        const armBtn = this._drawVisorButton(g, {
+            x: 302,
+            y: 396,
+            w: 56,
+            h: 58,
+            fillAlpha: this._armoryOpen ? 0.72 : 0.46,
+            border: hasNotify || this._armoryOpen ? VISOR_ORANGE : VISOR_WHITE,
+            accentCol: VISOR_ORANGE,
+            accentEdge: this._armoryOpen ? 'bottom' : 'none',
+            active: this._armoryOpen,
+            spring: this._ui.getSpring('armory_btn'),
+        });
+        UiIcons.drawWrench(g, armBtn.cx, armBtn.cy, 12.5 * armBtn.scale, hasNotify ? VISOR_ORANGE_HI : VISOR_WHITE);
+        if (hasNotify && !this._armoryOpen) {
+            g.drawRect(armBtn.x + armBtn.w - 10, armBtn.y + 6, 5, 5, VISOR_ORANGE);
         }
-        g.drawPoly(0, 0, octaPoly(1008, H - 69, armR), this._armoryOpen ? '#17345A' : '#0A1224', canAfford ? '#FACC15' : '#475569', 2.4);
-        UiIcons.drawWrench(g, 1008, H - 69, 13.5 * armSc, canAfford ? '#FDE047' : '#CBD5E1');
-        if (canAfford && !this._armoryOpen) {
-            g.drawPoly(1030, H - 90, [0, -6, 6, 0, 0, 6, -6, 0], '#FACC15', '#090B12', 1.6);
-        }
+
+        const sndBtn = this._drawVisorButton(g, {
+            x: 366,
+            y: 396,
+            w: 56,
+            h: 58,
+            fillAlpha: 0.46,
+            border: VISOR_WHITE,
+            spring: this._ui.getSpring('sound_btn'),
+        });
+        UiIcons.drawSound(g, sndBtn.cx, sndBtn.cy, 12 * sndBtn.scale, this._sfx.muted, VISOR_WHITE);
 
         if (this._armoryOpen) {
             this._drawArmoryDrawer(g);
@@ -7013,28 +7027,23 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _drawArmoryDrawer(g: Laya.Graphics): void {
         const p = this._profile;
         const s = easeOutBack(this._armoryAnim);
-        VfxDraw.withAlpha(g, 0.62 * Math.min(1, this._armoryAnim * 2), () => g.drawRect(0, 0, W, H, '#050A16'));
+        VfxDraw.withAlpha(g, 0.58 * Math.min(1, this._armoryAnim * 2), () => g.drawRect(0, 0, W, H, '#050A16'));
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
         g.scale(s, s);
-        UiKit.drawChamferPlate(g, 250, 184, 780, 332, {
-            cutTL: 20,
-            cutTR: 0,
-            cutBR: 20,
-            cutBL: 0,
-            fill: '#080F1E',
-            fillAlpha: 0.94,
-            border: '#38BDF8',
-            borderW: 2.0,
-            accentCol: '#38BDF8',
+        this._drawVisorPanel(g, 250, 184, 780, 332, {
+            fill: VISOR_SMOKE,
+            fillAlpha: 0.88,
+            border: VISOR_WHITE,
+            borderAlpha: 0.28,
+            accentCol: VISOR_ORANGE,
             accentEdge: 'top',
-            brackets: true,
+            r: 2,
         });
 
-        // Clean Header: Icon + Title + 9 Compact Tabs (强化/干员/芯片/分支/图鉴/沙盒/涂装/榜单/设置) + Coins + Close
         const loc = this._commercialPrefs.locale;
-        UiIcons.drawWrench(g, 276, 216, 11.5, '#FACC15');
-        VfxDraw.drawText(g, tLoc(loc, '军械库', 'BASE'), 322, 207, 'bold 17px PingFang SC', '#FFFFFF', '#050712', 3);
+        UiIcons.drawWrench(g, 276, 216, 11, VISOR_ORANGE);
+        VfxDraw.drawText(g, tLoc(loc, '军械库', 'BASE'), 294, 208, 'bold 15.5px PingFang SC', VISOR_WHITE, 'transparent', 0, 'left');
 
         const unlockedAchCount = Array.isArray(p.achievements) ? p.achievements.length : 0;
         const tabs: Array<{
@@ -7044,13 +7053,13 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             w: number;
             col: string;
         }> = [
-            { id: 'upgrades', label: tLoc(loc, '强化', 'UPG'), x: 354, w: 48, col: '#38BDF8' },
-            { id: 'operators', label: tLoc(loc, '干员', 'OPS'), x: 405, w: 48, col: '#F97316' },
-            { id: 'relics', label: tLoc(loc, '芯片', 'CHP'), x: 456, w: 48, col: '#67E8F9' },
-            { id: 'branches', label: tLoc(loc, '分支', 'MOD'), x: 507, w: 48, col: '#22D3EE' },
+            { id: 'upgrades', label: tLoc(loc, '强化', 'UPG'), x: 354, w: 48, col: VISOR_ORANGE },
+            { id: 'operators', label: tLoc(loc, '干员', 'OPS'), x: 405, w: 48, col: VISOR_ORANGE },
+            { id: 'relics', label: tLoc(loc, '芯片', 'CHP'), x: 456, w: 48, col: VISOR_CYAN },
+            { id: 'branches', label: tLoc(loc, '分支', 'MOD'), x: 507, w: 48, col: VISOR_CYAN },
             { id: 'pass', label: tLoc(loc, '战令', 'S1'), x: 558, w: 48, col: '#FACC15' },
             { id: 'codex', label: tLoc(loc, '图鉴', 'DEX'), x: 609, w: 48, col: '#F43F5E' },
-            { id: 'custom', label: tLoc(loc, '沙盒', 'LAB'), x: 660, w: 48, col: '#38BDF8' },
+            { id: 'custom', label: tLoc(loc, '沙盒', 'LAB'), x: 660, w: 48, col: VISOR_CYAN },
             { id: 'skins', label: tLoc(loc, '涂装', 'SKN'), x: 711, w: 48, col: '#C084FC' },
             { id: 'ranks', label: tLoc(loc, '榜单', 'RNK'), x: 762, w: 48, col: '#FACC15' },
             { id: 'settings', label: tLoc(loc, '设置', 'SET'), x: 813, w: 48, col: '#4ADE80' },
@@ -7059,131 +7068,121 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         for (let ti = 0; ti < tabs.length; ti++) {
             const tb = tabs[ti];
             const active = this._armoryTab === tb.id;
-            UiKit.drawChamferPlate(g, tb.x, 202, tb.w, 28, {
-                cutTL: 6,
-                cutTR: 0,
-                cutBR: 6,
-                cutBL: 0,
-                fill: active ? '#15284A' : '#0B1324',
-                border: active ? tb.col : '#334155',
-                borderW: active ? 1.6 : 1.0,
+            this._drawVisorPanel(g, tb.x, 202, tb.w, 28, {
+                fillAlpha: active ? 0.72 : 0.34,
+                border: active ? tb.col : VISOR_WHITE,
+                borderAlpha: active ? 0.85 : 0.18,
                 accentCol: active ? tb.col : undefined,
-                accentEdge: 'bottom',
+                accentEdge: active ? 'bottom' : 'none',
             });
             VfxDraw.drawText(g, tb.label, tb.x + tb.w * 0.5, 209, 'bold 10.5px PingFang SC', active ? '#FFFFFF' : '#94A3B8', 'transparent', 0);
             if (tb.id === 'pass' && unclaimedPass > 0 && !active) {
-                g.drawCircle(tb.x + tb.w - 5, 206, 3.6, '#FACC15');
+                g.drawRect(tb.x + tb.w - 7, 204, 4, 4, VISOR_ORANGE);
             }
         }
 
-        UiKit.drawChamferPlate(g, 876, 201, 96, 32, { cutTL: 8, cutTR: 0, cutBR: 8, cutBL: 0, fill: '#101B32', border: '#FACC15', accentCol: '#FACC15', accentEdge: 'left' });
+        this._drawVisorPanel(g, 876, 201, 96, 32, { fillAlpha: 0.52, border: VISOR_WHITE, borderAlpha: 0.24, accentCol: '#FACC15', accentEdge: 'left' });
         UiIcons.drawCoin(g, 894, 217, 7.8);
-        VfxDraw.drawText(g, `${p.arenaChips}`, 936, 209, 'bold 15px PingFang SC', '#FEF08A', 'transparent', 0);
+        VfxDraw.drawText(g, `${p.arenaChips}`, 936, 209, 'bold 14.5px PingFang SC', '#FEF08A', 'transparent', 0);
 
         const clSp = this._ui.getSpring('armory_close');
-        g.drawPoly(0, 0, octaPoly(1002, 216, 17 * (1 + clSp.hoverT * 0.08)), '#162238', clSp.hoverT > 0.1 ? '#FFFFFF' : '#64748B', 1.8);
-        UiIcons.drawClose(g, 1002, 216, 7.5, '#E2E8F0');
+        this._drawVisorPanel(g, 986, 200, 32, 32, {
+            fillAlpha: clSp.hoverT > 0.1 ? 0.72 : 0.42,
+            border: clSp.hoverT > 0.1 ? VISOR_ORANGE : VISOR_WHITE,
+            borderAlpha: clSp.hoverT > 0.1 ? 0.9 : 0.24,
+        });
+        UiIcons.drawClose(g, 1002, 216, 7.5, VISOR_WHITE);
 
         if (this._armoryTab === 'pass') {
             this._drawSeasonPassTab(g);
         } else if (this._armoryTab === 'upgrades') {
-            // 4 Spacious AAA Chamfered Upgrade Cards
             for (let i = 0; i < AFPS_UPGRADES.length; i++) {
                 const u = AFPS_UPGRADES[i];
                 const lvl = p.upgrades[u.id];
                 const cost = getAfpsUpgradeCost(u.id, lvl);
                 const canBuy = cost !== null && p.arenaChips >= cost;
                 const x = 279 + i * 186;
-                const btn = UiKit.drawChamferButton(g, {
+                const btn = this._drawVisorButton(g, {
                     x,
                     y: 266,
                     w: 164,
                     h: 214,
-                    cut: 14,
-                    fill: canBuy ? '#10213A' : '#0B1324',
-                    border: canBuy ? u.color : '#334155',
+                    fillAlpha: canBuy ? 0.56 : 0.36,
+                    border: canBuy ? VISOR_ORANGE : VISOR_WHITE,
                     accentCol: u.color,
-                    glowCol: canBuy ? u.color : undefined,
+                    accentEdge: 'top',
                     active: this._ui.hoverId === `upg_${u.id}`,
                     spring: this._ui.getSpring(`upg_${u.id}`),
                 });
-                g.drawPoly(0, 0, hexPoly(btn.cx, 318, 28), '#070D1A', u.color, 2.0);
-                this._drawUpgradeIcon(g, btn.cx, 318, u.id, u.color, 15);
-                VfxDraw.drawText(g, locShort(loc, AFPS_EN_MAP, u.id, u.shortStat), btn.cx, 362, 'bold 18px PingFang SC', '#FFFFFF', '#050712', 2.5);
-                UiKit.drawSegmentedBar(g, btn.cx - 56, 396, 112, 8, lvl / u.maxLevel, lvl / u.maxLevel, u.maxLevel, 4, u.color, u.color, '#1E293B');
-                UiKit.drawChamferPlate(g, btn.cx - 52, 424, 104, 30, {
-                    cutTL: 7,
-                    cutTR: 0,
-                    cutBR: 7,
-                    cutBL: 0,
-                    fill: '#070D1A',
-                    border: cost === null ? '#4ADE80' : canBuy ? '#FACC15' : '#334155',
+                this._drawVisorPanel(g, btn.cx - 24, 294, 48, 48, { fillAlpha: 0.52, border: u.color, borderAlpha: 0.55 });
+                this._drawUpgradeIcon(g, btn.cx, 318, u.id, u.color, 14);
+                VfxDraw.drawText(g, locShort(loc, AFPS_EN_MAP, u.id, u.shortStat), btn.cx, 360, 'bold 17px PingFang SC', VISOR_WHITE, 'transparent', 0);
+                this._drawVisorBar(g, btn.cx - 54, 396, 108, 7, lvl / u.maxLevel, lvl / u.maxLevel, u.maxLevel, u.color, 0.34);
+                this._drawVisorPanel(g, btn.cx - 50, 424, 100, 30, {
+                    fillAlpha: 0.55,
+                    border: cost === null ? '#4ADE80' : canBuy ? VISOR_ORANGE : VISOR_WHITE,
+                    borderAlpha: cost === null || canBuy ? 0.78 : 0.22,
                 });
                 if (cost === null) {
-                    VfxDraw.drawText(g, 'MAX', btn.cx, 431, 'bold 14px PingFang SC', '#4ADE80', 'transparent', 0);
+                    VfxDraw.drawText(g, 'MAX', btn.cx, 432, 'bold 13.5px PingFang SC', '#4ADE80', 'transparent', 0);
                 } else {
-                    UiIcons.drawCoin(g, btn.cx - 24, 439, 7.2, canBuy ? '#FACC15' : '#64748B', '#0F172A');
-                    VfxDraw.drawText(g, `${cost}`, btn.cx + 10, 431, 'bold 15px PingFang SC', canBuy ? '#FEF08A' : '#94A3B8', 'transparent', 0);
+                    UiIcons.drawCoin(g, btn.cx - 22, 439, 7, canBuy ? '#FACC15' : '#64748B', VISOR_SMOKE);
+                    VfxDraw.drawText(g, `${cost}`, btn.cx + 10, 432, 'bold 14.5px PingFang SC', canBuy ? '#FEF08A' : '#94A3B8', 'transparent', 0);
                 }
             }
         } else if (this._armoryTab === 'operators') {
-            // 5 Playable Kinetic Operators (Vanguard / Phantom / Titan / Technomancer / Eclipse)!
             const ownedOps = Array.isArray(p.unlockedOperators) ? p.unlockedOperators : ['vanguard'];
             const eqOp = p.equippedOperator ?? 'vanguard';
+            const opBadges: Record<AfpsOperatorId, string> = {
+                vanguard: '-15% HOOK',
+                phantom: '+15% SPD',
+                titan: '+35 HP',
+                technomancer: '+25% TECH',
+                eclipse: '1.25× CRIT',
+            };
             for (let i = 0; i < AFPS_OPERATORS.length; i++) {
                 const op = AFPS_OPERATORS[i];
                 const owned = ownedOps.includes(op.id);
                 const equipped = eqOp === op.id;
                 const canBuy = !owned && p.arenaChips >= op.cost;
                 const x = 272 + i * 148;
-                const btn = UiKit.drawChamferButton(g, {
+                const btn = this._drawVisorButton(g, {
                     x,
                     y: 266,
                     w: 142,
                     h: 214,
-                    cut: 11,
-                    fill: equipped ? '#142B4F' : '#0B1324',
-                    border: equipped ? op.color : canBuy ? '#FACC15' : '#334155',
-                    accentCol: op.color,
-                    glowCol: equipped ? op.color : undefined,
+                    fillAlpha: equipped ? 0.62 : 0.38,
+                    border: equipped ? VISOR_ORANGE : canBuy ? '#FACC15' : VISOR_WHITE,
+                    accentCol: equipped ? VISOR_ORANGE : op.color,
+                    accentEdge: 'top',
                     active: equipped || this._ui.hoverId === `op_${op.id}`,
                     spring: this._ui.getSpring(`op_${op.id}`),
                 });
-                g.drawPoly(0, 0, hexPoly(btn.cx, 310, 24), '#070D1A', op.color, 2.0);
+                this._drawVisorPanel(g, btn.cx - 22, 288, 44, 44, { fillAlpha: 0.52, border: op.color, borderAlpha: 0.55 });
                 if (op.id === 'vanguard') UiIcons.drawGrappleHook(g, btn.cx, 310, 12, op.color);
                 else if (op.id === 'phantom') UiIcons.drawBolt(g, btn.cx, 310, 12, op.color);
-                else if (op.id === 'titan') UiIcons.drawShield(g, btn.cx, 310, 12, op.color, '#050712');
+                else if (op.id === 'titan') UiIcons.drawShield(g, btn.cx, 310, 12, op.color, VISOR_SMOKE);
                 else if (op.id === 'eclipse') UiIcons.drawTarget(g, btn.cx, 310, 12, op.color);
-                else UiIcons.drawCrown(g, btn.cx, 310, 12, op.color, '#050712');
-                VfxDraw.drawText(g, loc === 'en' ? op.nameEn : op.name.split(' · ')[0], btn.cx, 342, 'bold 13px PingFang SC', '#FFFFFF', '#050712', 2);
-                VfxDraw.drawText(g, op.roleTag, btn.cx, 362, 'bold 9.5px PingFang SC', op.color, 'transparent', 0);
-                const rawDesc = loc === 'en' ? op.passiveDescEn : op.passiveDesc;
-                const parts = rawDesc.split(/[，,]\s*/);
-                const line1 = parts.slice(0, Math.ceil(parts.length / 2)).join(' · ');
-                const line2 = parts.slice(Math.ceil(parts.length / 2)).join(' · ');
-                VfxDraw.drawText(g, line1, btn.cx, 382, '9px PingFang SC', '#CBD5E1', 'transparent', 0);
-                if (line2) {
-                    VfxDraw.drawText(g, line2, btn.cx, 398, '9px PingFang SC', '#94A3B8', 'transparent', 0);
-                }
-                UiKit.drawChamferPlate(g, btn.cx - 48, 428, 96, 30, {
-                    cutTL: 6,
-                    cutTR: 0,
-                    cutBR: 6,
-                    cutBL: 0,
-                    fill: '#070D1A',
-                    border: equipped ? '#4ADE80' : owned ? '#38BDF8' : canBuy ? '#FACC15' : '#334155',
+                else UiIcons.drawCrown(g, btn.cx, 310, 12, op.color, VISOR_SMOKE);
+                VfxDraw.drawText(g, loc === 'en' ? op.nameEn : op.name.split(' · ')[0], btn.cx, 344, 'bold 13.5px PingFang SC', VISOR_WHITE, 'transparent', 0);
+                VfxDraw.drawText(g, op.roleTag, btn.cx, 366, 'bold 9.5px PingFang SC', op.color, 'transparent', 0);
+                this._drawVisorPanel(g, btn.cx - 48, 386, 96, 24, { fillAlpha: 0.45, border: op.color, borderAlpha: 0.45 });
+                VfxDraw.drawText(g, opBadges[op.id], btn.cx, 392, 'bold 10.5px PingFang SC', VISOR_WHITE, 'transparent', 0);
+                this._drawVisorPanel(g, btn.cx - 48, 428, 96, 30, {
+                    fillAlpha: 0.55,
+                    border: equipped ? '#4ADE80' : owned ? VISOR_CYAN : canBuy ? VISOR_ORANGE : VISOR_WHITE,
+                    borderAlpha: equipped || owned || canBuy ? 0.78 : 0.22,
                 });
                 if (equipped) {
-                    VfxDraw.drawText(g, tLoc(loc, '已出战', 'ACTIVE'), btn.cx, 435, 'bold 12px PingFang SC', '#4ADE80', 'transparent', 0);
+                    VfxDraw.drawText(g, tLoc(loc, '已出战', 'ACTIVE'), btn.cx, 436, 'bold 12px PingFang SC', '#4ADE80', 'transparent', 0);
                 } else if (owned) {
-                    VfxDraw.drawText(g, tLoc(loc, '切换出战', 'DEPLOY'), btn.cx, 435, 'bold 12px PingFang SC', '#7DD3FC', 'transparent', 0);
+                    VfxDraw.drawText(g, tLoc(loc, '出战', 'DEPLOY'), btn.cx, 436, 'bold 12px PingFang SC', VISOR_CYAN, 'transparent', 0);
                 } else {
-                    UiIcons.drawCoin(g, btn.cx - 20, 443, 6.2, canBuy ? '#FACC15' : '#64748B', '#0F172A');
-                    VfxDraw.drawText(g, `${op.cost}`, btn.cx + 10, 435, 'bold 12.5px PingFang SC', canBuy ? '#FEF08A' : '#94A3B8', 'transparent', 0);
+                    UiIcons.drawCoin(g, btn.cx - 20, 443, 6.2, canBuy ? '#FACC15' : '#64748B', VISOR_SMOKE);
+                    VfxDraw.drawText(g, `${op.cost}`, btn.cx + 10, 436, 'bold 12.5px PingFang SC', canBuy ? '#FEF08A' : '#94A3B8', 'transparent', 0);
                 }
             }
         } else if (this._armoryTab === 'relics') {
-            // Stage 10: 8 Equippable Cyber Tactical Chips (2 Active Pre-Run Loadout Slots!)
             const unlocked = Array.isArray(p.unlockedRelics) ? p.unlockedRelics : ['zero_cd_hook'];
             const equipped = Array.isArray(p.equippedRelics) ? p.equippedRelics : ['zero_cd_hook'];
             for (let i = 0; i < AFPS_RELICS.length; i++) {
@@ -7196,41 +7195,33 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const slotIdx = equipped.indexOf(r.id);
                 const isEq = slotIdx >= 0;
                 const canBuy = !owned && p.arenaChips >= r.cost;
-                UiKit.drawChamferButton(g, {
+                this._drawVisorButton(g, {
                     x,
                     y,
                     w: 178,
                     h: 86,
-                    cut: 10,
-                    fill: isEq ? '#12294B' : '#0B1324',
-                    border: isEq ? r.color : owned ? '#334155' : canBuy ? '#FACC15' : '#1E293B',
-                    accentCol: isEq ? r.color : undefined,
+                    fillAlpha: isEq ? 0.62 : 0.36,
+                    border: isEq ? VISOR_ORANGE : canBuy ? '#FACC15' : VISOR_WHITE,
+                    accentCol: isEq ? VISOR_ORANGE : r.color,
+                    accentEdge: isEq ? 'left' : 'none',
                     active: isEq,
                     spring: this._ui.getSpring(`relic_${r.id}`),
                 });
-                VfxDraw.drawText(g, tLoc(loc, r.nameZh, r.nameEn), x + 78, y + 10, 'bold 12px PingFang SC', isEq ? '#FFFFFF' : r.color, 'transparent', 0);
+                VfxDraw.drawText(g, tLoc(loc, r.nameZh, r.nameEn), x + 12, y + 12, 'bold 12px PingFang SC', isEq ? VISOR_WHITE : r.color, 'transparent', 0, 'left');
                 if (isEq) {
-                    g.drawRect(x + 128, y + 8, 42, 16, r.color);
-                    VfxDraw.drawText(g, `S${slotIdx + 1}`, x + 149, y + 10, 'bold 10px PingFang SC', '#050712', 'transparent', 0);
+                    g.drawRect(x + 144, y + 10, 26, 16, VISOR_ORANGE);
+                    VfxDraw.drawText(g, `S${slotIdx + 1}`, x + 157, y + 12, 'bold 10px PingFang SC', '#FFFFFF', 'transparent', 0);
                 } else if (!owned) {
-                    VfxDraw.drawText(g, `${r.cost}c`, x + 150, y + 10, 'bold 10.5px PingFang SC', canBuy ? '#FACC15' : '#64748B', 'transparent', 0);
+                    UiIcons.drawCoin(g, x + 136, y + 18, 6, canBuy ? '#FACC15' : '#64748B', VISOR_SMOKE);
+                    VfxDraw.drawText(g, `${r.cost}`, x + 156, y + 12, 'bold 10.5px PingFang SC', canBuy ? '#FACC15' : '#64748B', 'transparent', 0);
                 }
-                VfxDraw.drawText(g, tLoc(loc, r.shortTagZh, r.shortTagEn), x + 89, y + 34, 'bold 10.5px PingFang SC', r.color, 'transparent', 0);
-                VfxDraw.drawText(g, tLoc(loc, r.descZh, r.descEn).slice(0, 18), x + 89, y + 58, '9.5px PingFang SC', '#CBD5E1', 'transparent', 0);
+                this._drawVisorPanel(g, x + 12, y + 42, 154, 26, { fillAlpha: 0.45, border: r.color, borderAlpha: 0.4 });
+                VfxDraw.drawText(g, tLoc(loc, r.shortTagZh, r.shortTagEn), x + 89, y + 48, 'bold 10.5px PingFang SC', VISOR_WHITE, 'transparent', 0);
             }
-            UiKit.drawChamferPlate(g, 272, 460, 736, 36, { cutTL: 7, cutTR: 0, cutBR: 7, cutBL: 0, fill: '#0D1930', border: '#67E8F9', accentCol: '#67E8F9', accentEdge: 'left' });
-            VfxDraw.drawText(
-                g,
-                tLoc(loc, `⚙ 已装配芯片槽位 (${equipped.length}/2)：点击任意已解锁芯片可自由切换双槽协同配装`, `⚙ EQUIPPED CHIPS (${equipped.length}/2): CLICK ANY UNLOCKED CHIP TO ASSIGN ACTIVE SLOTS`),
-                640,
-                472,
-                'bold 11.5px PingFang SC',
-                '#E0F2FE',
-                'transparent',
-                0
-            );
+            this._drawVisorPanel(g, 272, 460, 736, 36, { fillAlpha: 0.44, border: VISOR_CYAN, borderAlpha: 0.45, accentCol: VISOR_CYAN, accentEdge: 'left' });
+            UiIcons.drawBolt(g, 294, 478, 8, VISOR_CYAN);
+            VfxDraw.drawText(g, `SLOTS ${equipped.length}/2`, 312, 471, 'bold 12px PingFang SC', VISOR_WHITE, 'transparent', 0, 'left');
         } else if (this._armoryTab === 'codex') {
-            // Stage 10 + 13: Dual-View Codex (Enemy & 4-Boss Bestiary <-> 6 Hidden Intel Logs + True Ending R7!)
             const mast = getCodexMastery(AFPS_CODEX, p.codexKills);
             const collected = Array.isArray(p.collectedIntel) ? p.collectedIntel : [];
             const trueUnlocked = isTrueEndingUnlocked('afps', p.bestRogueliteStage, collected);
@@ -7243,24 +7234,31 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     const y = 262 + row * 96;
                     const kills = p.codexKills?.[c.id] ?? 0;
                     const known = kills > 0;
-                    UiKit.drawChamferPlate(g, x, y, 178, 86, {
-                        cutTL: 9,
-                        cutTR: 0,
-                        cutBR: 9,
-                        cutBL: 0,
-                        fill: c.isBoss ? '#160E28' : '#0B1324',
-                        border: known ? c.color : '#283548',
-                        borderW: known ? 1.4 : 1.0,
+                    this._drawVisorPanel(g, x, y, 178, 86, {
+                        fillAlpha: c.isBoss ? 0.56 : 0.38,
+                        border: known ? c.color : VISOR_WHITE,
+                        borderAlpha: known ? 0.68 : 0.18,
                         accentCol: c.color,
                         accentEdge: 'top',
                     });
-                    VfxDraw.drawText(g, tLoc(loc, c.nameZh, c.nameEn), x + 89, y + 10, 'bold 11.5px PingFang SC', known ? '#FFFFFF' : '#94A3B8', 'transparent', 0);
-                    VfxDraw.drawText(g, `${tLoc(loc, c.roleZh, c.roleEn)}  ·  ${kills} K.O.`, x + 89, y + 32, 'bold 10px PingFang SC', c.color, 'transparent', 0);
+                    VfxDraw.drawText(g, tLoc(loc, c.nameZh, c.nameEn), x + 89, y + 12, 'bold 11.5px PingFang SC', known ? VISOR_WHITE : '#94A3B8', 'transparent', 0);
+                    UiIcons.drawTarget(g, x + 52, y + 40, 6.5, c.color);
+                    VfxDraw.drawText(g, `${kills}`, x + 76, y + 34, 'bold 11px PingFang SC', c.color, 'transparent', 0);
                     VfxDraw.drawText(
                         g,
-                        known ? tLoc(loc, c.weaknessZh, c.weaknessEn).slice(0, 17) : tLoc(loc, '首次击破解锁弱点档案', 'DEFEAT TO UNLOCK INTEL'),
+                        known ? tLoc(loc, c.roleZh, c.roleEn) : '---',
+                        x + 122,
+                        y + 34,
+                        'bold 10px PingFang SC',
+                        '#CBD5E1',
+                        'transparent',
+                        0
+                    );
+                    VfxDraw.drawText(
+                        g,
+                        known ? tLoc(loc, c.weaknessZh, c.weaknessEn).slice(0, 14) : 'LOCKED',
                         x + 89,
-                        y + 56,
+                        y + 60,
                         '9.5px PingFang SC',
                         known ? '#E2E8F0' : '#64748B',
                         'transparent',
@@ -7275,115 +7273,108 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     const x = 272 + col * 248;
                     const y = 262 + row * 96;
                     const has = collected.includes(tSpec.id);
-                    UiKit.drawChamferPlate(g, x, y, 240, 86, {
-                        cutTL: 9,
-                        cutTR: 0,
-                        cutBR: 9,
-                        cutBL: 0,
-                        fill: has ? '#141B34' : '#0B1221',
-                        border: has ? tSpec.color : '#283548',
-                        borderW: has ? 1.4 : 1.0,
-                        accentCol: has ? tSpec.color : '#334155',
+                    this._drawVisorPanel(g, x, y, 240, 86, {
+                        fillAlpha: has ? 0.54 : 0.32,
+                        border: has ? tSpec.color : VISOR_WHITE,
+                        borderAlpha: has ? 0.72 : 0.16,
+                        accentCol: has ? tSpec.color : '#475569',
                         accentEdge: 'left',
                     });
                     VfxDraw.drawText(
                         g,
-                        `${tSpec.code} · ${has ? tLoc(loc, tSpec.titleZh, tSpec.titleEn) : tLoc(loc, '未解密档案', 'ENCRYPTED')}`,
+                        `${tSpec.code} · ${has ? tLoc(loc, tSpec.titleZh, tSpec.titleEn) : 'LOCKED'}`,
                         x + 122,
-                        y + 10,
+                        y + 14,
                         'bold 11px PingFang SC',
                         has ? tSpec.color : '#64748B',
                         'transparent',
                         0
                     );
-                    const sumRaw = has
-                        ? tLoc(loc, tSpec.summaryZh, tSpec.summaryEn)
-                        : tLoc(loc, `于 R${tSpec.stageIdx + 1} 或无尽层收集金色磁带`, `FIND GOLDEN TAPE IN R${tSpec.stageIdx + 1}`);
-                    const splitAt = loc === 'en' ? 30 : 15;
-                    const sLine1 = sumRaw.slice(0, splitAt);
-                    const sLine2 = sumRaw.slice(splitAt, splitAt * 2);
-                    VfxDraw.drawText(g, sLine1, x + 122, y + 31, '9.5px PingFang SC', has ? '#E2E8F0' : '#475569', 'transparent', 0);
-                    if (sLine2) {
-                        VfxDraw.drawText(g, sLine2, x + 122, y + 46, '9.5px PingFang SC', has ? '#CBD5E1' : '#475569', 'transparent', 0);
-                    }
+                    VfxDraw.drawText(
+                        g,
+                        has ? tLoc(loc, tSpec.summaryZh, tSpec.summaryEn).slice(0, 20) : `R${tSpec.stageIdx + 1}`,
+                        x + 122,
+                        y + 40,
+                        '10px PingFang SC',
+                        has ? '#E2E8F0' : '#475569',
+                        'transparent',
+                        0
+                    );
                     if (has) {
-                        VfxDraw.drawText(g, tLoc(loc, '✓ 已归档解密', '✓ DECRYPTED'), x + 122, y + 65, 'bold 9.5px PingFang SC', '#4ADE80', 'transparent', 0);
+                        UiIcons.drawStar(g, x + 220, y + 66, 6, true, VISOR_SMOKE, '#4ADE80');
+                    } else {
+                        UiIcons.drawLock(g, x + 220, y + 66, 6.5, '#64748B');
                     }
                 }
             }
-            // Footer: Toggle Bestiary <-> Intel Logs | Mastery | True Ending Citadel Launch Button!
-            UiKit.drawChamferButton(g, {
+            this._drawVisorButton(g, {
                 x: 272,
                 y: 460,
                 w: 224,
                 h: 36,
-                cut: 7,
-                fill: '#13203A',
-                border: '#38BDF8',
-                accentCol: '#38BDF8',
+                border: VISOR_CYAN,
+                accentCol: VISOR_CYAN,
+                accentEdge: 'left',
                 spring: this._ui.getSpring('codex_toggle'),
             });
+            UiIcons.drawFlag(g, 294, 478, 7.5, VISOR_CYAN);
             VfxDraw.drawText(
                 g,
-                this._codexSubMode === 'bestiary'
-                    ? tLoc(loc, `📼 机密磁带 (${collected.length}/6) ▶`, `📼 INTEL LOGS (${collected.length}/6) ▶`)
-                    : tLoc(loc, `📖 返回首领图鉴 (${mast.pct}%)`, `📖 BESTIARY (${mast.pct}%)`),
-                384,
+                this._codexSubMode === 'bestiary' ? `INTEL ${collected.length}/6` : `CODEX ${mast.pct}%`,
+                394,
                 471,
-                'bold 11px PingFang SC',
-                '#7DD3FC',
+                'bold 11.5px PingFang SC',
+                VISOR_WHITE,
                 'transparent',
                 0
             );
             VfxDraw.drawText(
                 g,
-                p.trueEndingCleared
-                    ? tLoc(loc, '★ 真结局已通关', '★ TRUE END CLEARED')
-                    : tLoc(loc, `磁带 ${collected.length}/6 · 图鉴 ${mast.pct}%`, `INTEL ${collected.length}/6 · CODEX ${mast.pct}%`),
+                `${collected.length}/6 · ${mast.pct}%`,
                 622,
                 471,
-                'bold 11px PingFang SC',
+                'bold 11.5px PingFang SC',
                 p.trueEndingCleared ? '#FACC15' : '#CBD5E1',
                 'transparent',
                 0
             );
-            UiKit.drawChamferButton(g, {
+            this._drawVisorButton(g, {
                 x: 748,
                 y: 460,
                 w: 260,
                 h: 36,
-                cut: 7,
-                fill: trueUnlocked ? '#3B0764' : '#0F172A',
-                border: trueUnlocked ? '#E879F9' : '#334155',
-                accentCol: trueUnlocked ? '#E879F9' : undefined,
-                glowCol: trueUnlocked ? '#E879F9' : undefined,
+                fill: trueUnlocked ? VISOR_ORANGE : VISOR_SMOKE,
+                solid: trueUnlocked,
+                border: trueUnlocked ? VISOR_WHITE : '#475569',
                 active: trueUnlocked,
                 spring: this._ui.getSpring('codex_true_end'),
             });
+            if (trueUnlocked) {
+                UiIcons.drawPlay(g, 774, 478, 7.5, '#FFFFFF', VISOR_ORANGE);
+            } else {
+                UiIcons.drawLock(g, 774, 478, 7.5, '#64748B');
+            }
             VfxDraw.drawText(
                 g,
-                trueUnlocked
-                    ? tLoc(loc, '✦ 启动真结局 · 日蚀圣殿 R7', '✦ LAUNCH ECLIPSE CITADEL R7')
-                    : tLoc(loc, '🔒 需 3 磁带或通关 R6 解锁', '🔒 NEED 3 INTEL OR CLEAR R6'),
-                878,
+                trueUnlocked ? tLoc(loc, '日蚀圣殿 R7', 'ECLIPSE R7') : '3 INTEL / R6',
+                888,
                 471,
-                'bold 11px PingFang SC',
-                trueUnlocked ? '#F5D0FE' : '#64748B',
+                'bold 11.5px PingFang SC',
+                trueUnlocked ? '#FFFFFF' : '#64748B',
                 'transparent',
                 0
             );
         } else if (this._armoryTab === 'custom') {
-            // Stage 10: Custom Run Mutator Sandbox + Deterministic Friend Share-Code Generator!
             const c = this._customCfg;
             const code = encodeCustomCode(c);
-            const specLabels = [tLoc(loc, '标准重力', 'STD GRAV'), tLoc(loc, '低重力空域', 'LOW GRAVITY'), tLoc(loc, '滞空死斗', 'AERIAL ONLY')];
+            const specLabels = [tLoc(loc, '标准', 'STD'), tLoc(loc, '低重力', 'LOW-G'), tLoc(loc, '空战', 'AIR')];
             const tiles = [
-                { key: 'hp', title: tLoc(loc, '敌兵血量倍率', 'ENEMY HP'), val: `${Math.round(CUSTOM_HP_MULTS[c.enemyHpTier] * 100)}%`, col: '#F87171' },
-                { key: 'dmg', title: tLoc(loc, '玩家伤害倍率', 'PLAYER DMG'), val: `${Math.round(CUSTOM_DMG_MULTS[c.playerDmgTier] * 100)}%`, col: '#FACC15' },
-                { key: 'spd', title: tLoc(loc, '机动移速倍率', 'MOVE SPEED'), val: `${Math.round(CUSTOM_SPD_MULTS[c.speedTier] * 100)}%`, col: '#38BDF8' },
-                { key: 'spec', title: tLoc(loc, '场地物理协议', 'ARENA RULE'), val: specLabels[c.specialMode], col: '#C084FC' },
-                { key: 'boss', title: tLoc(loc, '每层必出首领', 'ALL-BOSS FLOOR'), val: c.bossEveryStage ? 'ON · 4 BOSS' : 'OFF', col: '#F97316' },
-                { key: 'branchc', title: tLoc(loc, '全武器锁定C支', 'LOCK BRANCH C'), val: c.lockBranchC ? 'ON · BRANCH C' : 'OFF', col: '#22D3EE' },
+                { key: 'hp', title: tLoc(loc, '敌军血量', 'ENEMY HP'), val: `${Math.round(CUSTOM_HP_MULTS[c.enemyHpTier] * 100)}%`, col: VISOR_ORANGE },
+                { key: 'dmg', title: tLoc(loc, '玩家伤害', 'PLAYER DMG'), val: `${Math.round(CUSTOM_DMG_MULTS[c.playerDmgTier] * 100)}%`, col: '#FACC15' },
+                { key: 'spd', title: tLoc(loc, '移速倍率', 'SPEED'), val: `${Math.round(CUSTOM_SPD_MULTS[c.speedTier] * 100)}%`, col: VISOR_CYAN },
+                { key: 'spec', title: tLoc(loc, '物理协议', 'RULE'), val: specLabels[c.specialMode], col: '#C084FC' },
+                { key: 'boss', title: tLoc(loc, '全层首领', 'ALL-BOSS'), val: c.bossEveryStage ? 'ON' : 'OFF', col: VISOR_ORANGE },
+                { key: 'branchc', title: tLoc(loc, '锁定C支', 'BRANCH C'), val: c.lockBranchC ? 'ON' : 'OFF', col: VISOR_CYAN },
             ];
             for (let i = 0; i < tiles.length; i++) {
                 const tl = tiles[i];
@@ -7391,43 +7382,43 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const row = Math.floor(i / 3);
                 const x = 274 + col * 246;
                 const y = 262 + row * 80;
-                UiKit.drawChamferButton(g, {
+                this._drawVisorButton(g, {
                     x,
                     y,
                     w: 236,
                     h: 70,
-                    cut: 10,
-                    fill: '#0B1324',
+                    fillAlpha: 0.44,
                     border: tl.col,
                     accentCol: tl.col,
+                    accentEdge: 'left',
                     active: true,
                     spring: this._ui.getSpring(`cust_${tl.key}`),
                 });
-                VfxDraw.drawText(g, tl.title, x + 118, y + 12, 'bold 11.5px PingFang SC', '#94A3B8', 'transparent', 0);
+                VfxDraw.drawText(g, tl.title, x + 118, y + 12, 'bold 11px PingFang SC', '#94A3B8', 'transparent', 0);
                 VfxDraw.drawText(g, tl.val, x + 118, y + 36, 'bold 16px PingFang SC', tl.col, 'transparent', 0);
             }
-            // Bottom Share-Code Controls + Hero Launch Sandbox Button!
-            UiKit.drawChamferButton(g, { x: 274, y: 434, w: 126, h: 48, cut: 9, fill: '#101B32', border: '#64748B', spring: this._ui.getSpring('cust_rand') });
-            VfxDraw.drawText(g, tLoc(loc, '🎲 随机种子', '🎲 RAND SEED'), 337, 451, 'bold 12px PingFang SC', '#E2E8F0', 'transparent', 0);
+            this._drawVisorButton(g, { x: 274, y: 434, w: 126, h: 48, spring: this._ui.getSpring('cust_rand') });
+            UiIcons.drawReset(g, 298, 458, 8, VISOR_WHITE);
+            VfxDraw.drawText(g, tLoc(loc, '随机', 'RAND'), 350, 451, 'bold 12px PingFang SC', VISOR_WHITE, 'transparent', 0);
 
-            UiKit.drawChamferButton(g, { x: 410, y: 434, w: 150, h: 48, cut: 9, fill: '#0C2D48', border: '#38BDF8', spring: this._ui.getSpring('cust_copy') });
-            VfxDraw.drawText(g, this._customToast || code, 485, 444, 'bold 10.5px PingFang SC', '#67E8F9', 'transparent', 0);
-            VfxDraw.drawText(g, tLoc(loc, '📋 点击复制分享码', '📋 COPY SHARE CODE'), 485, 463, '9.5px PingFang SC', '#CBD5E1', 'transparent', 0);
+            this._drawVisorButton(g, { x: 410, y: 434, w: 150, h: 48, border: VISOR_CYAN, spring: this._ui.getSpring('cust_copy') });
+            VfxDraw.drawText(g, this._customToast || code.slice(0, 14), 485, 444, 'bold 10px PingFang SC', VISOR_CYAN, 'transparent', 0);
+            VfxDraw.drawText(g, tLoc(loc, '复制码', 'COPY'), 485, 463, 'bold 10px PingFang SC', '#CBD5E1', 'transparent', 0);
 
-            UiKit.drawChamferButton(g, { x: 570, y: 434, w: 150, h: 48, cut: 9, fill: '#171336', border: '#C084FC', spring: this._ui.getSpring('cust_import') });
-            VfxDraw.drawText(g, tLoc(loc, '📥 导入好友挑战码', '📥 IMPORT FRIEND CODE'), 645, 451, 'bold 11.5px PingFang SC', '#E9D5FF', 'transparent', 0);
+            this._drawVisorButton(g, { x: 570, y: 434, w: 150, h: 48, border: '#C084FC', spring: this._ui.getSpring('cust_import') });
+            VfxDraw.drawText(g, tLoc(loc, '导入码', 'IMPORT'), 645, 451, 'bold 11.5px PingFang SC', '#E9D5FF', 'transparent', 0);
 
-            UiKit.drawChamferButton(g, { x: 732, y: 434, w: 274, h: 48, cut: 11, fill: '#0E7490', border: '#67E8F9', accentCol: '#22D3EE', active: true, spring: this._ui.getSpring('cust_launch') });
-            VfxDraw.drawText(g, tLoc(loc, '▶ 启动自定义挑战（含 MIRAGE-ZERO）', '▶ LAUNCH CUSTOM RUN (MIRAGE-ZERO)'), 869, 450, 'bold 13px PingFang SC', '#FFFFFF', '#050712', 2);
+            this._drawVisorButton(g, { x: 732, y: 434, w: 274, h: 48, fill: VISOR_ORANGE, solid: true, active: true, spring: this._ui.getSpring('cust_launch') });
+            UiIcons.drawPlay(g, 818, 458, 9, '#FFFFFF', VISOR_ORANGE);
+            VfxDraw.drawText(g, tLoc(loc, '启动沙盒', 'LAUNCH LAB'), 884, 450, 'bold 13.5px PingFang SC', '#FFFFFF', 'transparent', 0);
         } else if (this._armoryTab === 'branches') {
-            // 6 Weapons x 3 Tactical Branches (18 Builds! A -> B -> C Forge Toggle)
-            const wepCn: Record<FpsWeaponId, string> = {
-                rifle: loc === 'en' ? '[1] Rifle' : '[1] 突击步枪',
-                smg: loc === 'en' ? '[2] Pulse SMG' : '[2] 脉冲冲锋',
-                shotgun: loc === 'en' ? '[3] Shotgun' : '[3] 战术霰弹',
-                sniper: loc === 'en' ? '[4] Rail Sniper' : '[4] 磁轨狙击',
-                launcher: loc === 'en' ? '[5] Launcher' : '[5] 等离子炮',
-                railgun: loc === 'en' ? '[6] Railgun' : '[6] 电弧轨炮',
+            const wepLbl: Record<FpsWeaponId, string> = {
+                rifle: tLoc(loc, '步枪', 'RIFLE'),
+                smg: tLoc(loc, '冲锋', 'SMG'),
+                shotgun: tLoc(loc, '霰弹', 'SHOTGUN'),
+                sniper: tLoc(loc, '狙击', 'SNIPER'),
+                launcher: tLoc(loc, '炮塔', 'LAUNCH'),
+                railgun: tLoc(loc, '轨炮', 'RAILGUN'),
             };
             for (let i = 0; i < FPS_WEAPON_ORDER.length; i++) {
                 const wid = FPS_WEAPON_ORDER[i];
@@ -7438,44 +7429,26 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const row = Math.floor(i / 3);
                 const x = 276 + col * 246;
                 const y = 266 + row * 112;
-                const btn = UiKit.drawChamferButton(g, {
+                const btn = this._drawVisorButton(g, {
                     x,
                     y,
                     w: 234,
                     h: 98,
-                    cut: 11,
-                    fill: slot === 'C' ? '#320B1C' : slot === 'B' ? '#181136' : '#0D192E',
-                    border: bSpec.accentColor,
+                    fillAlpha: slot !== 'A' ? 0.58 : 0.38,
+                    border: slot !== 'A' ? bSpec.accentColor : VISOR_WHITE,
                     accentCol: bSpec.accentColor,
-                    glowCol: slot !== 'A' ? bSpec.accentColor : undefined,
+                    accentEdge: 'left',
                     active: slot !== 'A' || this._ui.hoverId === `br_${wid}`,
                     spring: this._ui.getSpring(`br_${wid}`),
                 });
-                VfxDraw.drawText(g, wepCn[wid], x + 56, y + 12, 'bold 11.5px PingFang SC', '#94A3B8', 'transparent', 0);
-                UiKit.drawChamferPlate(g, x + 148, y + 8, 74, 20, {
-                    cutTL: 5,
-                    cutTR: 0,
-                    cutBR: 5,
-                    cutBL: 0,
-                    fill: slot === 'C' ? '#4C0519' : slot === 'B' ? '#2E1065' : '#0F172A',
-                    border: bSpec.accentColor,
-                    borderW: 1.2,
-                });
-                VfxDraw.drawText(
-                    g,
-                    slot === 'C' ? tLoc(loc, '终极 C ★', 'ULT C ★') : slot === 'B' ? tLoc(loc, '分支 B ✦', 'MOD B ✦') : tLoc(loc, '分支 A', 'STD A'),
-                    x + 185,
-                    y + 12,
-                    'bold 10px PingFang SC',
-                    bSpec.accentColor,
-                    'transparent',
-                    0
-                );
-                VfxDraw.drawText(g, locName(loc, AFPS_EN_MAP, bSpec.id, bSpec.name), btn.cx, y + 36, 'bold 16px PingFang SC', '#FFFFFF', '#050712', 2);
-                VfxDraw.drawText(g, loc === 'en' ? locShort(loc, AFPS_EN_MAP, bSpec.id, bSpec.shortTag) : bSpec.desc, btn.cx, y + 66, '10px PingFang SC', '#CBD5E1', 'transparent', 0);
+                this._drawWeaponSlotIcon(g, x + 26, y + 24, wid, 9);
+                VfxDraw.drawText(g, `${i + 1} · ${wepLbl[wid]}`, x + 44, y + 16, 'bold 11px PingFang SC', '#94A3B8', 'transparent', 0, 'left');
+                this._drawVisorPanel(g, x + 178, y + 10, 44, 20, { fillAlpha: 0.6, border: bSpec.accentColor, borderAlpha: 0.8 });
+                VfxDraw.drawText(g, slot, x + 200, y + 14, 'bold 11px PingFang SC', bSpec.accentColor, 'transparent', 0);
+                VfxDraw.drawText(g, locName(loc, AFPS_EN_MAP, bSpec.id, bSpec.name), btn.cx, y + 44, 'bold 14.5px PingFang SC', VISOR_WHITE, 'transparent', 0);
+                VfxDraw.drawText(g, locShort(loc, AFPS_EN_MAP, bSpec.id, bSpec.shortTag), btn.cx, y + 70, 'bold 10.5px PingFang SC', bSpec.accentColor, 'transparent', 0);
             }
         } else if (this._armoryTab === 'skins') {
-            // 5 Unlockable 3D Weapon Skin Finish Cards!
             const ownedList = Array.isArray(p.unlockedSkins) ? p.unlockedSkins : ['standard'];
             for (let i = 0; i < AFPS_SKINS.length; i++) {
                 const sk = AFPS_SKINS[i];
@@ -7483,178 +7456,113 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const equipped = (p.equippedSkin ?? 'standard') === sk.id;
                 const canBuy = !owned && p.arenaChips >= sk.cost;
                 const x = 276 + i * 148;
-                const btn = UiKit.drawChamferButton(g, {
+                const btn = this._drawVisorButton(g, {
                     x,
                     y: 266,
                     w: 138,
                     h: 214,
-                    cut: 12,
-                    fill: equipped ? '#152C4F' : '#0B1324',
-                    border: equipped ? sk.accentHex : canBuy ? '#FACC15' : '#334155',
+                    fillAlpha: equipped ? 0.6 : 0.38,
+                    border: equipped ? VISOR_ORANGE : canBuy ? '#FACC15' : VISOR_WHITE,
                     accentCol: sk.accentHex,
-                    glowCol: equipped ? sk.accentHex : undefined,
+                    accentEdge: 'top',
                     active: equipped || this._ui.hoverId === `skin_${sk.id}`,
                     spring: this._ui.getSpring(`skin_${sk.id}`),
                 });
-                // 3-tone metallic finish preview swatch + rifle silhouette!
-                g.drawPath(btn.cx - 46, 294, chamferPath(92, 54, 8, 0, 8, 0), { fillStyle: sk.bodyHex }, { strokeStyle: sk.accentHex, lineWidth: 1.8 });
-                g.drawRect(btn.cx - 32, 314, 52, 8, sk.accentHex);
-                g.drawRect(btn.cx + 20, 316, 14, 4, sk.muzzleHex);
-                g.drawRect(btn.cx - 10, 322, 10, 16, '#94A3B8');
-                VfxDraw.drawText(g, locName(loc, AFPS_EN_MAP, sk.id, sk.name), btn.cx, 362, 'bold 14px PingFang SC', '#FFFFFF', '#050712', 2);
+                g.drawRect(btn.cx - 44, 296, 88, 48, sk.bodyHex, sk.accentHex, 1.4);
+                g.drawRect(btn.cx - 44, 338, 88, 6, sk.accentHex);
+                UiIcons.drawDualGuns(g, btn.cx, 318, 12);
+                VfxDraw.drawText(g, locName(loc, AFPS_EN_MAP, sk.id, sk.name), btn.cx, 364, 'bold 13.5px PingFang SC', VISOR_WHITE, 'transparent', 0);
                 VfxDraw.drawText(g, locShort(loc, AFPS_EN_MAP, sk.id, sk.shortTag), btn.cx, 386, 'bold 10px PingFang SC', sk.accentHex, 'transparent', 0);
-                UiKit.drawChamferPlate(g, btn.cx - 48, 424, 96, 30, {
-                    cutTL: 6,
-                    cutTR: 0,
-                    cutBR: 6,
-                    cutBL: 0,
-                    fill: '#070D1A',
-                    border: equipped ? '#4ADE80' : owned ? '#38BDF8' : canBuy ? '#FACC15' : '#334155',
+                this._drawVisorPanel(g, btn.cx - 46, 424, 92, 30, {
+                    fillAlpha: 0.55,
+                    border: equipped ? '#4ADE80' : owned ? VISOR_CYAN : canBuy ? VISOR_ORANGE : VISOR_WHITE,
+                    borderAlpha: equipped || owned || canBuy ? 0.78 : 0.22,
                 });
                 if (equipped) {
-                    VfxDraw.drawText(g, tLoc(loc, '已装备', 'EQUIPPED'), btn.cx, 431, 'bold 12px PingFang SC', '#4ADE80', 'transparent', 0);
+                    VfxDraw.drawText(g, tLoc(loc, '已装备', 'ACTIVE'), btn.cx, 432, 'bold 11.5px PingFang SC', '#4ADE80', 'transparent', 0);
                 } else if (owned) {
-                    VfxDraw.drawText(g, tLoc(loc, '装备', 'EQUIP'), btn.cx, 431, 'bold 12px PingFang SC', '#7DD3FC', 'transparent', 0);
+                    VfxDraw.drawText(g, tLoc(loc, '装备', 'EQUIP'), btn.cx, 432, 'bold 11.5px PingFang SC', VISOR_CYAN, 'transparent', 0);
                 } else {
-                    UiIcons.drawCoin(g, btn.cx - 22, 439, 6.5, canBuy ? '#FACC15' : '#64748B', '#0F172A');
-                    VfxDraw.drawText(g, `${sk.cost}`, btn.cx + 10, 431, 'bold 13px PingFang SC', canBuy ? '#FEF08A' : '#94A3B8', 'transparent', 0);
+                    UiIcons.drawCoin(g, btn.cx - 20, 439, 6.5, canBuy ? '#FACC15' : '#64748B', VISOR_SMOKE);
+                    VfxDraw.drawText(g, `${sk.cost}`, btn.cx + 10, 432, 'bold 12.5px PingFang SC', canBuy ? '#FEF08A' : '#94A3B8', 'transparent', 0);
                 }
             }
         } else if (this._armoryTab === 'ranks') {
-            // Dual Steam/TapTap Ranked Leaderboards (Endless Tower + Click-Switchable Weekly Cup / Gauntlet Speedrun!)
             const endRows = LeaderboardStore.getBoard(this.platform, 'afps_endless');
             const rightIsWeekly = this._rankRightBoard === 'weekly';
             const rightId: 'afps_weekly' | 'afps_gauntlet' = rightIsWeekly ? 'afps_weekly' : 'afps_gauntlet';
             const rightRows = LeaderboardStore.getBoard(this.platform, rightId);
             const boards: Array<{ title: string; boardId: 'afps_endless' | 'afps_gauntlet' | 'afps_weekly'; x: number; col: string; rows: typeof endRows }> = [
-                { title: tLoc(loc, '∞ 赛博无限塔排行', '∞ CYBER TOWER TOP 5'), boardId: 'afps_endless', x: 274, col: '#A855F7', rows: endRows },
+                { title: tLoc(loc, '无限塔 TOP 5', 'TOWER TOP 5'), boardId: 'afps_endless', x: 274, col: VISOR_ORANGE, rows: endRows },
                 {
-                    title: rightIsWeekly
-                        ? tLoc(loc, '🏆 每周词缀杯排行 [点击切速通]', '🏆 WEEKLY CUP TOP 5 [CLICK: TRIAL]')
-                        : tLoc(loc, '⚡ 极速试炼竞速榜 [点击切周赛]', '⚡ GAUNTLET SPEEDRUN [CLICK: WEEKLY]'),
+                    title: rightIsWeekly ? tLoc(loc, '周赛杯 TOP 5 ⇄', 'WEEKLY TOP 5 ⇄') : tLoc(loc, '极速试炼 ⇄', 'TRIAL TOP 5 ⇄'),
                     boardId: rightId,
                     x: 646,
-                    col: rightIsWeekly ? '#38BDF8' : '#FACC15',
+                    col: rightIsWeekly ? VISOR_CYAN : '#FACC15',
                     rows: rightRows,
                 },
             ];
             for (const bd of boards) {
-                UiKit.drawChamferPlate(g, bd.x, 260, 360, 186, {
-                    cutTL: 10,
-                    cutTR: 0,
-                    cutBR: 10,
-                    cutBL: 0,
-                    fill: '#0A1326',
-                    border: bd.col,
-                    borderW: 1.4,
+                this._drawVisorPanel(g, bd.x, 260, 360, 186, {
+                    fillAlpha: 0.44,
+                    border: VISOR_WHITE,
+                    borderAlpha: 0.24,
                     accentCol: bd.col,
                     accentEdge: 'top',
                 });
-                VfxDraw.drawText(g, bd.title, bd.x + 180, 270, 'bold 13px PingFang SC', bd.col, 'transparent', 0);
+                VfxDraw.drawText(g, bd.title, bd.x + 180, 270, 'bold 12.5px PingFang SC', bd.col, 'transparent', 0);
                 for (let ri = 0; ri < bd.rows.length; ri++) {
                     const row = bd.rows[ri];
                     const ry = 296 + ri * 28;
                     if (row.isPlayer) {
-                        g.drawRect(bd.x + 10, ry - 2, 340, 23, '#172E54');
+                        VfxDraw.withAlpha(g, 0.3, () => g.drawRect(bd.x + 10, ry - 2, 340, 23, VISOR_CYAN));
                     }
                     VfxDraw.drawText(g, `#${ri + 1}`, bd.x + 28, ry + 2, 'bold 11.5px PingFang SC', ri === 0 ? '#FACC15' : '#94A3B8', 'transparent', 0);
                     VfxDraw.drawText(g, row.name, bd.x + 112, ry + 2, 'bold 11.5px PingFang SC', row.isPlayer ? '#4ADE80' : '#E2E8F0', 'transparent', 0);
                     VfxDraw.drawText(g, row.meta, bd.x + 228, ry + 3, '10px PingFang SC', '#94A3B8', 'transparent', 0);
-                    VfxDraw.drawText(
-                        g,
-                        LeaderboardStore.formatScore(bd.boardId, row.score, loc),
-                        bd.x + 318,
-                        ry + 2,
-                        'bold 12px PingFang SC',
-                        bd.col,
-                        'transparent',
-                        0
-                    );
+                    VfxDraw.drawText(g, LeaderboardStore.formatScore(bd.boardId, row.score, loc), bd.x + 318, ry + 2, 'bold 12px PingFang SC', bd.col, 'transparent', 0);
                 }
             }
-            // Bottom Steam / TapTap Cloud Save & Career Achievements Telemetry Bar!
-            UiKit.drawChamferPlate(g, 274, 458, 732, 38, {
-                cutTL: 8,
-                cutTR: 0,
-                cutBR: 8,
-                cutBL: 0,
-                fill: '#0D1930',
-                border: '#38BDF8',
-                borderW: 1.3,
-                accentCol: '#4ADE80',
-                accentEdge: 'left',
-            });
-            VfxDraw.drawText(
-                g,
-                tLoc(
-                    loc,
-                    `🏆 生涯成就 ${unlockedAchCount}/${AFPS_ACHIEVEMENTS.length}   ·   ☁ 云端通道: ${this._commercialPrefs.lastCloudSyncIso}   ·   累计击破: ${p.totalElims}`,
-                    `🏆 ACHIEVEMENTS ${unlockedAchCount}/${AFPS_ACHIEVEMENTS.length}   ·   ☁ CLOUD: ${this._commercialPrefs.lastCloudSyncIso}   ·   ELIMS: ${p.totalElims}`
-                ),
-                640,
-                470,
-                'bold 12px PingFang SC',
-                '#E0F2FE',
-                'transparent',
-                0
-            );
+            this._drawVisorPanel(g, 274, 458, 732, 38, { fillAlpha: 0.44, border: VISOR_WHITE, borderAlpha: 0.22, accentCol: '#4ADE80', accentEdge: 'left' });
+            UiIcons.drawCrown(g, 304, 477, 8, '#FACC15', VISOR_SMOKE);
+            VfxDraw.drawText(g, `${unlockedAchCount}/${AFPS_ACHIEVEMENTS.length}`, 338, 470, 'bold 12px PingFang SC', VISOR_WHITE, 'transparent', 0);
+            UiIcons.drawTarget(g, 430, 477, 8, VISOR_ORANGE);
+            VfxDraw.drawText(g, `${p.totalElims}`, 464, 470, 'bold 12px PingFang SC', VISOR_WHITE, 'transparent', 0);
+            VfxDraw.drawText(g, this._commercialPrefs.lastCloudSyncIso, 988, 470, 'bold 11px PingFang SC', '#94A3B8', 'transparent', 0, 'right');
         } else {
-            // 6 Steam / TapTap Interactive Commercial Settings Cards (Language, Keybinds, Sens, FOV, Rumble, Quality/FPS!)
             const st = this._settings;
             const kb = KEYBIND_PRESETS[this._commercialPrefs.keybindPreset] ?? KEYBIND_PRESETS.standard;
-            const cards: Array<{ key: string; title: string; value: string; sub: string; col: string }> = [
-                {
-                    key: 'lang',
-                    title: tLoc(loc, '界面语言 / LANG', 'LANGUAGE'),
-                    value: loc === 'en' ? 'English' : '简体中文',
-                    sub: tLoc(loc, 'Steam / TapTap 双语切换', 'Instant ZH / EN Switch'),
-                    col: '#22D3EE',
-                },
-                {
-                    key: 'keybind',
-                    title: tLoc(loc, '键位预设', 'KEYBIND PRESET'),
-                    value: loc === 'en' ? kb.labelEn : kb.labelZh,
-                    sub: loc === 'en' ? kb.descEn : kb.descZh,
-                    col: '#FACC15',
-                },
-                { key: 'sens', title: tLoc(loc, '准星灵敏度', 'AIM SENS'), value: `${st.mouseSens.toFixed(1)}×`, sub: tLoc(loc, '鼠标 & 手柄摇杆', 'Mouse & Gamepad'), col: '#38BDF8' },
-                { key: 'fov', title: tLoc(loc, '视野广角 FOV', 'FIELD OF VIEW'), value: `${BASE_FOV + st.fovOffset}°`, sub: `FOV ${st.fovOffset >= 0 ? '+' : ''}${st.fovOffset}°`, col: '#A855F7' },
-                {
-                    key: 'rumble',
-                    title: tLoc(loc, '手柄触觉震动', 'HAPTICS'),
-                    value: st.rumbleEnabled ? tLoc(loc, '开启', 'ON') : tLoc(loc, '关闭', 'OFF'),
-                    sub: 'Xbox / Steam Deck / PS5',
-                    col: '#4ADE80',
-                },
-                {
-                    key: 'fps',
-                    title: tLoc(loc, '画质 & FPS', 'GFX & FPS'),
-                    value: `${st.gfxQuality === 'high' ? tLoc(loc, '高画质', 'HIGH') : tLoc(loc, '中画质', 'MED')} · ${st.showFps ? 'FPS' : 'OFF'}`,
-                    sub: tLoc(loc, '点击切换性能档位', 'Toggle Quality & FPS'),
-                    col: '#F472B6',
-                },
+            const shakePct = Math.round(st.shakeScale * 100);
+            const cards: Array<{ key: string; title: string; value: string; col: string }> = [
+                { key: 'lang', title: tLoc(loc, '语言', 'LANG'), value: loc === 'en' ? 'EN' : '中文', col: VISOR_CYAN },
+                { key: 'keybind', title: tLoc(loc, '键位', 'KEYS'), value: loc === 'en' ? kb.labelEn : kb.labelZh, col: '#FACC15' },
+                { key: 'sens', title: tLoc(loc, '灵敏度', 'SENS'), value: `${st.mouseSens.toFixed(1)}×`, col: VISOR_CYAN },
+                { key: 'fov', title: 'FOV', value: `${BASE_FOV + st.fovOffset}°`, col: VISOR_ORANGE },
+                { key: 'shake', title: tLoc(loc, '震动', 'SHAKE'), value: shakePct === 0 ? 'OFF' : `${shakePct}%`, col: VISOR_ORANGE_HI },
+                { key: 'rumble', title: tLoc(loc, '手柄', 'HAPTIC'), value: st.rumbleEnabled ? 'ON' : 'OFF', col: '#4ADE80' },
+                { key: 'ghost', title: tLoc(loc, '幽灵', 'GHOST'), value: st.ghostEnabled ? 'ON' : 'OFF', col: VISOR_CYAN },
+                { key: 'fps', title: 'GFX · FPS', value: `${st.gfxQuality === 'high' ? 'HI' : 'MD'} · ${st.showFps ? 'ON' : 'OFF'}`, col: '#F472B6' },
             ];
             for (let i = 0; i < cards.length; i++) {
                 const c = cards[i];
-                const col = i % 3;
-                const row = Math.floor(i / 3);
-                const x = 276 + col * 246;
+                const col = i % 4;
+                const row = Math.floor(i / 4);
+                const x = 272 + col * 186;
                 const y = 266 + row * 112;
-                const btn = UiKit.drawChamferButton(g, {
+                const btn = this._drawVisorButton(g, {
                     x,
                     y,
-                    w: 234,
+                    w: 178,
                     h: 98,
-                    cut: 11,
-                    fill: '#0E1A30',
+                    fillAlpha: 0.44,
                     border: c.col,
                     accentCol: c.col,
+                    accentEdge: 'top',
                     active: this._ui.hoverId === `set_${c.key}`,
                     spring: this._ui.getSpring(`set_${c.key}`),
                 });
-                VfxDraw.drawText(g, c.title, btn.cx, y + 14, 'bold 13px PingFang SC', '#CBD5E1', 'transparent', 0);
-                VfxDraw.drawText(g, c.value, btn.cx, y + 40, 'bold 18px PingFang SC', c.col, '#050712', 2);
-                VfxDraw.drawText(g, c.sub, btn.cx, y + 72, '10.5px PingFang SC', '#64748B', 'transparent', 0);
+                VfxDraw.drawText(g, c.title, btn.cx, y + 18, 'bold 12px PingFang SC', '#94A3B8', 'transparent', 0);
+                VfxDraw.drawText(g, c.value, btn.cx, y + 48, 'bold 18px PingFang SC', c.col, 'transparent', 0);
             }
         }
         g.restore();
@@ -7664,118 +7572,117 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const draft = this._model.pendingModDraft;
         if (!draft) return;
         const s = easeOutBack(this._modalAnim);
-        VfxDraw.withAlpha(g, 0.72 * Math.min(1, this._modalAnim * 2), () => g.drawRect(0, 0, W, H, '#050A16'));
+        VfxDraw.withAlpha(g, 0.68 * Math.min(1, this._modalAnim * 2), () => g.drawRect(0, 0, W, H, '#050A16'));
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
         g.scale(s, s);
 
-        // Tactical slanted stage tag + crisp title
         const locM = this._commercialPrefs.locale;
-        g.drawPath(W * 0.5 - 122, 114, skewPlatePath(52, 30, 7), { fillStyle: '#0C4A6E' }, { strokeStyle: '#38BDF8', lineWidth: 1.6 });
-        VfxDraw.drawText(g, `R${this._model.stageIndex + 1}`, W * 0.5 - 96, 121, 'bold 15px PingFang SC', '#7DD3FC', 'transparent', 0);
-        VfxDraw.drawText(g, tLoc(locM, '战术芯片', 'CYBER MODS'), W * 0.5 + 32, 113, 'bold 30px PingFang SC', '#FFFFFF', '#050712', 4);
+        g.drawRect(W * 0.5 - 116, 118, 42, 26, VISOR_ORANGE);
+        VfxDraw.drawText(g, `R${this._model.stageIndex + 1}`, W * 0.5 - 95, 124, 'bold 13.5px PingFang SC', '#FFFFFF', 'transparent', 0);
+        VfxDraw.drawText(g, tLoc(locM, '战术模组', 'TACTICAL MODS'), W * 0.5 + 24, 116, 'bold 26px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 3);
 
         for (let i = 0; i < draft.length; i++) {
             const mod = draft[i];
             const cur = this._model.getModStacks(mod.id);
             const x = W * 0.5 - 390 + i * 272;
-            const btn = UiKit.drawChamferButton(g, {
+            const btn = this._drawVisorButton(g, {
                 x,
                 y: 194,
                 w: 236,
                 h: 296,
-                cut: 18,
-                fill: '#0B1324',
+                fillAlpha: 0.78,
                 border: mod.color,
                 accentCol: mod.color,
-                glowCol: mod.color,
+                accentEdge: 'top',
                 active: this._ui.hoverId === `mod_${i}`,
                 spring: this._ui.getSpring(`mod_${i}`),
             });
-            // Top diagonal accent stripe
-            g.drawRect(x + 20, 194, 196, 3.5, mod.color);
-            // Large Hexagonal Glowing Icon Emblem
-            VfxDraw.withAlpha(g, 0.18, () => g.drawPoly(0, 0, hexPoly(btn.cx, 260, 42), mod.color));
-            g.drawPoly(0, 0, hexPoly(btn.cx, 260, 34), '#070D1A', mod.color, 2.2);
+            this._drawVisorPanel(g, btn.cx - 30, 230, 60, 60, { fillAlpha: 0.56, border: mod.color, borderAlpha: 0.65 });
             this._drawArchetypeIcon(g, btn.cx, 260, mod.archetype, mod.color, 18);
 
-            VfxDraw.drawText(g, locName(locM, AFPS_EN_MAP, mod.id, mod.name), btn.cx, 314, 'bold 20px PingFang SC', '#FFFFFF', '#050712', 3);
+            VfxDraw.drawText(g, locName(locM, AFPS_EN_MAP, mod.id, mod.name), btn.cx, 314, 'bold 19px PingFang SC', VISOR_WHITE, 'transparent', 0);
 
-            // Slanted stack cells
             const cellSpan = mod.maxStacks * 22;
-            UiKit.drawSegmentedBar(g, btn.cx - cellSpan * 0.5, 350, cellSpan, 7, cur / mod.maxStacks, cur / mod.maxStacks, mod.maxStacks, 3, '#FDE047', '#FDE047', '#1E293B');
+            this._drawVisorBar(g, btn.cx - cellSpan * 0.5, 350, cellSpan, 6, cur / mod.maxStacks, cur / mod.maxStacks, mod.maxStacks, '#FACC15', 0.36);
 
-            // Chamfered single-line shortStat Hero Plate
-            UiKit.drawChamferPlate(g, btn.cx - 94, 378, 188, 36, { cutTL: 9, cutTR: 0, cutBR: 9, cutBL: 0, fill: '#070D1A', border: mod.color, accentCol: mod.color, accentEdge: 'left' });
-            VfxDraw.drawText(g, locShort(locM, AFPS_EN_MAP, mod.id, mod.shortStat), btn.cx + 2, 388, 'bold 14.5px PingFang SC', mod.color, 'transparent', 0);
+            this._drawVisorPanel(g, btn.cx - 94, 378, 188, 36, { fillAlpha: 0.52, border: mod.color, borderAlpha: 0.55, accentCol: mod.color, accentEdge: 'left' });
+            VfxDraw.drawText(g, locShort(locM, AFPS_EN_MAP, mod.id, mod.shortStat), btn.cx + 2, 388, 'bold 14px PingFang SC', VISOR_WHITE, 'transparent', 0);
 
-            UiKit.drawTacticalKeycap(g, btn.cx, 452, `${i + 1}`, mod.color);
+            this._drawVisorKeycap(g, btn.cx, 452, `${i + 1}`, true);
         }
         g.restore();
     }
 
     private _drawPauseModal(g: Laya.Graphics): void {
         const s = easeOutBack(this._modalAnim);
-        VfxDraw.withAlpha(g, 0.62, () => g.drawRect(0, 0, W, H, '#050712'));
+        VfxDraw.withAlpha(g, 0.58, () => g.drawRect(0, 0, W, H, '#050A16'));
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
         g.scale(s, s);
-        UiKit.drawChamferPlate(g, W * 0.5 - 170, H * 0.5 - 88, 340, 176, {
-            cutTL: 18,
-            cutTR: 0,
-            cutBR: 18,
-            cutBL: 0,
-            fill: '#080F1E',
-            fillAlpha: 0.94,
-            border: '#FACC15',
-            borderW: 2.0,
-            accentCol: '#FACC15',
+        this._drawVisorPanel(g, W * 0.5 - 160, H * 0.5 - 82, 320, 164, {
+            fill: VISOR_SMOKE,
+            fillAlpha: 0.88,
+            border: VISOR_WHITE,
+            borderAlpha: 0.28,
+            accentCol: VISOR_ORANGE,
             accentEdge: 'top',
-            brackets: true,
         });
-        UiIcons.drawPause(g, W * 0.5, H * 0.5 - 52, 13, '#FEF08A');
+        UiIcons.drawPause(g, W * 0.5, H * 0.5 - 46, 12, VISOR_WHITE);
 
-        const drawPausePod = (cx: number, id: string, fill: string, border: string) => {
-            const sp = this._ui.getSpring(id);
-            const sc = 1 + sp.hoverT * 0.08 - sp.pressT * 0.08;
-            g.drawPoly(0, 0, octaPoly(cx, H * 0.5 + 16, 33 * sc), fill, border, 2.2);
-            return { cx, cy: H * 0.5 + 16, scale: sc };
-        };
-        const rBtn = drawPausePod(W * 0.5 - 88, 'p_resume', '#065F46', '#4ADE80');
-        UiIcons.drawPlay(g, rBtn.cx + 2, rBtn.cy, 14 * rBtn.scale, '#FFFFFF', '#064E3B');
+        const rBtn = this._drawVisorButton(g, {
+            x: W * 0.5 - 122,
+            y: H * 0.5 - 12,
+            w: 68,
+            h: 56,
+            fill: VISOR_ORANGE,
+            solid: true,
+            active: true,
+            spring: this._ui.getSpring('p_resume'),
+        });
+        UiIcons.drawPlay(g, rBtn.cx + 2, rBtn.cy, 13 * rBtn.scale, '#FFFFFF', VISOR_ORANGE);
 
-        const reBtn = drawPausePod(W * 0.5, 'p_restart', '#92400E', '#FACC15');
-        UiIcons.drawReset(g, reBtn.cx, reBtn.cy, 14 * reBtn.scale, '#FEF08A');
+        const reBtn = this._drawVisorButton(g, {
+            x: W * 0.5 - 34,
+            y: H * 0.5 - 12,
+            w: 68,
+            h: 56,
+            border: VISOR_CYAN,
+            spring: this._ui.getSpring('p_restart'),
+        });
+        UiIcons.drawReset(g, reBtn.cx, reBtn.cy, 13 * reBtn.scale, VISOR_WHITE);
 
-        const homeBtn = drawPausePod(W * 0.5 + 88, 'p_home', '#1E293B', '#94A3B8');
-        UiIcons.drawHome(g, homeBtn.cx, homeBtn.cy, 14 * homeBtn.scale, '#F8FAFC');
+        const homeBtn = this._drawVisorButton(g, {
+            x: W * 0.5 + 54,
+            y: H * 0.5 - 12,
+            w: 68,
+            h: 56,
+            border: VISOR_WHITE,
+            spring: this._ui.getSpring('p_home'),
+        });
+        UiIcons.drawHome(g, homeBtn.cx, homeBtn.cy, 13 * homeBtn.scale, VISOR_WHITE);
         g.restore();
     }
 
     private _drawResultModal(g: Laya.Graphics): void {
         const m = this._model;
         const s = easeOutBack(this._modalAnim);
-        VfxDraw.withAlpha(g, 0.68, () => g.drawRect(0, 0, W, H, '#050712'));
+        VfxDraw.withAlpha(g, 0.64, () => g.drawRect(0, 0, W, H, '#050A16'));
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
         g.scale(s, s);
         const won = m.winner === 'blue';
-        UiKit.drawChamferPlate(g, W * 0.5 - 264, 150, 528, 406, {
-            cutTL: 22,
-            cutTR: 0,
-            cutBR: 22,
-            cutBL: 0,
-            fill: '#080F1E',
-            fillAlpha: 0.94,
-            border: won ? '#38BDF8' : '#EF4444',
-            borderW: 2.2,
-            accentCol: won ? '#38BDF8' : '#EF4444',
+        this._drawVisorPanel(g, W * 0.5 - 264, 150, 528, 406, {
+            fill: VISOR_SMOKE,
+            fillAlpha: 0.9,
+            border: VISOR_WHITE,
+            borderAlpha: 0.28,
+            accentCol: won ? VISOR_CYAN : VISOR_ORANGE,
             accentEdge: 'top',
-            brackets: true,
         });
 
         const locRes = this._commercialPrefs.locale;
-        let headline = won ? tLoc(locRes, '全关制霸', 'ARENA CLEARED') : tLoc(locRes, '挑战中断', 'RUN ENDED');
+        let headline = won ? tLoc(locRes, '全关制霸', 'CLEARED') : tLoc(locRes, '挑战中断', 'ENDED');
         let stat1Val = `${m.playerKills}`;
         let stat2Val = `${m.stageIndex + 1}/6`;
         let stat1Icon: 'target' | 'clock' = 'target';
@@ -7784,163 +7691,104 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         let stampCol = resolveStyleRank(m.stylePoints).color;
 
         if (m.mode === 'gauntlet' || m.mode === 'daily_gauntlet') {
-            const medalZh =
-                m.gauntletMedal === 'platinum'
-                    ? tLoc(locRes, '白金', 'PLAT')
-                    : m.gauntletMedal === 'gold'
-                      ? tLoc(locRes, '金牌', 'GOLD')
-                      : m.gauntletMedal === 'silver'
-                        ? tLoc(locRes, '银牌', 'SILV')
-                        : tLoc(locRes, '铜牌', 'BRNZ');
-            headline = this._newGauntletRecord
-                ? tLoc(locRes, '新纪录!', 'NEW RECORD!')
-                : m.mode === 'daily_gauntlet'
-                  ? tLoc(locRes, '每日冲线', 'DAILY CLEAR')
-                  : tLoc(locRes, '试炼冲线', 'TRIAL CLEAR');
+            headline = this._newGauntletRecord ? tLoc(locRes, '新纪录', 'NEW PB') : tLoc(locRes, '冲线完成', 'FINISH');
             stat1Val = `${m.gauntletElapsedSec.toFixed(2)}s`;
             stat1Icon = 'clock';
-            const bestSec =
-                m.mode === 'daily_gauntlet'
-                    ? this._profile.dailyBestSec?.[m.dailyDateKey]
-                    : this._profile.bestGauntletSec;
+            const bestSec = m.mode === 'daily_gauntlet' ? this._profile.dailyBestSec?.[m.dailyDateKey] : this._profile.bestGauntletSec;
             stat2Val = `${bestSec?.toFixed(2) ?? '--'}s`;
             stat2Icon = 'bolt';
-            stampText = medalZh;
-            stampCol = m.gauntletMedal === 'platinum' ? '#38BDF8' : m.gauntletMedal === 'gold' ? '#FACC15' : '#CBD5E1';
+            stampText = m.gauntletMedal === 'platinum' ? 'PLAT' : m.gauntletMedal === 'gold' ? 'GOLD' : m.gauntletMedal === 'silver' ? 'SILV' : 'BRNZ';
+            stampCol = m.gauntletMedal === 'platinum' ? VISOR_CYAN : m.gauntletMedal === 'gold' ? '#FACC15' : '#CBD5E1';
         } else if (m.mode === 'weekly_cup' && m.weeklyCup) {
             const mInfo = formatWeeklyMedalLabel(m.weeklyMedal, locRes);
-            headline = `🏆 ${m.weeklyWeekKey} · ${tLoc(locRes, m.weeklyCup.badgeZh, m.weeklyCup.badgeEn)}`;
+            headline = m.weeklyWeekKey;
             stat1Val = `${m.weeklyScore}`;
             stat2Val = `F${m.endlessFloor}`;
             stat2Icon = 'bolt';
             stampText = mInfo.label;
             stampCol = mInfo.color;
         } else if (m.mode === 'endless' || m.mode === 'custom') {
-            headline = tLoc(locRes, `∞ 第 ${m.endlessFloor} 层止步`, `∞ FLOOR ${m.endlessFloor} REACHED`);
+            headline = `FLOOR ${m.endlessFloor}`;
             stat1Val = `${m.playerKills}`;
-            stat2Val = `∞F${m.endlessFloor}`;
+            stat2Val = `F${m.endlessFloor}`;
             stampText = m.bestStyleRank;
-            stampCol = '#A855F7';
-        } else if (m.mode === 'roguelite') {
-            headline = won ? tLoc(locRes, '全关制霸', 'ARENA CLEARED') : tLoc(locRes, '挑战中断', 'RUN ENDED');
-            stat1Val = `${m.playerKills}`;
-            stat2Val = `${m.stageIndex + 1}/6`;
-            stampText = m.bestStyleRank;
-            stampCol = won ? '#FACC15' : '#F87171';
-        } else {
-            headline = won
-                ? tLoc(locRes, '蓝队完胜', 'BLUE VICTORY')
-                : m.winner === 'red'
-                  ? tLoc(locRes, '红队胜出', 'RED VICTORY')
-                  : tLoc(locRes, '平局', 'DRAW');
+            stampCol = VISOR_ORANGE;
+        } else if (m.mode !== 'roguelite') {
+            headline = won ? tLoc(locRes, '胜利', 'VICTORY') : m.winner === 'red' ? tLoc(locRes, '落败', 'DEFEAT') : tLoc(locRes, '平局', 'DRAW');
             stat1Val = `${m.blueScore}:${m.redScore}`;
             stat2Val = `${m.playerKills}`;
             stat2Icon = 'bolt';
         }
 
-        VfxDraw.drawText(g, headline, W * 0.5 - 52, 188, 'bold 34px PingFang SC', won ? '#60A5FA' : '#FCA5A5', '#050712', 4);
+        VfxDraw.drawText(g, headline, W * 0.5 - 228, 192, 'bold 34px PingFang SC', won ? VISOR_WHITE : '#FCA5A5', 'transparent', 0, 'left');
 
-        // Hexagonal AAA Tactical Rank / Medal Crest
-        g.save();
-        g.translate(W * 0.5 + 168, 224);
-        g.rotate(-0.14);
-        g.drawPoly(0, 0, hexPoly(0, 0, 44), '#070D1A', stampCol, 3.0);
-        g.drawPoly(0, 0, hexPoly(0, 0, 35), undefined, stampCol, 1.2);
-        VfxDraw.drawText(
-            g,
-            stampText,
-            0,
-            stampText.length > 2 ? -10 : -17,
-            `bold ${stampText.length > 2 ? 20 : 30}px PingFang SC`,
-            stampCol,
-            '#050712',
-            3
-        );
-        g.restore();
+        // Crisp Square Rank Stamp
+        this._drawVisorPanel(g, W * 0.5 + 148, 180, 82, 74, { fillAlpha: 0.62, border: stampCol, borderAlpha: 0.85, accentCol: stampCol, accentEdge: 'left' });
+        VfxDraw.drawText(g, stampText, W * 0.5 + 190, 202, `bold ${stampText.length > 2 ? 19 : 30}px PingFang SC`, stampCol, 'transparent', 0);
 
-        // 3 Chamfered Telemetry Stat Tiles
+        // 3 Minimal Icon+Number Stat Tiles
         const tileW = 142;
         const tileGap = 18;
         const tileX0 = W * 0.5 - (tileW * 3 + tileGap * 2) * 0.5;
         const tiles = [
-            { val: stat1Val, col: '#F87171', kind: stat1Icon },
-            { val: stat2Val, col: '#38BDF8', kind: stat2Icon },
+            { val: stat1Val, col: VISOR_ORANGE_HI, kind: stat1Icon },
+            { val: stat2Val, col: VISOR_CYAN, kind: stat2Icon },
             { val: `+${this._lastRewardChips}`, col: '#FDE047', kind: 'coin' as const },
         ];
         for (let i = 0; i < tiles.length; i++) {
             const t = tiles[i];
             const tx = tileX0 + i * (tileW + tileGap);
             const tcx = tx + tileW * 0.5;
-            UiKit.drawChamferPlate(g, tx, 294, tileW, 114, { cutTL: 12, cutTR: 0, cutBR: 12, cutBL: 0, fill: '#0E192D', border: '#283B5E', accentCol: t.col, accentEdge: 'top' });
+            this._drawVisorPanel(g, tx, 294, tileW, 114, { fillAlpha: 0.46, border: VISOR_WHITE, borderAlpha: 0.22, accentCol: t.col, accentEdge: 'top' });
             if (t.kind === 'target') UiIcons.drawTarget(g, tcx, 334, 14, t.col);
             else if (t.kind === 'clock') UiIcons.drawClock(g, tcx, 334, 14, '#FACC15');
             else if (t.kind === 'flag') UiIcons.drawFlag(g, tcx, 334, 14, t.col);
             else if (t.kind === 'bolt') UiIcons.drawBolt(g, tcx, 334, 14, '#FACC15');
             else UiIcons.drawCoin(g, tcx, 334, 14);
-            VfxDraw.drawText(g, t.val, tcx, 368, 'bold 24px PingFang SC', t.col, '#050712', 2.5);
+            VfxDraw.drawText(g, t.val, tcx, 368, 'bold 24px PingFang SC', VISOR_WHITE, 'transparent', 0);
         }
 
-        // Stage 9 Build Telemetry Summary Strip (Peak DPS · Crit% · Multi-Kill Streak · Operator)
+        // Concise Telemetry Stat Badges (`PEAK DPS · CRIT% · MAX STREAK`)
         const snapR = m.dpsMeter.getSnapshot();
-        const opR = m.getOperatorSpec();
-        const locR = this._commercialPrefs.locale;
-        UiKit.drawChamferPlate(g, W * 0.5 - 231, 418, 462, 34, {
-            cutTL: 7,
-            cutTR: 0,
-            cutBR: 7,
-            cutBL: 0,
-            fill: '#0A1326',
-            border: '#334155',
-            accentCol: opR.color,
-            accentEdge: 'left',
-        });
+        this._drawVisorPanel(g, W * 0.5 - 231, 418, 462, 34, { fillAlpha: 0.44, border: VISOR_WHITE, borderAlpha: 0.2, accentCol: VISOR_CYAN, accentEdge: 'left' });
+        UiIcons.drawBolt(g, W * 0.5 - 208, 435, 7.5, VISOR_ORANGE);
         VfxDraw.drawText(
             g,
-            tLoc(
-                locR,
-                `⚡ 峰值秒伤 ${snapR.peakDps}  ·  暴击率 ${snapR.critRatePct}%  ·  最高连杀 ${this._multiKill.bestStreak}x  ·  ${opR.name}`,
-                `⚡ PEAK ${snapR.peakDps} DPS · CRIT ${snapR.critRatePct}% · BEST ${this._multiKill.bestStreak}x · ${opR.nameEn}`
-            ),
-            W * 0.5,
+            `${snapR.peakDps} DPS   ·   ${snapR.critRatePct}% CRIT   ·   ${this._multiKill.bestStreak}×`,
+            W * 0.5 + 6,
             428,
-            'bold 11.5px PingFang SC',
+            'bold 12px PingFang SC',
             '#E2E8F0',
             'transparent',
             0
         );
 
-        const retryBtn = UiKit.drawChamferButton(g, {
+        const retryBtn = this._drawVisorButton(g, {
             x: W * 0.5 - 202,
             y: 466,
             w: 188,
             h: 58,
-            cut: 13,
-            fill: '#1D4ED8',
-            border: '#7DD3FC',
-            accentCol: '#38BDF8',
+            fill: VISOR_ORANGE,
+            solid: true,
             active: true,
             spring: this._ui.getSpring('res_retry'),
         });
         UiIcons.drawReset(g, retryBtn.cx - 34, retryBtn.cy, 12, '#FFFFFF');
-        VfxDraw.drawText(g, tLoc(locRes, '再战', 'RETRY'), retryBtn.cx + 16, retryBtn.cy - 11, 'bold 20px PingFang SC', '#FFFFFF', '#0C4A6E', 2.5);
+        VfxDraw.drawText(g, tLoc(locRes, '再战', 'RETRY'), retryBtn.cx + 16, retryBtn.cy - 10, 'bold 19px PingFang SC', '#FFFFFF', 'transparent', 0);
 
-        const homeBtn = UiKit.drawChamferButton(g, {
+        const homeBtn = this._drawVisorButton(g, {
             x: W * 0.5 + 14,
             y: 466,
             w: 188,
             h: 58,
-            cut: 13,
-            fill: '#111C32',
-            border: '#FDE047',
-            accentCol: '#FACC15',
+            border: VISOR_WHITE,
             spring: this._ui.getSpring('res_home'),
         });
-        UiIcons.drawHome(g, homeBtn.cx - 34, homeBtn.cy, 12, '#FEF08A');
-        VfxDraw.drawText(g, tLoc(locRes, '基地', 'BASE'), homeBtn.cx + 16, homeBtn.cy - 11, 'bold 20px PingFang SC', '#FEF08A', '#0F172A', 2.5);
+        UiIcons.drawHome(g, homeBtn.cx - 34, homeBtn.cy, 12, VISOR_WHITE);
+        VfxDraw.drawText(g, tLoc(locRes, '基地', 'BASE'), homeBtn.cx + 16, homeBtn.cy - 10, 'bold 19px PingFang SC', VISOR_WHITE, 'transparent', 0);
         g.restore();
     }
 
-    /** Stage 12: S1 Cyber Eclipse 15-Tier Season Pass + 3 Daily Bounties + Shareable Ghost Rival Controls */
     private _drawSeasonPassTab(g: Laya.Graphics): void {
         const sp = this._getSeasonState();
         const loc = this._commercialPrefs.locale;
@@ -7948,113 +7796,32 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const titleSpec = getSeasonTitleSpec(sp.equippedTitleId);
         const titleLabel = getSeasonTitleLabel(loc, sp.equippedTitleId);
 
-        // Row 1 Left: Season Identity + XP Bar + Clickable Title Cycle Pill
-        UiKit.drawChamferPlate(g, 268, 246, 198, 36, {
-            cutTL: 7,
-            cutTR: 0,
-            cutBR: 7,
-            cutBL: 0,
-            fill: '#0D192E',
-            border: '#22D3EE',
-            borderW: 1.2,
-            accentCol: '#FACC15',
-            accentEdge: 'left',
-        });
-        VfxDraw.drawText(g, `${tLoc(loc, SEASON_NAME_ZH, SEASON_NAME_EN)} · LV.${tInfo.tier}`, 368, 250, 'bold 10.5px PingFang SC', '#FEF08A', 'transparent', 0);
-        g.drawRect(280, 268, 128, 7, '#091224', '#334155', 1);
-        g.drawRect(281, 269, Math.round(126 * tInfo.progress01), 5, '#22D3EE');
-        VfxDraw.drawText(g, `${tInfo.intoTierXp}/100`, 436, 265, 'bold 9.5px PingFang SC', '#67E8F9', 'transparent', 0);
+        this._drawVisorPanel(g, 268, 246, 198, 36, { fillAlpha: 0.48, border: VISOR_CYAN, borderAlpha: 0.45, accentCol: VISOR_ORANGE, accentEdge: 'left' });
+        VfxDraw.drawText(g, `${tLoc(loc, SEASON_NAME_ZH, SEASON_NAME_EN)} · LV.${tInfo.tier}`, 368, 250, 'bold 10.5px PingFang SC', VISOR_WHITE, 'transparent', 0);
+        this._drawVisorBar(g, 280, 268, 126, 6, tInfo.progress01, tInfo.progress01, 1, VISOR_CYAN, 0.4);
+        VfxDraw.drawText(g, `${tInfo.intoTierXp}/100`, 436, 265, 'bold 9.5px PingFang SC', VISOR_CYAN, 'transparent', 0);
 
-        UiKit.drawChamferButton(g, {
-            x: 472,
-            y: 249,
-            w: 146,
-            h: 30,
-            cut: 7,
-            fill: '#131D34',
-            border: titleSpec.color,
-            accentCol: titleSpec.color,
-            active: this._ui.hoverId === 'pass_title_cycle',
-            spring: this._ui.getSpring('pass_title_cycle'),
-        });
-        VfxDraw.drawText(g, `✦ ${titleLabel}`, 545, 258, 'bold 10.5px PingFang SC', titleSpec.color, 'transparent', 0);
+        this._drawVisorButton(g, { x: 472, y: 249, w: 146, h: 30, border: titleSpec.color, accentCol: titleSpec.color, active: this._ui.hoverId === 'pass_title_cycle', spring: this._ui.getSpring('pass_title_cycle') });
+        VfxDraw.drawText(g, titleLabel, 545, 258, 'bold 10.5px PingFang SC', titleSpec.color, 'transparent', 0);
 
-        // Row 1 Right: 3D Holographic Ghost Rival Controls (Toggle / Source / Copy PB Code / Import Friend Code)
-        const srcText = sp.ghostSource === 'friend' ? tLoc(loc, '好友幽灵', 'FRIEND') : sp.ghostSource === 'pb' ? tLoc(loc, '个人记录', 'PB RUN') : 'DEV ACE';
-        UiKit.drawChamferButton(g, {
-            x: 632,
-            y: 249,
-            w: 96,
-            h: 30,
-            cut: 6,
-            fill: sp.ghostEnabled ? '#082F49' : '#111827',
-            border: sp.ghostEnabled ? '#22D3EE' : '#475569',
-            accentCol: sp.ghostEnabled ? '#22D3EE' : undefined,
-            active: sp.ghostEnabled,
-            spring: this._ui.getSpring('pass_ghost_toggle'),
-        });
-        VfxDraw.drawText(g, sp.ghostEnabled ? tLoc(loc, '◈ 幽灵:开', '◈ GHOST:ON') : tLoc(loc, '◈ 幽灵:关', '◈ GHOST:OFF'), 680, 258, 'bold 10px PingFang SC', sp.ghostEnabled ? '#A5F3FC' : '#94A3B8', 'transparent', 0);
+        const srcText = sp.ghostSource === 'friend' ? tLoc(loc, '好友', 'FRIEND') : sp.ghostSource === 'pb' ? 'PB' : 'DEV';
+        this._drawVisorButton(g, { x: 632, y: 249, w: 96, h: 30, border: sp.ghostEnabled ? VISOR_CYAN : '#64748B', active: sp.ghostEnabled, spring: this._ui.getSpring('pass_ghost_toggle') });
+        VfxDraw.drawText(g, sp.ghostEnabled ? 'GHOST ON' : 'GHOST OFF', 680, 258, 'bold 10px PingFang SC', sp.ghostEnabled ? VISOR_CYAN : '#94A3B8', 'transparent', 0);
 
-        UiKit.drawChamferButton(g, {
-            x: 734,
-            y: 249,
-            w: 98,
-            h: 30,
-            cut: 6,
-            fill: '#0E1B33',
-            border: '#38BDF8',
-            spring: this._ui.getSpring('pass_ghost_src'),
-        });
-        VfxDraw.drawText(g, srcText, 783, 258, 'bold 10px PingFang SC', '#7DD3FC', 'transparent', 0);
+        this._drawVisorButton(g, { x: 734, y: 249, w: 98, h: 30, border: VISOR_CYAN, spring: this._ui.getSpring('pass_ghost_src') });
+        VfxDraw.drawText(g, srcText, 783, 258, 'bold 10px PingFang SC', VISOR_WHITE, 'transparent', 0);
 
-        UiKit.drawChamferButton(g, {
-            x: 838,
-            y: 249,
-            w: 84,
-            h: 30,
-            cut: 6,
-            fill: '#0F2922',
-            border: '#4ADE80',
-            spring: this._ui.getSpring('pass_ghost_copy'),
-        });
-        VfxDraw.drawText(g, tLoc(loc, '复制幽灵码', 'COPY CODE'), 880, 258, 'bold 9.5px PingFang SC', '#86EFAC', 'transparent', 0);
+        this._drawVisorButton(g, { x: 838, y: 249, w: 84, h: 30, border: '#4ADE80', spring: this._ui.getSpring('pass_ghost_copy') });
+        VfxDraw.drawText(g, tLoc(loc, '复制', 'COPY'), 880, 258, 'bold 10px PingFang SC', '#86EFAC', 'transparent', 0);
 
-        UiKit.drawChamferButton(g, {
-            x: 928,
-            y: 249,
-            w: 84,
-            h: 30,
-            cut: 6,
-            fill: '#23153C',
-            border: '#C084FC',
-            spring: this._ui.getSpring('pass_ghost_import'),
-        });
-        VfxDraw.drawText(g, tLoc(loc, '导入好友码', 'IMPORT'), 970, 258, 'bold 9.5px PingFang SC', '#E9D5FF', 'transparent', 0);
+        this._drawVisorButton(g, { x: 928, y: 249, w: 84, h: 30, border: '#C084FC', spring: this._ui.getSpring('pass_ghost_import') });
+        VfxDraw.drawText(g, tLoc(loc, '导入', 'IMPORT'), 970, 258, 'bold 10px PingFang SC', '#E9D5FF', 'transparent', 0);
 
-        // Row 2: 5-Tier Battle Pass Track (T1..5, T6..10, T11..15)
-        UiKit.drawChamferButton(g, {
-            x: 268,
-            y: 326,
-            w: 28,
-            h: 48,
-            cut: 6,
-            fill: this._seasonPassPage > 0 ? '#142442' : '#0B1221',
-            border: this._seasonPassPage > 0 ? '#38BDF8' : '#334155',
-            spring: this._ui.getSpring('pass_page_prev'),
-        });
-        VfxDraw.drawText(g, '◀', 282, 342, 'bold 13px PingFang SC', this._seasonPassPage > 0 ? '#7DD3FC' : '#475569', 'transparent', 0);
+        this._drawVisorButton(g, { x: 268, y: 326, w: 28, h: 48, border: this._seasonPassPage > 0 ? VISOR_CYAN : '#475569', spring: this._ui.getSpring('pass_page_prev') });
+        VfxDraw.drawText(g, '◀', 282, 342, 'bold 12px PingFang SC', this._seasonPassPage > 0 ? VISOR_WHITE : '#475569', 'transparent', 0);
 
-        UiKit.drawChamferButton(g, {
-            x: 984,
-            y: 326,
-            w: 28,
-            h: 48,
-            cut: 6,
-            fill: this._seasonPassPage < 2 ? '#142442' : '#0B1221',
-            border: this._seasonPassPage < 2 ? '#38BDF8' : '#334155',
-            spring: this._ui.getSpring('pass_page_next'),
-        });
-        VfxDraw.drawText(g, '▶', 998, 342, 'bold 13px PingFang SC', this._seasonPassPage < 2 ? '#7DD3FC' : '#475569', 'transparent', 0);
+        this._drawVisorButton(g, { x: 984, y: 326, w: 28, h: 48, border: this._seasonPassPage < 2 ? VISOR_CYAN : '#475569', spring: this._ui.getSpring('pass_page_next') });
+        VfxDraw.drawText(g, '▶', 998, 342, 'bold 12px PingFang SC', this._seasonPassPage < 2 ? VISOR_WHITE : '#475569', 'transparent', 0);
 
         const startIdx = this._seasonPassPage * 5;
         for (let i = 0; i < 5; i++) {
@@ -8064,41 +7831,30 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const unlocked = sp.xp >= spec.xpRequired;
             const claimed = sp.claimedTiers.includes(spec.tier);
             const claimable = unlocked && !claimed;
-            const btn = UiKit.drawChamferButton(g, {
+            const btn = this._drawVisorButton(g, {
                 x,
                 y: 294,
                 w: 128,
                 h: 108,
-                cut: 9,
-                fill: claimed ? '#0B241E' : claimable ? '#1E1A0B' : '#0C1528',
-                border: claimable ? '#FACC15' : claimed ? '#4ADE80' : unlocked ? spec.color : '#334155',
+                fillAlpha: claimable ? 0.62 : 0.38,
+                border: claimable ? VISOR_ORANGE : claimed ? '#4ADE80' : VISOR_WHITE,
                 accentCol: spec.color,
-                glowCol: claimable ? '#FACC15' : undefined,
+                accentEdge: 'top',
                 active: claimable,
                 spring: this._ui.getSpring(`pass_tier_${spec.tier}`),
             });
-            VfxDraw.drawText(g, `TIER ${spec.tier}`, btn.cx, 302, 'bold 11px PingFang SC', spec.color, 'transparent', 0);
+            VfxDraw.drawText(g, `T${spec.tier}`, btn.cx, 302, 'bold 11px PingFang SC', spec.color, 'transparent', 0);
             if (spec.titleId) {
-                UiIcons.drawCrown(g, btn.cx, 332, 9.5, spec.color, '#050712');
+                UiIcons.drawCrown(g, btn.cx, 332, 9.5, spec.color, VISOR_SMOKE);
             } else {
-                UiIcons.drawCoin(g, btn.cx, 332, 9.5, claimable ? '#FACC15' : spec.color, '#050712');
+                UiIcons.drawCoin(g, btn.cx, 332, 9.5, claimable ? '#FACC15' : spec.color, VISOR_SMOKE);
             }
-            VfxDraw.drawText(g, tLoc(loc, spec.labelZh, spec.labelEn), btn.cx, 352, 'bold 10px PingFang SC', '#F8FAFC', 'transparent', 0);
-            const stText = claimed ? tLoc(loc, '✓ 已领取', '✓ CLAIMED') : claimable ? tLoc(loc, '点击领取', 'CLAIM!') : `${spec.xpRequired} XP`;
-            const stCol = claimed ? '#4ADE80' : claimable ? '#FEF08A' : '#64748B';
-            UiKit.drawChamferPlate(g, x + 12, 374, 104, 21, {
-                cutTL: 4,
-                cutTR: 0,
-                cutBR: 4,
-                cutBL: 0,
-                fill: claimable ? '#854D0E' : claimed ? '#064E3B' : '#0F172A',
-                border: stCol,
-                borderW: 1.1,
-            });
-            VfxDraw.drawText(g, stText, btn.cx, 378, 'bold 10px PingFang SC', stCol, 'transparent', 0);
+            VfxDraw.drawText(g, tLoc(loc, spec.labelZh, spec.labelEn), btn.cx, 352, 'bold 10px PingFang SC', VISOR_WHITE, 'transparent', 0);
+            const stText = claimed ? '✓' : claimable ? tLoc(loc, '领取', 'CLAIM') : `${spec.xpRequired} XP`;
+            const stCol = claimed ? '#4ADE80' : claimable ? VISOR_ORANGE_HI : '#94A3B8';
+            VfxDraw.drawText(g, stText, btn.cx, 378, 'bold 10.5px PingFang SC', stCol, 'transparent', 0);
         }
 
-        // Row 3: 3 Rotating Daily Bounties
         const bounties = getDailyBounties('afps');
         for (let i = 0; i < bounties.length; i++) {
             const b = bounties[i];
@@ -8107,139 +7863,77 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const done = prog >= b.target;
             const claimed = sp.claimedBounties.includes(b.id);
             const ready = done && !claimed;
-            UiKit.drawChamferButton(g, {
+            this._drawVisorButton(g, {
                 x: bx,
                 y: 416,
                 w: 242,
                 h: 74,
-                cut: 8,
-                fill: claimed ? '#0A201A' : ready ? '#1F1B0B' : '#0B1324',
-                border: ready ? '#FACC15' : claimed ? '#4ADE80' : b.color,
+                fillAlpha: ready ? 0.6 : 0.38,
+                border: ready ? VISOR_ORANGE : claimed ? '#4ADE80' : VISOR_WHITE,
                 accentCol: b.color,
-                glowCol: ready ? '#FACC15' : undefined,
+                accentEdge: 'left',
                 active: ready,
                 spring: this._ui.getSpring(`pass_bounty_${b.id}`),
             });
-            VfxDraw.drawText(g, tLoc(loc, b.titleZh, b.titleEn), bx + 122, 424, 'bold 10.5px PingFang SC', '#F1F5F9', 'transparent', 0);
-            g.drawRect(bx + 14, 447, 134, 8, '#091224', '#334155', 1);
-            g.drawRect(bx + 15, 448, Math.round(132 * Math.min(1, prog / b.target)), 6, done ? '#4ADE80' : b.color);
-            VfxDraw.drawText(g, `${prog}/${b.target}`, bx + 81, 460, 'bold 10px PingFang SC', '#CBD5E1', 'transparent', 0);
-            VfxDraw.drawText(g, `+${b.xpReward}XP · +${b.creditsReward}c`, bx + 194, 445, 'bold 9.5px PingFang SC', '#FDE047', 'transparent', 0);
+            VfxDraw.drawText(g, tLoc(loc, b.titleZh, b.titleEn), bx + 122, 424, 'bold 10.5px PingFang SC', VISOR_WHITE, 'transparent', 0);
+            this._drawVisorBar(g, bx + 14, 447, 132, 7, Math.min(1, prog / b.target), Math.min(1, prog / b.target), 1, done ? '#4ADE80' : b.color, 0.4);
+            VfxDraw.drawText(g, `${prog}/${b.target}`, bx + 80, 460, 'bold 10px PingFang SC', '#CBD5E1', 'transparent', 0);
+            VfxDraw.drawText(g, `+${b.creditsReward}c`, bx + 194, 444, 'bold 10px PingFang SC', '#FDE047', 'transparent', 0);
             VfxDraw.drawText(
                 g,
-                claimed ? tLoc(loc, '✓ 完成', '✓ DONE') : ready ? tLoc(loc, '✦ 领取', '✦ CLAIM') : tLoc(loc, '进行中', 'ACTIVE'),
+                claimed ? '✓' : ready ? tLoc(loc, '领取', 'CLAIM') : '...',
                 bx + 194,
                 462,
                 'bold 10px PingFang SC',
-                claimed ? '#4ADE80' : ready ? '#FEF08A' : '#94A3B8',
+                claimed ? '#4ADE80' : ready ? VISOR_ORANGE_HI : '#94A3B8',
                 'transparent',
                 0
             );
         }
 
         if (this._passToast) {
-            VfxDraw.drawText(g, this._passToast, W * 0.5, 496, 'bold 10.5px PingFang SC', '#67E8F9', 'transparent', 0);
+            VfxDraw.drawText(g, this._passToast, W * 0.5, 496, 'bold 10.5px PingFang SC', VISOR_CYAN, 'transparent', 0);
         }
     }
 
-    /** Stage 13: Zero-Hijack Tactical Radio Comms Story Briefing Strip (non-blocking bottom-center strip!) */
-    private _drawRadioBriefing(g: Laya.Graphics): void {
-        const b = this._activeBriefing;
-        if (!b) return;
-        const loc = this._commercialPrefs.locale;
-        const fade = Math.min(1, this._briefingTimer * 1.4);
-        const bw = 540;
-        const bh = 54;
-        const bx = W * 0.5 - bw * 0.5;
-        const by = H - 190;
-        VfxDraw.withAlpha(g, fade * 0.94, () => {
-            UiKit.drawChamferPlate(g, bx, by, bw, bh, {
-                cutTL: 10,
-                cutTR: 0,
-                cutBR: 10,
-                cutBL: 0,
-                fill: '#080E1C',
-                fillAlpha: 0.92,
-                border: b.color,
-                borderW: 1.5,
-                accentCol: b.color,
-                accentEdge: 'left',
-            });
-            // Animated 5-bar radio voice waveform on left
-            for (let wi = 0; wi < 5; wi++) {
-                const amp = 6 + Math.abs(Math.sin(this._time * 12 + wi * 1.4)) * 18;
-                g.drawRect(bx + 16 + wi * 6, by + bh * 0.5 - amp * 0.5, 3.5, amp, b.color);
-            }
-            VfxDraw.drawText(g, formatBriefingTitle(loc, b), bx + 160, by + 8, 'bold 11px PingFang SC', b.color, 'transparent', 0);
-            VfxDraw.drawText(g, '[TAB]', bx + bw - 28, by + 9, 'bold 9.5px PingFang SC', '#64748B', 'transparent', 0);
-            VfxDraw.drawText(g, tLoc(loc, b.lineZh, b.lineEn), bx + 288, by + 28, 'bold 11.5px PingFang SC', '#F1F5F9', 'transparent', 0);
-        });
-    }
-
-    /** Stage 13: Mid-Run Roguelite Random Tactical Encounter Event Modal (3 Risk/Reward Choices!) */
     private _drawEncounterModal(g: Laya.Graphics): void {
         const ev = this._activeEvent;
         if (!ev) return;
         const loc = this._commercialPrefs.locale;
-        VfxDraw.withAlpha(g, 0.72, () => g.drawRect(0, 0, W, H, '#040814'));
-        UiKit.drawChamferPlate(g, W * 0.5 - 240, 86, 480, 74, {
-            cutTL: 12,
-            cutTR: 0,
-            cutBR: 12,
-            cutBL: 0,
-            fill: '#0B1326',
-            fillAlpha: 0.94,
-            border: ev.accentColor,
-            borderW: 1.8,
+        VfxDraw.withAlpha(g, 0.68, () => g.drawRect(0, 0, W, H, '#050A16'));
+        this._drawVisorPanel(g, W * 0.5 - 220, 100, 440, 56, {
+            fillAlpha: 0.86,
+            border: VISOR_WHITE,
+            borderAlpha: 0.28,
             accentCol: ev.accentColor,
             accentEdge: 'left',
         });
-        VfxDraw.drawText(
-            g,
-            `✦ ${tLoc(loc, '战术奇遇事件', 'TACTICAL ENCOUNTER')} · ${tLoc(loc, ev.titleZh, ev.titleEn)}`,
-            W * 0.5,
-            98,
-            'bold 17px PingFang SC',
-            ev.accentColor,
-            '#050712',
-            2.5
-        );
-        VfxDraw.drawText(g, tLoc(loc, ev.subtitleZh, ev.subtitleEn), W * 0.5, 130, '12px PingFang SC', '#E2E8F0', 'transparent', 0);
+        VfxDraw.drawText(g, tLoc(loc, ev.titleZh, ev.titleEn), W * 0.5, 118, 'bold 19px PingFang SC', VISOR_WHITE, 'transparent', 0);
 
         for (let i = 0; i < ev.choices.length; i++) {
             const ch = ev.choices[i];
             const x = W * 0.5 - 390 + i * 272;
-            const btn = UiKit.drawChamferButton(g, {
+            const btn = this._drawVisorButton(g, {
                 x,
                 y: 204,
                 w: 236,
                 h: 286,
-                cut: 16,
-                fill: '#0A1326',
+                fillAlpha: 0.78,
                 border: ch.color,
                 accentCol: ch.color,
-                glowCol: this._ui.hoverId === `ev_${i}` ? ch.color : undefined,
+                accentEdge: 'top',
                 active: this._ui.hoverId === `ev_${i}`,
                 spring: this._ui.getSpring(`ev_${i}`),
             });
-            g.drawPoly(0, 0, hexPoly(btn.cx, 272, 34), '#060B17', ch.color, 2.2);
-            if (i === 0) UiIcons.drawBolt(g, btn.cx, 272, 16, ch.color);
-            else if (i === 1) UiIcons.drawShield(g, btn.cx, 272, 16, ch.color, '#050712');
-            else UiIcons.drawCrown(g, btn.cx, 272, 16, ch.color, '#050712');
+            this._drawVisorPanel(g, btn.cx - 28, 244, 56, 56, { fillAlpha: 0.54, border: ch.color, borderAlpha: 0.65 });
+            if (i === 0) UiIcons.drawBolt(g, btn.cx, 272, 15, ch.color);
+            else if (i === 1) UiIcons.drawShield(g, btn.cx, 272, 15, ch.color, VISOR_SMOKE);
+            else UiIcons.drawCrown(g, btn.cx, 272, 15, ch.color, VISOR_SMOKE);
 
-            VfxDraw.drawText(g, tLoc(loc, ch.titleZh, ch.titleEn), btn.cx, 326, 'bold 17px PingFang SC', '#FFFFFF', '#050712', 2.5);
-            VfxDraw.drawText(g, tLoc(loc, ch.descZh, ch.descEn), btn.cx, 362, 'bold 11.5px PingFang SC', '#CBD5E1', 'transparent', 0);
-            UiKit.drawChamferPlate(g, x + 24, 398, 188, 34, {
-                cutTL: 7,
-                cutTR: 0,
-                cutBR: 7,
-                cutBL: 0,
-                fill: '#070E1C',
-                border: ch.color,
-                borderW: 1.3,
-            });
-            VfxDraw.drawText(g, tLoc(loc, ch.tagZh, ch.tagEn), btn.cx, 408, 'bold 11.5px PingFang SC', ch.color, 'transparent', 0);
-            UiKit.drawTacticalKeycap(g, btn.cx, 462, `${i + 1}`, ch.color);
+            VfxDraw.drawText(g, tLoc(loc, ch.titleZh, ch.titleEn), btn.cx, 326, 'bold 17px PingFang SC', VISOR_WHITE, 'transparent', 0);
+            this._drawVisorPanel(g, x + 24, 376, 188, 36, { fillAlpha: 0.52, border: ch.color, borderAlpha: 0.55, accentCol: ch.color, accentEdge: 'left' });
+            VfxDraw.drawText(g, tLoc(loc, ch.tagZh, ch.tagEn), btn.cx, 387, 'bold 12px PingFang SC', VISOR_WHITE, 'transparent', 0);
+            this._drawVisorKeycap(g, btn.cx, 456, `${i + 1}`, true);
         }
     }
 }

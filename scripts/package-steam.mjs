@@ -15,12 +15,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { ROOT, isMainModule } from './env.mjs';
 import { buildSandbox3 } from './build-sandbox-3.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT = path.resolve(__dirname, '..');
 const DIST_SANDBOX = path.join(ROOT, 'dist', 'sandbox');
 const DIST_LIBS = path.join(ROOT, 'dist', 'libs');
 const STEAM_TPL = path.join(ROOT, 'packaging', 'steam');
@@ -111,7 +108,7 @@ function makeStandaloneSteamHtml(target) {
   <script>
     Laya.Config.useRetinalCanvas = true;
     Laya.Config.isAntialias = true;
-    Laya.Config.defaultFont = 'PingFang SC';
+    Laya.Config.defaultFont = /Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif';
     if (Laya.TextRenderConfig) {
       Laya.TextRenderConfig.maxFontScale = 4;
       Laya.TextRenderConfig.scaleFontWithCtx = true;
@@ -125,6 +122,9 @@ function makeStandaloneSteamHtml(target) {
       screenMode: Laya.Stage.SCREEN_NONE,
       backgroundColor: '${target.bg}'
     }).then(function () {
+      if (Laya.Browser && Laya.Browser.canvas && Laya.Browser.canvas.source) {
+        Laya.Browser.canvas.source.lang = document.documentElement.lang || 'zh-CN';
+      }
       if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
         Laya.TextRenderConfig.scaleFontWithCtx = false;
         Laya.TextRenderConfig.fontScale = 2;
@@ -310,7 +310,7 @@ npm run dist:mac     # macOS (.dmg)
   return outputs;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+if (isMainModule(import.meta.url)) {
   packageSteam().catch((err) => {
     console.error(err);
     process.exit(1);

@@ -13,17 +13,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { ROOT, loadEsbuild, makeTempMjsPath } from './env.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT = path.resolve(__dirname, '..');
+const esbuild = loadEsbuild();
 
-const require = createRequire(import.meta.url);
-const esbuild = require('/Applications/LayaAirIDE.app/Contents/Resources/node_modules/esbuild');
-
-const tmpOut = '/tmp/test_zhenxie_model.mjs';
+const tmpOut = makeTempMjsPath('test_zhenxie_model');
 await esbuild.build({
   entryPoints: [path.join(ROOT, 'projects', 'wc-zhenxie-2048', 'src', 'game', 'ZhenxieModel.ts')],
   outfile: tmpOut,
@@ -194,5 +189,5 @@ const {
   console.log('[test-zhenxie] PASS 8: Fixed-timestep 60Hz vs 120Hz identical displacement');
 }
 
-fs.unlinkSync(tmpOut);
+fs.rmSync(tmpOut, { force: true });
 console.log('[test-zhenxie] ALL 8 DETERMINISTIC VERIFICATION SUITES PASSED!');

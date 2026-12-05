@@ -1,4 +1,5 @@
 import { IDisposable } from '../interfaces/IDisposable';
+import { VfxDraw } from '../mvp/VfxDraw';
 
 interface FloatTextItem {
     node: Laya.Text;
@@ -28,9 +29,11 @@ export class FloatTextPool implements IDisposable {
         this.layer.mouseEnabled = false;
         this.layer.mouseThrough = true;
 
+        VfxDraw.ensureLayaTextMetricsFix();
+        const uiFont = VfxDraw.getSystemFontFamily();
         for (let i = 0; i < capacity; i++) {
             const txt = new Laya.Text();
-            txt.font = 'system-ui, -apple-system, PingFang SC, Microsoft YaHei, sans-serif';
+            txt.font = uiFont;
             txt.bold = true;
             txt.align = 'center';
             txt.valign = 'middle';
