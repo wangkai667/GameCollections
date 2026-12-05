@@ -1,0 +1,13 @@
+"appbuild"
+{
+  "appid" "480"
+  "desc" "MidnightRescue Commercial Release Build"
+  "buildoutput" "../steam_output"
+  "contentroot" "../dist_electron"
+  "setlive" "beta"
+  "depots"
+  {
+    "483" "depot_build_win.vdf"
+    "484" "depot_build_linux.vdf"
+  }
+}

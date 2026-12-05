@@ -1,0 +1,13 @@
+"appbuild"
+{
+  "appid" "480"
+  "desc" "ArenaGrapple3D Commercial Release Build"
+  "buildoutput" "../steam_output"
+  "contentroot" "../dist_electron"
+  "setlive" "beta"
+  "depots"
+  {
+    "481" "depot_build_win.vdf"
+    "482" "depot_build_linux.vdf"
+  }
+}

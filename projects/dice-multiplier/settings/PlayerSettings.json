@@ -1,0 +1,30 @@
+{
+  "resolution": {
+    "designWidth": 1280,
+    "designHeight": 720,
+    "scaleMode": "full",
+    "alignV": "middle",
+    "alignH": "center",
+    "screenMode": "none",
+    "backgroundColor": "#08241C"
+  },
+  "2D": {
+    "useRetinalCanvas": true
+  },
+  "modules": {
+    "laya.d3": false,
+    "laya.ui": false,
+    "laya.ani": false,
+    "laya.device": false,
+    "laya.html": false,
+    "laya.tiledmap": false,
+    "laya.particle": false,
+    "laya.spine": false,
+    "laya.gltf": false,
+    "laya.physics": false,
+    "laya.physics2D": false,
+    "laya.physics3D": false,
+    "laya.physics3D.wasm": false
+  },
+  "useRetinalCanvas": true
+}

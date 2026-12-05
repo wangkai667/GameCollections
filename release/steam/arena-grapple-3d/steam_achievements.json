@@ -1,0 +1,45 @@
+{
+  "appId": 480,
+  "achievements": [
+    {
+      "apiName": "first_blood",
+      "displayName": "First Blood / 首杀入场",
+      "desc": "Eliminate 10 enemies total."
+    },
+    {
+      "apiName": "aerial_ace",
+      "displayName": "Aerial Ace / 空战王牌",
+      "desc": "Reach Style Rank S or higher."
+    },
+    {
+      "apiName": "parry_master",
+      "displayName": "Parry Master / 蓝拳弹反",
+      "desc": "Parry an enemy energy orb with [V]."
+    },
+    {
+      "apiName": "synergy_awakened",
+      "displayName": "Synergy Awakened / 双模组超进化",
+      "desc": "Activate any Dual-Mod Synergy."
+    },
+    {
+      "apiName": "tower_climber",
+      "displayName": "Tower Climber / 赛博登塔者",
+      "desc": "Defeat Cyber Tower Floor 5 Boss."
+    },
+    {
+      "apiName": "tower_legend",
+      "displayName": "Tower Legend / 虚空宗师",
+      "desc": "Clear Cyber Tower Floor 10."
+    },
+    {
+      "apiName": "daily_runner",
+      "displayName": "Daily Runner / 每日极速",
+      "desc": "Finish a Daily Global-Seed Gauntlet."
+    },
+    {
+      "apiName": "titan_slayer",
+      "displayName": "Titan Slayer / 泰坦终结者",
+      "desc": "Destroy OMEGA-09 Titan Mech."
+    }
+  ]
+}

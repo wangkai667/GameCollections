@@ -1,0 +1,19 @@
+{
+  "name": "three-in-one-laya-flagships",
+  "version": "2.0.0",
+  "private": true,
+  "description": "LayaAir 3.4 Monorepo: Three Concept-Matched Flagship Mini-Games (Pachinko Rogue, Backpack Forge, Kingdom Defense)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "node scripts/typecheck.mjs",
+    "test": "node scripts/test-3-flagships.mjs",
+    "test:shooters": "node scripts/test-sandbox-3.mjs",
+    "build": "node scripts/build-web.mjs",
+    "build:shooters": "node scripts/build-sandbox-3.mjs",
+    "package:steam": "node scripts/package-steam.mjs",
+    "package:taptap": "node scripts/package-taptap.mjs",
+    "package:all": "node scripts/package-steam.mjs && node scripts/package-taptap.mjs",
+    "build:store-kit": "node scripts/build-store-kit.mjs",
+    "preview": "node scripts/serve-dist.mjs"
+  }
+}

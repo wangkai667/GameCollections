@@ -1,0 +1,54 @@
+{
+  "name": "midnight-rescue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Midnight Rescue — 暗夜街区双枪",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win dir nsis",
+    "dist:mac": "electron-builder --mac dmg",
+    "dist:linux": "electron-builder --linux dir AppImage",
+    "dist:all": "electron-builder --win --mac --linux"
+  },
+  "dependencies": {
+    "steamworks.js": "^0.3.1"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.flagship.midnightrescue",
+    "productName": "MidnightRescue",
+    "directories": {
+      "output": "dist_electron",
+      "buildResources": "build-resources"
+    },
+    "files": [
+      "app/**/*",
+      "electron/**/*",
+      "release-meta.json",
+      "steam_appid.txt"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "dir"
+      ]
+    },
+    "mac": {
+      "category": "public.app-category.action-games",
+      "target": [
+        "dmg"
+      ]
+    },
+    "linux": {
+      "category": "Game",
+      "target": [
+        "AppImage",
+        "dir"
+      ]
+    }
+  }
+}

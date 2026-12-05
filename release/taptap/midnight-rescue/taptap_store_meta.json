@@ -1,0 +1,34 @@
+{
+  "platform": "TapTap Android",
+  "packageName": "com.flagship.midnightrescue.taptap",
+  "appName": "暗夜街区双枪",
+  "orientation": "sensorLandscape",
+  "controls": [
+    "dual_virtual_stick_touch",
+    "bluetooth_xbox_ps_controller"
+  ],
+  "minSdkVersion": 24,
+  "targetSdkVersion": 34,
+  "openglEsVersion": "3.0",
+  "tapSdkModules": [
+    "TapLogin",
+    "TapAchievement",
+    "TapCompliance",
+    "TapCloudSave"
+  ],
+  "achievements": [
+    "first_extract",
+    "zero_collateral",
+    "vip_hunter",
+    "juggernaut_down",
+    "evo_master",
+    "contract_daredevil",
+    "hive_breaker",
+    "endless_survivor"
+  ],
+  "antiAddictionCompliance": true,
+  "bilingualSupport": [
+    "zh-CN",
+    "en-US"
+  ]
+}

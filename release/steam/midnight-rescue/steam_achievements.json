@@ -1,0 +1,45 @@
+{
+  "appId": 480,
+  "achievements": [
+    {
+      "apiName": "first_extract",
+      "displayName": "First Extract / 首次撤离",
+      "desc": "Successfully extract from any district."
+    },
+    {
+      "apiName": "zero_collateral",
+      "displayName": "Clean Ops / 零误伤精英",
+      "desc": "Extract with under 5% vehicle collateral."
+    },
+    {
+      "apiName": "vip_hunter",
+      "displayName": "VIP Hunter / 血月救援官",
+      "desc": "Rescue the Golden VIP during Blood-Moon Overtime."
+    },
+    {
+      "apiName": "juggernaut_down",
+      "displayName": "Juggernaut Down / 暴君终结者",
+      "desc": "Defeat the District 5 Street Boss."
+    },
+    {
+      "apiName": "evo_master",
+      "displayName": "Evo Master / 超武觉醒",
+      "desc": "Awaken any Super-Weapon Evolution."
+    },
+    {
+      "apiName": "contract_daredevil",
+      "displayName": "Daredevil / 三契约死士",
+      "desc": "Clear a run with 3 active Hazard Contracts."
+    },
+    {
+      "apiName": "hive_breaker",
+      "displayName": "Hive Breaker / 血巢清道夫",
+      "desc": "Complete a Blood Hive Purge district."
+    },
+    {
+      "apiName": "endless_survivor",
+      "displayName": "Endless Survivor / 无尽暗夜王",
+      "desc": "Survive through Endless District 8."
+    }
+  ]
+}

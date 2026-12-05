@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+dist/
+projects/*/library/
+projects/*/local/
+projects/*/temp/
+projects/*/release/
+projects/*/bin/js/bundles/
+projects/*/src/framework
+projects/*/src/incremental

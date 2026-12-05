@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
+  <title>Midnight Rescue — 暗夜街区双枪</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #140F2D;
+      font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      touch-action: none; user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <script src="./libs/laya.core.js"></script>
+  <script src="./libs/laya.webgl_2D.js"></script>
+  <script src="./libs/laya.d3.js"></script>
+  <script src="./libs/laya.webgl_3D.js"></script>
+  <script src="./libs/laya.gltf.js"></script>
+  <script src="./bundle.js"></script>
+  <script>
+    Laya.Config.useRetinalCanvas = true;
+    Laya.Config.isAntialias = true;
+    Laya.Config.defaultFont = 'PingFang SC';
+    if (Laya.TextRenderConfig) {
+      Laya.TextRenderConfig.maxFontScale = 4;
+      Laya.TextRenderConfig.scaleFontWithCtx = true;
+    }
+    Laya.init({
+      designWidth: window.innerWidth,
+      designHeight: window.innerHeight,
+      scaleMode: Laya.Stage.SCALE_FULL,
+      alignH: Laya.Stage.ALIGN_CENTER,
+      alignV: Laya.Stage.ALIGN_MIDDLE,
+      screenMode: Laya.Stage.SCREEN_NONE,
+      backgroundColor: '#140F2D'
+    }).then(function () {
+      if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
+        Laya.TextRenderConfig.scaleFontWithCtx = false;
+        Laya.TextRenderConfig.fontScale = 2;
+      }
+      if (typeof window.__BOOT_LAYA_GAME__ === 'function') {
+        window.__BOOT_LAYA_GAME__();
+      }
+    }).catch(function (err) {
+      console.error('LayaAir Steam boot error:', err);
+    });
+  </script>
+</body>
+</html>
