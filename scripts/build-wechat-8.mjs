@@ -46,17 +46,21 @@ function makeVerticalGameHtml(game) {
       touch-action: none; user-select: none;
     }
     #hub-back {
-      position: fixed; left: 10px; top: 10px; z-index: 9999;
-      padding: 6px 12px; border-radius: 999px;
-      background: rgba(15, 23, 42, 0.82); color: #F8FAFC;
-      border: 1px solid rgba(255,255,255,0.28);
-      font-size: 12px; font-weight: 800; text-decoration: none; backdrop-filter: blur(6px);
+      position: fixed; left: 12px; bottom: 12px; z-index: 9999;
+      width: 38px; height: 38px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(45, 20, 77, 0.72); color: #FFFDF7;
+      border: 2px solid rgba(255,255,255,0.45);
+      font-size: 16px; font-weight: 900; text-decoration: none;
+      backdrop-filter: blur(8px);
+      transition: transform .15s cubic-bezier(.34,1.56,.64,1), background .15s ease;
     }
-    #hub-back:hover { background: rgba(15, 23, 42, 0.98); }
+    #hub-back:hover { background: rgba(45, 20, 77, 0.94); transform: scale(1.1); }
+    #hub-back:active { transform: scale(0.92); }
   </style>
 </head>
 <body>
-  <a id="hub-back" href="../../index.html">← 返回全部游戏合集</a>
+  <a id="hub-back" href="../../index.html" title="返回全部游戏合集">←</a>
   <script src="../../libs/laya.core.js"></script>
   <script src="../../libs/laya.webgl_2D.js"></script>
   <script src="./bundle.js"></script>

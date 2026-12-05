@@ -28,14 +28,21 @@ globalThis.localStorage = {
   setItem: (k, v) => mem.set(k, v),
 };
 
-console.log('[test-runway-2048] Testing JellyRunModel...');
-const { JellyRunModel, format2048, JELLY_SKINS } = await loadModule('projects/wc-jelly-run/src/game/JellyRunModel.ts', 'jelly');
+console.log('[test-runway-2048] Testing JellyRunModel & JellyAudio...');
+const { JellyRunModel, JellyAudio, format2048, JELLY_SKINS } = await loadModule('projects/wc-jelly-run/src/game/JellyRunModel.ts', 'jelly');
 assert.equal(JELLY_SKINS.length, 4);
 assert.equal(format2048(1024), '1024');
 assert.equal(format2048(2048), '2K');
 assert.equal(format2048(131072), '128K');
 assert.equal(JellyRunModel.splitValue(1024), 512);
+assert.equal(JellyRunModel.splitValue(2), 2);
 assert.equal(JellyRunModel.combineSplitValues(512, 512), 1024);
+assert.equal(JellyRunModel.combineSplitValues(64, 16), 64);
+
+const ja = new JellyAudio();
+for (const fn of ['playMerge', 'playSplit', 'playSlice', 'playNearMiss', 'playPush', 'playCash', 'playJump', 'playLand', 'playFever', 'playLaunch', 'playDiscHit', 'playHit', 'playWin']) {
+  assert.equal(typeof ja[fn], 'function', `JellyAudio.${fn} must exist`);
+}
 
 const jm = new JellyRunModel();
 jm.runCash = 100;
@@ -43,6 +50,7 @@ const jp = jm.settleStageWin(2048, 5);
 assert.ok(jp > 500 && jm.level === 2);
 jm.coins = 500;
 assert.equal(jm.buyOrEquipSkin('watermelon'), 'bought');
+assert.equal(jm.buyOrEquipSkin('watermelon'), 'equipped');
 const jm2 = new JellyRunModel();
 jm2.load();
 assert.equal(jm2.equippedSkin, 'watermelon');

@@ -24,7 +24,9 @@ export type OrbitArchetype =
     | 'boost_climb'
     | 'gravity_slingshot'
     | 'wormhole_maze'
-    | 'switch_wind_combo';
+    | 'switch_wind_combo'
+    | 'cloud_bounce_combo'
+    | 'dual_planet_weave';
 
 export interface OrbitDifficultyProfile {
     stage: number;
@@ -57,7 +59,9 @@ const ARCHETYPE_ORDER: readonly OrbitArchetype[] = [
     'bridge_gap',
     'trampoline_vault',
     'boost_climb',
+    'cloud_bounce_combo',
     'gravity_slingshot',
+    'dual_planet_weave',
     'wormhole_maze',
     'switch_wind_combo',
 ];
@@ -90,14 +94,30 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
 
     const allowedArchetypes: readonly OrbitArchetype[] =
         tier === 1
-            ? ['bridge_gap', 'trampoline_vault', 'boost_climb']
+            ? ['bridge_gap', 'trampoline_vault', 'boost_climb', 'cloud_bounce_combo']
             : tier === 2
-              ? ['bridge_gap', 'trampoline_vault', 'boost_climb', 'gravity_slingshot', 'wormhole_maze']
+              ? ['bridge_gap', 'trampoline_vault', 'boost_climb', 'cloud_bounce_combo', 'gravity_slingshot', 'wormhole_maze']
               : tier === 3
                 ? ARCHETYPE_ORDER
                 : tier === 4
-                  ? ['trampoline_vault', 'boost_climb', 'gravity_slingshot', 'wormhole_maze', 'switch_wind_combo']
-                  : ['wormhole_maze', 'switch_wind_combo', 'gravity_slingshot', 'trampoline_vault', 'boost_climb'];
+                  ? [
+                        'trampoline_vault',
+                        'boost_climb',
+                        'cloud_bounce_combo',
+                        'gravity_slingshot',
+                        'dual_planet_weave',
+                        'wormhole_maze',
+                        'switch_wind_combo',
+                    ]
+                  : [
+                        'wormhole_maze',
+                        'switch_wind_combo',
+                        'dual_planet_weave',
+                        'cloud_bounce_combo',
+                        'gravity_slingshot',
+                        'trampoline_vault',
+                        'boost_climb',
+                    ];
 
     return {
         stage: s,
@@ -124,7 +144,27 @@ const ARCHETYPE_CN: Record<OrbitArchetype, string> = {
     gravity_slingshot: '引力弹弓',
     wormhole_maze: '虫洞穿阵',
     switch_wind_combo: '风道晶门',
+    cloud_bounce_combo: '粉云跃风',
+    dual_planet_weave: '双星绕轨',
 };
+
+export interface DailySeedInfo {
+    dateKey: string;
+    seed: number;
+    weekday: number; // 0 = Sun .. 6 = Sat
+    difficultyStage: number; // Mon..Sun smoothly ramps T2 -> T4
+    weekdayLabel: string;
+}
+
+const DAILY_WEEKDAY_META: readonly { label: string; stage: number }[] = [
+    { label: '周日', stage: 17 }, // Sun -> T4 星渊
+    { label: '周一', stage: 4 },  // Mon -> T2 漫游
+    { label: '周二', stage: 6 },  // Tue -> T2 漫游
+    { label: '周三', stage: 8 },  // Wed -> T3 秘境
+    { label: '周四', stage: 11 }, // Thu -> T3 秘境
+    { label: '周五', stage: 12 }, // Fri -> T3 秘境
+    { label: '周六', stage: 14 }, // Sat -> T4 星渊
+];
 
 /** Deterministic fast PRNG (Mulberry32) so every Endless stage & Daily seed is 100% reproducible! */
 export function createSeededRng(seed: number): () => number {
@@ -137,15 +177,23 @@ export function createSeededRng(seed: number): () => number {
     };
 }
 
-/** Format today's local date as deterministic integer seed YYYYMMDD + readable key. */
-export function getTodayDailySeed(): { dateKey: string; seed: number } {
-    const d = new Date();
+/** Format today's local date as deterministic integer seed YYYYMMDD + weekday-scaled T2->T4 difficulty. */
+export function getTodayDailySeed(dateObj?: Date): DailySeedInfo {
+    const d = dateObj ?? new Date();
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     const dateKey = `${y}-${m}-${day}`;
     const seed = parseInt(`${y}${m}${day}`, 10) ^ 0x51a7c0de;
-    return { dateKey, seed };
+    const weekday = d.getDay();
+    const meta = DAILY_WEEKDAY_META[weekday] ?? DAILY_WEEKDAY_META[4];
+    return {
+        dateKey,
+        seed,
+        weekday,
+        difficultyStage: meta.stage,
+        weekdayLabel: meta.label,
+    };
 }
 
 function buildPolyStroke(points: Vec2[], kind: InkKind): InkStroke {
@@ -188,8 +236,10 @@ interface SimVerdict {
     winds: number;
 }
 
+const _simScratch = new RainbowOrbitModel({ persistProgress: false });
+
 function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps = 340): SimVerdict {
-    const sim = new RainbowOrbitModel({ persistProgress: false });
+    const sim = _simScratch;
     sim.loadCustomSpec(spec, null, 'endless');
     sim.strokes = strokes.map((s) => ({ ...s }));
     sim.resetBall(false);
@@ -552,6 +602,120 @@ function buildArchetypeLayout(
             const p1 = { x: wallX - 180, y: portalAY + 10 };
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + dip }, p1, 12, 'normal'));
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + dip - 20 }, p1, 12, 'boost'));
+        }
+    } else if (archetype === 'cloud_bounce_combo') {
+        // Bouncy pink cloud + crystal wall + Cosmic Wind glide combo!
+        const startY = 215 + rng() * 42;
+        const cloudX = 565 + rng() * 36;
+        const cloudY = 534 + rng() * 18;
+        const wallX = cloudX + 195 + rng() * 20;
+        const goalX = 1015 + rng() * 40;
+        const goalY = 205 + rng() * 75;
+        ballStart = { x: 195, y: startY };
+        platforms.push({ x: 195, y: startY + 58, w: Math.min(198, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        platforms.push({
+            x: cloudX,
+            y: cloudY,
+            w: Math.max(162, 204 - diff.tier * 6),
+            h: 44,
+            angle: -0.04,
+            color: '#F9A8D4',
+            sideColor: '#EC4899',
+            bouncy: true,
+        });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        crystals.push({ x: wallX, y: 492, radius: 34 });
+        crystals.push({ x: wallX, y: 414, radius: 32 });
+        crystals.push({ x: 420, y: 558, radius: 30 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: wallX + 16, y: 112, radius: 25, ampX: 48, speed: cSpd, phase: rng() * 6 });
+        }
+        winds.push({
+            x: cloudX + 85,
+            y: 135,
+            w: 225,
+            h: 185,
+            fx: 145,
+            fy: 135,
+            color: '#38BDF8',
+        });
+        const p0 = { x: 282, y: startY + 66 };
+        for (const endDx of [-88, -56, -24]) {
+            const p1 = { x: cloudX + endDx, y: cloudY - 56 };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 34 }, p1, 12, 'normal'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 68 }, p1, 12, 'normal'));
+        }
+    } else if (archetype === 'dual_planet_weave') {
+        // S-Curve Orbital Weave through BOTH an Attract Planet & a Repel Planet!
+        const attractFirst = rng() < 0.55;
+        const startY = attractFirst ? 370 + rng() * 48 : 225 + rng() * 45;
+        const goalX = 1025 + rng() * 40;
+        const goalY = attractFirst ? 245 + rng() * 75 : 375 + rng() * 75;
+        ballStart = { x: 205, y: startY };
+        platforms.push({ x: 205, y: startY + 58, w: Math.min(205, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        if (attractFirst) {
+            // Attract Planet upper-left-mid pulls upward, Repel Planet lower-right-mid pushes up into Goal!
+            planets.push({
+                x: 525 + rng() * 45,
+                y: 215 + rng() * 35,
+                radius: 42,
+                gravityRadius: 205,
+                strength: 11200000 + diff.tier * 350000,
+                isGoal: false,
+                bodyColor: '#A5F3FC',
+                patchColorA: '#C4B5FD',
+                patchColorB: '#FFFFFF',
+            });
+            planets.push({
+                x: 765 + rng() * 45,
+                y: 475 + rng() * 35,
+                radius: 44,
+                gravityRadius: 198,
+                strength: -(10600000 + diff.tier * 380000),
+                isGoal: false,
+                bodyColor: '#FBCFE8',
+                patchColorA: '#F472B6',
+                patchColorB: '#FFFFFF',
+            });
+            crystals.push({ x: 525, y: 550, radius: 33 });
+            if (diff.extraHazards >= 2) {
+                crystals.push({ x: 765, y: 145, radius: 28, ampX: 52, speed: cSpd, phase: 1.2 });
+            }
+        } else {
+            // Repel Planet lower-mid pushes up-right, Attract Planet upper-right slings Buddy down into Goal!
+            planets.push({
+                x: 520 + rng() * 45,
+                y: 445 + rng() * 35,
+                radius: 44,
+                gravityRadius: 195,
+                strength: -(10500000 + diff.tier * 360000),
+                isGoal: false,
+                bodyColor: '#FBCFE8',
+                patchColorA: '#F472B6',
+                patchColorB: '#FFFFFF',
+            });
+            planets.push({
+                x: 775 + rng() * 45,
+                y: 210 + rng() * 35,
+                radius: 42,
+                gravityRadius: 208,
+                strength: 11400000 + diff.tier * 350000,
+                isGoal: false,
+                bodyColor: '#A5F3FC',
+                patchColorA: '#C4B5FD',
+                patchColorB: '#FFFFFF',
+            });
+            crystals.push({ x: 530, y: 155, radius: 32 });
+            if (diff.extraHazards >= 2) {
+                crystals.push({ x: 780, y: 545, radius: 28, ampX: 54, speed: cSpd, phase: 2.4 });
+            }
+        }
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        for (const ctrlY of attractFirst ? [415, 365, 325] : [305, 345, 260]) {
+            const p0 = { x: 308, y: startY + 66 };
+            const p1 = { x: goalX - 210, y: attractFirst ? goalY + 55 : goalY - 35 };
+            candidates.push(makeQuadArc(p0, { x: 560, y: ctrlY }, p1, 14, 'boost'));
+            candidates.push(makeQuadArc(p0, { x: 590, y: ctrlY + 18 }, p1, 14, 'normal'));
         }
     } else {
         // 'switch_wind_combo': Hit Diamond Switch Orb -> unlock Prismatic Laser Gate -> ride Cosmic Wind Updraft to Goal!

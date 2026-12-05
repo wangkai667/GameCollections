@@ -2950,6 +2950,34 @@ async function loadTsModule(relPath, outName) {
       const hs = getCampaignHintStroke(lvl);
       assert.ok(hs && hs.points.length >= 2, `Campaign level ${lvl + 1} must provide a valid [H] hint stroke`);
     }
+
+    // E. Round 1/2 6-Axis Regression Checks (AirAccelerate, Acid Arming, Counter-Parry & Focus Lockout, Orbit CrashReason)
+    const { COUNTER_WINDOW_PROGRESS } = await loadTsModule(
+      'projects/sb-mosquito-slap/src/game/MosquitoModel.ts',
+      'test_mosq_r2'
+    );
+    assert.equal(COUNTER_WINDOW_PROGRESS, 0.32, 'Unified counter window progress must be 0.32');
+    mp.startNight(2, rng); // Night 3 with Queen Boss
+    const qBoss = mp.mosquitoes.find((x) => x.kind === 'queen');
+    assert.ok(qBoss, 'Night 3 must spawn Queen Boss');
+    qBoss.state = 'dive';
+    qBoss.diveProgress = 0.55;
+    qBoss.x = 640;
+    qBoss.y = 320;
+    mp.weapon = 'hands';
+    const parryRes = mp.performSlap(640, 320);
+    assert.equal(parryRes.counterParry, true, 'Counter-window slap on diving Queen must trigger counterParry');
+    assert.equal(qBoss.state, 'stunned', 'counterParry must stun diving Queen');
+
+    const om2 = new OrbitPolish();
+    om2.loadLevel(0);
+    om2.launch();
+    om2.ball.x = -200;
+    om2.ball.y = 900;
+    const outEv = om2.stepPhysics(1 / 60);
+    assert.equal(outEv.crashed, true);
+    assert.equal(outEv.crashReason, 'bounds', 'Out-of-bounds drop must report crashReason=bounds');
+
     console.log('[test-sandbox-3] PASS 7: Deep Polish Regression Suite (Arena FPS, Midnight Rescue, Mosquito Slap, Rainbow Orbit)');
   }
 }

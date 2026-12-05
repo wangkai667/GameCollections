@@ -109,6 +109,7 @@ import {
     AFPS_PROFILE_VERSION,
     AFPS_ROGUELITE_STAGES,
     AFPS_SKINS,
+    AFPS_STYLE_RANKS,
     AFPS_UPGRADES,
     AfpsAchievementId,
     AfpsAchievementSpec,
@@ -152,7 +153,7 @@ const SHAKE_MAX = 2.2;
 const SHAKE_WORLD_AMP = 0.011;
 
 const MAX_BURST_ORBS = 84;
-const MAX_SPARK_3D = 44;
+const MAX_SPARK_3D = 84;
 const MAX_SHELL_3D = 20;
 const MAX_IMPACT_STARS = 18;
 const MAX_SHOCK_RINGS = 16;
@@ -197,12 +198,17 @@ interface BotVisual3D {
     glb: GlbInstance | null;
     shieldNode: Laya.Sprite3D | null;
     haloNode: Laya.Sprite3D | null;
+    bladeL: Laya.Sprite3D | null;
+    bladeR: Laya.Sprite3D | null;
+    visorPip: Laya.Sprite3D | null;
     flashState: 0 | 1 | 2; // 0=team, 1=white, 2=gold
     hitSquash: number;
     dyingTimer: number;
     dyingMax: number;
     dyingDirX: number;
     dyingDirZ: number;
+    dyingFallPitch: number;
+    dyingFallRoll: number;
     dyingX: number;
     dyingY: number;
     dyingZ: number;
@@ -240,12 +246,17 @@ interface ImpactBurstOrb {
 
 interface SparkCube3D {
     node: Laya.Sprite3D;
+    mr: Laya.MeshRenderer | null;
     x: number;
     y: number;
     z: number;
     vx: number;
     vy: number;
     vz: number;
+    rx: number;
+    ry: number;
+    scale: number;
+    bounce: number;
     life: number;
     active: boolean;
 }
@@ -315,20 +326,20 @@ const VISOR_CYAN = '#38BDF8';
 const VISOR_WHITE = '#F8FAFC';
 const VISOR_SMOKE = '#0F172A';
 
-const TITLE_MODE_ORDER: readonly ArenaGameMode[] = ['roguelite', 'endless', 'gauntlet', 'tdm', 'weekly_cup', 'daily_gauntlet', 'range'];
+const TITLE_MODE_ORDER: readonly ArenaGameMode[] = ['roguelite', 'endless', 'gauntlet', 'tdm', 'weekly_cup', 'daily_gauntlet', 'range', 'custom'];
 const SOUND_CX = W - 81;
 const SOUND_CY = 33;
 const PAUSE_CX = W - 41;
 const PAUSE_CY = 33;
-const WEP_SLOT_W = 34;
-const WEP_SLOT_H = 40;
+const WEP_SLOT_W = 32;
+const WEP_SLOT_H = 34;
 const WEP_SLOT_GAP = 4;
-const WEP_SLOT_X0 = W - 248;
-const WEP_SLOT_Y = H - 62;
-const ABIL_SIZE = 38;
-const ABIL_GAP = 5;
-const ABIL_X0 = WEP_SLOT_X0 - 230;
-const ABIL_Y = H - 61;
+const WEP_SLOT_X0 = W - 236;
+const WEP_SLOT_Y = H - 44;
+const ABIL_SIZE = 34;
+const ABIL_GAP = 4;
+const ABIL_X0 = WEP_SLOT_X0 - 200;
+const ABIL_Y = H - 44;
 const TAC_Q_CX = ABIL_X0 + 2 * (ABIL_SIZE + ABIL_GAP) + ABIL_SIZE * 0.5;
 const TAC_G_CX = ABIL_X0 + 3 * (ABIL_SIZE + ABIL_GAP) + ABIL_SIZE * 0.5;
 const TAC_V_CX = ABIL_X0 + 4 * (ABIL_SIZE + ABIL_GAP) + ABIL_SIZE * 0.5;
@@ -419,7 +430,25 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _matBossCore!: Laya.UnlitMaterial;
     private _matBossShieldDome!: Laya.UnlitMaterial;
     private _matBossSlamRing!: Laya.UnlitMaterial;
+    private _matCopingSlate!: Laya.BlinnPhongMaterial;
+    private _matRunnerOrange!: Laya.UnlitMaterial;
+    private _matWallRailCyan!: Laya.UnlitMaterial;
+    private _matPipeGlowCollar!: Laya.UnlitMaterial;
+    private _matPadChevron!: Laya.UnlitMaterial;
+    private _matHeadVisorRed!: Laya.UnlitMaterial;
+    private _matHeadVisorBlue!: Laya.UnlitMaterial;
+    private _matHeadVisorSniper!: Laya.UnlitMaterial;
+    private _matHeadVisorRusher!: Laya.UnlitMaterial;
+    private _matSparkGold!: Laya.UnlitMaterial;
+    private _matSparkOrange!: Laya.UnlitMaterial;
+    private _matSparkWallDust!: Laya.UnlitMaterial;
+    private _matSparkWallBright!: Laya.UnlitMaterial;
+    private _matSparkCyan!: Laya.UnlitMaterial;
+    private _matSparkRed!: Laya.UnlitMaterial;
+    private _matSparkViolet!: Laya.UnlitMaterial;
+    private _matSparkPink!: Laya.UnlitMaterial;
     private _texHollowRing: Laya.Texture2D | null = null;
+    private readonly _padChevrons: Array<{ node: Laya.Sprite3D; baseX: number; baseY: number; baseZ: number; phase: number }> = [];
 
     // First-Person Viewmodel (6 bespoke sculpted Blender 4.2 weapon GLBs!)
     private _gunRoot!: Laya.Sprite3D;
@@ -541,6 +570,35 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _shake = 0;
     private _fovPunch = 0;
     private _speedFov = 0;
+    private _fovSpring = BASE_FOV;
+    private _fovSpringVel = 0;
+    private _adsVisual = 0;
+    private _gpAdsHeld = false;
+    private _camRecoilPitch = 0;
+    private _camRecoilPitchVel = 0;
+    private _camRecoilYaw = 0;
+    private _camRecoilYawVel = 0;
+    private _hurtFlinchRoll = 0;
+    private _hurtFlinchRollVel = 0;
+    private _hurtFlinchPitch = 0;
+    private _hurtFlinchPitchVel = 0;
+    private _camBankRoll = 0;
+    private _camBankRollVel = 0;
+    private _lastSlideBankSign = -1;
+    private _walkBobPhase = 0;
+    private _vmCantRoll = 0;
+    private _vmCantPitch = 0;
+    private _vmCantX = 0;
+    private _vmCantY = 0;
+    private _actionCycleDelay = 0;
+    private _actionCycleTimer = 0;
+    private _actionCycleDur = 0;
+    private _actionCycleKind: 'pump' | 'bolt' | null = null;
+    private _grappleAge = 0;
+    private _grappleSparkAccum = 0;
+    private _ptrLockDiscardEvents = 0;
+    private _ptrLockAcquireMs = 0;
+    private readonly _grapplePolyPts: number[] = [];
     private _muzzleTimer = 0;
     private _hitMarker = 0;
     private _hitMarkerType: 'hit' | 'kill' | 'block' = 'hit';
@@ -1610,12 +1668,17 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         };
         this._onWinMouseMove = (e: MouseEvent) => {
             if (this._phase !== 'play' || !this._pointerLocked) return;
+            const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            if (this._ptrLockDiscardEvents > 0 || nowMs - this._ptrLockAcquireMs < 40) {
+                if (this._ptrLockDiscardEvents > 0) this._ptrLockDiscardEvents--;
+                return;
+            }
             const sens = this._settings.mouseSens;
             // Clamp per-event mouse delta to +-120px to prevent Chromium focus/warp spikes!
             const dx = Math.max(-120, Math.min(120, e.movementX || 0));
             const dy = Math.max(-120, Math.min(120, e.movementY || 0));
             this._aimYaw -= dx * 0.0025 * sens;
-            this._aimPitch = Math.max(-1.05, Math.min(1.05, this._aimPitch - dy * 0.0023 * sens));
+            this._aimPitch = Math.max(-1.38, Math.min(1.38, this._aimPitch - dy * 0.0023 * sens));
         };
         this._onWinMouseDown = (e: MouseEvent) => {
             if (e.button === 2 && this._phase === 'play') {
@@ -1638,6 +1701,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._onPointerLockChange = () => {
             const wasLocked = this._pointerLocked;
             this._pointerLocked = typeof document !== 'undefined' && Boolean(document.pointerLockElement);
+            if (!wasLocked && this._pointerLocked) {
+                this._ptrLockDiscardEvents = 2;
+                this._ptrLockAcquireMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            }
             if (wasLocked && !this._pointerLocked && this._phase === 'play') {
                 this._setPhase('pause');
             }
@@ -1724,7 +1791,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     this._lookLastX = pt.x;
                     this._lookLastY = pt.y;
                     this._aimYaw -= dx * 0.0065;
-                    this._aimPitch = Math.max(-1.05, Math.min(1.05, this._aimPitch - dy * 0.0055));
+                    this._aimPitch = Math.max(-1.38, Math.min(1.38, this._aimPitch - dy * 0.0055));
                 }
             }
         };
@@ -2391,8 +2458,56 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._matSniperPip = Scene3DHelper.makeUnlitMat('#EF4444');
         this._matFlashWhite = Scene3DHelper.makeUnlitMat('#FFFFFF');
         this._matFlashGold = Scene3DHelper.makeUnlitMat('#FDE047');
-        this._matEnergyShield = Scene3DHelper.makeUnlitMat('#38BDF8');
+        // Translucent Hex-Grid Energy Riot Shield material (alpha = 0.52, single-sided so it never double-renders into a muddy square!)
+        const texHexShield = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
+            ctx.fillStyle = 'rgba(14, 165, 233, 0.18)';
+            ctx.fillRect(0, 0, s, s);
+            ctx.strokeStyle = 'rgba(125, 211, 252, 0.78)';
+            ctx.lineWidth = 1.6;
+            const r = 14;
+            const dx = r * 1.5;
+            const dy = r * Math.sqrt(3);
+            for (let row = -1; row <= Math.ceil(s / dy) + 1; row++) {
+                for (let col = -1; col <= Math.ceil(s / dx) + 1; col++) {
+                    const cx = col * dx;
+                    const cy = row * dy + (col & 1 ? dy * 0.5 : 0);
+                    ctx.beginPath();
+                    for (let k = 0; k < 6; k++) {
+                        const a = (k * Math.PI) / 3;
+                        const px = cx + Math.cos(a) * r;
+                        const py = cy + Math.sin(a) * r;
+                        if (k === 0) ctx.moveTo(px, py);
+                        else ctx.lineTo(px, py);
+                    }
+                    ctx.closePath();
+                    ctx.stroke();
+                }
+            }
+            ctx.strokeStyle = 'rgba(186, 230, 253, 0.82)';
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(1.5, 1.5, s - 3, s - 3);
+        });
+        this._matEnergyShield = Scene3DHelper.makeDecalMat(texHexShield, '#38BDF8', 0.52, false);
+        this._matEnergyShield.cull = Laya.RenderState.CULL_BACK;
         this._matShellBrass = Scene3DHelper.makeLitMat('#F59E0B', null, 1, 1, 0.72, 0.85);
+        // Mirror's Edge Architectural Contrast, Enemy Visor & Material-Branched Spark Materials
+        this._matCopingSlate = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.22, 0.28);
+        this._matRunnerOrange = Scene3DHelper.makeUnlitMat('#FF5500');
+        this._matWallRailCyan = Scene3DHelper.makeUnlitMat('#38BDF8', 0.86);
+        this._matPipeGlowCollar = Scene3DHelper.makeUnlitMat('#FEF08A');
+        this._matPadChevron = Scene3DHelper.makeUnlitMat('#38BDF8', 0.56);
+        this._matHeadVisorRed = Scene3DHelper.makeUnlitMat('#FF5500');
+        this._matHeadVisorBlue = Scene3DHelper.makeUnlitMat('#38BDF8');
+        this._matHeadVisorSniper = Scene3DHelper.makeUnlitMat('#FACC15');
+        this._matHeadVisorRusher = Scene3DHelper.makeUnlitMat('#FF2D78');
+        this._matSparkGold = Scene3DHelper.makeUnlitMat('#FEF08A');
+        this._matSparkOrange = Scene3DHelper.makeUnlitMat('#FB923C');
+        this._matSparkWallDust = Scene3DHelper.makeUnlitMat('#94A3B8');
+        this._matSparkWallBright = Scene3DHelper.makeUnlitMat('#E2E8F0');
+        this._matSparkCyan = Scene3DHelper.makeUnlitMat('#38BDF8');
+        this._matSparkRed = Scene3DHelper.makeUnlitMat('#EF4444');
+        this._matSparkViolet = Scene3DHelper.makeUnlitMat('#A855F7');
+        this._matSparkPink = Scene3DHelper.makeUnlitMat('#EC4899');
 
         // Procedural zero-KB CanvasTextures for soft contact shadows, hollow neon rings & 3D impact starbursts!
         const texShadow = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
@@ -2425,8 +2540,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._matBarrelRed = Scene3DHelper.makeLitMat('#DC2626', null, 1, 1, 0.4, 0.5);
         this._matBarrelStripe = Scene3DHelper.makeUnlitMat('#FACC15');
         this._matBarrelCap = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.25, 0.3);
-        this._matRingGold = Scene3DHelper.makeUnlitMat('#F59E0B');
-        this._matRingInner = Scene3DHelper.makeUnlitMat('#D97706');
+        this._matRingGold = Scene3DHelper.makeUnlitMat('#FF5500');
+        this._matRingInner = Scene3DHelper.makeUnlitMat('#F8FAFC');
         this._matSwitch = Scene3DHelper.makeUnlitMat('#22D3EE');
         this._matLaser = Scene3DHelper.makeUnlitMat('#EF4444', 0.78);
         this._matReward = Scene3DHelper.makeUnlitMat('#4ADE80');
@@ -2536,20 +2651,22 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._railgunView.active = false;
         this._gunRoot.addChild(this._railgunView);
 
-        // Sleek tactical blue armored support gauntlet tucked cleanly under handguard!
+        // Sleek tactical blue armored support/melee gauntlet parented DIRECTLY to camera (independent of gun ADS/recoil!)
         this._blueHandRoot = new Laya.Sprite3D();
         const matBlueSleeve = Scene3DHelper.makeLitMat('#1D4ED8', null, 1, 1, 0.42, 0.55);
         const matBlueCuff = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.5, 0.65);
         const matCyanTrim = Scene3DHelper.makeUnlitMat('#38BDF8');
-        const armSeg = Scene3DHelper.addBox(this._blueHandRoot, 0.068, 0.064, 0.24, matBlueSleeve, -0.10, -0.17, 0.02, -26);
-        armSeg.transform.localRotationEuler = new Laya.Vector3(14, -22, 10);
-        Scene3DHelper.addBox(this._blueHandRoot, 0.076, 0.072, 0.036, matBlueCuff, -0.06, -0.145, -0.09, -18);
-        Scene3DHelper.addBox(this._blueHandRoot, 0.078, 0.012, 0.038, matCyanTrim, -0.06, -0.115, -0.09, -18);
-        Scene3DHelper.addBox(this._blueHandRoot, 0.068, 0.052, 0.092, matBlueCuff, -0.01, -0.118, -0.175, -8);
+        const armSeg = Scene3DHelper.addBox(this._blueHandRoot, 0.072, 0.068, 0.28, matBlueSleeve, -0.02, -0.02, 0.14, 0);
+        armSeg.transform.localRotationEuler = new Laya.Vector3(10, -14, 8);
+        Scene3DHelper.addBox(this._blueHandRoot, 0.082, 0.078, 0.042, matBlueCuff, 0.0, 0.0, 0.0, 0);
+        Scene3DHelper.addBox(this._blueHandRoot, 0.085, 0.014, 0.044, matCyanTrim, 0.0, 0.032, 0.0, 0);
+        Scene3DHelper.addBox(this._blueHandRoot, 0.078, 0.062, 0.105, matBlueCuff, 0.01, 0.005, -0.085, 0);
+        Scene3DHelper.addBox(this._blueHandRoot, 0.080, 0.016, 0.035, matCyanTrim, 0.01, 0.028, -0.115, 0);
         this._grappleMuzzleNode = new Laya.Sprite3D();
-        this._grappleMuzzleNode.transform.localPosition = new Laya.Vector3(-0.06, -0.125, -0.21);
+        this._grappleMuzzleNode.transform.localPosition = new Laya.Vector3(0.0, 0.01, -0.14);
         this._blueHandRoot.addChild(this._grappleMuzzleNode);
-        this._gunRoot.addChild(this._blueHandRoot);
+        this._blueHandRoot.transform.localPosition = new Laya.Vector3(-0.24, -0.34, -0.44);
+        this._camera.addChild(this._blueHandRoot);
 
         // Layered 3D Star-Cone Muzzle Flash (replaces plain yellow sphere!)
         this._gunFlashRoot = new Laya.Sprite3D();
@@ -2672,20 +2789,21 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 (r.zLow + r.zHigh) * 0.5
             );
             rampNode.transform.localRotationEuler = new Laya.Vector3(slopeDeg, 0, 0);
-            // Crisp cyan tactical trim strips along both ramp edges for high-speed vertical sightline!
+            // Crisp Mirror's Edge Runner's Vision (#FF5500) accent stripes along both ramp edges + slim dark-slate crest lip!
             for (const side of [-1, 1]) {
                 const strip = Scene3DHelper.addBox(
                     this._stageRoot,
-                    0.12,
-                    0.06,
+                    0.13,
+                    0.055,
                     len,
-                    this._matTrimCyan,
+                    this._matRunnerOrange,
                     r.x + side * (r.sx * 0.5 - 0.08),
                     (r.yLow + r.yHigh) * 0.5 + 0.03,
                     (r.zLow + r.zHigh) * 0.5
                 );
                 strip.transform.localRotationEuler = new Laya.Vector3(slopeDeg, 0, 0);
             }
+            Scene3DHelper.addBox(this._stageRoot, r.sx + 0.08, 0.11, 0.24, this._matCopingSlate, r.x, r.yHigh - 0.04, r.zHigh);
             Scene3DHelper.addBox(this._stageRoot, r.sx - 0.1, dy * 0.52, dz * 0.55, this._matPlat, r.x, dy * 0.26, r.zHigh + dz * 0.28);
         }
 
@@ -2695,9 +2813,27 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 0.78, blk.sy, this._matYellowPipe, blk.x, blk.y, blk.z);
                 Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.05, 0.36, this._matYellowCollar, blk.x, blk.y + blk.sy * 0.38, blk.z);
                 Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.05, 0.36, this._matYellowCollar, blk.x, blk.y - blk.sy * 0.38, blk.z);
+                // Glowing anchor lock-on collars on yellow grapple pipes!
+                Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.16, 0.12, this._matPipeGlowCollar, blk.x, blk.y + blk.sy * 0.22, blk.z);
+                Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.16, 0.12, this._matPipeGlowCollar, blk.x, blk.y - blk.sy * 0.05, blk.z);
             } else {
                 const mat = blk.accent === 'wall' || blk.accent === 'parapet' ? this._matWall : this._matPlat;
                 Scene3DHelper.addBox(this._stageRoot, blk.sx, blk.sy, blk.sz, mat, blk.x, blk.y, blk.z);
+                if (blk.accent === 'platform' && blk.sy >= 1.2) {
+                    // Slim dark-slate platform coping lip + #FF5500 Mirror's Edge Runner's Vision leading accent stripe!
+                    const topY = blk.y + blk.sy * 0.5;
+                    Scene3DHelper.addBox(this._stageRoot, blk.sx + 0.08, 0.10, blk.sz + 0.08, this._matCopingSlate, blk.x, topY - 0.04, blk.z);
+                    Scene3DHelper.addBox(this._stageRoot, blk.sx + 0.10, 0.055, 0.11, this._matRunnerOrange, blk.x, topY + 0.005, blk.z + blk.sz * 0.5 + 0.01);
+                    if (blk.sz >= 6) {
+                        Scene3DHelper.addBox(this._stageRoot, blk.sx + 0.10, 0.055, 0.11, this._matRunnerOrange, blk.x, topY + 0.005, blk.z - blk.sz * 0.5 - 0.01);
+                    }
+                } else if (blk.accent === 'wall' && blk.sz >= 20 && Math.abs(blk.x) >= 12) {
+                    // Cyan horizontal wall-run guide rails along inner side walls!
+                    const innerX = blk.x - Math.sign(blk.x) * (blk.sx * 0.5 + 0.04);
+                    const railLen = Math.min(blk.sz - 4, 38);
+                    Scene3DHelper.addBox(this._stageRoot, 0.06, 0.11, railLen, this._matWallRailCyan, innerX, 3.2, blk.z);
+                    Scene3DHelper.addBox(this._stageRoot, 0.06, 0.08, railLen, this._matWallRailCyan, innerX, 5.4, blk.z);
+                }
             }
         }
 
@@ -2712,11 +2848,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._ringNodes.clear();
         this._gateVis.clear();
         this._coreNodes.clear();
+        this._padChevrons.length = 0;
         this._hackZoneNode = null;
         this._overclockNode = null;
         this._bossVis = null;
 
-        // 1. Kinetic Jump Pads (Clean physical launch plates, no stacked neon ring decals)
+        // 1. Kinetic Jump Pads + Rising Translucent Kinetic Chevrons!
         for (let i = 0; i < this._model.jumpPads.length; i++) {
             const jp = this._model.jumpPads[i];
             const holder = new Laya.Sprite3D();
@@ -2724,6 +2861,16 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             Scene3DHelper.addCylinder(holder, 2.2, 0.16, this._matPadBase, 0, 0.08, 0);
             Scene3DHelper.addCylinder(holder, 1.55, 0.18, this._matPadGlow, 0, 0.12, 0);
             this._stageRoot.addChild(holder);
+            for (let c = 0; c < 3; c++) {
+                const chev = new Laya.Sprite3D();
+                const armL = Scene3DHelper.addBox(chev, 0.72, 0.075, 0.09, this._matPadChevron, -0.26, 0, 0);
+                armL.transform.localRotationEuler = new Laya.Vector3(0, 0, 32);
+                const armR = Scene3DHelper.addBox(chev, 0.72, 0.075, 0.09, this._matPadChevron, 0.26, 0, 0);
+                armR.transform.localRotationEuler = new Laya.Vector3(0, 0, -32);
+                chev.transform.localPosition = new Laya.Vector3(jp.x, jp.y + 0.65 + c * 0.65, jp.z);
+                this._stageRoot.addChild(chev);
+                this._padChevrons.push({ node: chev, baseX: jp.x, baseY: jp.y, baseZ: jp.z, phase: c / 3 + i * 0.19 });
+            }
         }
 
         // 2. Explosive Red Plasma Barrels!
@@ -2739,20 +2886,21 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._barrelNodes.set(br.id, holder);
         }
 
-        // 3. Sleek Mirror's Edge Aerial Parkour Gates (55%+ slimmer segments, clean muted gold #F59E0B!)
+        // 3. Ultra-Sleek Architectural Mirror's Edge Aerial Parkour Hoops (razor-thin over skyline!)
         for (let i = 0; i < this._model.parkourRings.length; i++) {
             const pr = this._model.parkourRings[i];
             const holder = new Laya.Sprite3D();
             holder.transform.localPosition = new Laya.Vector3(pr.x, pr.y, pr.z);
-            const segs = 12;
+            const segs = 16;
             for (let k = 0; k < segs; k++) {
                 const a = (k / segs) * Math.PI * 2;
+                const isQuarter = k % 4 === 0;
                 const seg = Scene3DHelper.addBox(
                     holder,
-                    0.11,
-                    0.88,
-                    0.10,
-                    k % 2 === 0 ? this._matRingGold : this._matRingInner,
+                    isQuarter ? 0.068 : 0.048,
+                    isQuarter ? 0.64 : 0.56,
+                    isQuarter ? 0.068 : 0.048,
+                    isQuarter ? this._matRingInner : this._matRingGold,
                     Math.cos(a) * pr.radius,
                     Math.sin(a) * pr.radius,
                     0
@@ -2943,12 +3091,26 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     }
 
     private _initVfxPools(): void {
-        const matSparkW = Scene3DHelper.makeUnlitMat('#FEF08A');
-        const matSparkC = Scene3DHelper.makeUnlitMat('#38BDF8');
         for (let i = 0; i < MAX_SPARK_3D; i++) {
-            const node = Scene3DHelper.addBox(this._scene, 0.14, 0.14, 0.24, i % 3 === 0 ? matSparkC : matSparkW, 0, -50, 0);
+            const node = Scene3DHelper.addBox(this._scene, 0.14, 0.14, 0.22, i % 3 === 0 ? this._matSparkCyan : this._matSparkGold, 0, -50, 0);
             node.active = false;
-            this._sparks3D.push({ node, x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, life: 0, active: false });
+            const mr = node.getComponent(Laya.MeshRenderer);
+            this._sparks3D.push({
+                node,
+                mr,
+                x: 0,
+                y: -50,
+                z: 0,
+                vx: 0,
+                vy: 0,
+                vz: 0,
+                rx: 0,
+                ry: 0,
+                scale: 1,
+                bounce: 0.35,
+                life: 0,
+                active: false,
+            });
         }
         // 3D spinning brass shell casings
         for (let i = 0; i < MAX_SHELL_3D; i++) {
@@ -3140,6 +3302,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         let legR: Laya.Sprite3D;
         let shieldNode: Laya.Sprite3D | null = null;
         let haloNode: Laya.Sprite3D | null = null;
+        let bladeL: Laya.Sprite3D | null = null;
+        let bladeR: Laya.Sprite3D | null = null;
+        let visorPip: Laya.Sprite3D | null = null;
 
         if (bot.role === 'drone') {
             // Futuristic hovering quad-thruster Jet-Drone silhouette (clean, no overhead ring)
@@ -3152,16 +3317,26 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             legR = Scene3DHelper.addBox(fallbackRoot, 0.34, 0.66, 0.34, fallbackMat, 0.22, 0.33, 0);
             Scene3DHelper.addBox(fallbackRoot, 0.92, 0.88, 0.58, fallbackMat, 0, 1.05, 0);
             Scene3DHelper.addBox(fallbackRoot, 0.62, 0.58, 0.58, fallbackMat, 0, 1.72, 0);
+            // Bright visor / head-crest pip on animRoot at y=1.72 for crisp distant headshot acquisition (stays visible with GLB!)
+            const visorMat =
+                bot.team === 'blue'
+                    ? this._matHeadVisorBlue
+                    : bot.role === 'sniper'
+                      ? this._matHeadVisorSniper
+                      : bot.role === 'rusher'
+                        ? this._matHeadVisorRusher
+                        : this._matHeadVisorRed;
+            visorPip = Scene3DHelper.addBox(animRoot, 0.36, 0.11, 0.16, visorMat, 0, 1.72, 0.27);
             if (bot.role === 'rusher') {
-                // Twin glowing crimson cyber-blades for Rusher!
-                Scene3DHelper.addBox(fallbackRoot, 0.12, 0.16, 1.15, this._matRusherBlade, -0.56, 1.08, 0.52);
-                Scene3DHelper.addBox(fallbackRoot, 0.12, 0.16, 1.15, this._matRusherBlade, 0.56, 1.08, 0.52);
-                haloNode = Scene3DHelper.addBox(animRoot, 0.34, 0.16, 0.16, this._matRusherBlade, 0, 2.16, 0.12);
+                // Twin glowing crimson cyber-blades parented directly to animRoot so GLB load NEVER hides them!
+                bladeL = Scene3DHelper.addBox(animRoot, 0.10, 0.14, 1.24, this._matRusherBlade, -0.58, 1.06, 0.56);
+                bladeR = Scene3DHelper.addBox(animRoot, 0.10, 0.14, 1.24, this._matRusherBlade, 0.58, 1.06, 0.56);
+                haloNode = Scene3DHelper.addBox(animRoot, 0.34, 0.14, 0.14, this._matRusherBlade, 0, 2.16, 0.12);
             } else {
                 Scene3DHelper.addBox(fallbackRoot, 0.16, 0.18, 0.72, this._matBotGun, 0.52, 1.12, 0.35);
             }
             if (bot.role === 'shield') {
-                shieldNode = Scene3DHelper.addBox(animRoot, 1.38, 1.62, 0.12, this._matEnergyShield, 0, 1.05, 0.78);
+                shieldNode = Scene3DHelper.addBox(animRoot, 1.42, 1.66, 0.10, this._matEnergyShield, 0, 1.05, 0.80);
             } else if (bot.role === 'sniper') {
                 haloNode = Scene3DHelper.addBox(animRoot, 0.22, 0.22, 0.22, this._matSniperPip, 0, 2.18, 0.1);
             }
@@ -3182,12 +3357,17 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             glb: null,
             shieldNode,
             haloNode,
+            bladeL,
+            bladeR,
+            visorPip,
             flashState: 0,
             hitSquash: 0,
             dyingTimer: 0,
-            dyingMax: 0.52,
+            dyingMax: 0.56,
             dyingDirX: 0,
             dyingDirZ: -1,
+            dyingFallPitch: -86,
+            dyingFallRoll: 18,
             dyingX: bot.x,
             dyingY: bot.y,
             dyingZ: bot.z,
@@ -3201,20 +3381,23 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     // ==================== Commercial 3D + 2D Hit / Kill / Shell / Siphon VFX ====================
 
     private _spawnImpactStar(wx: number, wy: number, wz: number, scale: number): void {
+        const camPos = this._camera.transform.position;
+        if (Math.hypot(wx - camPos.x, wy - camPos.y, wz - camPos.z) < 1.2) return;
         const st = this._impactStars[this._starCursor];
         this._starCursor = (this._starCursor + 1) % MAX_IMPACT_STARS;
+        const clampedScale = Math.min(1.05, Math.max(0.28, scale * 0.68));
         st.active = true;
         st.x = wx;
         st.y = wy;
         st.z = wz;
-        st.baseScale = scale;
+        st.baseScale = clampedScale;
         st.rotZ = Math.random() * 360;
-        st.maxLife = 0.13;
-        st.life = 0.13;
+        st.maxLife = 0.11;
+        st.life = 0.11;
         st.node.active = true;
         this._tmpV1.setValue(wx, wy, wz);
         st.node.transform.localPosition = this._tmpV1;
-        this._tmpV1.setValue(scale, scale, scale);
+        this._tmpV1.setValue(clampedScale, clampedScale, clampedScale);
         st.node.transform.localScale = this._tmpV1;
     }
 
@@ -3260,6 +3443,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         sh.rx = Math.random() * 360;
         sh.ry = Math.random() * 360;
         sh.life = 0.65;
+        this._tmpV1.setValue(sh.x, sh.y, sh.z);
+        sh.node.transform.localPosition = this._tmpV1;
+        this._tmpV1.setValue(sh.rx, sh.ry, 0);
+        sh.node.transform.localRotationEuler = this._tmpV1;
         sh.node.active = true;
     }
 
@@ -3280,33 +3467,38 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }
     }
 
-    private _spawnImpactBurst(wx: number, wy: number, wz: number, heavy: boolean): void {
-        // Crisp stylized spark-streaks + compact glowing core puffs (NEVER oversized opaque polka-dots!)
-        const palette = ['#FFFFFF', '#FEF08A', '#FDE047', '#FB923C', '#38BDF8'];
-        const count = heavy ? 16 : 9;
+    private _spawnImpactBurst(wx: number, wy: number, wz: number, heavy: boolean, hitBot = true): void {
+        const camPos = this._camera.transform.position;
+        if (Math.hypot(wx - camPos.x, wy - camPos.y, wz - camPos.z) < 1.2) return;
+        // Material-branched VFX: crisp spark streaks + tiny micro-core flecks (NEVER big flat opaque polygons!)
+        const palette = hitBot
+            ? ['#FFFFFF', '#FEF08A', '#FACC15', '#FF5500', '#FB923C']
+            : ['#CBD5E1', '#94A3B8', '#E2E8F0', '#F8FAFC', '#64748B'];
+        const count = heavy ? 14 : hitBot ? 9 : 7;
         for (let i = 0; i < count; i++) {
             const o = this._burstOrbs[this._orbCursor];
             this._orbCursor = (this._orbCursor + 1) % MAX_BURST_ORBS;
             const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-            const isStreak = i >= Math.floor(count * 0.35);
-            const speed = isStreak ? (heavy ? 240 : 155) + Math.random() * 140 : (heavy ? 75 : 42) + Math.random() * 45;
+            const isStreak = i >= Math.floor(count * 0.22);
+            const speed = isStreak ? (heavy ? 245 : 165) + Math.random() * 140 : (heavy ? 70 : 42) + Math.random() * 40;
             o.active = true;
             o.wx = wx;
             o.wy = wy;
             o.wz = wz;
-            o.ox = Math.cos(ang) * (isStreak ? 6 : 3);
-            o.oy = Math.sin(ang) * (isStreak ? 6 : 3);
+            o.ox = Math.cos(ang) * (isStreak ? 6 : 2);
+            o.oy = Math.sin(ang) * (isStreak ? 6 : 2);
             o.vx = Math.cos(ang) * speed;
             o.vy = Math.sin(ang) * speed;
-            o.radius = isStreak ? (heavy ? 3.2 : 2.2) : (heavy ? 12 : 7) + Math.random() * (heavy ? 9 : 5);
+            o.radius = isStreak ? (heavy ? 2.6 : 1.9) : (heavy ? 5.5 : 3.8) + Math.random() * 2.5;
             o.color = palette[i % palette.length];
             o.isStreak = isStreak;
-            o.maxLife = (heavy ? 0.24 : 0.16) + Math.random() * 0.08;
+            o.maxLife = (heavy ? 0.22 : 0.16) + Math.random() * 0.06;
             o.life = o.maxLife;
         }
     }
 
-    private _spawnSparks(wx: number, wy: number, wz: number, count: number): void {
+    private _spawnSparks(wx: number, wy: number, wz: number, count: number, kind: 'bot' | 'wall' | 'cyan' = 'bot'): void {
+        const camPos = this._camera.transform.position;
         for (let i = 0; i < count; i++) {
             const sp = this._sparks3D[this._sparkCursor];
             this._sparkCursor = (this._sparkCursor + 1) % MAX_SPARK_3D;
@@ -3314,11 +3506,117 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             sp.x = wx;
             sp.y = wy;
             sp.z = wz;
-            sp.vx = (Math.random() - 0.5) * 11;
-            sp.vy = 2.5 + Math.random() * 7;
-            sp.vz = (Math.random() - 0.5) * 11;
-            sp.life = 0.24 + Math.random() * 0.22;
-            sp.node.active = true;
+            sp.vx = (Math.random() - 0.5) * (kind === 'wall' ? 9.5 : 12.5);
+            sp.vy = (kind === 'wall' ? 2.2 : 3.2) + Math.random() * 6.8;
+            sp.vz = (Math.random() - 0.5) * (kind === 'wall' ? 9.5 : 12.5);
+            sp.rx = Math.random() * 360;
+            sp.ry = Math.random() * 360;
+            // Real-world metric scale on 1m unit box (0.05..0.10m crisp sparks — NEVER 1m+ giant cubes!)
+            const sz = (kind === 'wall' ? 0.052 : 0.064) * (0.75 + Math.random() * 0.55);
+            sp.scale = sz;
+            sp.bounce = kind === 'wall' ? 0.52 : 0.32;
+            sp.life = 0.24 + Math.random() * 0.2;
+            if (sp.mr) {
+                if (kind === 'cyan') {
+                    sp.mr.sharedMaterial = i % 3 === 0 ? this._matSparkWallBright : this._matSparkCyan;
+                } else if (kind === 'wall') {
+                    sp.mr.sharedMaterial = i % 2 === 0 ? this._matSparkWallDust : this._matSparkWallBright;
+                } else {
+                    sp.mr.sharedMaterial = i % 2 === 0 ? this._matSparkOrange : this._matSparkGold;
+                }
+            }
+            this._tmpV1.setValue(sp.x, sp.y, sp.z);
+            sp.node.transform.localPosition = this._tmpV1;
+            this._tmpV1.setValue(sp.rx, sp.ry, 0);
+            sp.node.transform.localRotationEuler = this._tmpV1;
+            this._tmpV1.setValue(sz, sz, sz * 1.65);
+            sp.node.transform.localScale = this._tmpV1;
+            sp.node.active = Math.hypot(sp.x - camPos.x, sp.y - camPos.y, sp.z - camPos.z) >= 1.2;
+        }
+    }
+
+    private _spawnShatterCubes(
+        wx: number,
+        wy: number,
+        wz: number,
+        team: 'blue' | 'red',
+        role: ArenaBot['role'],
+        dirX: number,
+        dirZ: number,
+        count = 10
+    ): void {
+        const camPos = this._camera.transform.position;
+        const primaryMat =
+            role === 'drone'
+                ? this._matSparkCyan
+                : team === 'blue'
+                  ? this._matSparkCyan
+                  : role === 'sniper'
+                    ? this._matSparkViolet
+                    : role === 'rusher'
+                      ? this._matSparkPink
+                      : role === 'shield'
+                        ? this._matSparkOrange
+                        : this._matSparkRed;
+        for (let i = 0; i < count; i++) {
+            const sp = this._sparks3D[this._sparkCursor];
+            this._sparkCursor = (this._sparkCursor + 1) % MAX_SPARK_3D;
+            sp.active = true;
+            sp.x = wx + (Math.random() - 0.5) * 0.55;
+            sp.y = wy + (Math.random() - 0.5) * 0.65;
+            sp.z = wz + (Math.random() - 0.5) * 0.55;
+            sp.vx = dirX * (3.5 + Math.random() * 4.5) + (Math.random() - 0.5) * 9.5;
+            sp.vy = 3.2 + Math.random() * 6.5;
+            sp.vz = dirZ * (3.5 + Math.random() * 4.5) + (Math.random() - 0.5) * 9.5;
+            sp.rx = Math.random() * 360;
+            sp.ry = Math.random() * 360;
+            // Crisp 11..21cm colored armor-shatter debris cubes on unit box!
+            const sz = 0.11 + Math.random() * 0.10;
+            sp.scale = sz;
+            sp.bounce = 0.44;
+            sp.life = 0.44 + Math.random() * 0.30;
+            if (sp.mr) {
+                sp.mr.sharedMaterial = i % 3 === 0 ? this._matSparkGold : primaryMat;
+            }
+            this._tmpV1.setValue(sp.x, sp.y, sp.z);
+            sp.node.transform.localPosition = this._tmpV1;
+            this._tmpV1.setValue(sp.rx, sp.ry, 0);
+            sp.node.transform.localRotationEuler = this._tmpV1;
+            this._tmpV1.setValue(sz, sz, sz * 0.78);
+            sp.node.transform.localScale = this._tmpV1;
+            sp.node.active = Math.hypot(sp.x - camPos.x, sp.y - camPos.y, sp.z - camPos.z) >= 1.2;
+        }
+    }
+
+    private _spawnCyanShards(wx: number, wy: number, wz: number, count = 10): void {
+        const camPos = this._camera.transform.position;
+        for (let i = 0; i < count; i++) {
+            const sp = this._sparks3D[this._sparkCursor];
+            this._sparkCursor = (this._sparkCursor + 1) % MAX_SPARK_3D;
+            sp.active = true;
+            sp.x = wx + (Math.random() - 0.5) * 0.75;
+            sp.y = wy + (Math.random() - 0.5) * 0.75;
+            sp.z = wz + (Math.random() - 0.5) * 0.45;
+            sp.vx = (Math.random() - 0.5) * 11.0;
+            sp.vy = 2.6 + Math.random() * 5.8;
+            sp.vz = (Math.random() - 0.5) * 11.0;
+            sp.rx = Math.random() * 360;
+            sp.ry = Math.random() * 360;
+            // Crisp 13..22cm flat translucent cyan hex-shield shards on unit box!
+            const sz = 0.13 + Math.random() * 0.09;
+            sp.scale = sz;
+            sp.bounce = 0.5;
+            sp.life = 0.38 + Math.random() * 0.24;
+            if (sp.mr) {
+                sp.mr.sharedMaterial = i % 3 === 0 ? this._matSparkWallBright : this._matSparkCyan;
+            }
+            this._tmpV1.setValue(sp.x, sp.y, sp.z);
+            sp.node.transform.localPosition = this._tmpV1;
+            this._tmpV1.setValue(sp.rx, sp.ry, 0);
+            sp.node.transform.localRotationEuler = this._tmpV1;
+            this._tmpV1.setValue(sz * 1.15, sz * 1.15, sz * 0.24);
+            sp.node.transform.localScale = this._tmpV1;
+            sp.node.active = Math.hypot(sp.x - camPos.x, sp.y - camPos.y, sp.z - camPos.z) >= 1.2;
         }
     }
 
@@ -3458,6 +3756,31 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._wallRunRoll = 0;
         this._wallRunRollVel = 0;
         this._speedFov = 0;
+        this._fovSpring = BASE_FOV + this._settings.fovOffset;
+        this._fovSpringVel = 0;
+        this._adsVisual = 0;
+        this._gpAdsHeld = false;
+        this._camRecoilPitch = 0;
+        this._camRecoilPitchVel = 0;
+        this._camRecoilYaw = 0;
+        this._camRecoilYawVel = 0;
+        this._hurtFlinchRoll = 0;
+        this._hurtFlinchRollVel = 0;
+        this._hurtFlinchPitch = 0;
+        this._hurtFlinchPitchVel = 0;
+        this._camBankRoll = 0;
+        this._camBankRollVel = 0;
+        this._walkBobPhase = 0;
+        this._vmCantRoll = 0;
+        this._vmCantPitch = 0;
+        this._vmCantX = 0;
+        this._vmCantY = 0;
+        this._actionCycleDelay = 0;
+        this._actionCycleTimer = 0;
+        this._actionCycleDur = 0;
+        this._actionCycleKind = null;
+        this._grappleAge = 0;
+        this._grappleSparkAccum = 0;
         this._multiKill.reset();
         this._dmgArcs.reset();
         this._resetVisualPools();
@@ -3682,6 +4005,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     }
 
     private _selectWeapon(w: FpsWeaponId, idx: number): void {
+        if (w === this._model.weapon && (this._weaponQueued === null || this._weaponQueued === w)) return;
         this._weaponQueued = w;
         const cx = WEP_SLOT_X0 + idx * (WEP_SLOT_W + WEP_SLOT_GAP) + WEP_SLOT_W * 0.5;
         this._ui.triggerPop(`wep_${idx}`, cx, WEP_SLOT_Y + WEP_SLOT_H * 0.5, '#38BDF8', 40);
@@ -3791,9 +4115,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const y = 282 + row * 48;
                 if (VfxDraw.hitRect(px, py, x, y, 89, 42)) return `mode_${TITLE_MODE_ORDER[i]}`;
             }
-            if (VfxDraw.hitRect(px, py, 48, 396, 242, 58)) return 'start_btn';
-            if (VfxDraw.hitRect(px, py, 302, 396, 56, 58)) return 'armory_btn';
-            if (VfxDraw.hitRect(px, py, 366, 396, 56, 58)) return 'sound_btn';
+            if (VfxDraw.hitRect(px, py, 48, 408, 242, 58)) return 'start_btn';
+            if (VfxDraw.hitRect(px, py, 302, 408, 56, 58)) return 'armory_btn';
+            if (VfxDraw.hitRect(px, py, 366, 408, 56, 58)) return 'sound_btn';
             return null;
         }
         if (this._phase === 'mod_draft' && this._model.pendingModDraft) {
@@ -3826,7 +4150,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         if (VfxDraw.hitRect(px, py, TAC_Q_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_q';
         if (VfxDraw.hitRect(px, py, TAC_G_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_g';
         if (VfxDraw.hitRect(px, py, TAC_V_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_v';
-        if (VfxDraw.hitRect(px, py, WEP_SLOT_X0, H - 96, 66, 24)) return 'branch_btn';
+        if (VfxDraw.hitRect(px, py, WEP_SLOT_X0, H - 74, 64, 22)) return 'branch_btn';
         if (this._model.mode === 'range') {
             const rngIds = ['rng_op', 'rng_forge', 'rng_boss', 'rng_reset'];
             for (let i = 0; i < rngIds.length; i++) {
@@ -3939,12 +4263,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             } else if (hit === 'armory_btn') {
                 this._armoryOpen = true;
                 this._armoryAnim = 0;
-                this._ui.triggerPop('armory_btn', 330, 425, VISOR_ORANGE, 42);
+                this._ui.triggerPop('armory_btn', 330, 437, VISOR_ORANGE, 42);
                 this._uiSfx.playClickPop(1.12);
             } else if (hit === 'sound_btn') {
                 this._sfx.muted = !this._sfx.muted;
                 this._uiSfx.muted = this._sfx.muted;
-                this._ui.triggerPop('sound_btn', 394, 425, VISOR_CYAN, 38);
+                this._ui.triggerPop('sound_btn', 394, 437, VISOR_CYAN, 38);
                 if (!this._sfx.muted) this._uiSfx.playClickPop(1.2);
             } else if (hit && hit.startsWith('mode_')) {
                 this._selectedMode = hit.slice(5) as ArenaGameMode;
@@ -4401,7 +4725,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._siphonFlash = 1.0;
             }
         }
-        // Update 3D sparks
+        // Update 3D sparks & bouncing shatter debris (platform-aware floor bounce + tumble + <1.2m near-camera culling!)
+        const camP = this._camera.transform.position;
         for (let i = 0; i < MAX_SPARK_3D; i++) {
             const sp = this._sparks3D[i];
             if (!sp.active) continue;
@@ -4413,10 +4738,31 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
             sp.vy -= 22 * dt;
             sp.x += sp.vx * dt;
-            sp.y = Math.max(0.08, sp.y + sp.vy * dt);
+            sp.y += sp.vy * dt;
             sp.z += sp.vz * dt;
-            this._tmpV1.setValue(sp.x, sp.y, sp.z);
-            sp.node.transform.localPosition = this._tmpV1;
+            const floorY = this._model.getSurfaceHeightAt(sp.x, sp.z, sp.y + 0.55) + 0.06;
+            if (sp.y <= floorY) {
+                sp.y = floorY;
+                if (sp.vy < -1.2) {
+                    sp.vy = Math.abs(sp.vy) * sp.bounce;
+                    sp.vx *= 0.72;
+                    sp.vz *= 0.72;
+                } else {
+                    sp.vy = 0;
+                    sp.vx *= 0.8;
+                    sp.vz *= 0.8;
+                }
+            }
+            sp.rx += dt * 520;
+            sp.ry += dt * 390;
+            const farEnough = Math.hypot(sp.x - camP.x, sp.y - camP.y, sp.z - camP.z) >= 1.2;
+            sp.node.active = farEnough;
+            if (farEnough) {
+                this._tmpV1.setValue(sp.x, sp.y, sp.z);
+                sp.node.transform.localPosition = this._tmpV1;
+                this._tmpV1.setValue(sp.rx, sp.ry, 0);
+                sp.node.transform.localRotationEuler = this._tmpV1;
+            }
         }
         // Update 3D spinning brass shells
         for (let i = 0; i < MAX_SHELL_3D; i++) {
@@ -4445,7 +4791,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._tmpV1.setValue(sh.rx, sh.ry, 0);
             sh.node.transform.localRotationEuler = this._tmpV1;
         }
-        // Update 3D starburst impact flashes
+        // Update 3D starburst impact flashes (with <1.2m near-camera culling!)
         for (let i = 0; i < MAX_IMPACT_STARS; i++) {
             const st = this._impactStars[i];
             if (!st.active) continue;
@@ -4455,10 +4801,14 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 st.node.active = false;
                 continue;
             }
-            const p = st.life / st.maxLife;
-            const sc = st.baseScale * (0.45 + Math.sin(p * Math.PI) * 0.85);
-            this._tmpV1.setValue(sc, sc, sc);
-            st.node.transform.localScale = this._tmpV1;
+            const farEnough = Math.hypot(st.x - camP.x, st.y - camP.y, st.z - camP.z) >= 1.2;
+            st.node.active = farEnough;
+            if (farEnough) {
+                const p = st.life / st.maxLife;
+                const sc = st.baseScale * (0.45 + Math.sin(p * Math.PI) * 0.72);
+                this._tmpV1.setValue(sc, sc, sc);
+                st.node.transform.localScale = this._tmpV1;
+            }
         }
         // Update 3D expanding hollow shockwave rings
         for (let i = 0; i < MAX_SHOCK_RINGS; i++) {
@@ -4487,13 +4837,22 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 : ((this._gpPrevSlide = false), (this._gpPrevBranch = false), { slideHeld: false, slideJust: false, branchJust: false });
             if (gp.connected) {
                 this._aimYaw -= gp.rx * dt * 2.85 * this._settings.mouseSens;
-                this._aimPitch = Math.max(-1.05, Math.min(1.05, this._aimPitch - gp.ry * dt * 2.15 * this._settings.mouseSens));
+                this._aimPitch = Math.max(-1.38, Math.min(1.38, this._aimPitch - gp.ry * dt * 2.15 * this._settings.mouseSens));
                 if (gp.yJust) {
                     const curIdx = FPS_WEAPON_ORDER.indexOf(this._model.weapon);
                     const nextIdx = (curIdx + 1) % FPS_WEAPON_ORDER.length;
                     this._selectWeapon(FPS_WEAPON_ORDER[nextIdx], nextIdx);
                 }
+                if (gp.aJust) this._jumpQueued = true;
+                if (gp.lbJust) this._grappleQueued = true;
+                if (gp.xJust) this._reloadQueued = true;
+                if (gp.rbJust) this._grenadeQueued = true;
+                if (gp.bJust) this._meleeQueued = true;
+                if (gp.dUpJust) this._droneQueued = true;
+                if (gpExtra.slideJust) this._slideQueued = true;
+                if (gpExtra.branchJust) this._branchToggleQueued = true;
             }
+            this._gpAdsHeld = gp.connected && gp.lt > 0.35;
 
             const kbFwd = (this._keys.w ? 1 : 0) - (this._keys.s ? 1 : 0);
             const kbRight = (this._keys.d ? 1 : 0) - (this._keys.a ? 1 : 0);
@@ -4507,35 +4866,51 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._prevPy = this._model.py;
             this._prevPz = this._model.pz;
 
+            // Zero Hitstop Input Loss: preserve queued actions while hitstopTimer > 0 so no press is dropped!
+            const wasInHitstop = this._model.hitstopTimer > 0;
             const ev = this._model.step(dt, {
                 forward: fwdIn,
                 right: rightIn,
-                jumpPressed: this._jumpQueued || (gp.connected && gp.aJust),
+                jumpPressed: this._jumpQueued,
                 jumpHeld: this._jumpHeld || (gp.connected && gp.a),
-                slidePressed: this._slideQueued || gpExtra.slideJust,
+                slidePressed: this._slideQueued,
                 slideHeld: this._slideHeld || gpExtra.slideHeld,
-                adsHeld: this._adsHeld || (gp.connected && gp.lt > 0.35),
+                adsHeld: this._adsHeld || this._gpAdsHeld,
                 grappleHeld: this._grappleHeld || (gp.connected && gp.lb),
-                grapplePressed: this._grappleQueued || (gp.connected && gp.lbJust),
+                grapplePressed: this._grappleQueued,
                 fireHeld: this._mouseDown || this._touchFireHeld || (gp.connected && gp.rt > 0.35),
-                reloadPressed: this._reloadQueued || (gp.connected && gp.xJust),
-                grenadePressed: this._grenadeQueued || (gp.connected && gp.rbJust),
-                meleePressed: this._meleeQueued || (gp.connected && gp.bJust),
-                dronePressed: this._droneQueued || (gp.connected && gp.dUpJust),
-                branchTogglePressed: this._branchToggleQueued || gpExtra.branchJust,
+                reloadPressed: this._reloadQueued,
+                grenadePressed: this._grenadeQueued,
+                meleePressed: this._meleeQueued,
+                dronePressed: this._droneQueued,
+                branchTogglePressed: this._branchToggleQueued,
                 weaponSwitch: this._weaponQueued,
                 aimYaw: this._aimYaw,
                 aimPitch: this._aimPitch,
             });
             this._jumpQueued = false;
-            this._slideQueued = false;
-            this._grappleQueued = false;
-            this._reloadQueued = false;
-            this._grenadeQueued = false;
-            this._meleeQueued = false;
-            this._droneQueued = false;
-            this._branchToggleQueued = false;
-            this._weaponQueued = null;
+            if (!wasInHitstop) {
+                this._slideQueued = false;
+                this._grappleQueued = false;
+                this._reloadQueued = false;
+                this._grenadeQueued = false;
+                this._meleeQueued = false;
+                this._droneQueued = false;
+                this._branchToggleQueued = false;
+                this._weaponQueued = null;
+            }
+            if (this._model.grappling) {
+                this._grappleAge += dt;
+                this._grappleSparkAccum += dt;
+                if (this._grappleSparkAccum >= 0.085) {
+                    this._grappleSparkAccum = 0;
+                    const gSpd = Math.hypot(this._model.vx, this._model.vy, this._model.vz);
+                    this._spawnSparks(this._model.grappleX, this._model.grappleY, this._model.grappleZ, 2, gSpd >= 18 ? 'bot' : 'cyan');
+                }
+            } else {
+                this._grappleAge = 0;
+                this._grappleSparkAccum = 0;
+            }
 
             if (this._model.mode === 'gauntlet' || this._model.mode === 'daily_gauntlet') {
                 this._ghostRecorder.record(this._model.gauntletElapsedSec, this._model.px, this._model.py, this._model.pz, this._model.yaw);
@@ -4564,7 +4939,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._briefingTimer = Math.max(0, this._briefingTimer - AFPS_FIXED_DT);
             }
             if (ev.reloadStarted) {
-                this._sfx.playReload();
+                this._sfx.playReload(this._model.reloadDuration);
+                this._actionCycleKind = null;
+                this._actionCycleTimer = 0;
+                this._actionCycleDelay = 0;
             }
             if (ev.fired) {
                 this._sfx.playWeapon(ev.weaponFired);
@@ -4575,8 +4953,38 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 if (ev.weaponFired !== 'sniper' && ev.weaponFired !== 'launcher' && ev.weaponFired !== 'railgun') {
                     this._ejectShellCasing();
                 }
+                // Critically-damped visual camera recoil impulse (recovers cleanly with zero aim drift!)
+                const camAdsDamp = 1 - this._adsVisual * 0.42;
+                const yawSign = Math.random() > 0.5 ? 1 : -1;
+                if (ev.weaponFired === 'railgun') {
+                    this._camRecoilPitchVel += 0.62 * camAdsDamp;
+                    this._camRecoilYawVel += yawSign * 0.14 * camAdsDamp;
+                } else if (ev.weaponFired === 'sniper') {
+                    this._camRecoilPitchVel += 0.56 * camAdsDamp;
+                    this._camRecoilYawVel += yawSign * 0.12 * camAdsDamp;
+                    this._actionCycleKind = 'bolt';
+                    this._actionCycleDelay = 0.16;
+                    this._actionCycleDur = 0.28;
+                    this._actionCycleTimer = 0.28;
+                } else if (ev.weaponFired === 'launcher') {
+                    this._camRecoilPitchVel += 0.52 * camAdsDamp;
+                    this._camRecoilYawVel += yawSign * 0.16 * camAdsDamp;
+                } else if (ev.weaponFired === 'shotgun') {
+                    this._camRecoilPitchVel += 0.48 * camAdsDamp;
+                    this._camRecoilYawVel += yawSign * 0.18 * camAdsDamp;
+                    this._actionCycleKind = 'pump';
+                    this._actionCycleDelay = 0.13;
+                    this._actionCycleDur = 0.22;
+                    this._actionCycleTimer = 0.22;
+                } else if (ev.weaponFired === 'smg') {
+                    this._camRecoilPitchVel += 0.13 * camAdsDamp;
+                    this._camRecoilYawVel += (Math.random() - 0.5) * 0.16 * camAdsDamp;
+                } else {
+                    this._camRecoilPitchVel += 0.22 * camAdsDamp;
+                    this._camRecoilYawVel += yawSign * 0.08 * camAdsDamp;
+                }
                 // Distinct per-weapon viewmodel kick-back, muzzle-climb & wrist roll-up recovery springs!
-                const adsDamp = 1 - this._model.adsBlend * 0.38;
+                const adsDamp = 1 - this._adsVisual * 0.38;
                 if (ev.weaponFired === 'shotgun') {
                     // Punchy Shotgun roll-up + hefty shoulder thump
                     this._vmRecoilStiff = 195;
@@ -4659,6 +5067,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (ev.slideTriggered) {
                 this._sfx.playMelee();
                 this._fovPunch = Math.max(this._fovPunch, 3.2);
+                this._lastSlideBankSign = rightIn > 0.1 ? -1 : rightIn < -0.1 ? 1 : -1;
             }
             if (ev.overclockActivated) {
                 this._sfx.playStyleRankUp(5);
@@ -4728,15 +5137,17 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (ev.grappleAttached) {
                 this._markOnboarding('grapple');
                 this._sfx.playGrapple();
+                this._grappleAge = 0;
+                this._grappleSparkAccum = 0;
                 // Crisp 28ms micro-latch snap + tactile tug impulse when hook locks onto geometry!
                 if (!ev.grappleYanked) {
                     this._grappleLatchSnap = 0.028;
                     this._fovPunch = Math.min(this._fovPunch, -2.2);
                     this._vmLandBobVel -= 0.28;
+                    this._spawnImpactStar(this._model.grappleX, this._model.grappleY, this._model.grappleZ, 0.95);
+                    this._spawnSparks(this._model.grappleX, this._model.grappleY, this._model.grappleZ, 6, 'cyan');
                 }
                 this._shake = Math.min(SHAKE_MAX, Math.max(this._shake, 0.35));
-                this._spawnImpactStar(this._model.grappleX, this._model.grappleY, this._model.grappleZ, 1.25);
-                this._spawnSparks(this._model.grappleX, this._model.grappleY, this._model.grappleZ, 7);
             }
             if (ev.grappleVaulted) {
                 // Grapple Sling-Vault Release: upward wind-rush whoosh SFX + exhilarating +3.5° FOV kick!
@@ -4892,16 +5303,29 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._dmgArcs.push(ev.playerHitAngle, 1.0);
                 this._hurtVignette = 0.85;
                 this._shake = Math.min(SHAKE_MAX, 1.5);
+                // Directional hurt-flinch roll & brief upward flinch (recovers cleanly via critical damping!)
+                const latSin = Math.sin(ev.playerHitAngle);
+                const flinchSign = Math.abs(latSin) > 0.16 ? -Math.sign(latSin) : Math.random() > 0.5 ? 1 : -1;
+                this._hurtFlinchRollVel += flinchSign * 44;
+                this._hurtFlinchPitchVel += 0.34;
                 this._sfx.duckOnHurt();
                 if (ev.gutsTriggered) {
                     this._showBanner('LAST STAND · 1 HP!', '#FACC15');
                 }
             }
+            for (let i = 0; i < ev.shieldBreaks.length; i++) {
+                const sb = ev.shieldBreaks[i];
+                this._sfx.playShieldBreak();
+                this._spawnImpactStar(sb.x, sb.y, sb.z, 1.65);
+                this._spawnCyanShards(sb.x, sb.y, sb.z, 10);
+                this._pushFeed('SHIELD SHATTER!', VISOR_CYAN);
+            }
             for (let i = 0; i < ev.impactPoints.length; i++) {
                 const ip = ev.impactPoints[i];
-                this._spawnImpactStar(ip.x, ip.y, ip.z, ip.heavy ? 1.45 : 0.85);
-                this._spawnImpactBurst(ip.x, ip.y, ip.z, ip.heavy);
-                this._spawnSparks(ip.x, ip.y, ip.z, ip.heavy ? 10 : 4);
+                const isBotHit = Boolean(ip.hitBot);
+                this._spawnImpactStar(ip.x, ip.y, ip.z, ip.heavy ? 1.45 : isBotHit ? 0.92 : 0.65);
+                this._spawnImpactBurst(ip.x, ip.y, ip.z, ip.heavy, isBotHit);
+                this._spawnSparks(ip.x, ip.y, ip.z, ip.heavy ? 10 : isBotHit ? 5 : 4, isBotHit ? 'bot' : 'wall');
             }
             // Deduplicate per-tick hit/kill/shield SFX so multi-pellet shotgun blasts & railgun pierces stay punchy!
             let anyPopupHit = false;
@@ -4943,14 +5367,14 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._hitMarkerType = anyPopupKill ? 'kill' : 'hit';
                 this._hitMarkerCrit = isCritSnap;
                 this._hitMarkerScale = isCritSnap ? 1.22 : 1.0;
-                this._sfx.playHit(anyPopupKill, anyPopupHeadshot, Math.max(1, this._multiKill.count));
+                this._sfx.playHit(anyPopupKill, anyPopupHeadshot, Math.max(1, this._multiKill.count), this._model.weapon);
             } else if (anyPopupBlock) {
                 this._hitMarkerType = 'block';
                 this._hitMarkerCrit = false;
                 this._hitMarkerScale = 1.0;
                 this._sfx.playShieldClank();
             }
-            // Dramatic Knockback Death Collapse Ragdoll + Expanding Neon Ring + Flying Siphon Orbs!
+            // Dramatic Directional Knockback Collapse Ragdoll + Colored 3D Armor-Shatter Cubes + Flying Siphon Orbs!
             for (let i = 0; i < ev.killedBots.length; i++) {
                 const kb = ev.killedBots[i];
                 if (kb.team === 'red') this._recordCodexKill(kb.role);
@@ -4959,12 +5383,22 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     rig.dyingTimer = rig.dyingMax;
                     rig.dyingDirX = kb.dirX;
                     rig.dyingDirZ = kb.dirZ;
+                    // Transform shot direction into bot local space for directional fall pitch & roll!
+                    const bFwdX = Math.sin(kb.yaw);
+                    const bFwdZ = Math.cos(kb.yaw);
+                    const bRightX = -bFwdZ;
+                    const bRightZ = bFwdX;
+                    const fwdDot = kb.dirX * bFwdX + kb.dirZ * bFwdZ;
+                    const rightDot = kb.dirX * bRightX + kb.dirZ * bRightZ;
+                    rig.dyingFallPitch = fwdDot > 0.18 ? 86 : -86;
+                    rig.dyingFallRoll = Math.max(-52, Math.min(52, rightDot * 48 + (fwdDot >= 0 ? 12 : -12)));
                     rig.dyingX = kb.x;
                     rig.dyingY = kb.y;
                     rig.dyingZ = kb.z;
                     rig.dyingYaw = kb.yaw;
-                    rig.dyingVy = kb.viaMelee ? 5.2 : 2.8;
+                    rig.dyingVy = kb.viaMelee ? 5.6 : 3.2;
                 }
+                this._spawnShatterCubes(kb.x, kb.y + 1.05, kb.z, kb.team, kb.role, kb.dirX, kb.dirZ, kb.viaMelee || kb.headshot ? 12 : 9);
                 if (kb.siphonHealed) {
                     this._spawnSiphonOrbs(kb.x, kb.y + 1.2, kb.z);
                 }
@@ -4996,46 +5430,90 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const m = this._model;
         const animTime = this._time + (this._phase === 'play' ? this._accum : 0);
         const horizSpd = Math.hypot(m.vx, m.vz);
+        const speed3D = Math.hypot(m.vx, m.vy * 0.72, m.vz);
+
+        // Render-rate smooth ADS interpolation (_adsVisual) for silky 120Hz+ transitions!
+        const adsTarget =
+            renderDt === 0
+                ? m.adsBlend
+                : this._phase === 'play' && m.alive
+                  ? this._adsHeld || this._gpAdsHeld
+                      ? 1
+                      : 0
+                  : 0;
+        if (renderDt > 0) {
+            this._adsVisual += (adsTarget - this._adsVisual) * (1 - Math.exp(-16 * renderDt));
+        } else {
+            this._adsVisual = adsTarget;
+        }
+        const ads = this._adsVisual;
+
+        // True 3D-velocity spring FOV + grapple whip surge + smooth ADS blending EVEN mid-grapple!
         const userFov = BASE_FOV + this._settings.fovOffset;
-        // Subtle horizontal speed-FOV surge (+5.5 deg smoothly scaled when horizSpd > 13 m/s or during grapple/slide!)
-        const speedNorm = Math.max(0, Math.min(1, (horizSpd - 13) / 9));
+        const speedNorm = Math.max(0, Math.min(1, (speed3D - 11.5) / 14.5));
+        const grappleWhip =
+            m.grappling
+                ? 5.5 + Math.min(4.8, (speed3D / 25) * 4.8) + (this._grappleAge < 0.24 ? (1 - this._grappleAge / 0.24) * 2.2 : 0)
+                : 0;
+        const slideFov = m.slideTimer > 0 ? 3.4 : 0;
         const speedSurgeTarget =
             this._phase === 'play' && m.alive
-                ? Math.max(speedNorm, m.slideTimer > 0 ? 0.85 : 0, m.grappling ? 1.0 : 0) * 5.5 * (1 - m.adsBlend * 0.85)
+                ? (speedNorm * 8.5 + grappleWhip + slideFov) * (1 - ads * 0.74)
                 : 0;
-        const speedFovBlend = renderDt > 0 ? 1 - Math.exp(-9 * renderDt) : 1;
-        this._speedFov += (speedSurgeTarget - this._speedFov) * speedFovBlend;
-        const baseTarget = m.grappling
-            ? GRAPPLE_FOV + this._settings.fovOffset - 3.5
-            : userFov + (ADS_FOV - BASE_FOV) * m.adsBlend;
-        const targetFov = baseTarget + this._speedFov + this._fovPunch;
-        const fovBlend = renderDt > 0 ? 1 - Math.exp(-14 * renderDt) : 1;
-        this._camera.fieldOfView += (targetFov - this._camera.fieldOfView) * fovBlend;
+        this._speedFov = speedSurgeTarget;
+        const baseTarget = userFov + (ADS_FOV - BASE_FOV) * ads;
+        const targetFov = Math.max(46, Math.min(106, baseTarget + speedSurgeTarget + this._fovPunch));
 
         // Gentle scenic camera breathe on Title screen behind the Armory Hub
         const titleOrbit = this._phase === 'title' ? Math.sin(animTime * 0.35) * 0.22 : 0;
         const viewYaw = this._phase === 'play' ? this._aimYaw : m.yaw + titleOrbit;
         const viewPitch = this._phase === 'title' ? 0.1 : this._phase === 'play' ? this._aimPitch : m.pitch;
+        const rightIn = (this._keys.d ? 1 : 0) - (this._keys.a ? 1 : 0);
 
-        const fwdX = Math.sin(viewYaw) * Math.cos(viewPitch);
-        const fwdY = Math.sin(viewPitch);
-        const fwdZ = Math.cos(viewYaw) * Math.cos(viewPitch);
-        this._liveCamFwdX = fwdX;
-        this._liveCamFwdY = fwdY;
-        this._liveCamFwdZ = fwdZ;
+        const aimFwdX = Math.sin(viewYaw) * Math.cos(viewPitch);
+        const aimFwdY = Math.sin(viewPitch);
+        const aimFwdZ = Math.cos(viewYaw) * Math.cos(viewPitch);
         const rightCamX = -Math.cos(viewYaw);
         const rightCamZ = Math.sin(viewYaw);
 
-        // Smooth spring camera Z-roll tilt (+-7.5 deg away from wall when wallRunSide !== 0, damped smoothly at 12/s)
+        // Camera banking targets: Wall-Run (+-7.5deg), Grapple Swing (+-4.2deg), Crouch-Slide (+-3.0deg), Ground Strafe (+-1.2deg)!
         const targetWrRoll = this._phase === 'play' ? m.wallRunSide * 7.5 : 0;
+        let targetBankRoll = 0;
+        if (this._phase === 'play' && m.alive) {
+            if (m.grappling) {
+                const latVel = m.vx * rightCamX + m.vz * rightCamZ;
+                targetBankRoll = Math.max(-4.2, Math.min(4.2, -(latVel / 13.5) * 4.2 - rightIn * 1.1));
+            } else if (m.slideTimer > 0) {
+                const slideSign = rightIn !== 0 ? -Math.sign(rightIn) : this._lastSlideBankSign;
+                targetBankRoll = slideSign * 3.0;
+            } else if (m.grounded) {
+                targetBankRoll = -rightIn * 1.2 * (1 - ads * 0.65);
+            }
+        }
         const targetDip = this._phase === 'play' && m.slideTimer > 0 ? -0.62 : 0;
         this._slideEyeDip += (targetDip - this._slideEyeDip) * (renderDt > 0 ? 1 - Math.exp(-16 * renderDt) : 1);
 
-        // Sub-stepped physical springs for wall-run roll, landing impact dip-rebound & per-weapon recoil recovery
+        // Sub-stepped physical springs: FOV, camera recoil, hurt flinch, banking roll, wall-run roll, landing dip & viewmodel springs!
         if (renderDt > 0) {
             const subSteps = Math.min(4, Math.max(1, Math.ceil(renderDt / 0.016)));
             const h = renderDt / subSteps;
             for (let s = 0; s < subSteps; s++) {
+                // Damped spring FOV
+                this._fovSpringVel += (135 * (targetFov - this._fovSpring) - 22.5 * this._fovSpringVel) * h;
+                this._fovSpring += this._fovSpringVel * h;
+                // Critically-damped visual camera recoil springs (zero aim drift!)
+                this._camRecoilPitchVel += (400 * (0 - this._camRecoilPitch) - 40 * this._camRecoilPitchVel) * h;
+                this._camRecoilPitch = Math.max(-0.08, Math.min(0.14, this._camRecoilPitch + this._camRecoilPitchVel * h));
+                this._camRecoilYawVel += (400 * (0 - this._camRecoilYaw) - 40 * this._camRecoilYawVel) * h;
+                this._camRecoilYaw = Math.max(-0.07, Math.min(0.07, this._camRecoilYaw + this._camRecoilYawVel * h));
+                // Critically-damped directional hurt-flinch roll & pitch springs
+                this._hurtFlinchRollVel += (260 * (0 - this._hurtFlinchRoll) - 32.2 * this._hurtFlinchRollVel) * h;
+                this._hurtFlinchRoll = Math.max(-4.5, Math.min(4.5, this._hurtFlinchRoll + this._hurtFlinchRollVel * h));
+                this._hurtFlinchPitchVel += (290 * (0 - this._hurtFlinchPitch) - 34 * this._hurtFlinchPitchVel) * h;
+                this._hurtFlinchPitch = Math.max(-0.04, Math.min(0.06, this._hurtFlinchPitch + this._hurtFlinchPitchVel * h));
+                // Smooth camera banking roll spring (strafe / slide / grapple swing)
+                this._camBankRollVel += (120 * (targetBankRoll - this._camBankRoll) - 21.8 * this._camBankRollVel) * h;
+                this._camBankRoll += this._camBankRollVel * h;
                 // Wall-run spring roll (damped smoothly at 12/s)
                 this._wallRunRollVel += (144 * (targetWrRoll - this._wallRunRoll) - 12 * 1.9 * this._wallRunRollVel) * h;
                 this._wallRunRoll += this._wallRunRollVel * h;
@@ -5056,10 +5534,33 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const vibDecay = Math.exp(-26 * renderDt);
             this._vmVibX *= vibDecay;
             this._vmVibY *= vibDecay;
+            if (this._actionCycleDelay > 0) {
+                this._actionCycleDelay = Math.max(0, this._actionCycleDelay - renderDt);
+            } else if (this._actionCycleTimer > 0) {
+                this._actionCycleTimer = Math.max(0, this._actionCycleTimer - renderDt);
+                if (this._actionCycleTimer <= 0) this._actionCycleKind = null;
+            }
         } else {
+            this._fovSpring = targetFov;
+            this._fovSpringVel = 0;
             this._wallRunRoll = targetWrRoll;
             this._wallRunRollVel = 0;
+            this._camBankRoll = targetBankRoll;
+            this._camBankRollVel = 0;
         }
+        this._camera.fieldOfView = Math.max(46, Math.min(106, this._fovSpring));
+
+        // Apply visual recoil & hurt-flinch offsets ONLY to camera look vector (never drifts player aim!)
+        const visYaw = viewYaw + this._camRecoilYaw;
+        const visPitch = Math.max(-1.42, Math.min(1.42, viewPitch + this._camRecoilPitch + this._hurtFlinchPitch));
+        const fwdX = Math.sin(visYaw) * Math.cos(visPitch);
+        const fwdY = Math.sin(visPitch);
+        const fwdZ = Math.cos(visYaw) * Math.cos(visPitch);
+        this._liveCamFwdX = fwdX;
+        this._liveCamFwdY = fwdY;
+        this._liveCamFwdZ = fwdZ;
+        const visRightX = -Math.cos(visYaw);
+        const visRightZ = Math.sin(visYaw);
 
         // Mouse-turn inertial lag sway (_vmSwayX, _vmSwayY) on the 3D weapon rig
         if (renderDt > 0 && this._phase === 'play') {
@@ -5067,7 +5568,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             while (dYaw > Math.PI) dYaw -= Math.PI * 2;
             while (dYaw < -Math.PI) dYaw += Math.PI * 2;
             const dPitch = viewPitch - this._prevViewPitch;
-            const swayScale = 1 - m.adsBlend * 0.74;
+            const swayScale = 1 - ads * 0.74;
             this._vmSwayX = Math.max(-0.036, Math.min(0.036, this._vmSwayX + dYaw * 0.14 * swayScale));
             this._vmSwayY = Math.max(-0.026, Math.min(0.026, this._vmSwayY - dPitch * 0.12 * swayScale));
             const swayDecay = Math.exp(-13 * renderDt);
@@ -5097,66 +5598,178 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._tmpV1.setValue(eyeX, eyeY, eyeZ);
         this._camera.transform.position = this._tmpV1;
         this._tmpV2.setValue(eyeX + fwdX * 22, eyeY + fwdY * 22, eyeZ + fwdZ * 22);
-        const rollRad = (this._wallRunRoll * Math.PI) / 180;
-        this._tmpV3.setValue(-rightCamX * Math.sin(rollRad), Math.cos(rollRad), -rightCamZ * Math.sin(rollRad));
+        const totalRollDeg = this._wallRunRoll + this._camBankRoll + this._hurtFlinchRoll;
+        const rollRad = (totalRollDeg * Math.PI) / 180;
+        this._tmpV3.setValue(-visRightX * Math.sin(rollRad), Math.cos(rollRad), -visRightZ * Math.sin(rollRad));
         this._camera.transform.lookAt(this._tmpV2, this._tmpV3, false, true);
         this._tmpV3.setValue(0, 1, 0);
 
-        // Update Live Grapple Lock Preview along exact live camera forward vector
+        // Update Live Grapple Lock Preview along exact true player aim ray
         if (this._phase === 'play' && m.alive && !m.grappling && m.grappleCharges > 0) {
-            this._grapplePreview = m.previewGrappleAnchor(fwdX, fwdY, fwdZ);
+            this._grapplePreview = m.previewGrappleAnchor(aimFwdX, aimFwdY, aimFwdZ);
         } else {
             this._grapplePreview = null;
         }
 
-        // First-Person Viewmodel: Hide cleanly on Title, smooth strafe tilt + inertial sway + per-weapon recoil springs + DEAD-CENTER ADS!
+        // First-Person Viewmodel Choreography: Speed-Scaled Bob, Titanfall Cant, 3-Stage Reload, Pump/Bolt, Melee Dip & Clean HUD Separation!
         this._gunRoot.active = this._phase !== 'title';
-        const moving = horizSpd > 1.0 && m.grounded;
-        const bobX = moving ? Math.cos(animTime * 6.5) * 0.011 * (1 - m.adsBlend * 0.78) : 0;
-        const bobY = moving ? Math.abs(Math.sin(animTime * 6.5)) * 0.014 * (1 - m.adsBlend * 0.78) : Math.sin(animTime * 2.1) * 0.004;
-        const rightIn = (this._keys.d ? 1 : 0) - (this._keys.a ? 1 : 0);
-        const targetRoll = -rightIn * 3.8 * (1 - m.adsBlend * 0.75);
+        const moving = horizSpd > 0.8 && m.grounded && m.slideTimer <= 0;
+        if (renderDt > 0 && moving) {
+            this._walkBobPhase += renderDt * (4.4 + Math.min(11.5, horizSpd * 0.58));
+        }
+        const spdRatio = moving ? Math.min(1.25, horizSpd / 11.4) : 0;
+        const bobAmp = spdRatio * (1 - ads * 0.80);
+        const bobX = moving ? Math.cos(this._walkBobPhase) * 0.014 * bobAmp : 0;
+        const bobY = moving ? Math.abs(Math.sin(this._walkBobPhase)) * 0.018 * bobAmp : Math.sin(animTime * 2.1) * 0.0035;
+
+        // Titanfall-style Weapon Cant during Slide (+18deg + tuck), Wall-Run (-wallRunSide * 12deg) & fast non-firing sprint!
+        const hipMask = 1 - ads * 0.88;
+        const isFastSprint = moving && horizSpd > 9.4 && m.fireCooldown <= 0 && m.reloadTimer <= 0 && ads < 0.15;
+        let cantRollTgt = 0;
+        let cantPitchTgt = 0;
+        let cantXTgt = 0;
+        let cantYTgt = 0;
+        if (m.slideTimer > 0) {
+            cantRollTgt = 18 * hipMask;
+            cantPitchTgt = -3.5 * hipMask;
+            cantXTgt = -0.036 * hipMask;
+            cantYTgt = -0.022 * hipMask;
+        } else if (m.wallRunSide !== 0) {
+            cantRollTgt = -m.wallRunSide * 12 * hipMask;
+            cantXTgt = -m.wallRunSide * 0.022 * hipMask;
+        } else if (isFastSprint) {
+            cantRollTgt = -10.5 * hipMask;
+            cantPitchTgt = -4.5 * hipMask;
+            cantXTgt = -0.024 * hipMask;
+            cantYTgt = -0.012 * hipMask;
+        }
+
         const vmBlend = renderDt > 0 ? 1 - Math.exp(-12 * renderDt) : 1;
+        this._vmCantRoll += (cantRollTgt - this._vmCantRoll) * vmBlend;
+        this._vmCantPitch += (cantPitchTgt - this._vmCantPitch) * vmBlend;
+        this._vmCantX += (cantXTgt - this._vmCantX) * vmBlend;
+        this._vmCantY += (cantYTgt - this._vmCantY) * vmBlend;
+
+        const targetRoll = -rightIn * 3.8 * (1 - ads * 0.75);
         this._strafeRoll += (targetRoll - this._strafeRoll) * vmBlend;
         const targetAirY = m.grounded ? 0 : Math.max(-0.045, Math.min(0.045, -m.vy * 0.0038));
         this._airLagY += (targetAirY - this._airLagY) * vmBlend;
 
-        const reloadDur = Math.max(0.05, m.reloadDuration);
-        const reloadDip = m.reloadTimer > 0 ? Math.sin(Math.max(0, Math.min(1, m.reloadTimer / reloadDur)) * Math.PI) * 0.24 : 0;
+        // Crisp 3-Stage Procedural Reload: 1) Cant/Eject (0..0.35) -> 2) Mag-Seat Bump (0.35..0.72) -> 3) Bolt-Rack Settle (0.72..1.0)!
+        let relY = 0;
+        let relZ = 0;
+        let relPitch = 0;
+        let relRoll = 0;
+        if (m.reloadTimer > 0) {
+            const reloadDur = Math.max(0.05, m.reloadDuration);
+            const p = Math.max(0, Math.min(1, 1 - m.reloadTimer / reloadDur));
+            if (p < 0.35) {
+                const u = p / 0.35;
+                const e = u * (2 - u);
+                relY = -0.11 * e;
+                relPitch = -19 * e;
+                relRoll = 26 * e;
+            } else if (p < 0.72) {
+                const u = (p - 0.35) / 0.37;
+                const seatBump = u > 0.35 && u < 0.75 ? Math.sin(((u - 0.35) / 0.4) * Math.PI) : 0;
+                relY = -0.11 + seatBump * 0.042;
+                relZ = -seatBump * 0.018;
+                relPitch = -19 + seatBump * 7.5;
+                relRoll = 26 - seatBump * 6;
+            } else {
+                const u = (p - 0.72) / 0.28;
+                const back = 1 - u;
+                const rack = u > 0.15 && u < 0.78 ? Math.sin(((u - 0.15) / 0.63) * Math.PI) : 0;
+                relY = -0.11 * back + rack * 0.014;
+                relZ = rack * 0.038;
+                relPitch = -19 * back + rack * 5.0;
+                relRoll = 26 * back - rack * 9.5;
+            }
+        }
+
+        // Secondary Shotgun Pump / Sniper Bolt Kick choreography!
+        let cycZ = 0;
+        let cycPitch = 0;
+        let cycRoll = 0;
+        if (this._actionCycleKind && this._actionCycleDelay <= 0 && this._actionCycleTimer > 0 && this._actionCycleDur > 0) {
+            const u = 1 - this._actionCycleTimer / this._actionCycleDur;
+            const pulse = Math.sin(u * Math.PI);
+            if (this._actionCycleKind === 'pump') {
+                cycZ = pulse * 0.032;
+                cycPitch = -pulse * 3.5;
+                cycRoll = pulse * 6.5;
+            } else {
+                cycZ = pulse * 0.026;
+                cycPitch = pulse * 4.2;
+                cycRoll = pulse * 10.5;
+            }
+        }
+
         const equipDip = this._equipAnim * this._equipAnim * 0.22;
-        const ads = m.adsBlend;
-        // True centered ADS: glides smoothly onto X=0 so you look RIGHT THROUGH any of the 6 hollow holo sights!
-        const gx = (0.265 + bobX) * (1 - ads) + 0.0 * ads + this._vmSwayX + this._vmVibX;
+        const meleeFrac = m.meleeSwingTimer > 0 ? Math.sin((m.meleeSwingTimer / 0.24) * Math.PI) : 0;
+        const meleeDipY = meleeFrac * 0.22;
+        const meleeShiftX = meleeFrac * 0.08;
+        // Elevated, sleek hipfire pose (0.335, -0.148, -0.50 @ 0.90x scale) for generous separation above bottom-right HUD dock!
+        const gx = (0.335 + bobX + this._vmCantX) * (1 - ads) + 0.0 * ads + this._vmSwayX + this._vmVibX + meleeShiftX;
         const gy =
-            (-0.235 - bobY + this._airLagY - reloadDip - equipDip) * (1 - ads) +
-            (-0.132 - reloadDip * 0.65 - equipDip * 0.6) * ads +
+            (-0.148 - bobY + this._airLagY + this._vmCantY + relY - equipDip - meleeDipY) * (1 - ads) +
+            (-0.132 + relY * 0.65 - equipDip * 0.6 - meleeDipY * 0.8) * ads +
             this._vmSwayY +
             this._vmLandBob * (1 - ads * 0.55) +
             this._vmVibY;
-        const gz = -0.50 + ads * 0.05 + this._vmKickZ;
+        const gz = -0.50 + ads * 0.05 + this._vmKickZ + relZ + cycZ + (m.slideTimer > 0 ? 0.025 * hipMask : 0);
         this._tmpV1.setValue(gx, gy, gz);
         this._gunRoot.transform.localPosition = this._tmpV1;
-        // Crisp per-weapon muzzle climb + wrist roll-up + mouse-turn yaw lag + strafe roll!
+        const vmScale = 0.90 + ads * 0.10;
+        this._tmpV1.setValue(vmScale, vmScale, vmScale);
+        this._gunRoot.transform.localScale = this._tmpV1;
+        // Crisp per-weapon muzzle climb + wrist roll-up + Titanfall cant + 3-stage reload + pump/bolt!
         const swayYawDeg = this._vmSwayX * 145;
         const swayPitchDeg = this._vmSwayY * 130;
         this._tmpV1.setValue(
-            this._vmClimbPitch + swayPitchDeg - reloadDip * 35 - equipDip * 52,
+            this._vmClimbPitch + swayPitchDeg + this._vmCantPitch + relPitch + cycPitch - equipDip * 52 - meleeFrac * 26,
             swayYawDeg,
-            this._strafeRoll + this._vmKickRoll + this._vmSwayX * 95
+            this._strafeRoll + this._vmKickRoll + this._vmCantRoll + relRoll + cycRoll + this._vmSwayX * 95
         );
         this._gunRoot.transform.localRotationEuler = this._tmpV1;
 
-        const punch = m.meleeSwingTimer > 0 ? Math.sin((m.meleeSwingTimer / 0.24) * Math.PI) : 0;
-        this._tmpV1.setValue(punch * 0.14, punch * 0.08, -punch * 0.46);
-        this._blueHandRoot.transform.localPosition = this._tmpV1;
+        // Independent Camera-Parented Blue Gauntlet: explosive snap-forward + forearm twist on melee, raised for grapple cable, tucked at rest!
+        this._blueHandRoot.active = this._phase !== 'title' && (m.meleeSwingTimer > 0 || m.grappling);
+        if (m.meleeSwingTimer > 0) {
+            const mt = 1 - m.meleeSwingTimer / 0.24;
+            const punch = Math.pow(Math.max(0, Math.sin(mt * Math.PI)), 0.52);
+            this._tmpV1.setValue(-0.16 + punch * 0.20, -0.25 + punch * 0.16, -0.34 - punch * 0.52);
+            this._blueHandRoot.transform.localPosition = this._tmpV1;
+            this._tmpV1.setValue(punch * 14, punch * 18, -punch * 54);
+            this._blueHandRoot.transform.localRotationEuler = this._tmpV1;
+        } else if (m.grappling) {
+            this._tmpV1.setValue(-0.24, -0.19, -0.46);
+            this._blueHandRoot.transform.localPosition = this._tmpV1;
+            this._tmpV1.setValue(6, 10, 12);
+            this._blueHandRoot.transform.localRotationEuler = this._tmpV1;
+        } else {
+            this._tmpV1.setValue(-0.26, -0.36, -0.44);
+            this._blueHandRoot.transform.localPosition = this._tmpV1;
+            this._tmpV1.setValue(0, 0, 0);
+            this._blueHandRoot.transform.localRotationEuler = this._tmpV1;
+        }
 
+        // Scale muzzle flash to 0.55x during ADS so it never blinds the holo-optic!
         this._gunFlashRoot.active = this._muzzleTimer > 0 && this._phase !== 'title';
-        this._gunLight.intensity = this._muzzleTimer > 0 ? 3.8 : 0;
+        if (this._gunFlashRoot.active) {
+            const flashSc = 1 - ads * 0.45;
+            this._tmpV1.setValue(flashSc, flashSc, flashSc);
+            this._gunFlashRoot.transform.localScale = this._tmpV1;
+        }
+        this._gunLight.intensity = this._muzzleTimer > 0 ? 3.8 * (1 - ads * 0.35) : 0;
 
-        // Billboard active 3D starburst flashes toward live camera!
+        // Billboard active 3D starburst flashes toward live camera (and hide if < 1.2m from eye!)
         for (let i = 0; i < MAX_IMPACT_STARS; i++) {
             const st = this._impactStars[i];
             if (!st.active) continue;
+            const farEnough = Math.hypot(st.x - eyeX, st.y - eyeY, st.z - eyeZ) >= 1.2;
+            st.node.active = farEnough;
+            if (!farEnough) continue;
             this._tmpV1.setValue(eyeX, eyeY, eyeZ);
             st.node.transform.lookAt(this._tmpV1, this._tmpV3, false, false);
         }
@@ -5286,7 +5899,20 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._intelTapeNode.active = false;
         }
 
-        // Sync Interactive Arena Gizmos, Parry Orbs, Hover-Drone & OMEGA-09 Titan Boss!
+        // Sync Interactive Arena Gizmos, Rising Jump Pad Chevrons, Parry Orbs, Hover-Drone & OMEGA-09 Titan Boss!
+        for (let i = 0; i < this._padChevrons.length; i++) {
+            const pc = this._padChevrons[i];
+            const cyc = (this._time * 0.95 + pc.phase) % 1;
+            const yOff = 0.48 + cyc * 1.95;
+            const sc = Math.sin(cyc * Math.PI) * 1.1;
+            this._tmpV1.setValue(pc.baseX, pc.baseY + yOff, pc.baseZ);
+            pc.node.transform.localPosition = this._tmpV1;
+            this._tmpV1.setValue(sc, sc, sc);
+            pc.node.transform.localScale = this._tmpV1;
+            const faceYaw = (Math.atan2(m.px - pc.baseX, m.pz - pc.baseZ) * 180) / Math.PI;
+            this._tmpV1.setValue(0, faceYaw, 0);
+            pc.node.transform.localRotationEuler = this._tmpV1;
+        }
         for (let i = 0; i < m.barrels.length; i++) {
             const br = m.barrels[i];
             const node = this._barrelNodes.get(br.id);
@@ -5394,7 +6020,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const b = m.boss;
             this._bossVis.root.active = b.alive;
             if (b.alive) {
-                this._tmpV1.setValue(b.x, b.y, b.z);
+                const bossHitstopJitter = m.hitstopTimer > 0 && b.flashTimer > 0;
+                const bjx = bossHitstopJitter ? (Math.random() - 0.5) * 0.14 : 0;
+                const bjz = bossHitstopJitter ? (Math.random() - 0.5) * 0.14 : 0;
+                this._tmpV1.setValue(b.x + bjx, b.y, b.z + bjz);
                 this._bossVis.root.transform.localPosition = this._tmpV1;
                 this._tmpV1.setValue(0, (b.yaw * 180) / Math.PI, 0);
                 this._bossVis.root.transform.localRotationEuler = this._tmpV1;
@@ -5518,22 +6147,30 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     rig.dyingX += rig.dyingDirX * dt * 4.5 * (1 - t);
                     rig.dyingZ += rig.dyingDirZ * dt * 4.5 * (1 - t);
                     rig.dyingVy -= 18 * dt;
-                    rig.dyingY = Math.max(0, rig.dyingY + rig.dyingVy * dt);
+                    // Platform-aware floor clamp so enemies killed on high decks NEVER clip through floors!
+                    const floorY = this._model.getSurfaceHeightAt(rig.dyingX, rig.dyingZ, rig.dyingY + 0.6);
+                    rig.dyingY = Math.max(floorY, rig.dyingY + rig.dyingVy * dt);
+                    if (rig.dyingY <= floorY + 0.01 && rig.dyingVy < 0) rig.dyingVy = 0;
                     this._tmpV1.setValue(rig.dyingX, rig.dyingY, rig.dyingZ);
                     rig.root.transform.localPosition = this._tmpV1;
                     this._tmpV1.setValue(0, (rig.dyingYaw * 180) / Math.PI, 0);
                     rig.root.transform.localRotationEuler = this._tmpV1;
 
-                    // Tip backward 86 deg + dissolve scale-down in final 35% of collapse!
-                    const fallAngle = Math.min(86, t * 145);
+                    // Directional shot-impact fall pitch/roll + dissolve scale-down in final 35% of collapse!
+                    const fallFrac = Math.min(1, t * 1.72);
                     const sc = t > 0.65 ? Math.max(0.02, 1 - (t - 0.65) / 0.35) : 1.0;
-                    this._tmpV1.setValue(-fallAngle, 0, t * 22);
+                    this._tmpV1.setValue(0, 0, 0);
+                    rig.animRoot.transform.localPosition = this._tmpV1;
+                    this._tmpV1.setValue(rig.dyingFallPitch * fallFrac, 0, rig.dyingFallRoll * fallFrac);
                     rig.animRoot.transform.localRotationEuler = this._tmpV1;
                     this._tmpV1.setValue(sc, sc, sc);
                     rig.animRoot.transform.localScale = this._tmpV1;
                     rig.shadowNode.active = sc > 0.25;
                     if (rig.shieldNode) rig.shieldNode.active = false;
                     if (rig.haloNode) rig.haloNode.active = false;
+                    if (rig.bladeL) rig.bladeL.active = false;
+                    if (rig.bladeR) rig.bladeR.active = false;
+                    if (rig.visorPip) rig.visorPip.active = false;
                     if (rig.glb && rig.flashState !== 2) {
                         Scene3DHelper.setGlbFilteredMat(rig.glb, this._matFlashGold, ArenaFpsGameEntry._isArmorNode);
                         rig.flashState = 2;
@@ -5561,20 +6198,38 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._tmpV1.setValue(shScale, 1, shScale);
             rig.shadowNode.transform.localScale = this._tmpV1;
 
-            // Snappy impact squash/stretch pop on hit!
+            // Snappy impact squash/stretch pop + punchy 2-frame freeze-jitter on struck enemies during hitstop!
             if (bot.flashTimer > 0.04 && rig.hitSquash < 0.5) {
                 rig.hitSquash = 1.0;
             }
-            if (rig.hitSquash > 0.01) {
+            const inHitstopFreeze = m.hitstopTimer > 0 && bot.flashTimer > 0;
+            if (!inHitstopFreeze && rig.hitSquash > 0.01) {
                 rig.hitSquash = Math.max(0, rig.hitSquash - dt * 7.5);
             }
             const sq = rig.hitSquash;
-            this._tmpV1.setValue(0, 0, 0);
+            if (inHitstopFreeze) {
+                const jx = (Math.random() - 0.5) * 0.11;
+                const jz = (Math.random() - 0.5) * 0.11;
+                this._tmpV1.setValue(jx, 0, jz);
+                rig.animRoot.transform.localPosition = this._tmpV1;
+            } else {
+                this._tmpV1.setValue(0, 0, 0);
+                rig.animRoot.transform.localPosition = this._tmpV1;
+            }
+            const staggerTilt = bot.staggerTimer > 0 ? -16 * Math.min(1, bot.staggerTimer / 0.25) : 0;
+            const staggerRoll = bot.staggerTimer > 0 ? Math.sin(this._time * 32) * 8 : 0;
+            this._tmpV1.setValue(staggerTilt, 0, staggerRoll);
             rig.animRoot.transform.localRotationEuler = this._tmpV1;
             this._tmpV1.setValue(1 + sq * 0.13, 1 - sq * 0.12, 1 + sq * 0.13);
             rig.animRoot.transform.localScale = this._tmpV1;
 
-            if (rig.shieldNode) rig.shieldNode.active = !bot.shieldBroken;
+            if (rig.shieldNode) {
+                const shDist = Math.hypot(bot.x - m.px, bot.y + 1.1 - (m.py + AFPS_EYE_HEIGHT), bot.z - m.pz);
+                rig.shieldNode.active = !bot.shieldBroken && shDist >= 1.2;
+            }
+            if (rig.bladeL) rig.bladeL.active = true;
+            if (rig.bladeR) rig.bladeR.active = true;
+            if (rig.visorPip) rig.visorPip.active = true;
             if (rig.haloNode) {
                 rig.haloNode.active = true;
                 if (bot.role === 'target') {
@@ -5606,6 +6261,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     spd = 1.0;
                 }
                 if (m.airSlowActive) spd *= 0.38;
+                if (inHitstopFreeze) spd = 0;
                 Scene3DHelper.playGlbAnim(rig.glb, clip, spd, false, 0.14);
 
                 if (nextFlash !== rig.flashState) {
@@ -5955,20 +6611,74 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
         }
 
-        // 1. High-Ground Sniper Red Laser Telegraph Lines (crisp line + diamond, no circular halo)
+        // 1. Escalating High-Ground Sniper Laser (thin amber -> pulsing thick crimson -> white lock flash) + Off-Screen Sniper Chevron!
         for (let i = 0; i < m.bots.length; i++) {
             const bot = m.bots[i];
-            if (!bot.alive || bot.role !== 'sniper' || bot.telegraphTimer <= 0) continue;
-            const p1 = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, bot.x, bot.y + 1.5, bot.z, this._projA);
-            if (!p1.visible) continue;
-            const pulse = 0.45 + Math.sin(this._time * 28) * 0.4;
-            VfxDraw.withAlpha(g, pulse, () => {
-                g.drawLine(p1.x, p1.y, W * 0.5, H * 0.56, '#EF4444', 2.2);
-                g.drawPoly(p1.x, p1.y, [0, -6, 6, 0, 0, 6, -6, 0], '#EF4444', '#FEF08A', 1.4);
-            });
+            if (!bot.alive) continue;
+            if (bot.role === 'sniper' && bot.telegraphTimer > 0) {
+                const lockProg = 1 - Math.max(0, Math.min(1, bot.telegraphTimer / 1.1));
+                const p1 = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, bot.x, bot.y + 1.5, bot.z, this._projA);
+                const onScreen = p1.visible && p1.x >= 40 && p1.x <= W - 40 && p1.y >= 40 && p1.y <= H - 40;
+                if (onScreen) {
+                    const laserCol = lockProg >= 0.84 ? '#FFFFFF' : lockProg >= 0.5 ? '#EF4444' : '#F59E0B';
+                    const laserW = lockProg >= 0.84 ? 3.4 : lockProg >= 0.5 ? 2.6 + Math.sin(this._time * 36) * 0.9 : 1.5;
+                    const alpha = lockProg >= 0.84 ? 0.96 : lockProg >= 0.5 ? 0.72 + Math.sin(this._time * 34) * 0.24 : 0.62;
+                    VfxDraw.withAlpha(g, alpha, () => {
+                        if (lockProg >= 0.5) {
+                            VfxDraw.withAlpha(g, 0.34, () => g.drawLine(p1.x, p1.y, W * 0.5, H * 0.56, '#EF4444', laserW + 4.0));
+                        }
+                        g.drawLine(p1.x, p1.y, W * 0.5, H * 0.56, laserCol, laserW);
+                        const dr = lockProg >= 0.84 ? 9 : 6.5;
+                        g.drawPoly(p1.x, p1.y, [0, -dr, dr, 0, 0, dr, -dr, 0], lockProg >= 0.84 ? '#FFFFFF' : '#EF4444', '#FEF08A', 1.6);
+                    });
+                } else {
+                    // Off-screen directional sniper-lock chevron around center!
+                    const relAng = Math.atan2(bot.x - m.px, bot.z - m.pz) - m.yaw;
+                    const screenAng = -Math.PI * 0.5 - relAng;
+                    const ringR = 112;
+                    const tipX = W * 0.5 + Math.cos(screenAng) * (ringR + 12);
+                    const tipY = H * 0.5 + Math.sin(screenAng) * (ringR + 12);
+                    const b1X = W * 0.5 + Math.cos(screenAng - 0.12) * (ringR - 4);
+                    const b1Y = H * 0.5 + Math.sin(screenAng - 0.12) * (ringR - 4);
+                    const b2X = W * 0.5 + Math.cos(screenAng + 0.12) * (ringR - 4);
+                    const b2Y = H * 0.5 + Math.sin(screenAng + 0.12) * (ringR - 4);
+                    const chevCol = lockProg >= 0.84 ? '#FFFFFF' : lockProg >= 0.5 ? '#EF4444' : '#F59E0B';
+                    const chevA = 0.55 + 0.45 * Math.abs(Math.sin(this._time * (14 + lockProg * 24)));
+                    VfxDraw.withAlpha(g, chevA, () => {
+                        g.drawPoly(0, 0, [tipX, tipY, b1X, b1Y, b2X, b2Y], chevCol, '#FEF08A', 1.4);
+                    });
+                }
+            }
+            // 0.25s Enemy Orb-Charge Glint diamond telegraph before firing parryable plasma orb!
+            if (bot.orbChargeTimer > 0) {
+                const muzzleY = bot.role === 'drone' ? bot.y + 0.6 : bot.role === 'rusher' ? bot.y + 1.25 : bot.y + 1.4;
+                const gp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, bot.x, muzzleY, bot.z, this._projA);
+                if (gp.visible && gp.x > 20 && gp.x < W - 20 && gp.y > 20 && gp.y < H - 20) {
+                    const p = 1 - Math.max(0, Math.min(1, bot.orbChargeTimer / 0.25));
+                    const r = 7 + p * 11;
+                    VfxDraw.withAlpha(g, 0.92, () => {
+                        g.drawLine(gp.x - r * 1.45, gp.y, gp.x + r * 1.45, gp.y, '#FFFFFF', 2.0);
+                        g.drawLine(gp.x, gp.y - r * 1.45, gp.x, gp.y + r * 1.45, '#FFFFFF', 2.0);
+                        g.drawPoly(gp.x, gp.y, [0, -r, r, 0, 0, r, -r, 0], VISOR_ORANGE, '#FEF08A', 1.8);
+                    });
+                }
+            }
+        }
+        // Boss 0.25s Orb-Charge Glint telegraph!
+        if (m.boss && m.boss.alive && m.mode !== 'range' && m.boss.orbTimer > 0 && m.boss.orbTimer <= 0.25) {
+            const bp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, m.boss.x, m.boss.y + 2.75, m.boss.z, this._projA);
+            if (bp.visible && bp.x > 20 && bp.x < W - 20 && bp.y > 20 && bp.y < H - 20) {
+                const p = 1 - m.boss.orbTimer / 0.25;
+                const r = 10 + p * 14;
+                VfxDraw.withAlpha(g, 0.94, () => {
+                    g.drawLine(bp.x - r * 1.6, bp.y, bp.x + r * 1.6, bp.y, '#FFFFFF', 2.4);
+                    g.drawLine(bp.x, bp.y - r * 1.6, bp.x, bp.y + r * 1.6, '#FFFFFF', 2.4);
+                    g.drawPoly(bp.x, bp.y, [0, -r, r, 0, 0, r, -r, 0], '#FACC15', '#FFFFFF', 2.0);
+                });
+            }
         }
 
-        // 2. Dual-Layer Bullet Tracers & Grapple Tether Cable (Near-Plane Clipped to live camera)
+        // 2. Animated Hitscan Tracer Tails + Jagged 4-Segment Railgun/EMP Arcs & 6-Segment Tension Grapple Cable!
         const camPos = this._camera.transform.position;
         const camFwdX = this._liveCamFwdX;
         const camFwdY = this._liveCamFwdY;
@@ -5976,9 +6686,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const nearClip = 0.48;
         for (let i = 0; i < m.tracers.length; i++) {
             const tr = m.tracers[i];
-            let x1 = tr.x1;
-            let y1 = tr.y1;
-            let z1 = tr.z1;
+            const progress = 1 - Math.max(0, Math.min(1, tr.life / Math.max(0.01, tr.maxLife)));
+            // Animate hitscan tracer tails catching up to impact point!
+            const tailT = tr.isArc ? 0 : Math.min(0.86, progress * 1.12);
+            let x1 = tr.x1 + (tr.x2 - tr.x1) * tailT;
+            let y1 = tr.y1 + (tr.y2 - tr.y1) * tailT;
+            let z1 = tr.z1 + (tr.z2 - tr.z1) * tailT;
             let x2 = tr.x2;
             let y2 = tr.y2;
             let z2 = tr.z2;
@@ -5986,12 +6699,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const d2 = (x2 - camPos.x) * camFwdX + (y2 - camPos.y) * camFwdY + (z2 - camPos.z) * camFwdZ;
             if (d1 < nearClip && d2 < nearClip) continue;
             if (d1 < nearClip) {
-                const t = (nearClip - d1) / (d2 - d1);
+                const t = (nearClip - d1) / Math.max(1e-4, d2 - d1);
                 x1 = x1 + (x2 - x1) * t;
                 y1 = y1 + (y2 - y1) * t;
                 z1 = z1 + (z2 - z1) * t;
             } else if (d2 < nearClip) {
-                const t = (nearClip - d2) / (d1 - d2);
+                const t = (nearClip - d2) / Math.max(1e-4, d1 - d2);
                 x2 = x2 + (x1 - x2) * t;
                 y2 = y2 + (y1 - y2) * t;
                 z2 = z2 + (z1 - z2) * t;
@@ -6008,45 +6721,113 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                       : tr.isWhiteBeam
                         ? '#FEF08A'
                         : VISOR_CYAN;
-            VfxDraw.withAlpha(g, alpha * 0.4, () => {
-                g.drawLine(p1.x, p1.y, p2.x, p2.y, haloCol, tr.isWhiteBeam ? 5.5 : 7.0);
-            });
-            VfxDraw.withAlpha(g, alpha, () => {
-                g.drawLine(p1.x, p1.y, p2.x, p2.y, tr.color, tr.isWhiteBeam ? 2.4 : 3.2);
-            });
+            if (tr.isArc) {
+                // Jagged 4-segment electromagnetic Railgun / EMP lightning arc!
+                const dx2d = p2.x - p1.x;
+                const dy2d = p2.y - p1.y;
+                const len2d = Math.hypot(dx2d, dy2d) || 1;
+                const nx2d = -dy2d / len2d;
+                const ny2d = dx2d / len2d;
+                const jitterAmp = Math.min(18, Math.max(5, len2d * 0.045));
+                const tickSeed = Math.floor(this._time * 32);
+                const arcPts = this._grapplePolyPts;
+                arcPts.length = 0;
+                arcPts.push(p1.x, p1.y);
+                for (let seg = 1; seg <= 3; seg++) {
+                    const f = seg / 4;
+                    const j = Math.sin(tr.id * 19.3 + seg * 11.7 + tickSeed * 2.3) * jitterAmp;
+                    arcPts.push(p1.x + dx2d * f + nx2d * j, p1.y + dy2d * f + ny2d * j);
+                }
+                arcPts.push(p2.x, p2.y);
+                VfxDraw.withAlpha(g, alpha * 0.45, () => g.drawLines(0, 0, arcPts, haloCol, 6.8));
+                VfxDraw.withAlpha(g, alpha, () => g.drawLines(0, 0, arcPts, '#FFFFFF', 2.4));
+            } else {
+                VfxDraw.withAlpha(g, alpha * 0.4, () => {
+                    g.drawLine(p1.x, p1.y, p2.x, p2.y, haloCol, tr.isWhiteBeam ? 5.5 : 7.0);
+                });
+                VfxDraw.withAlpha(g, alpha, () => {
+                    g.drawLine(p1.x, p1.y, p2.x, p2.y, tr.color, tr.isWhiteBeam ? 2.4 : 3.2);
+                });
+            }
         }
 
         if (m.grappling) {
+            // 6-Segment Tension Grapple Cable with damped initial whip-wave (0.16s) + speed-tension color shift!
             const handPos = this._grappleMuzzleNode.transform.position;
-            let gx1 = handPos.x;
-            let gy1 = handPos.y;
-            let gz1 = handPos.z;
-            let gx2 = m.grappleX;
-            let gy2 = m.grappleY;
-            let gz2 = m.grappleZ;
-            const gd1 = (gx1 - camPos.x) * camFwdX + (gy1 - camPos.y) * camFwdY + (gz1 - camPos.z) * camFwdZ;
-            const gd2 = (gx2 - camPos.x) * camFwdX + (gy2 - camPos.y) * camFwdY + (gz2 - camPos.z) * camFwdZ;
-            const anchorInFront = gd2 >= nearClip;
-            if (gd1 >= nearClip || gd2 >= nearClip) {
-                if (gd1 < nearClip) {
-                    const t = (nearClip - gd1) / Math.max(1e-4, gd2 - gd1);
-                    gx1 = gx1 + (gx2 - gx1) * t;
-                    gy1 = gy1 + (gy2 - gy1) * t;
-                    gz1 = gz1 + (gz2 - gz1) * t;
-                } else if (gd2 < nearClip) {
-                    const t = (nearClip - gd2) / Math.max(1e-4, gd1 - gd2);
-                    gx2 = gx2 + (gx1 - gx2) * t;
-                    gy2 = gy2 + (gy1 - gy2) * t;
-                    gz2 = gz2 + (gz1 - gz2) * t;
-                }
-                const pStart = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, gx1, gy1, gz1, this._projA);
-                const pEnd = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, gx2, gy2, gz2, this._projB);
-                if (pStart.visible && pEnd.visible) {
-                    VfxDraw.withAlpha(g, 0.36, () => g.drawLine(pStart.x, pStart.y, pEnd.x, pEnd.y, VISOR_CYAN, 6.0));
-                    g.drawLine(pStart.x, pStart.y, pEnd.x, pEnd.y, '#FFFFFF', 2.6);
-                    if (anchorInFront) {
-                        g.drawPoly(pEnd.x, pEnd.y, [0, -7, 7, 0, 0, 7, -7, 0], VISOR_CYAN, '#FFFFFF', 1.6);
+            const gx1 = handPos.x;
+            const gy1 = handPos.y;
+            const gz1 = handPos.z;
+            const gx2 = m.grappleX;
+            const gy2 = m.grappleY;
+            const gz2 = m.grappleZ;
+            const whipEnv = this._grappleAge < 0.16 ? 1 - this._grappleAge / 0.16 : 0;
+            const rightCamX = -Math.cos(this._aimYaw);
+            const rightCamZ = Math.sin(this._aimYaw);
+            const cableCol = spd >= 18 ? VISOR_ORANGE : spd >= 14 ? '#FEF08A' : VISOR_CYAN;
+            const pts = this._grapplePolyPts;
+            pts.length = 0;
+            let anchorEndX = 0;
+            let anchorEndY = 0;
+            let anchorVis = false;
+            const segs = 6;
+            let prevWx = 0;
+            let prevWy = 0;
+            let prevWz = 0;
+            let prevDepth = 0;
+            for (let si = 0; si <= segs; si++) {
+                const t = si / segs;
+                const wave = whipEnv > 0 ? Math.sin(t * Math.PI * 2.6 - this._grappleAge * 48) * Math.sin(t * Math.PI) * whipEnv * 0.44 : 0;
+                const sag = whipEnv <= 0 ? -Math.sin(t * Math.PI) * Math.max(0.02, 0.22 - spd * 0.008) : 0;
+                const wx = gx1 + (gx2 - gx1) * t + rightCamX * wave;
+                const wy = gy1 + (gy2 - gy1) * t + sag + wave * 0.35;
+                const wz = gz1 + (gz2 - gz1) * t + rightCamZ * wave;
+                const depth = (wx - camPos.x) * camFwdX + (wy - camPos.y) * camFwdY + (wz - camPos.z) * camFwdZ;
+                if (depth >= nearClip) {
+                    if (si > 0 && prevDepth < nearClip) {
+                        const ct = (nearClip - prevDepth) / Math.max(1e-4, depth - prevDepth);
+                        const cPrj = Scene3DHelper.projectToVirtualInto(
+                            this._camera,
+                            this._vp,
+                            prevWx + (wx - prevWx) * ct,
+                            prevWy + (wy - prevWy) * ct,
+                            prevWz + (wz - prevWz) * ct,
+                            this._projA
+                        );
+                        if (cPrj.visible) pts.push(cPrj.x, cPrj.y);
                     }
+                    const prj = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, wx, wy, wz, this._projA);
+                    if (prj.visible) {
+                        pts.push(prj.x, prj.y);
+                        if (si === segs) {
+                            anchorEndX = prj.x;
+                            anchorEndY = prj.y;
+                            anchorVis = true;
+                        }
+                    }
+                } else if (si > 0 && prevDepth >= nearClip) {
+                    // Clip segment cleanly against near-plane when swinging 75deg off-anchor past the latch point!
+                    const ct = (nearClip - prevDepth) / Math.max(1e-4, depth - prevDepth);
+                    const cPrj = Scene3DHelper.projectToVirtualInto(
+                        this._camera,
+                        this._vp,
+                        prevWx + (wx - prevWx) * ct,
+                        prevWy + (wy - prevWy) * ct,
+                        prevWz + (wz - prevWz) * ct,
+                        this._projA
+                    );
+                    if (cPrj.visible) pts.push(cPrj.x, cPrj.y);
+                }
+                prevWx = wx;
+                prevWy = wy;
+                prevWz = wz;
+                prevDepth = depth;
+            }
+            if (pts.length >= 4) {
+                VfxDraw.withAlpha(g, 0.42, () => g.drawLines(0, 0, pts, cableCol, spd >= 18 ? 6.8 : 5.6));
+                g.drawLines(0, 0, pts, spd >= 18 ? '#FEF08A' : '#FFFFFF', 2.4);
+                if (anchorVis) {
+                    const ar = spd >= 18 ? 8.5 : 7.0;
+                    g.drawPoly(anchorEndX, anchorEndY, [0, -ar, ar, 0, 0, ar, -ar, 0], cableCol, '#FFFFFF', 1.8);
                 }
             }
         } else if (this._grapplePreview) {
@@ -6100,10 +6881,13 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             });
         }
 
-        // 3b. Minimal World-Space Icon+Metric Tags (Ghost / Intel Tape / Overclock / Forge / Vortex)
+        // 3b. Minimal World-Space Icon+Metric Tags (culled cleanly inside active top-left onboarding box so UI layers NEVER collide!)
+        const obActive = this._onboarding.isVisible() && m.mode !== 'range' && !this._showDpsHud;
+        const obAvoidH = this._settings.showFps ? 140 : 120;
+        const inObZone = (sx: number, sy: number): boolean => obActive && sx < 310 && sy < obAvoidH;
         if (this._ghostActivePos.active && this._socialGhostLabel) {
             const gp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, this._ghostActivePos.x, this._ghostActivePos.y, this._ghostActivePos.z, this._projA);
-            if (gp.visible && gp.x > 42 && gp.x < W - 42 && gp.y > 42 && gp.y < H - 42) {
+            if (gp.visible && gp.x > 42 && gp.x < W - 42 && gp.y > 42 && gp.y < H - 42 && !inObZone(gp.x, gp.y)) {
                 const gDist = Math.round(Math.hypot(this._ghostActivePos.x - m.px, this._ghostActivePos.z - m.pz));
                 this._drawVisorPanel(g, gp.x - 42, gp.y - 20, 84, 18, { fillAlpha: 0.48, border: VISOR_CYAN, borderAlpha: 0.65, accentCol: VISOR_CYAN, accentEdge: 'left' });
                 VfxDraw.drawText(g, `${gDist}m`, gp.x + 2, gp.y - 16, 'bold 10px PingFang SC', '#E0F2FE', 'transparent', 0);
@@ -6111,7 +6895,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }
         if (m.intelTape && !m.intelTape.collected) {
             const tp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, m.intelTape.x, m.intelTape.y + 1.15, m.intelTape.z, this._projA);
-            if (tp.visible && tp.x > 40 && tp.x < W - 40 && tp.y > 40 && tp.y < H - 40) {
+            if (tp.visible && tp.x > 40 && tp.x < W - 40 && tp.y > 40 && tp.y < H - 40 && !inObZone(tp.x, tp.y)) {
                 const tDist = Math.round(Math.hypot(m.intelTape.x - m.px, m.intelTape.z - m.pz));
                 this._drawVisorPanel(g, tp.x - 36, tp.y - 20, 72, 18, { fillAlpha: 0.5, border: '#FACC15', borderAlpha: 0.7, accentCol: '#FACC15', accentEdge: 'left' });
                 UiIcons.drawStar(g, tp.x - 22, tp.y - 11, 5.5, true, '#050712', '#FACC15');
@@ -6121,7 +6905,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         if (m.overclockTerminal && !m.overclockTerminal.activated) {
             const ot = m.overclockTerminal;
             const op = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, ot.x, ot.y + 2.4, ot.z, this._projA);
-            if (op.visible && op.x > 48 && op.x < W - 48 && op.y > 48 && op.y < H - 48) {
+            if (op.visible && op.x > 48 && op.x < W - 48 && op.y > 48 && op.y < H - 48 && !inObZone(op.x, op.y)) {
                 this._drawVisorPanel(g, op.x - 34, op.y - 14, 68, 20, { fillAlpha: 0.52, border: VISOR_ORANGE, borderAlpha: 0.78, accentCol: VISOR_ORANGE, accentEdge: 'left' });
                 UiIcons.drawBolt(g, op.x - 18, op.y - 4, 6.2, VISOR_ORANGE_HI);
                 VfxDraw.drawText(g, '+60', op.x + 10, op.y - 10, 'bold 10.5px PingFang SC', '#FEF08A', 'transparent', 0);
@@ -6130,17 +6914,18 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         if (m.forgeStation && !m.forgeStation.used) {
             const fs = m.forgeStation;
             const fp = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, fs.x, fs.y + 2.3, fs.z, this._projA);
-            if (fp.visible && fp.x > 40 && fp.x < W - 40 && fp.y > 40 && fp.y < H - 40) {
+            if (fp.visible && fp.x > 40 && fp.x < W - 40 && fp.y > 40 && fp.y < H - 40 && !inObZone(fp.x, fp.y)) {
                 this._drawVisorPanel(g, fp.x - 36, fp.y - 12, 72, 20, { fillAlpha: 0.52, border: VISOR_CYAN, borderAlpha: 0.78, accentCol: VISOR_CYAN, accentEdge: 'left' });
                 UiIcons.drawWrench(g, fp.x - 20, fp.y - 2, 6.0, VISOR_CYAN);
                 VfxDraw.drawText(g, '+20%', fp.x + 10, fp.y - 8, 'bold 10.5px PingFang SC', '#E0F2FE', 'transparent', 0);
             }
         }
 
-        // 4. Crisp Energy Sparks & Compact Impact Streaks
+        // 4. Crisp Energy Sparks & Compact Impact Streaks (culled when < 1.2m from camera!)
         for (let i = 0; i < MAX_BURST_ORBS; i++) {
             const o = this._burstOrbs[i];
             if (!o.active) continue;
+            if (Math.hypot(o.wx - camPos.x, o.wy - camPos.y, o.wz - camPos.z) < 1.2) continue;
             const base = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, o.wx, o.wy, o.wz, this._projA);
             if (!base.visible) continue;
             const p = o.life / o.maxLife;
@@ -6148,11 +6933,11 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const by = base.y + o.oy;
             if (o.isStreak) {
                 VfxDraw.withAlpha(g, Math.min(1, p * 1.45), () => {
-                    g.drawLine(bx, by, bx - o.vx * 0.034, by - o.vy * 0.034, o.color, o.radius);
+                    g.drawLine(bx, by, bx - o.vx * 0.032, by - o.vy * 0.032, o.color, o.radius);
                 });
             } else {
-                const sz = Math.max(2, o.radius * 0.65 * (0.45 + p * 0.5));
-                VfxDraw.withAlpha(g, p * 0.48, () => {
+                const sz = Math.min(6.5, Math.max(2, o.radius * 0.55 * (0.45 + p * 0.5)));
+                VfxDraw.withAlpha(g, p * 0.42, () => {
                     g.drawRect(bx - sz * 0.5, by - sz * 0.5, sz, sz, o.color);
                 });
             }
@@ -6181,27 +6966,54 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             });
         }
 
-        // 7. Minimalist Mirror's Edge × Titanfall 2 Crosshair (Zero stacked circles; micro-arcs ONLY when active!)
+        // 7. Weapon-Specific Mirror's Edge × Titanfall 2 Crosshairs + 3-Tier Hitmarker (pure angular visor primitives)
         if (m.alive) {
             const cx = W * 0.5;
             const cy = H * 0.5;
+            const ads = this._adsVisual;
             const moveSpread = Math.min(5, Math.hypot(m.vx, m.vz) * 0.3);
-            const spread = (m.adsBlend > 0.5 ? 3.5 : 6.5 + moveSpread) + m.recoil * 11;
+            const spread = (ads > 0.5 ? 3.5 : 6.5 + moveSpread) + m.recoil * 11;
             const chCol = this._grapplePreview?.isYellow ? '#FEF08A' : VISOR_WHITE;
             const dotCol = m.weapon === 'railgun' || m.weapon === 'sniper' ? VISOR_CYAN : VISOR_ORANGE;
 
             if (m.weapon === 'shotgun') {
-                // Crisp 4-corner shotgun brackets (no heavy glowing circle!)
-                const d = (m.adsBlend > 0.5 ? 10 : 14 + moveSpread * 0.5) + m.recoil * 8;
+                // Crisp 4-corner shotgun brackets
+                const d = (ads > 0.5 ? 10 : 14 + moveSpread * 0.5) + m.recoil * 8;
                 const t = 5;
                 g.drawLines(0, 0, [cx - d, cy - d + t, cx - d, cy - d, cx - d + t, cy - d], VISOR_WHITE, 1.8);
                 g.drawLines(0, 0, [cx + d - t, cy - d, cx + d, cy - d, cx + d, cy - d + t], VISOR_WHITE, 1.8);
                 g.drawLines(0, 0, [cx - d, cy + d - t, cx - d, cy + d, cx - d + t, cy + d], VISOR_WHITE, 1.8);
                 g.drawLines(0, 0, [cx + d - t, cy + d, cx + d, cy + d, cx + d, cy + d - t], VISOR_WHITE, 1.8);
                 g.drawRect(cx - 1.2, cy - 1.2, 2.4, 2.4, VISOR_ORANGE);
+            } else if (m.weapon === 'launcher') {
+                // Plasma Launcher open aiming chevron + 2 graduated trajectory drop chevrons!
+                const w0 = 9 + m.recoil * 6;
+                g.drawLines(0, 0, [cx - w0, cy + 3, cx, cy - 4, cx + w0, cy + 3], '#34D399', 2.0);
+                VfxDraw.withAlpha(g, 0.72, () => {
+                    g.drawLines(0, 0, [cx - 6, cy + 12, cx, cy + 16, cx + 6, cy + 12], '#A7F3D0', 1.6);
+                    g.drawLines(0, 0, [cx - 4, cy + 22, cx, cy + 25, cx + 4, cy + 22], '#6EE7B7', 1.4);
+                });
+                g.drawRect(cx - 1.2, cy - 1.2, 2.4, 2.4, '#FFFFFF');
+            } else if (m.weapon === 'railgun') {
+                // Arc Railgun precision cross + twin glowing side-rails lit bright when Air-Crit is primed!
+                const airPrimed = !m.grounded || m.wallRunSide !== 0 || m.grappling;
+                const railCol = airPrimed ? '#FACC15' : VISOR_CYAN;
+                const railX = spread + 11;
+                const railH = airPrimed ? 11 : 8;
+                g.drawLine(cx - spread - 8, cy, cx - spread, cy, '#E0F2FE', 1.6);
+                g.drawLine(cx + spread, cy, cx + spread + 8, cy, '#E0F2FE', 1.6);
+                VfxDraw.withAlpha(g, airPrimed ? 0.96 : 0.62, () => {
+                    g.drawLine(cx - railX, cy - railH, cx - railX, cy + railH, railCol, airPrimed ? 2.6 : 1.6);
+                    g.drawLine(cx + railX, cy - railH, cx + railX, cy + railH, railCol, airPrimed ? 2.6 : 1.6);
+                    if (airPrimed) {
+                        g.drawLines(0, 0, [cx - railX - 5, cy - 4, cx - railX - 2, cy, cx - railX - 5, cy + 4], '#FEF08A', 1.6);
+                        g.drawLines(0, 0, [cx + railX + 5, cy - 4, cx + railX + 2, cy, cx + railX + 5, cy + 4], '#FEF08A', 1.6);
+                    }
+                });
+                g.drawRect(cx - 1.4, cy - 1.4, 2.8, 2.8, airPrimed ? '#FACC15' : VISOR_CYAN);
             } else {
-                const len = m.weapon === 'sniper' || m.weapon === 'railgun' ? 10 : m.weapon === 'smg' ? 5.5 : m.adsBlend > 0.5 ? 5.5 : 7.5;
-                const lineCol = m.weapon === 'railgun' || m.weapon === 'sniper' ? '#E0F2FE' : chCol;
+                const len = m.weapon === 'sniper' ? 10 : m.weapon === 'smg' ? 5.5 : ads > 0.5 ? 5.5 : 7.5;
+                const lineCol = m.weapon === 'sniper' ? '#E0F2FE' : chCol;
                 g.drawLine(cx - spread - len - 0.5, cy, cx - spread + 0.5, cy, VISOR_SMOKE, 3.0);
                 g.drawLine(cx + spread - 0.5, cy, cx + spread + len + 0.5, cy, VISOR_SMOKE, 3.0);
                 g.drawLine(cx, cy - spread - len - 0.5, cx, cy - spread + 0.5, VISOR_SMOKE, 3.0);
@@ -6210,6 +7022,18 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 g.drawLine(cx + spread, cy, cx + spread + len, cy, lineCol, 1.6);
                 g.drawLine(cx, cy - spread - len, cx, cy - spread, lineCol, 1.6);
                 g.drawLine(cx, cy + spread, cx, cy + spread + len, lineCol, 1.6);
+                // Sniper precision ADS hairlines & vertical stadia rangefinder ticks!
+                if (m.weapon === 'sniper' && ads > 0.45) {
+                    const hairA = Math.min(0.85, (ads - 0.45) * 1.55);
+                    VfxDraw.withAlpha(g, hairA, () => {
+                        g.drawLine(cx - 78, cy, cx - spread - len - 2, cy, VISOR_CYAN, 1.0);
+                        g.drawLine(cx + spread + len + 2, cy, cx + 78, cy, VISOR_CYAN, 1.0);
+                        g.drawLine(cx, cy - 52, cx, cy - spread - len - 2, VISOR_CYAN, 1.0);
+                        g.drawLine(cx, cy + spread + len + 2, cx, cy + 56, VISOR_CYAN, 1.0);
+                        g.drawLine(cx - 5, cy + 26, cx + 5, cy + 26, '#E0F2FE', 1.1);
+                        g.drawLine(cx - 3.5, cy + 38, cx + 3.5, cy + 38, '#E0F2FE', 1.1);
+                    });
+                }
                 g.drawRect(cx - 1.2, cy - 1.2, 2.4, 2.4, dotCol);
             }
 
@@ -6220,30 +7044,55 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 });
             }
 
+            // 3-Tier Hitmarker: 1) White X (body), 2) Nested Gold Double-X (headshot/crit), 3) Bold Signal-Orange X + micro kill-confirm diamond/skull tick!
             if (this._hitMarker > 0.01) {
                 const isKill = this._hitMarkerType === 'kill';
                 const isBlock = this._hitMarkerType === 'block';
                 const isCrit = this._hitMarkerCrit && !isBlock;
-                const hc = isKill ? (isCrit ? '#FACC15' : VISOR_ORANGE) : isCrit ? '#FDE047' : isBlock ? VISOR_CYAN : VISOR_WHITE;
                 const snapSc = this._hitMarkerScale;
-                const d = ((isKill ? 14 : 10) + (1 - this._hitMarker) * 5) * snapSc;
+                const d = ((isKill ? 14.5 : 10) + (1 - this._hitMarker) * 5) * snapSc;
                 const inner = 4.5 * snapSc;
-                const lw = (isKill ? 2.6 : 2.0) * (isCrit ? 1.15 : 1.0);
                 VfxDraw.withAlpha(g, this._hitMarker, () => {
                     if (isBlock) {
                         g.drawPoly(cx, cy, [0, -10, 10, 0, 0, 10, -10, 0], undefined, VISOR_CYAN, 2.0);
-                    } else {
-                        g.drawLine(cx - d, cy - d, cx - inner, cy - inner, hc, lw);
-                        g.drawLine(cx + d, cy - d, cx + inner, cy - inner, hc, lw);
-                        g.drawLine(cx - d, cy + d, cx - inner, cy + inner, hc, lw);
-                        g.drawLine(cx + d, cy + d, cx + inner, cy + inner, hc, lw);
+                    } else if (isKill) {
+                        // Tier 3: Bold signal-orange X + optional nested gold crit X + micro kill-confirm diamond/skull tick below center!
+                        g.drawLine(cx - d, cy - d, cx - inner, cy - inner, VISOR_ORANGE, 2.9);
+                        g.drawLine(cx + d, cy - d, cx + inner, cy - inner, VISOR_ORANGE, 2.9);
+                        g.drawLine(cx - d, cy + d, cx - inner, cy + inner, VISOR_ORANGE, 2.9);
+                        g.drawLine(cx + d, cy + d, cx + inner, cy + inner, VISOR_ORANGE, 2.9);
                         if (isCrit) {
-                            const cr = d + 3.5;
-                            g.drawLine(cx - cr, cy - cr, cx - d - 1, cy - d - 1, '#FFFFFF', 1.8);
-                            g.drawLine(cx + cr, cy - cr, cx + d + 1, cy - d - 1, '#FFFFFF', 1.8);
-                            g.drawLine(cx - cr, cy + cr, cx - d - 1, cy + d + 1, '#FFFFFF', 1.8);
-                            g.drawLine(cx + cr, cy + cr, cx + d + 1, cy + d + 1, '#FFFFFF', 1.8);
+                            const d2 = d + 4.5;
+                            const in2 = d + 1.2;
+                            g.drawLine(cx - d2, cy - d2, cx - in2, cy - in2, '#FACC15', 2.0);
+                            g.drawLine(cx + d2, cy - d2, cx + in2, cy - in2, '#FACC15', 2.0);
+                            g.drawLine(cx - d2, cy + d2, cx - in2, cy + in2, '#FACC15', 2.0);
+                            g.drawLine(cx + d2, cy + d2, cx + in2, cy + in2, '#FACC15', 2.0);
                         }
+                        // Micro kill-confirm diamond/skull tick below center!
+                        const ky = cy + 23;
+                        g.drawPoly(cx, ky, [0, -5.5, 5.5, 0, 0, 5.5, -5.5, 0], VISOR_SMOKE, isCrit ? '#FACC15' : VISOR_ORANGE, 1.8);
+                        g.drawLine(cx - 2.2, ky - 1, cx - 0.8, ky - 1, '#FFFFFF', 1.4);
+                        g.drawLine(cx + 0.8, ky - 1, cx + 2.2, ky - 1, '#FFFFFF', 1.4);
+                        g.drawLine(cx - 1.5, ky + 2.2, cx + 1.5, ky + 2.2, VISOR_ORANGE_HI, 1.2);
+                    } else if (isCrit) {
+                        // Tier 2: Nested Gold Double-X (headshot/crit)!
+                        const dOut = d + 4.2;
+                        const inOut = d + 1.0;
+                        g.drawLine(cx - d, cy - d, cx - inner, cy - inner, '#FACC15', 2.3);
+                        g.drawLine(cx + d, cy - d, cx + inner, cy - inner, '#FACC15', 2.3);
+                        g.drawLine(cx - d, cy + d, cx - inner, cy + inner, '#FACC15', 2.3);
+                        g.drawLine(cx + d, cy + d, cx + inner, cy + inner, '#FACC15', 2.3);
+                        g.drawLine(cx - dOut, cy - dOut, cx - inOut, cy - inOut, '#FEF08A', 1.8);
+                        g.drawLine(cx + dOut, cy - dOut, cx + inOut, cy - inOut, '#FEF08A', 1.8);
+                        g.drawLine(cx - dOut, cy + dOut, cx - inOut, cy + inOut, '#FEF08A', 1.8);
+                        g.drawLine(cx + dOut, cy + dOut, cx + inOut, cy + inOut, '#FEF08A', 1.8);
+                    } else {
+                        // Tier 1: Crisp white X (body hit)
+                        g.drawLine(cx - d, cy - d, cx - inner, cy - inner, VISOR_WHITE, 2.0);
+                        g.drawLine(cx + d, cy - d, cx + inner, cy - inner, VISOR_WHITE, 2.0);
+                        g.drawLine(cx - d, cy + d, cx - inner, cy + inner, VISOR_WHITE, 2.0);
+                        g.drawLine(cx + d, cy + d, cx + inner, cy + inner, VISOR_WHITE, 2.0);
                     }
                 });
             }
@@ -6294,11 +7143,72 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             });
         }
 
-        // 9. CORNER 2 — TOP-LEFT (Open Sky! Only Firing Range DPS + Toolbar in Range mode, or micro FPS if enabled)
+        // 9. CORNER 2 — TOP-LEFT (Open Sky! Feather-light 3-line onboarding checklist ONLY while active, or Range DPS)
         if (this._settings.showFps) {
             const fpsVal = Math.max(1, Math.round(this._fpsSmooth));
             const fpsCol = fpsVal >= 50 ? '#4ADE80' : fpsVal >= 30 ? '#FACC15' : '#F87171';
             VfxDraw.drawText(g, `${fpsVal} FPS`, 24, 18, 'bold 11px PingFang SC', fpsCol, VISOR_SMOKE, 2, 'left');
+        }
+        if (this._onboarding.isVisible() && m.mode !== 'range' && !this._showDpsHud) {
+            const obFade = this._onboarding.fadeOutTimer > 0 ? Math.min(1, this._onboarding.fadeOutTimer / 1.0) : 1;
+            const locOb = this._commercialPrefs.locale;
+            const ox = 24;
+            const oy = this._settings.showFps ? 40 : 18;
+            const ow = 264;
+            const oh = 86;
+            VfxDraw.withAlpha(g, obFade, () => {
+                this._drawVisorPanel(g, ox, oy, ow, oh, {
+                    fillAlpha: 0.42,
+                    border: VISOR_WHITE,
+                    borderAlpha: 0.24,
+                    accentCol: VISOR_CYAN,
+                    accentEdge: 'left',
+                    r: 2,
+                });
+                // Clean header row with [TAB] tucked top-right (zero overlap with step text!)
+                VfxDraw.drawText(
+                    g,
+                    tLoc(locOb, '战术引导', 'FIELD OPS'),
+                    ox + 11,
+                    oy + 5,
+                    'bold 9.5px PingFang SC',
+                    VISOR_CYAN,
+                    'transparent',
+                    0,
+                    'left'
+                );
+                VfxDraw.drawText(
+                    g,
+                    tLoc(locOb, '[TAB] 隐藏', '[TAB] HIDE'),
+                    ox + ow - 8,
+                    oy + 5,
+                    'bold 8.5px PingFang SC',
+                    '#94A3B8',
+                    'transparent',
+                    0,
+                    'right'
+                );
+                VfxDraw.withAlpha(g, 0.18, () => g.drawLine(ox + 10, oy + 20, ox + ow - 8, oy + 20, VISOR_WHITE, 1));
+                const steps = this._onboarding.steps;
+                for (let si = 0; si < steps.length; si++) {
+                    const st = steps[si];
+                    const done = this._onboarding.completed.has(st.id);
+                    const sy = oy + 26 + si * 19;
+                    g.drawRect(ox + 11, sy + 2, 9, 9, done ? '#4ADE80' : 'transparent', done ? '#4ADE80' : '#94A3B8', 1.2);
+                    const lineTxt = locOb === 'en' ? st.hintEn : st.hintZh;
+                    VfxDraw.drawText(
+                        g,
+                        lineTxt,
+                        ox + 26,
+                        sy,
+                        'bold 10.5px PingFang SC',
+                        done ? '#86EFAC' : '#E2E8F0',
+                        VISOR_SMOKE,
+                        1.5,
+                        'left'
+                    );
+                }
+            });
         }
         if (m.mode === 'range' || this._showDpsHud) {
             this._drawDpsTelemetryPanel(g);
@@ -6329,15 +7239,16 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const pauseBtn = drawTopIconBtn(PAUSE_CX, PAUSE_CY, 'pause_btn');
         UiIcons.drawPause(g, pauseBtn.cx, pauseBtn.cy, 8.2 * pauseBtn.scale, VISOR_WHITE);
 
-        // Compact max-2 fading micro-tag feed below top-right (zero verbose sentences)
+        // Compact max-2 fading micro-tag feed below top-right (offset +44px when _achToast visible; 22-char cap!)
+        const feedBaseY = this._achToast ? 104 : 60;
         const maxFeed = Math.min(2, this._feedItems.length);
         for (let i = 0; i < maxFeed; i++) {
             const fi = this._feedItems[i];
             const alpha = Math.min(0.88, fi.life * 1.2);
-            const fy = 60 + i * 22;
+            const fy = feedBaseY + i * 22;
             VfxDraw.withAlpha(g, alpha, () => {
                 g.drawRect(W - 26, fy + 2, 2.5, 14, fi.color);
-                VfxDraw.drawText(g, fi.text.slice(0, 14), W - 34, fy + 2, 'bold 10.5px PingFang SC', fi.color, VISOR_SMOKE, 2, 'right');
+                VfxDraw.drawText(g, fi.text.slice(0, 22), W - 34, fy + 2, 'bold 10.5px PingFang SC', fi.color, VISOR_SMOKE, 2, 'right');
             });
         }
 
@@ -6345,17 +7256,28 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const blShift = 42;
         if (m.mode !== 'gauntlet' && m.mode !== 'daily_gauntlet' && (m.stylePoints > 2 || m.styleRank !== 'D')) {
             const rankSpec = resolveStyleRank(m.stylePoints);
+            const rIdx = AFPS_STYLE_RANKS.findIndex((r) => r.id === rankSpec.id);
+            const curMin = rankSpec.minPoints;
+            const nextMin = rIdx >= 0 && rIdx + 1 < AFPS_STYLE_RANKS.length ? AFPS_STYLE_RANKS[rIdx + 1].minPoints : 340;
+            const tierFill = Math.max(0, Math.min(1, (m.stylePoints - curMin) / Math.max(1, nextMin - curMin)));
             const sPop = 1 + this._stylePop * 0.16;
-            const rankCol = rankSpec.id === 'S' || rankSpec.id === 'SS' || rankSpec.id === 'SSS' ? VISOR_ORANGE : rankSpec.id === 'A' ? VISOR_ORANGE_HI : VISOR_CYAN;
+            const hurtStyle = m.styleHurtFlash > 0.08;
+            const rankCol = hurtStyle
+                ? '#EF4444'
+                : rankSpec.id === 'S' || rankSpec.id === 'SS' || rankSpec.id === 'SSS'
+                  ? VISOR_ORANGE
+                  : rankSpec.id === 'A'
+                    ? VISOR_ORANGE_HI
+                    : VISOR_CYAN;
             if (this._rankUpFlash > 0.02) {
                 const rf = this._rankUpFlash;
-                const sweepW = 196 + (1 - rf) * 42;
+                const sweepW = 204 + (1 - rf) * 42;
                 VfxDraw.withAlpha(g, rf * 0.28, () => {
-                    g.drawRect(blShift + 26, H - 96, sweepW, 34, this._rankUpColor);
+                    g.drawRect(blShift + 26, H - 98, sweepW, 36, this._rankUpColor);
                 });
                 VfxDraw.withAlpha(g, rf * 0.9, () => {
-                    g.drawRect(blShift + 26, H - 96, 3.5, 34, '#FFFFFF');
-                    g.drawLine(blShift + 26, H - 96, blShift + 26 + sweepW, H - 96, this._rankUpColor, 1.5);
+                    g.drawRect(blShift + 26, H - 98, 3.5, 36, '#FFFFFF');
+                    g.drawLine(blShift + 26, H - 98, blShift + 26 + sweepW, H - 98, this._rankUpColor, 1.5);
                 });
             }
             UiIcons.drawBolt(g, 42 + blShift, H - 78, 9.2 * sPop, rankCol);
@@ -6370,8 +7292,23 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 3,
                 'left'
             );
-            const fillRatio = Math.min(1, m.stylePoints / 280);
-            this._drawVisorBar(g, 114 + blShift, H - 78, 86, 4, fillRatio, fillRatio, 4, rankCol, 0.28);
+            // Within-tier style progress bar + inline active bonus chip (+24% DMG · SIPHON at S+)
+            if (rankSpec.dmgBonus > 0) {
+                const dmgPct = Math.round(rankSpec.dmgBonus * 100);
+                const chipTxt = rIdx >= 4 ? `+${dmgPct}% DMG · SIPHON` : `+${dmgPct}% DMG`;
+                VfxDraw.drawText(
+                    g,
+                    chipTxt,
+                    114 + blShift,
+                    H - 94,
+                    'bold 9.5px PingFang SC',
+                    hurtStyle ? '#FCA5A5' : rIdx >= 4 ? '#FEF08A' : '#E0F2FE',
+                    VISOR_SMOKE,
+                    2,
+                    'left'
+                );
+            }
+            this._drawVisorBar(g, 114 + blShift, H - 78, 96, 4.5, tierFill, tierFill, 4, rankCol, 0.28);
         }
 
         const hpCol = this._siphonFlash > 0.15 ? '#4ADE80' : m.hp <= 25 ? '#EF4444' : m.hp / m.maxHp > 0.6 ? VISOR_WHITE : VISOR_CYAN;
@@ -6389,7 +7326,35 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             'left'
         );
 
-        // 12. CORNER 4B — BOTTOM-RIGHT (Giant Condensed Ammo + Slim Single Row of Square Ability & Weapon Tiles)
+        // Ultra-Minimal Translucent Kinetic Speedometer (strictly visible when horizSpd > 13 m/s, wall-running, or sliding!)
+        if (m.alive && (horizSpd > 13 || m.wallRunSide !== 0 || m.slideTimer > 0)) {
+            const stateTag =
+                m.wallRunSide !== 0
+                    ? 'WALL-RUN'
+                    : m.grappling
+                      ? 'GRAPPLE'
+                      : m.slideTimer > 0
+                        ? 'SLIDE'
+                        : !m.grounded
+                          ? 'AIR'
+                          : 'SPRINT';
+            const speedCol = spd >= 18 || m.wallRunSide !== 0 ? VISOR_ORANGE_HI : VISOR_CYAN;
+            const spdTxt = `${horizSpd.toFixed(1)} m/s · ${stateTag}`;
+            const sw = Math.max(124, spdTxt.length * 6.8 + 18);
+            const sx = W * 0.5 - sw * 0.5;
+            const sy = H - 72;
+            this._drawVisorPanel(g, sx, sy, sw, 20, {
+                fillAlpha: 0.34,
+                border: speedCol,
+                borderAlpha: 0.42,
+                accentCol: speedCol,
+                accentEdge: 'left',
+                r: 2,
+            });
+            VfxDraw.drawText(g, spdTxt, W * 0.5 + 2, sy + 4, 'bold 10.5px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 1.5);
+        }
+
+        // 12. CORNER 4B — BOTTOM-RIGHT (Giant Condensed Ammo + Slim Single Row of Square Ability & Weapon Tiles, separated cleanly from rifle!)
         const wSpec = FPS_WEAPONS[m.weapon];
         const activeBranch = m.getWeaponBranch(m.weapon);
         const kbHud = KEYBIND_PRESETS[this._commercialPrefs.keybindPreset] ?? KEYBIND_PRESETS.standard;
@@ -6399,12 +7364,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 ? Math.max(0, Math.min(1, 1 - m.reloadTimer / Math.max(0.05, m.reloadDuration)))
                 : m.ammo[m.weapon] / wSpec.magSize;
 
-        // Compact clickable [B] A/B/C branch tag left of giant ammo
+        // Compact clickable [B] A/B/C branch tag left of crisp condensed ammo readout (clean breathing room below rifle!)
         this._drawVisorButton(g, {
             x: WEP_SLOT_X0,
-            y: H - 96,
-            w: 66,
-            h: 24,
+            y: H - 74,
+            w: 64,
+            h: 22,
             fillAlpha: 0.44,
             border: activeBranch.slot !== 'A' ? activeBranch.accentColor : VISOR_WHITE,
             accentCol: activeBranch.slot !== 'A' ? activeBranch.accentColor : VISOR_ORANGE,
@@ -6415,26 +7380,26 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         VfxDraw.drawText(
             g,
             `${branchKeyLbl} · ${activeBranch.slot}`,
-            WEP_SLOT_X0 + 34,
-            H - 90,
-            'bold 10.5px PingFang SC',
+            WEP_SLOT_X0 + 33,
+            H - 69,
+            'bold 10px PingFang SC',
             activeBranch.slot !== 'A' ? activeBranch.accentColor : '#E2E8F0',
             'transparent',
             0
         );
 
-        // Giant crisp condensed Ammo readout (`24 / 30`) + DualGuns PNG icon
-        UiIcons.drawDualGuns(g, WEP_SLOT_X0 + 88, H - 84, 10.5);
+        // Crisp condensed Ammo readout (`24 / 30`) + DualGuns PNG icon
+        UiIcons.drawDualGuns(g, WEP_SLOT_X0 + 82, H - 63, 9.5);
         if (m.reloadTimer > 0) {
-            UiIcons.drawReset(g, WEP_SLOT_X0 + 148, H - 84, 11.5, VISOR_ORANGE);
+            UiIcons.drawReset(g, WEP_SLOT_X0 + 138, H - 63, 10.5, VISOR_ORANGE);
         } else {
             const lowMag = m.ammo[m.weapon] <= Math.ceil(wSpec.magSize * 0.25);
             VfxDraw.drawText(
                 g,
                 m.overclockTimer > 0 ? '∞' : `${m.ammo[m.weapon]}`,
-                WEP_SLOT_X0 + 174,
-                H - 103,
-                'bold 34px PingFang SC',
+                WEP_SLOT_X0 + 162,
+                H - 80,
+                'bold 28px PingFang SC',
                 m.overclockTimer > 0 ? VISOR_ORANGE : lowMag ? '#FCA5A5' : VISOR_WHITE,
                 VISOR_SMOKE,
                 3,
@@ -6443,9 +7408,9 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             VfxDraw.drawText(
                 g,
                 `/ ${wSpec.magSize}`,
-                WEP_SLOT_X0 + 180,
-                H - 88,
-                'bold 14px PingFang SC',
+                WEP_SLOT_X0 + 168,
+                H - 68,
+                'bold 13px PingFang SC',
                 '#94A3B8',
                 VISOR_SMOKE,
                 2,
@@ -6454,12 +7419,17 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }
         // Thin 2px ammo progress rule above weapon strip
         const stripW = FPS_WEAPON_ORDER.length * WEP_SLOT_W + (FPS_WEAPON_ORDER.length - 1) * WEP_SLOT_GAP;
-        VfxDraw.withAlpha(g, 0.25, () => g.drawRect(WEP_SLOT_X0, H - 68, stripW, 2, VISOR_WHITE));
-        g.drawRect(WEP_SLOT_X0, H - 68, stripW * ammoRatio, 2, m.reloadTimer > 0 || m.overclockTimer > 0 ? VISOR_ORANGE : VISOR_CYAN);
+        VfxDraw.withAlpha(g, 0.25, () => g.drawRect(WEP_SLOT_X0, H - 49, stripW, 2, VISOR_WHITE));
+        g.drawRect(WEP_SLOT_X0, H - 49, stripW * ammoRatio, 2, m.reloadTimer > 0 || m.overclockTimer > 0 ? VISOR_ORANGE : VISOR_CYAN);
 
-        // Single clean horizontal row: 5 flat translucent square Ability Tiles (Grapple, Air-Slow, Drone, Grenade, Fist)
+        // Single clean horizontal row: 5 flat translucent square Ability Tiles (Grapple continuous recharge + custom keybind, Air-Slow, Drone, Grenade, Fist)
         const droneKeyLbl = kbHud.grapple === 'KeyQ' ? 'E' : 'Q';
+        const grpKeyCustom = kbHud.grapple.replace('Key', '');
+        const grpKeyLbl = this._commercialPrefs.keybindPreset === 'standard' ? 'M2/E' : `M2/${grpKeyCustom}`;
         const grpReady = m.grappleCharges > 0;
+        const grpMaxCd = Math.max(0.08, m.getGrappleMaxCooldown());
+        const grpPartial = m.grappleCharges < m.grappleMaxCharges ? Math.max(0, Math.min(1, 1 - m.grappleCooldown / grpMaxCd)) : 0;
+        const grpChargeRatio = Math.max(0, Math.min(1, (m.grappleCharges + grpPartial) / Math.max(1, m.grappleMaxCharges)));
         const abilDefs: Array<{
             id: string;
             key: string;
@@ -6471,10 +7441,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }> = [
             {
                 id: 'abil_grp',
-                key: 'RMB',
+                key: grpKeyLbl,
                 ready: grpReady,
                 active: m.grappling,
-                chargeRatio: m.grappleCharges / Math.max(1, m.grappleMaxCharges),
+                chargeRatio: grpChargeRatio,
                 col: VISOR_CYAN,
                 kind: 'grapple',
             },
@@ -6519,7 +7489,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const ab = abilDefs[i];
             const ax = ABIL_X0 + i * (ABIL_SIZE + ABIL_GAP);
             const acx = ax + ABIL_SIZE * 0.5;
-            const acy = ABIL_Y + 16;
+            const acy = ABIL_Y + 14;
             const icAlpha = ab.ready ? 1 : 0.4;
             this._drawVisorAbilityTile(g, ax, ABIL_Y, ABIL_SIZE, {
                 ready: ab.ready,
@@ -6530,25 +7500,25 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 hover: this._ui.hoverId === ab.id,
                 drawIcon: () => {
                     if (ab.kind === 'grapple') {
-                        UiIcons.drawIcon(g, 'grapple', acx, acy, 17.5, icAlpha) || UiIcons.drawGrappleHook(g, acx, acy, 8, ab.ready ? VISOR_CYAN : '#64748B');
+                        UiIcons.drawIcon(g, 'grapple', acx, acy, 15.5, icAlpha) || UiIcons.drawGrappleHook(g, acx, acy, 7.2, ab.ready ? VISOR_CYAN : '#64748B');
                         if (m.grappleMaxCharges > 1) {
-                            VfxDraw.drawText(g, `${m.grappleCharges}`, ax + 3.5, ABIL_Y + 2, 'bold 9px PingFang SC', VISOR_CYAN, VISOR_SMOKE, 1.8, 'left');
+                            VfxDraw.drawText(g, `${m.grappleCharges}`, ax + 3, ABIL_Y + 1.5, 'bold 8.5px PingFang SC', VISOR_CYAN, VISOR_SMOKE, 1.8, 'left');
                         }
                     } else if (ab.kind === 'slow') {
-                        UiIcons.drawIcon(g, 'hourglass', acx, acy, 17.5, icAlpha) || UiIcons.drawHourglass(g, acx, acy, 8, ab.ready ? VISOR_CYAN : '#64748B');
+                        UiIcons.drawIcon(g, 'hourglass', acx, acy, 15.5, icAlpha) || UiIcons.drawHourglass(g, acx, acy, 7.2, ab.ready ? VISOR_CYAN : '#64748B');
                     } else if (ab.kind === 'drone') {
-                        UiIcons.drawWingman(g, acx, acy, 8.5, icAlpha);
+                        UiIcons.drawWingman(g, acx, acy, 7.6, icAlpha);
                     } else if (ab.kind === 'grenade') {
-                        UiIcons.drawGrenade(g, acx, acy, 8.5, icAlpha);
+                        UiIcons.drawGrenade(g, acx, acy, 7.6, icAlpha);
                     } else {
-                        UiIcons.drawFist(g, acx, acy, 8.5, icAlpha);
+                        UiIcons.drawFist(g, acx, acy, 7.6, icAlpha);
                     }
                 },
             });
         }
 
         // Subtle 1px vertical hairline divider between Ability Tiles and Weapon Slots
-        VfxDraw.withAlpha(g, 0.25, () => g.drawLine(WEP_SLOT_X0 - 10, ABIL_Y + 4, WEP_SLOT_X0 - 10, ABIL_Y + ABIL_SIZE - 4, VISOR_WHITE, 1));
+        VfxDraw.withAlpha(g, 0.25, () => g.drawLine(WEP_SLOT_X0 - 7, ABIL_Y + 4, WEP_SLOT_X0 - 7, ABIL_Y + ABIL_SIZE - 4, VISOR_WHITE, 1));
 
         // 6 Slim Flat Translucent Weapon Slots ([1..6]) with PNG Icons + Signal-Orange Active Tick
         for (let i = 0; i < FPS_WEAPON_ORDER.length; i++) {
@@ -6567,8 +7537,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 accentEdge: active ? 'bottom' : bSlot !== 'A' ? 'top' : 'none',
                 r: 2,
             });
-            this._drawWeaponSlotIcon(g, sx + WEP_SLOT_W * 0.5, sy + 22, wid, 8.8, active ? 1 : 0.62);
-            VfxDraw.drawText(g, `${i + 1}`, sx + 4, sy + 2, 'bold 9px PingFang SC', active ? VISOR_WHITE : '#94A3B8', 'transparent', 0, 'left');
+            this._drawWeaponSlotIcon(g, sx + WEP_SLOT_W * 0.5, sy + 19, wid, 7.8, active ? 1 : 0.62);
+            VfxDraw.drawText(g, `${i + 1}`, sx + 3.5, sy + 1.5, 'bold 8.5px PingFang SC', active ? VISOR_WHITE : '#94A3B8', 'transparent', 0, 'left');
         }
 
         // 13. Boss Phase-2 Crystal Tether Lines & Minimal Break Marker
@@ -6976,10 +7946,31 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             );
         }
 
+        // Crisp 1-line Mode Spec Readout above PLAY (balanced 4x2 mode grid -> spec strip -> PLAY!)
+        const modeSpecs: Record<ArenaGameMode, string> = {
+            roguelite: tLoc(loc, '6 房间构筑 · 模组三选一 · 泰坦首领', '6 ROOMS · MOD DRAFT · TITAN BOSS'),
+            endless: tLoc(loc, '无限赛博高塔 · 4 首领轮换 · 词缀加倍', 'INFINITE TOWER · 4 BOSSES · MUTATORS'),
+            gauntlet: tLoc(loc, '12 空中靶标 · 冲线竞速 · 18s 白金勋章', '12 TARGETS · SPEEDRUN · 18s PLATINUM'),
+            tdm: tLoc(loc, '经典 3v3 灰盒死斗 · 率先 15 击杀获胜', 'CLASSIC 3v3 ARENA · FIRST TO 15 ELIMS'),
+            weekly_cup: tLoc(loc, '全球同种周赛杯 · 专属规则 · 冲榜勋章', 'GLOBAL WEEKLY CUP · SPECIAL MUTATOR'),
+            daily_gauntlet: tLoc(loc, '每日种子空域赛道 · 幽灵影像对决', 'DAILY SEEDED TRACK · GHOST RACE'),
+            range: tLoc(loc, '全武器靶场实验室 · 24 条实时 DPS 波形', 'WEAPON LAB · LIVE 24-BAR DPS TELEMETRY'),
+            custom: tLoc(loc, '自定义分享码沙盒 · 自由调节难度与首领', 'CUSTOM SHARE-CODE SANDBOX · FULL TUNING'),
+        };
+        this._drawVisorPanel(g, 48, 378, 374, 22, {
+            fillAlpha: 0.42,
+            border: VISOR_WHITE,
+            borderAlpha: 0.20,
+            accentCol: VISOR_CYAN,
+            accentEdge: 'left',
+            r: 2,
+        });
+        VfxDraw.drawText(g, modeSpecs[this._selectedMode], 58, 383, 'bold 10.5px PingFang SC', '#E0F2FE', 'transparent', 0, 'left');
+
         // Bold Signal-Orange Sharp Rectangular PLAY Button + Icon-Only Armory & Sound Buttons
         const playBtn = this._drawVisorButton(g, {
             x: 48,
-            y: 396,
+            y: 408,
             w: 242,
             h: 58,
             fill: VISOR_ORANGE,
@@ -6993,7 +7984,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const hasNotify = this._canAffordAnyUpgrade() || getUnclaimedSeasonCount('afps', this._getSeasonState()) > 0;
         const armBtn = this._drawVisorButton(g, {
             x: 302,
-            y: 396,
+            y: 408,
             w: 56,
             h: 58,
             fillAlpha: this._armoryOpen ? 0.72 : 0.46,
@@ -7010,7 +8001,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
 
         const sndBtn = this._drawVisorButton(g, {
             x: 366,
-            y: 396,
+            y: 408,
             w: 56,
             h: 58,
             fillAlpha: 0.46,

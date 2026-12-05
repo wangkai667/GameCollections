@@ -73,19 +73,24 @@ export const ZR_TIME_LIMIT = 90;
 
 // Quantified game-feel-polish constants (Zero magic numbers)
 export const ZR_HITSTOP_LIGHT_SEC = 0.032;
-export const ZR_HITSTOP_HEAVY_SEC = 0.090;
-export const ZR_HITSTOP_LIGHT_COOLDOWN_SEC = 0.18;
+export const ZR_HITSTOP_HEAVY_SEC = 0.062;
+export const ZR_HITSTOP_LIGHT_COOLDOWN_SEC = 0.16;
 export const ZR_HIT_FLASH_SEC = 0.075;
 export const ZR_INPUT_BUFFER_SEC = 0.16;
+export const ZR_FIRE_BUFFER_SEC = 0.12;
 export const ZR_FLASH_DRAW_SEC = 0.45;
-export const ZR_STREAK_WINDOW_SEC = 0.85;
+export const ZR_STREAK_WINDOW_SEC = 1.65;
 export const ZR_COMBO_WINDOW_SEC = 2.6;
 export const ZR_PLAYER_HURTBOX_RADIUS = 0.54; // 0.75x of 0.72 visual radius
 export const ZR_BULLET_HITBOX_BONUS = 0.50;
 export const ZR_GUTS_MIN_HP_RATIO = 0.15;
 export const ZR_GUTS_COOLDOWN_SEC = 45;
 export const ZR_GUTS_INVULN_SEC = 0.45;
-export const ZR_BREATHER_SEC = 2.4;
+export const ZR_BREATHER_SEC = 1.1;
+export const ZR_ACID_ARM_SEC = 0.55;
+export const ZR_BLINK_TELEGRAPH_SEC = 0.45;
+export const ZR_BOMBER_FUSE_SEC = 0.65;
+export const ZR_DOMINO_DELAY_SEC = 0.13;
 export const ZR_EXTRACT_X = 0;
 export const ZR_EXTRACT_Z = -0.5;
 export const ZR_EXTRACT_RADIUS = 2.85;
@@ -122,6 +127,12 @@ export interface ZombieEntity {
     shieldBroken: boolean;
     actionTimer: number;
     slowTimer?: number;
+    blinkTelegraphActive?: boolean;
+    blinkTargetX?: number;
+    blinkTargetZ?: number;
+    blinkTelegraphTimer?: number;
+    fuseTimer?: number;
+    fuseMaxTimer?: number;
 }
 
 export interface ZrAcidPool {
@@ -131,6 +142,8 @@ export interface ZrAcidPool {
     radius: number;
     life: number;
     maxLife: number;
+    armTimer?: number;
+    armMaxTimer?: number;
 }
 
 export interface ZrBloodHive {
@@ -167,6 +180,10 @@ export interface ZrBullet {
     pierceLeft: number;
     bounced: boolean;
     bouncesLeft?: number;
+    boomerangReturned?: boolean;
+    returnDelay?: number;
+    returnTargetKind?: 'boss' | 'hive';
+    returnTargetId?: number;
     hitIds: number[];
     life: number;
     active: boolean;
@@ -178,6 +195,7 @@ export interface ZrInput {
     aimX: number;
     aimZ: number;
     fireHeld: boolean;
+    firePressed?: boolean;
     novaPressed: boolean;
     dashPressed: boolean;
     turretPressed?: boolean;
@@ -212,6 +230,17 @@ export interface ZrFuelBarrel {
     x: number;
     z: number;
     alive: boolean;
+    ignited?: boolean;
+}
+
+export interface ZrPendingDetonation {
+    kind: 'barrel' | 'bomber';
+    x: number;
+    z: number;
+    barrelId?: number;
+    zombieId?: number;
+    delay: number;
+    chainDepth: number;
 }
 
 export interface ZrEmpPylon {
@@ -272,6 +301,10 @@ export interface ZrStreetBoss {
     chargeDirZ: number;
     chargeComboLeft?: number;
     flashTimer: number;
+    blinkTelegraphActive?: boolean;
+    blinkTargetX?: number;
+    blinkTargetZ?: number;
+    blinkTelegraphTimer?: number;
 }
 
 export interface ZrHitEvent {
@@ -325,11 +358,14 @@ export interface ZrStepEvents {
     flashDrawFired: boolean;
     muzzleSide: -1 | 1;
     hits: ZrHitEvent[];
-    streakEscalated: { count: number; tier: 1 | 2 | 3 | 4 } | null;
-    explosions: { x: number; z: number; radius: number; kind?: 'fire' | 'plasma' | 'cryo' }[];
+    streakEscalated: { count: number; tier: 1 | 2 | 3 | 4 | 5 | 6; label: string } | null;
+    explosions: { x: number; z: number; radius: number; kind?: 'fire' | 'plasma' | 'cryo'; chainDepth?: number }[];
     lightningArcs: { x1: number; z1: number; x2: number; z2: number }[];
+    blinkWarnings: { x: number; z: number; srcX: number; srcZ: number; kind: 'stalker' | 'voltaic' }[];
+    bomberFusesStarted: { x: number; z: number }[];
     collateralHit: { x: number; z: number } | null;
     soulSaved: { x: number; z: number; savedCount: number; isVip: boolean } | null;
+    soulRescuePulse: { x: number; z: number; isVip: boolean } | null;
     draftReady: boolean;
     extractionOpened: boolean;
     districtCleared: boolean;
@@ -410,7 +446,7 @@ export class ZombieRescueModel {
     public adrenalineTier: 0 | 1 | 2 | 3 = 0;
     private _streakBurstCount = 0;
     private _streakBurstWindow = 0;
-    private _streakTierTriggered: 0 | 1 | 2 | 3 | 4 = 0;
+    private _streakTierTriggered: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 0;
     private _weeklyHitCounter = 0;
     private _relicHitCounter = 0;
     private _relicKillCounter = 0;
@@ -478,6 +514,12 @@ export class ZombieRescueModel {
 
     private _novaBuffer = 0;
     private _dashBuffer = 0;
+    private _fireBuffer = 0;
+    private _turretBuffer = 0;
+    private _cryoBuffer = 0;
+    private _wingmanBuffer = 0;
+    private _branchBuffer = 0;
+    private _pendingDetonations: ZrPendingDetonation[] = [];
     private _vampCounter = 0;
 
     public collateralPercent = 0;
@@ -679,6 +721,12 @@ export class ZombieRescueModel {
         this.ddaFactor = 1.0;
         this._novaBuffer = 0;
         this._dashBuffer = 0;
+        this._fireBuffer = 0;
+        this._turretBuffer = 0;
+        this._cryoBuffer = 0;
+        this._wingmanBuffer = 0;
+        this._branchBuffer = 0;
+        this._pendingDetonations = [];
         this._vampCounter = 0;
         this.collateralPercent = 0;
         this.timeLeft = this.district.timeLimit;
@@ -696,18 +744,21 @@ export class ZombieRescueModel {
         this.supplyCrate = { active: false, x: 0, z: 0, captureProgress: 0, life: 0 };
         this._spawnTimer = 1.05;
 
-        // Place 4 Explosive Street Fuel Drums (safely positioned clear of parked SUVs!)
+        // Place 6 Explosive Street Fuel Drums (including 2 tactical twin-barrel domino pairs clear of parked SUVs!)
         const barrelSpots: Array<[number, number]> = [
-            [-6.6, 1.8],
-            [6.4, 2.2],
-            [-5.2, -5.6],
-            [7.2, -5.2],
+            [-6.8, 1.6],
+            [-6.2, -2.8],
+            [6.6, 2.0],
+            [7.4, -2.4],
+            [-2.8, -5.8],
+            [11.0, 2.4],
         ];
         this.barrels = barrelSpots.map(([bx, bz]) => ({
             id: this._nextId++,
             x: bx,
             z: bz,
             alive: true,
+            ignited: false,
         }));
 
         // Place 3 High-Voltage Streetlight EMP Pylons along the north curb!
@@ -1532,13 +1583,48 @@ export class ZombieRescueModel {
         this._pushZombieAt(x, z, kind);
     }
 
+    public queueBomberDetonation(x: number, z: number, zombieId?: number, chainDepth = 1): void {
+        if (this._pendingDetonations.length >= 16) return;
+        this._pendingDetonations.push({
+            kind: 'bomber',
+            x,
+            z,
+            zombieId,
+            delay: ZR_DOMINO_DELAY_SEC,
+            chainDepth,
+        });
+    }
+
+    private _queueNearbyBarrels(cx: number, cz: number, range: number, chainDepth: number): void {
+        for (let fi = 0; fi < this.barrels.length; fi++) {
+            const other = this.barrels[fi];
+            if (!other.alive || other.ignited) continue;
+            if (Math.hypot(other.x - cx, other.z - cz) <= range) {
+                other.ignited = true;
+                if (this._pendingDetonations.length < 16) {
+                    this._pendingDetonations.push({
+                        kind: 'barrel',
+                        barrelId: other.id,
+                        x: other.x,
+                        z: other.z,
+                        delay: ZR_DOMINO_DELAY_SEC,
+                        chainDepth,
+                    });
+                }
+            }
+        }
+    }
+
     private _triggerBomberExplosion(
         bx: number,
         bz: number,
-        ev: ZrStepEvents
+        ev: ZrStepEvents,
+        rng: () => number = Math.random,
+        chainDepth = 0
     ): void {
         const radius = 3.9;
-        ev.explosions.push({ x: bx, z: bz, radius });
+        ev.explosions.push({ x: bx, z: bz, radius, kind: 'fire', chainDepth });
+        ev.hitstopSec = Math.max(ev.hitstopSec, Math.min(0.095, 0.062 + chainDepth * 0.011));
         for (let i = 0; i < this.zombies.length; i++) {
             const o = this.zombies[i];
             if (!o.alive) continue;
@@ -1554,6 +1640,9 @@ export class ZombieRescueModel {
                     o.alive = false;
                     this.kills++;
                     this.soulEnergy = Math.min(99, this.soulEnergy + 1 + this.getBoonStacks('soul_magnet'));
+                    if (o.kind === 'bomber') {
+                        this.queueBomberDetonation(o.x, o.z, o.id, chainDepth + 1);
+                    }
                 } else {
                     o.vx += nx * 12;
                     o.vz += nz * 12;
@@ -1576,6 +1665,17 @@ export class ZombieRescueModel {
                     knockbackPower: 14.5,
                     overkill: kill,
                 });
+            }
+        }
+        // Bomber detonation cascades into nearby Fuel Barrels (0.13s staggered domino link) & damages Boss/Hives!
+        this._queueNearbyBarrels(bx, bz, 4.8, chainDepth + 1);
+        if (this.boss && this.boss.alive && Math.hypot(this.boss.x - bx, this.boss.z - bz) <= radius + 1.2) {
+            this._damageBoss(95, false, ev, rng);
+        }
+        for (let hi = 0; hi < this.hives.length; hi++) {
+            const hv = this.hives[hi];
+            if (hv.alive && Math.hypot(hv.x - bx, hv.z - bz) <= radius + 1.2) {
+                this._damageHive(hv, 80, ev, rng);
             }
         }
         // Check collateral blast damage to nearby parked vehicles using rotated OBB local distance!
@@ -1780,8 +1880,11 @@ export class ZombieRescueModel {
             streakEscalated: null,
             explosions: [],
             lightningArcs: [],
+            blinkWarnings: [],
+            bomberFusesStarted: [],
             collateralHit: null,
             soulSaved: null,
+            soulRescuePulse: null,
             draftReady: false,
             extractionOpened: false,
             districtCleared: false,
@@ -1814,11 +1917,21 @@ export class ZombieRescueModel {
         };
         if (this.finished || this.pendingDraft) return ev;
 
-        // ALWAYS capture input buffers even during hitstop!
+        // ALWAYS capture ALL combat input buffers even during hitstop so zero inputs are ever dropped!
         if (input.novaPressed) this._novaBuffer = ZR_INPUT_BUFFER_SEC;
         else if (this._novaBuffer > 0) this._novaBuffer = Math.max(0, this._novaBuffer - dt);
         if (input.dashPressed) this._dashBuffer = ZR_INPUT_BUFFER_SEC;
         else if (this._dashBuffer > 0) this._dashBuffer = Math.max(0, this._dashBuffer - dt);
+        if (input.firePressed || (this.hitstopTimer > 0 && input.fireHeld)) this._fireBuffer = ZR_FIRE_BUFFER_SEC;
+        else if (this._fireBuffer > 0) this._fireBuffer = Math.max(0, this._fireBuffer - dt);
+        if (input.turretPressed) this._turretBuffer = ZR_INPUT_BUFFER_SEC;
+        else if (this._turretBuffer > 0) this._turretBuffer = Math.max(0, this._turretBuffer - dt);
+        if (input.cryoPressed) this._cryoBuffer = ZR_INPUT_BUFFER_SEC;
+        else if (this._cryoBuffer > 0) this._cryoBuffer = Math.max(0, this._cryoBuffer - dt);
+        if (input.wingmanPressed) this._wingmanBuffer = ZR_INPUT_BUFFER_SEC;
+        else if (this._wingmanBuffer > 0) this._wingmanBuffer = Math.max(0, this._wingmanBuffer - dt);
+        if (input.branchTogglePressed) this._branchBuffer = ZR_INPUT_BUFFER_SEC;
+        else if (this._branchBuffer > 0) this._branchBuffer = Math.max(0, this._branchBuffer - dt);
 
         const aimDx = input.aimX - this.px;
         const aimDz = input.aimZ - this.pz;
@@ -1967,20 +2080,43 @@ export class ZombieRescueModel {
             }
         }
 
-        // 2. Buffered [E] / RMB Soul Nova + Deployable Tactical Street Gadgets ([Q] Sentry / [R] Cryo-Heal)!
+        // 2. Buffered [E] / RMB Soul Nova + Deployable Tactical Street Gadgets ([Q] Sentry / [R] Cryo-Heal / [G] Wingman / [B] Branch)!
         if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
-        if (input.turretPressed && this.deployGadget('sentry')) {
+        // Step staggered Barrel x Bomber Domino Chain queue (0.13s per link)!
+        if (this._pendingDetonations.length > 0) {
+            for (let di = this._pendingDetonations.length - 1; di >= 0; di--) {
+                const pd = this._pendingDetonations[di];
+                pd.delay -= dt;
+                if (pd.delay <= 0) {
+                    this._pendingDetonations.splice(di, 1);
+                    if (pd.kind === 'barrel' && pd.barrelId !== undefined) {
+                        const br = this.barrels.find((b) => b.id === pd.barrelId);
+                        if (br && br.alive) {
+                            this._detonateFuelBarrel(br, ev, rng, pd.chainDepth);
+                        }
+                    } else if (pd.kind === 'bomber') {
+                        this._triggerBomberExplosion(pd.x, pd.z, ev, rng, pd.chainDepth);
+                        if (this._checkCollateralFail(ev)) return ev;
+                    }
+                }
+            }
+        }
+        if (this._turretBuffer > 0 && this.deployGadget('sentry')) {
+            this._turretBuffer = 0;
             const gLast = this.gadgets[this.gadgets.length - 1];
             ev.turretDeployed = { kind: 'sentry', x: gLast.x, z: gLast.z };
         }
-        if (input.cryoPressed && this.deployGadget('cryo')) {
+        if (this._cryoBuffer > 0 && this.deployGadget('cryo')) {
+            this._cryoBuffer = 0;
             const gLast = this.gadgets[this.gadgets.length - 1];
             ev.turretDeployed = { kind: 'cryo', x: gLast.x, z: gLast.z };
         }
-        if (input.wingmanPressed && this.deployWingman()) {
+        if (this._wingmanBuffer > 0 && this.deployWingman()) {
+            this._wingmanBuffer = 0;
             ev.wingmanDeployed = true;
         }
-        if (input.branchTogglePressed) {
+        if (this._branchBuffer > 0) {
+            this._branchBuffer = 0;
             const nextSlot = this.toggleWeaponBranch();
             ev.branchToggled = { weapon: this.weaponId, slot: nextSlot };
         }
@@ -1992,6 +2128,13 @@ export class ZombieRescueModel {
             if (nr.ok) {
                 ev.novaTriggered = true;
                 ev.hits.push(...nr.kills);
+                // Soul Nova killing Bombers cascades into staggered domino detonations!
+                for (let ki = 0; ki < nr.kills.length; ki++) {
+                    const kh = nr.kills[ki];
+                    if (kh.kill && kh.zombieKind === 'bomber') {
+                        this.queueBomberDetonation(kh.x, kh.z, kh.zombieId, 1);
+                    }
+                }
                 if (this.boss && this.boss.alive && Math.hypot(this.boss.x - this.px, this.boss.z - this.pz) <= this.novaWaveRadius) {
                     this._damageBoss(95, false, ev, rng);
                 }
@@ -2002,7 +2145,7 @@ export class ZombieRescueModel {
                     }
                 }
                 if (nr.kills.length > 0) {
-                    ev.hitstopSec = Math.max(ev.hitstopSec, ZR_HITSTOP_HEAVY_SEC);
+                    ev.hitstopSec = Math.max(ev.hitstopSec, 0.062);
                 }
             }
         }
@@ -2017,7 +2160,8 @@ export class ZombieRescueModel {
             (this.overdriveTimer > 0 ? 1.45 : 1.0) *
             evoFireMult;
         const effectiveFireRate = (wSpec.fireRate * (branch.fireRateMult ?? 1.0)) / fireRateBonus;
-        if (input.fireHeld && this.fireCooldown <= 0) {
+        if ((input.fireHeld || this._fireBuffer > 0) && this.fireCooldown <= 0) {
+            this._fireBuffer = 0;
             this.fireCooldown = effectiveFireRate;
             this.muzzleSide = this.muzzleSide === 1 ? -1 : 1;
             this.shotCounter++;
@@ -2114,6 +2258,42 @@ export class ZombieRescueModel {
         for (let bi = 0; bi < this.bullets.length; bi++) {
             const b = this.bullets[bi];
             if (!b.active) continue;
+            // Void Chakram Solo Boss/Hive Boomerang Return Pivot!
+            if (b.returnDelay !== undefined && b.returnDelay > 0) {
+                b.returnDelay -= dt;
+                if (b.returnDelay <= 0) {
+                    b.returnDelay = 0;
+                    let tx = 0;
+                    let tz = 0;
+                    let found = false;
+                    if (b.returnTargetKind === 'boss' && this.boss && this.boss.alive) {
+                        tx = this.boss.x;
+                        tz = this.boss.z;
+                        found = true;
+                        const idx = b.hitIds.indexOf(999999);
+                        if (idx >= 0) b.hitIds.splice(idx, 1);
+                    } else if (b.returnTargetKind === 'hive' && b.returnTargetId !== undefined) {
+                        const hv = this.hives.find((h) => h.alive && -h.id === b.returnTargetId);
+                        if (hv) {
+                            tx = hv.x;
+                            tz = hv.z;
+                            found = true;
+                            const idx = b.hitIds.indexOf(b.returnTargetId);
+                            if (idx >= 0) b.hitIds.splice(idx, 1);
+                        }
+                    }
+                    if (found) {
+                        const rdx = tx - b.x;
+                        const rdz = tz - b.z;
+                        const rLen = Math.hypot(rdx, rdz) || 1;
+                        const spd = Math.max(36, Math.hypot(b.vx, b.vz) || wSpec.bulletSpeed);
+                        b.vx = (rdx / rLen) * spd;
+                        b.vz = (rdz / rLen) * spd;
+                        b.life = Math.max(b.life, 0.55);
+                        ev.lightningArcs.push({ x1: b.x, z1: b.z, x2: tx, z2: tz });
+                    }
+                }
+            }
             b.prevX = b.x;
             b.prevZ = b.z;
             b.x += b.vx * dt;
@@ -2328,6 +2508,9 @@ export class ZombieRescueModel {
                                         oz.alive = false;
                                         this.kills++;
                                         this.soulEnergy = Math.min(99, this.soulEnergy + 1);
+                                        if (oz.kind === 'bomber') {
+                                            this.queueBomberDetonation(oz.x, oz.z, oz.id, 1);
+                                        }
                                     }
                                     ev.hits.push({
                                         zombieId: oz.id,
@@ -2345,14 +2528,35 @@ export class ZombieRescueModel {
                                 }
                             }
                         }
-                        const stopDur = z.kind === 'brute' || z.kind === 'bomber' ? ZR_HITSTOP_HEAVY_SEC : ZR_HITSTOP_LIGHT_SEC;
-                        ev.hitstopSec = Math.max(ev.hitstopSec, stopDur);
+                        // Per-weapon tuned SUPERIOT hitstop: 0ms SMG normal, 18ms 9mm, 40ms Revolver, 50ms Shotgun point-blank/overkill, 62ms Plasma GL / Brute / Bomber!
+                        let stopDur = 0;
+                        if (z.kind === 'brute' || z.kind === 'bomber') {
+                            stopDur = 0.062;
+                        } else if (wSpec.id === 'plasma_gl') {
+                            stopDur = 0.062;
+                        } else if (wSpec.id === 'sawed_shotgun') {
+                            const pbDist = Math.hypot(z.x - this.px, z.z - this.pz);
+                            stopDur = pbDist <= 4.2 || overkill ? 0.05 : 0.028;
+                        } else if (wSpec.id === 'soul_revolver') {
+                            stopDur = 0.04;
+                        } else if (wSpec.id === 'twin_smg') {
+                            stopDur = 0;
+                        } else if (wSpec.id === 'akimbo_9mm') {
+                            stopDur = 0.018;
+                        } else {
+                            stopDur = 0.022;
+                        }
+                        if (stopDur > 0) ev.hitstopSec = Math.max(ev.hitstopSec, stopDur);
                         if (z.kind === 'bomber') {
-                            this._triggerBomberExplosion(z.x, z.z, ev);
+                            this._triggerBomberExplosion(z.x, z.z, ev, rng, 0);
                             if (this._checkCollateralFail(ev)) return ev;
                         }
-                    } else if (b.crit && !blocked && wSpec.fireRate >= 0.15 && effectiveFireRate >= 0.15) {
-                        ev.hitstopSec = Math.max(ev.hitstopSec, ZR_HITSTOP_LIGHT_SEC * 0.75);
+                    } else if (b.crit && !blocked) {
+                        if (wSpec.id === 'soul_revolver') {
+                            ev.hitstopSec = Math.max(ev.hitstopSec, 0.04);
+                        } else if (wSpec.id === 'sawed_shotgun' && Math.hypot(z.x - this.px, z.z - this.pz) <= 4.2) {
+                            ev.hitstopSec = Math.max(ev.hitstopSec, 0.05);
+                        }
                     }
 
                     // Arc Taser Chain Lightning (Base: 2 chains / Branch B Storm-Coil: +2 / Super Evo Mjolnir: 5 chains!)
@@ -2393,8 +2597,7 @@ export class ZombieRescueModel {
                                 this.kills++;
                                 this.soulEnergy = Math.min(99, this.soulEnergy + 1 + soulMagStacks);
                                 if (bestZ.kind === 'bomber') {
-                                    this._triggerBomberExplosion(bestZ.x, bestZ.z, ev);
-                                    if (this._checkCollateralFail(ev)) return ev;
+                                    this.queueBomberDetonation(bestZ.x, bestZ.z, bestZ.id, 1);
                                 }
                             } else {
                                 bestZ.vx += anx * 4.5;
@@ -2455,7 +2658,7 @@ export class ZombieRescueModel {
                                   ? 'plasma'
                                   : 'fire';
                         ev.explosions.push({ x: z.x, z: z.z, radius: splashR, kind: aoeKind });
-                        ev.hitstopSec = Math.max(ev.hitstopSec, ZR_HITSTOP_LIGHT_SEC);
+                        ev.hitstopSec = Math.max(ev.hitstopSec, wSpec.id === 'plasma_gl' ? 0.062 : 0.032);
                         for (let oi = 0; oi < this.zombies.length; oi++) {
                             const oz = this.zombies[oi];
                             if (!oz.alive || oz.id === z.id) continue;
@@ -2474,8 +2677,7 @@ export class ZombieRescueModel {
                                     this.kills++;
                                     this.soulEnergy = Math.min(99, this.soulEnergy + 1 + soulMagStacks);
                                     if (oz.kind === 'bomber') {
-                                        this._triggerBomberExplosion(oz.x, oz.z, ev);
-                                        if (this._checkCollateralFail(ev)) return ev;
+                                        this.queueBomberDetonation(oz.x, oz.z, oz.id, 1);
                                     }
                                 } else if (!isVortexPull) {
                                     oz.vx += snx * 10.5;
@@ -2519,6 +2721,9 @@ export class ZombieRescueModel {
                                 if (skill) {
                                     oz.alive = false;
                                     this.kills++;
+                                    if (oz.kind === 'bomber') {
+                                        this.queueBomberDetonation(oz.x, oz.z, oz.id, 1);
+                                    }
                                 } else {
                                     oz.vx += snx * 8;
                                     oz.vz += snz * 8;
@@ -2613,25 +2818,47 @@ export class ZombieRescueModel {
             }
             if (hitSpecial) continue;
 
-            // Check bullets vs Blood Hives (Hive Purge mission!)
+            // Check bullets vs Blood Hives (Hive Purge mission — full Chain Lightning, AoE & Void Chakram Ricochet/Boomerang Parity!)
             for (let hi = 0; hi < this.hives.length; hi++) {
                 const hv = this.hives[hi];
-                if (!hv.alive) continue;
+                if (!hv.alive || b.hitIds.includes(-hv.id)) continue;
                 if (ZombieRescueModel._pointToSegDistSq(hv.x, hv.z, b.prevX, b.prevZ, b.x, b.z) <= 1.45 * 1.45) {
-                    b.active = false;
+                    b.hitIds.push(-hv.id);
                     hitSpecial = true;
                     this._damageHive(hv, b.damage, ev, rng, b.crit);
+                    // Arc Taser Chain Lightning parity on Blood Hives (arcs to escorts or self-overcharge if solo!)
+                    const hiveChainCount = (evo?.id === 'evo_mjolnir' ? 5 : wSpec.chainTargets ?? 0) + (branch.extraChains ?? 0);
+                    const hiveChainReach = evo?.id === 'evo_mjolnir' || branch.extraChains ? 5.8 : 4.1;
+                    if (hiveChainCount > 0) {
+                        this._triggerChainFromSpecial(hv.x, hv.z, b.damage, hiveChainCount, hiveChainReach, 'hive', hv.id, ev, rng, soulMagStacks);
+                    }
+                    // Void Chakram ricochet / solo boomerang return parity on Blood Hives!
+                    if ((b.bouncesLeft ?? 0) > 0) {
+                        if (!this._applySpecialRicochet(b, hv.x, hv.z, 'hive', -hv.id, wSpec.bulletSpeed, ev)) {
+                            b.active = false;
+                        }
+                    } else {
+                        b.active = false;
+                    }
                     break;
                 }
             }
             if (hitSpecial) continue;
 
-            // Check bullets vs District 5 / Endless Street Boss!
-            if (this.boss && this.boss.alive) {
+            // Check bullets vs District 5 / Endless Street Boss (full Chain Lightning, AoE & Void Chakram Ricochet/Boomerang Parity!)
+            if (this.boss && this.boss.alive && !b.hitIds.includes(999999)) {
                 if (ZombieRescueModel._pointToSegDistSq(this.boss.x, this.boss.z, b.prevX, b.prevZ, b.x, b.z) <= 1.65 * 1.65) {
-                    b.active = false;
+                    b.hitIds.push(999999);
                     const bossDmg = Math.round(b.damage * (branch.bossDmgMult ?? 1.0));
+                    const hitBossX = this.boss.x;
+                    const hitBossZ = this.boss.z;
                     this._damageBoss(bossDmg, false, ev, rng, b.crit);
+                    // Arc Taser Chain Lightning parity on Boss (arcs to nearby escorts or overcharge boomerang bolt if solo!)
+                    const bossChainCount = (evo?.id === 'evo_mjolnir' ? 5 : wSpec.chainTargets ?? 0) + (branch.extraChains ?? 0);
+                    const bossChainReach = evo?.id === 'evo_mjolnir' || branch.extraChains ? 5.8 : 4.5;
+                    if (bossChainCount > 0) {
+                        this._triggerChainFromSpecial(hitBossX, hitBossZ, bossDmg, bossChainCount, bossChainReach, 'boss', 999999, ev, rng, soulMagStacks);
+                    }
                     const effBossAoe =
                         (evo?.id === 'evo_cryonova'
                             ? 4.6
@@ -2639,8 +2866,8 @@ export class ZombieRescueModel {
                               ? 2.4
                               : wSpec.aoeRadius ?? 0) + (branch.extraAoe ?? 0);
                     if (effBossAoe > 0) {
-                        const splashX = this.boss.x;
-                        const splashZ = this.boss.z;
+                        const splashX = hitBossX;
+                        const splashZ = hitBossZ;
                         const aoeKind: 'fire' | 'plasma' | 'cryo' =
                             evo?.id === 'evo_cryonova'
                                 ? 'cryo'
@@ -2668,7 +2895,7 @@ export class ZombieRescueModel {
                             }
                         }
                         ev.explosions.push({ x: splashX, z: splashZ, radius: effBossAoe, kind: aoeKind });
-                        ev.hitstopSec = Math.max(ev.hitstopSec, ZR_HITSTOP_LIGHT_SEC);
+                        ev.hitstopSec = Math.max(ev.hitstopSec, wSpec.id === 'plasma_gl' ? 0.062 : 0.032);
                         for (let oi = 0; oi < this.zombies.length; oi++) {
                             const oz = this.zombies[oi];
                             if (!oz.alive) continue;
@@ -2687,8 +2914,7 @@ export class ZombieRescueModel {
                                     this.kills++;
                                     this.soulEnergy = Math.min(99, this.soulEnergy + 1 + soulMagStacks);
                                     if (oz.kind === 'bomber') {
-                                        this._triggerBomberExplosion(oz.x, oz.z, ev);
-                                        if (this._checkCollateralFail(ev)) return ev;
+                                        this.queueBomberDetonation(oz.x, oz.z, oz.id, 1);
                                     }
                                 } else if (!isVortexPull) {
                                     oz.vx += snx * 10.5;
@@ -2711,6 +2937,14 @@ export class ZombieRescueModel {
                                 });
                             }
                         }
+                    }
+                    // Void Chakram ricochet to nearby escorts OR solo boomerang return for a 2nd Boss slice!
+                    if ((b.bouncesLeft ?? 0) > 0) {
+                        if (!this._applySpecialRicochet(b, hitBossX, hitBossZ, 'boss', 999999, wSpec.bulletSpeed, ev)) {
+                            b.active = false;
+                        }
+                    } else {
+                        b.active = false;
                     }
                     continue;
                 }
@@ -2854,7 +3088,7 @@ export class ZombieRescueModel {
             z.z += z.vz * dt;
             this._pushOutProps(z, z.radius);
 
-            // Special Elite Archetype Abilities: Spitter Acid Pools & Howler Frenzy Aura!
+            // Special Elite Archetype Abilities: Fair Arming Acid Pools, 0.45s Stalker Blink Sigil, Bomber Fuse & Howler Frenzy!
             if (z.kind === 'spitter') {
                 z.actionTimer -= dt;
                 if (z.actionTimer <= 0 && dist <= 13.5) {
@@ -2867,20 +3101,69 @@ export class ZombieRescueModel {
                         radius: 2.25,
                         life: 5.5,
                         maxLife: 5.5,
+                        armTimer: ZR_ACID_ARM_SEC,
+                        armMaxTimer: ZR_ACID_ARM_SEC,
                     });
                 }
             } else if (z.kind === 'stalker') {
-                // 8th Enemy Archetype: Shadow-Blink Assassin teleports behind the hero for a surprise ambush!
+                // 8th Enemy Archetype: Shadow-Blink Assassin projects a 0.45s ground arrival sigil + zip warning before snapping in!
                 z.actionTimer -= dt;
-                if (z.actionTimer <= 0 && dist <= 14.0 && dist > 3.2) {
+                if (
+                    !z.blinkTelegraphActive &&
+                    z.actionTimer > 0 &&
+                    z.actionTimer <= ZR_BLINK_TELEGRAPH_SEC &&
+                    dist <= 14.0 &&
+                    dist > 3.2
+                ) {
+                    const behindX = Math.max(-ZR_WORLD_HALF_X + 2.0, Math.min(ZR_WORLD_HALF_X - 2.0, this.px - Math.sin(this.yaw) * 3.1));
+                    const behindZ = Math.max(-8.2, Math.min(8.2, this.pz - Math.cos(this.yaw) * 3.1));
+                    const probe = { x: behindX, z: behindZ };
+                    this._pushOutProps(probe, z.radius);
+                    z.blinkTelegraphActive = true;
+                    z.blinkTargetX = probe.x;
+                    z.blinkTargetZ = probe.z;
+                    z.blinkTelegraphTimer = z.actionTimer;
+                    ev.blinkWarnings.push({ x: probe.x, z: probe.z, srcX: z.x, srcZ: z.z, kind: 'stalker' });
+                } else if (z.blinkTelegraphActive) {
+                    z.blinkTelegraphTimer = Math.max(0, z.actionTimer);
+                    // Slow slightly during blink charge-up windup
+                    z.vx *= 0.82;
+                    z.vz *= 0.82;
+                }
+                if (z.actionTimer <= 0 && (z.blinkTelegraphActive || (dist <= 14.0 && dist > 3.2))) {
                     z.actionTimer = 3.8;
-                    const behindX = this.px - Math.sin(this.yaw) * 3.1;
-                    const behindZ = this.pz - Math.cos(this.yaw) * 3.1;
-                    z.x = Math.max(-ZR_WORLD_HALF_X + 2.0, Math.min(ZR_WORLD_HALF_X - 2.0, behindX));
-                    z.z = Math.max(-8.2, Math.min(8.2, behindZ));
-                    this._pushOutProps(z, z.radius);
+                    if (z.blinkTelegraphActive && z.blinkTargetX !== undefined && z.blinkTargetZ !== undefined) {
+                        z.x = z.blinkTargetX;
+                        z.z = z.blinkTargetZ;
+                    } else {
+                        const behindX = this.px - Math.sin(this.yaw) * 3.1;
+                        const behindZ = this.pz - Math.cos(this.yaw) * 3.1;
+                        z.x = Math.max(-ZR_WORLD_HALF_X + 2.0, Math.min(ZR_WORLD_HALF_X - 2.0, behindX));
+                        z.z = Math.max(-8.2, Math.min(8.2, behindZ));
+                        this._pushOutProps(z, z.radius);
+                    }
+                    z.blinkTelegraphActive = false;
+                    z.blinkTelegraphTimer = 0;
                     z.flashTimer = 0.14;
                     ev.stalkerBlinked = { x: z.x, z: z.z };
+                }
+            } else if (z.kind === 'bomber') {
+                // Pulsing Fuse Telegraph before self-detonation when closing within 3.0m or critically wounded!
+                if ((z.fuseTimer ?? 0) > 0) {
+                    z.fuseTimer = Math.max(0, (z.fuseTimer ?? 0) - dt);
+                    if (z.fuseTimer <= 0) {
+                        z.alive = false;
+                        this._triggerBomberExplosion(z.x, z.z, ev, rng, 0);
+                        if (Math.hypot(this.px - z.x, this.pz - z.z) <= 3.6 && this.invulnTimer <= 0) {
+                            this._applyBossPlayerHit(18, ev, z.x, z.z);
+                        }
+                        if (this._checkCollateralFail(ev) || this.finished) return ev;
+                        continue;
+                    }
+                } else if (dist <= 3.0 || (z.hp < z.maxHp * 0.35 && dist <= 5.2)) {
+                    z.fuseTimer = ZR_BOMBER_FUSE_SEC;
+                    z.fuseMaxTimer = ZR_BOMBER_FUSE_SEC;
+                    ev.bomberFusesStarted.push({ x: z.x, z: z.z });
                 }
             } else if (z.kind === 'howler') {
                 z.actionTimer -= dt;
@@ -2951,6 +3234,23 @@ export class ZombieRescueModel {
                     this.breatherTimer = ZR_BREATHER_SEC;
                     const savedCount = this.getSavedSoulCount();
                     ev.soulSaved = { x: s.x, z: s.z, savedCount, isVip: s.isVip };
+                    ev.soulRescuePulse = { x: this.px, z: this.pz, isVip: s.isVip };
+                    // 3.6m non-lethal protective knockback pulse on soul rescue completion!
+                    for (let zi = 0; zi < this.zombies.length; zi++) {
+                        const oz = this.zombies[zi];
+                        if (!oz.alive) continue;
+                        const pdx = oz.x - this.px;
+                        const pdz = oz.z - this.pz;
+                        const pd = Math.hypot(pdx, pdz);
+                        if (pd <= 3.6) {
+                            const pnx = pd > 0.01 ? pdx / pd : 1;
+                            const pnz = pd > 0.01 ? pdz / pd : 0;
+                            oz.vx += pnx * 16.5;
+                            oz.vz += pnz * 16.5;
+                            oz.hitRecoilTimer = Math.max(oz.hitRecoilTimer, 0.32);
+                            oz.flashTimer = ZR_HIT_FLASH_SEC;
+                        }
+                    }
 
                     if (s.isVip) {
                         this.vipSaved = true;
@@ -2974,9 +3274,13 @@ export class ZombieRescueModel {
             }
         }
 
-        // 6b. Step Acid Pools (Spitter hazard) + Mission Objectives (Holdout Beacon & Blood Hives)!
+        // 6b. Step Acid Pools (Spitter / Plague Queen hazard — deals damage ONLY once armTimer <= 0!)
         for (let ai = this.acidPools.length - 1; ai >= 0; ai--) {
             const pool = this.acidPools[ai];
+            if ((pool.armTimer ?? 0) > 0) {
+                pool.armTimer = Math.max(0, (pool.armTimer ?? 0) - dt);
+                continue;
+            }
             pool.life -= dt;
             if (pool.life <= 0) {
                 this.acidPools.splice(ai, 1);
@@ -3119,53 +3423,212 @@ export class ZombieRescueModel {
         if (stepMultiKills >= 3) {
             ev.hitstopSec = Math.max(ev.hitstopSec, 0.056);
         }
-        // Rolling 0.85s Kill-Streak Dopamine Escalation (3x / 6x / 12x / 20x) + Adrenaline Speed Surge (1.08x-1.15x)!
+        // Unified Escalating Spree System (DOUBLE -> TRIPLE -> QUAD -> RAMPAGE -> MASSACRE -> GODLIKE) + Adrenaline Speed Surge!
         if (stepMultiKills > 0) {
             this._streakBurstCount += stepMultiKills;
             this._streakBurstWindow = ZR_STREAK_WINDOW_SEC;
-            const nextTier: 0 | 1 | 2 | 3 | 4 =
-                this._streakBurstCount >= 20
-                    ? 4
-                    : this._streakBurstCount >= 12
-                      ? 3
+            const nextTier: 0 | 1 | 2 | 3 | 4 | 5 | 6 =
+                this._streakBurstCount >= 15
+                    ? 6
+                    : this._streakBurstCount >= 10
+                      ? 5
                       : this._streakBurstCount >= 6
-                        ? 2
-                        : this._streakBurstCount >= 3
-                          ? 1
-                          : 0;
+                        ? 4
+                        : this._streakBurstCount >= 4
+                          ? 3
+                          : this._streakBurstCount >= 3
+                            ? 2
+                            : this._streakBurstCount >= 2
+                              ? 1
+                              : 0;
             if (nextTier !== 0 && nextTier > this._streakTierTriggered) {
                 this._streakTierTriggered = nextTier;
-                this.adrenalineTier = Math.min(3, nextTier) as 1 | 2 | 3;
-                this.adrenalineTimer = nextTier >= 3 ? 2.4 : nextTier === 2 ? 1.9 : 1.45;
-                ev.streakEscalated = { count: this._streakBurstCount, tier: nextTier };
+                const spreeLabels: Record<1 | 2 | 3 | 4 | 5 | 6, string> = {
+                    1: 'DOUBLE',
+                    2: 'TRIPLE',
+                    3: 'QUAD',
+                    4: 'RAMPAGE',
+                    5: 'MASSACRE',
+                    6: 'GODLIKE',
+                };
+                this.adrenalineTier = (nextTier >= 4 ? 3 : nextTier >= 2 ? 2 : 1) as 1 | 2 | 3;
+                this.adrenalineTimer = nextTier >= 4 ? 2.4 : nextTier >= 2 ? 1.85 : 1.3;
+                ev.streakEscalated = { count: this._streakBurstCount, tier: nextTier, label: spreeLabels[nextTier] };
             }
         }
 
         if (ev.hitstopSec > 0) {
-            if (ev.hitstopSec >= 0.05) {
-                // Heavy Boss/Nova/Bomber/Brute/Hive/Guts hitstops bypass cooldown cleanly!
+            if (ev.hitstopSec >= 0.048) {
+                // Heavy Shotgun Point-Blank/Overkill / Plasma GL / Barrel / Nova / Boss / Multi-Kill bypass light cooldown cleanly!
                 this.hitstopTimer = Math.max(this.hitstopTimer, ev.hitstopSec);
                 this.hitstopCooldown = Math.max(this.hitstopCooldown, ZR_HITSTOP_LIGHT_COOLDOWN_SEC);
-            } else if (ev.hitstopSec <= 0.036) {
+            } else {
                 if (this.hitstopCooldown <= 0) {
                     this.hitstopTimer = Math.max(this.hitstopTimer, ev.hitstopSec);
-                    this.hitstopCooldown = ZR_HITSTOP_LIGHT_COOLDOWN_SEC;
+                    this.hitstopCooldown = ev.hitstopSec >= 0.038 ? 0.14 : ZR_HITSTOP_LIGHT_COOLDOWN_SEC;
                 } else {
                     ev.hitstopSec = 0;
                 }
-            } else {
-                this.hitstopTimer = Math.max(this.hitstopTimer, ev.hitstopSec);
             }
         }
         return ev;
     }
 
-    private _detonateFuelBarrel(br: ZrFuelBarrel, ev: ZrStepEvents, rng: () => number): void {
+    /** Chain Lightning parity when Arc Taser / Storm-Coil / Mjolnir hits Bosses or Blood Hives (arcs to escorts or overcharges solo target!). */
+    private _triggerChainFromSpecial(
+        originX: number,
+        originZ: number,
+        baseDmg: number,
+        chainCount: number,
+        chainReach: number,
+        originKind: 'boss' | 'hive',
+        originId: number,
+        ev: ZrStepEvents,
+        rng: () => number,
+        soulMagStacks: number
+    ): void {
+        let curX = originX;
+        let curZ = originZ;
+        let chainsLanded = 0;
+        const visited = new Set<number>();
+        for (let ci = 0; ci < chainCount; ci++) {
+            let bestZ: ZombieEntity | null = null;
+            let bestD = chainReach;
+            for (let oi = 0; oi < this.zombies.length; oi++) {
+                const oz = this.zombies[oi];
+                if (!oz.alive || visited.has(oz.id)) continue;
+                const od = Math.hypot(oz.x - curX, oz.z - curZ);
+                if (od < bestD) {
+                    bestD = od;
+                    bestZ = oz;
+                }
+            }
+            if (!bestZ) break;
+            chainsLanded++;
+            visited.add(bestZ.id);
+            ev.lightningArcs.push({ x1: curX, z1: curZ, x2: bestZ.x, z2: bestZ.z });
+            const arcDmg = Math.round(baseDmg * 0.68);
+            bestZ.hp -= arcDmg;
+            bestZ.shieldBroken = true;
+            bestZ.flashTimer = ZR_HIT_FLASH_SEC;
+            bestZ.hitRecoilTimer = 0.1;
+            this.combo++;
+            this.comboTimer = ZR_COMBO_WINDOW_SEC;
+            if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+            const aKill = bestZ.hp <= 0;
+            const anx = bestD > 0.01 ? (bestZ.x - curX) / bestD : 1;
+            const anz = bestD > 0.01 ? (bestZ.z - curZ) / bestD : 0;
+            if (aKill) {
+                bestZ.alive = false;
+                this.kills++;
+                this.soulEnergy = Math.min(99, this.soulEnergy + 1 + soulMagStacks);
+                if (bestZ.kind === 'bomber') {
+                    this.queueBomberDetonation(bestZ.x, bestZ.z, bestZ.id, 1);
+                }
+            } else {
+                bestZ.vx += anx * 4.5;
+                bestZ.vz += anz * 4.5;
+            }
+            ev.hits.push({
+                zombieId: bestZ.id,
+                zombieKind: bestZ.kind,
+                x: bestZ.x,
+                z: bestZ.z,
+                dmg: arcDmg,
+                kill: aKill,
+                crit: false,
+                blocked: false,
+                knockX: anx,
+                knockZ: anz,
+                combo: this.combo,
+            });
+            curX = bestZ.x;
+            curZ = bestZ.z;
+        }
+        // Solo Boss / Hive boomerang overcharge arc: snaps out & rebounds back onto the solo target for bonus shock!
+        if (chainsLanded === 0) {
+            const sideAng = this.yaw + Math.PI * 0.5;
+            const apexX = originX + Math.sin(sideAng) * 2.2;
+            const apexZ = originZ + Math.cos(sideAng) * 2.2;
+            ev.lightningArcs.push(
+                { x1: originX, z1: originZ, x2: apexX, z2: apexZ },
+                { x1: apexX, z1: apexZ, x2: originX, z2: originZ }
+            );
+            const soloShock = Math.max(12, Math.round(baseDmg * 0.45));
+            if (originKind === 'boss' && this.boss && this.boss.alive) {
+                this._damageBoss(soloShock, false, ev, rng, true);
+            } else if (originKind === 'hive') {
+                const hv = this.hives.find((h) => h.alive && h.id === originId);
+                if (hv) this._damageHive(hv, soloShock, ev, rng, true);
+            }
+        }
+    }
+
+    /** Void Chakram Ricochet / Solo Boomerang Return parity when slicing Bosses or Blood Hives! */
+    private _applySpecialRicochet(
+        b: ZrBullet,
+        originX: number,
+        originZ: number,
+        originKind: 'boss' | 'hive',
+        originHitId: number,
+        defaultSpeed: number,
+        ev: ZrStepEvents
+    ): boolean {
+        let nextZ: ZombieEntity | null = null;
+        let bestD = 10.5;
+        for (let oi = 0; oi < this.zombies.length; oi++) {
+            const oz = this.zombies[oi];
+            if (!oz.alive || b.hitIds.includes(oz.id)) continue;
+            const od = Math.hypot(oz.x - originX, oz.z - originZ);
+            if (od < bestD) {
+                bestD = od;
+                nextZ = oz;
+            }
+        }
+        const spd = Math.hypot(b.vx, b.vz) || defaultSpeed;
+        if (nextZ) {
+            b.bouncesLeft = (b.bouncesLeft ?? 1) - 1;
+            const rdx = nextZ.x - originX;
+            const rdz = nextZ.z - originZ;
+            const rLen = Math.hypot(rdx, rdz) || 1;
+            b.vx = (rdx / rLen) * spd;
+            b.vz = (rdz / rLen) * spd;
+            b.prevX = originX;
+            b.prevZ = originZ;
+            b.x = originX + (rdx / rLen) * 0.65;
+            b.z = originZ + (rdz / rLen) * 0.65;
+            b.life = Math.max(b.life, 0.55);
+            ev.lightningArcs.push({ x1: originX, z1: originZ, x2: nextZ.x, z2: nextZ.z });
+            return true;
+        }
+        if (!b.boomerangReturned) {
+            b.boomerangReturned = true;
+            b.bouncesLeft = Math.max(0, (b.bouncesLeft ?? 1) - 1);
+            b.returnDelay = 0.15;
+            b.returnTargetKind = originKind;
+            b.returnTargetId = originHitId;
+            // Curve outward past target then boomerang right back for a second hit!
+            const inAng = Math.atan2(b.vx, b.vz) + 0.85;
+            b.vx = Math.sin(inAng) * spd * 0.72;
+            b.vz = Math.cos(inAng) * spd * 0.72;
+            b.prevX = originX;
+            b.prevZ = originZ;
+            b.x = originX + Math.sin(inAng) * 0.9;
+            b.z = originZ + Math.cos(inAng) * 0.9;
+            b.life = Math.max(b.life, 0.75);
+            ev.lightningArcs.push({ x1: originX, z1: originZ, x2: b.x + Math.sin(inAng) * 1.4, z2: b.z + Math.cos(inAng) * 1.4 });
+            return true;
+        }
+        return false;
+    }
+
+    private _detonateFuelBarrel(br: ZrFuelBarrel, ev: ZrStepEvents, rng: () => number, chainDepth = 0): void {
         if (!br.alive) return;
         br.alive = false;
+        br.ignited = false;
         const radius = 4.6;
-        ev.explosions.push({ x: br.x, z: br.z, radius });
-        ev.hitstopSec = Math.max(ev.hitstopSec, ZR_HITSTOP_LIGHT_SEC);
+        ev.explosions.push({ x: br.x, z: br.z, radius, kind: 'fire', chainDepth });
+        ev.hitstopSec = Math.max(ev.hitstopSec, Math.min(0.095, 0.062 + chainDepth * 0.012));
         for (let i = 0; i < this.zombies.length; i++) {
             const z = this.zombies[i];
             if (!z.alive) continue;
@@ -3186,6 +3649,9 @@ export class ZombieRescueModel {
                     z.alive = false;
                     this.kills++;
                     this.soulEnergy = Math.min(99, this.soulEnergy + 2);
+                    if (z.kind === 'bomber') {
+                        this.queueBomberDetonation(z.x, z.z, z.id, chainDepth + 1);
+                    }
                 } else {
                     z.vx += nx * 13;
                     z.vz += nz * 13;
@@ -3207,6 +3673,8 @@ export class ZombieRescueModel {
                 });
             }
         }
+        // Staggered Domino Chain (0.13s delay): ignite nearby Fuel Barrels within 5.6m!
+        this._queueNearbyBarrels(br.x, br.z, 5.6, chainDepth + 1);
         // Massive trap bonus damage + Stun against Juggernaut Boss & Blood Hives!
         if (this.boss && this.boss.alive && Math.hypot(this.boss.x - br.x, this.boss.z - br.z) <= radius + 1.4) {
             this._damageBoss(180, true, ev, rng);
@@ -3240,6 +3708,9 @@ export class ZombieRescueModel {
                     z.alive = false;
                     this.kills++;
                     this.soulEnergy = Math.min(99, this.soulEnergy + 1);
+                    if (z.kind === 'bomber') {
+                        this.queueBomberDetonation(z.x, z.z, z.id, 1);
+                    }
                 }
                 ev.hits.push({
                     zombieId: z.id,
@@ -3277,6 +3748,8 @@ export class ZombieRescueModel {
             b.stateTimer = 2.8;
             b.vx = 0;
             b.vz = 0;
+            b.blinkTelegraphActive = false;
+            b.blinkTelegraphTimer = 0;
             ev.bossStunned = true;
         }
         ev.hits.push({
@@ -3608,7 +4081,16 @@ export class ZombieRescueModel {
             if (boss.stateTimer <= 0) {
                 ev.bossSlam = { x: boss.x, z: boss.z };
                 if (boss.variant === 'plague_queen' && this.acidPools.length < 12) {
-                    this.acidPools.push({ id: this._nextId++, x: boss.x, z: boss.z, radius: 2.6, life: 7.0, maxLife: 7.0 });
+                    this.acidPools.push({
+                        id: this._nextId++,
+                        x: boss.x,
+                        z: boss.z,
+                        radius: 2.6,
+                        life: 7.0,
+                        maxLife: 7.0,
+                        armTimer: ZR_ACID_ARM_SEC,
+                        armMaxTimer: ZR_ACID_ARM_SEC,
+                    });
                 }
                 if (Math.hypot(this.px - boss.x, this.pz - boss.z) <= 4.6 && this.invulnTimer <= 0) {
                     this._applyBossPlayerHit(24, ev, boss.x, boss.z);
@@ -3633,12 +4115,34 @@ export class ZombieRescueModel {
         boss.z += (dz / dist) * chaseSpd * dt;
         this._pushOutProps(boss, 1.35);
         boss.attackCooldown -= dt;
+        // Fair 0.45s ground arrival sigil + zip warning before Voltaic Warden Tesla Flank Blink!
+        if (
+            boss.variant === 'voltaic_warden' &&
+            !boss.blinkTelegraphActive &&
+            boss.attackCooldown > 0 &&
+            boss.attackCooldown <= ZR_BLINK_TELEGRAPH_SEC &&
+            dist > 4.8
+        ) {
+            const ang = Math.atan2(dz, dx) + (rng() > 0.5 ? 1.15 : -1.15);
+            const probe = {
+                x: Math.max(-ZR_WORLD_HALF_X + 3.0, Math.min(ZR_WORLD_HALF_X - 3.0, this.px + Math.cos(ang) * 4.8)),
+                z: Math.max(-7.8, Math.min(7.8, this.pz + Math.sin(ang) * 4.8)),
+            };
+            this._pushOutProps(probe, 1.35);
+            boss.blinkTelegraphActive = true;
+            boss.blinkTargetX = probe.x;
+            boss.blinkTargetZ = probe.z;
+            boss.blinkTelegraphTimer = boss.attackCooldown;
+            ev.blinkWarnings.push({ x: probe.x, z: probe.z, srcX: boss.x, srcZ: boss.z, kind: 'voltaic' });
+        } else if (boss.blinkTelegraphActive) {
+            boss.blinkTelegraphTimer = Math.max(0, boss.attackCooldown);
+        }
         if (boss.attackCooldown <= 0) {
-            if (dist <= 4.8) {
+            if (dist <= 4.8 && !boss.blinkTelegraphActive) {
                 boss.state = 'slam_telegraph';
                 boss.stateTimer = boss.variant === 'voltaic_warden' ? 0.82 : 0.95;
             } else if (boss.variant === 'plague_queen') {
-                // Plague Queen signature: 3-Pool Bio-Toxic Acid Barrage bracketing the hero!
+                // Plague Queen signature: 3-Pool Bio-Toxic Acid Barrage bracketing the hero (each arms over 0.55s!)
                 const offsets: Array<[number, number]> = [
                     [0, 0],
                     [-2.6, 1.8],
@@ -3648,7 +4152,16 @@ export class ZombieRescueModel {
                     if (this.acidPools.length >= 12) this.acidPools.shift();
                     const ax = Math.max(-ZR_WORLD_HALF_X + 2.5, Math.min(ZR_WORLD_HALF_X - 2.5, this.px + offsets[oi][0]));
                     const az = Math.max(-8.2, Math.min(8.2, this.pz + offsets[oi][1]));
-                    this.acidPools.push({ id: this._nextId++, x: ax, z: az, radius: 2.35, life: 6.5, maxLife: 6.5 });
+                    this.acidPools.push({
+                        id: this._nextId++,
+                        x: ax,
+                        z: az,
+                        radius: 2.35,
+                        life: 6.5,
+                        maxLife: 6.5,
+                        armTimer: ZR_ACID_ARM_SEC,
+                        armMaxTimer: ZR_ACID_ARM_SEC,
+                    });
                 }
                 if (boss.phase === 2 && this.zombies.filter((z) => z.alive).length < this.district.maxZombies) {
                     this._spawnZombie(rng, 'spitter');
@@ -3659,9 +4172,16 @@ export class ZombieRescueModel {
                 const oldX = boss.x;
                 const oldZ = boss.z;
                 const ang = Math.atan2(dz, dx) + (rng() > 0.5 ? 1.15 : -1.15);
-                boss.x = Math.max(-ZR_WORLD_HALF_X + 3.0, Math.min(ZR_WORLD_HALF_X - 3.0, this.px + Math.cos(ang) * 4.8));
-                boss.z = Math.max(-7.8, Math.min(7.8, this.pz + Math.sin(ang) * 4.8));
-                this._pushOutProps(boss, 1.35);
+                if (boss.blinkTelegraphActive && boss.blinkTargetX !== undefined && boss.blinkTargetZ !== undefined) {
+                    boss.x = boss.blinkTargetX;
+                    boss.z = boss.blinkTargetZ;
+                } else {
+                    boss.x = Math.max(-ZR_WORLD_HALF_X + 3.0, Math.min(ZR_WORLD_HALF_X - 3.0, this.px + Math.cos(ang) * 4.8));
+                    boss.z = Math.max(-7.8, Math.min(7.8, this.pz + Math.sin(ang) * 4.8));
+                    this._pushOutProps(boss, 1.35);
+                }
+                boss.blinkTelegraphActive = false;
+                boss.blinkTelegraphTimer = 0;
                 ev.lightningArcs.push(
                     { x1: oldX, z1: oldZ, x2: boss.x, z2: boss.z },
                     { x1: boss.x, z1: boss.z, x2: this.px, z2: this.pz },
@@ -3853,6 +4373,9 @@ export class ZombieRescueAudio {
     private _noiseBuf: AudioBuffer | null = null;
     private _beatAccum = 0;
     private _beatStep = 0;
+    private _lastShellClinkTime = 0;
+    private _lastRescueHumTime = 0;
+    private _lastFuseBeepTime = 0;
     private readonly _bank = new SfxBank<ZrSfxKey>(ZR_SFX_MANIFEST);
 
     constructor() {
@@ -4177,8 +4700,8 @@ export class ZombieRescueAudio {
         sub.stop(t + 0.085);
     }
 
-    /** Escalating kinetic bass-punch power chord for rapid 3x / 6x / 12x / 20x kill streaks! */
-    public playStreakChord(tier: 1 | 2 | 3 | 4): void {
+    /** Escalating kinetic bass-punch power chord for unified spree tiers (DOUBLE -> TRIPLE -> QUAD -> RAMPAGE -> MASSACRE -> GODLIKE)! */
+    public playStreakChord(tier: 1 | 2 | 3 | 4 | 5 | 6): void {
         if (this.muted || !this._ctx || !this._masterFilter) return;
         const t = this._ctx.currentTime;
         const postDest: AudioNode = this._limiter ?? this._ctx.destination;
@@ -4186,68 +4709,89 @@ export class ZombieRescueAudio {
         const sub = this._ctx.createOscillator();
         const subG = this._ctx.createGain();
         sub.type = 'sine';
-        sub.frequency.setValueAtTime(86 + tier * 10, t);
+        sub.frequency.setValueAtTime(78 + tier * 9, t);
         sub.frequency.exponentialRampToValueAtTime(34, t + 0.22);
-        subG.gain.setValueAtTime(0.17 + tier * 0.025, t);
+        subG.gain.setValueAtTime(0.14 + tier * 0.02, t);
         subG.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
         sub.connect(subG);
         subG.connect(postDest);
         sub.start(t);
         sub.stop(t + 0.25);
 
-        // Rising Hotline-Miami / Ruiner synth power chord
-        const chords: Record<1 | 2 | 3 | 4, readonly number[]> = {
-            1: [261.63, 392.0, 523.25],
-            2: [293.66, 440.0, 587.33],
-            3: [329.63, 493.88, 659.25, 830.61],
-            4: [392.0, 587.33, 783.99, 987.77],
+        // Rising Hotline-Miami / Ruiner synth power chords across 6 tiers
+        const chords: Record<1 | 2 | 3 | 4 | 5 | 6, readonly number[]> = {
+            1: [220.0, 329.63],
+            2: [261.63, 392.0, 523.25],
+            3: [293.66, 440.0, 587.33],
+            4: [329.63, 493.88, 659.25, 830.61],
+            5: [392.0, 587.33, 783.99, 987.77],
+            6: [440.0, 659.25, 880.0, 1108.73, 1318.51],
         };
         const notes = chords[tier];
         for (let i = 0; i < notes.length; i++) {
             const osc = this._ctx.createOscillator();
             const g = this._ctx.createGain();
             osc.type = i === 0 ? 'sawtooth' : 'triangle';
-            const st = t + i * 0.022;
+            const st = t + i * 0.02;
             osc.frequency.setValueAtTime(notes[i], st);
-            g.gain.setValueAtTime(0.058 / Math.sqrt(notes.length) * 1.4, st);
-            g.gain.exponentialRampToValueAtTime(0.0008, st + 0.22 + tier * 0.03);
+            g.gain.setValueAtTime((0.056 / Math.sqrt(notes.length)) * 1.38, st);
+            g.gain.exponentialRampToValueAtTime(0.0008, st + 0.2 + tier * 0.028);
             osc.connect(g);
             g.connect(this._masterFilter);
             osc.start(st);
-            osc.stop(st + 0.26 + tier * 0.03);
+            osc.stop(st + 0.24 + tier * 0.028);
         }
     }
 
-    public playExplosion(): void {
+    public playExplosion(chainDepth = 0): void {
         if (this.muted || !this._ctx || !this._masterFilter) return;
         const t = this._ctx.currentTime;
         const postDest: AudioNode = this._limiter ?? this._ctx.destination;
+        const depth = Math.max(0, Math.min(5, chainDepth));
+        const rate = 1.0 + depth * 0.13;
         // Brief sidechain dip so explosion sub-punch breathes cleanly!
         this._masterFilter.frequency.cancelScheduledValues(t);
         this._masterFilter.frequency.setValueAtTime(900, t);
         this._masterFilter.frequency.exponentialRampToValueAtTime(18000, t + 0.24);
-        if (this._bank.play(this._ctx, postDest, 'explosion', 0.66, 1.0, 0.06)) {
-            return;
-        }
+        const bankPlayed = this._bank.play(this._ctx, postDest, 'explosion', Math.min(0.82, 0.66 + depth * 0.04), rate, 0.04);
 
-        const osc = this._ctx.createOscillator();
-        const g = this._ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(140, t);
-        osc.frequency.exponentialRampToValueAtTime(28, t + 0.34);
-        g.gain.setValueAtTime(0.26, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
-        osc.connect(g);
-        g.connect(postDest);
-        osc.start(t);
-        osc.stop(t + 0.4);
+        // Escalating domino harmonic punch layer on chain >= 1 (or full synth fallback when bank not ready)
+        if (!bankPlayed || depth > 0) {
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(140 * (1 + depth * 0.16), t);
+            osc.frequency.exponentialRampToValueAtTime(28 + depth * 4, t + 0.32);
+            g.gain.setValueAtTime(bankPlayed ? 0.18 + depth * 0.02 : 0.26, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+            osc.connect(g);
+            g.connect(postDest);
+            osc.start(t);
+            osc.stop(t + 0.38);
+        }
+        if (depth > 0) {
+            // Rising brassy domino chime accent so chains feel euphoric!
+            const chime = this._ctx.createOscillator();
+            const cg = this._ctx.createGain();
+            chime.type = 'sawtooth';
+            const baseF = 330 * Math.pow(1.18, depth);
+            chime.frequency.setValueAtTime(baseF, t);
+            chime.frequency.exponentialRampToValueAtTime(baseF * 1.45, t + 0.12);
+            cg.gain.setValueAtTime(0.065, t);
+            cg.gain.exponentialRampToValueAtTime(0.0008, t + 0.16);
+            chime.connect(cg);
+            cg.connect(this._masterFilter);
+            chime.start(t);
+            chime.stop(t + 0.17);
+        }
+        if (bankPlayed) return;
 
         if (this._noiseBuf) {
             const src = this._ctx.createBufferSource();
             src.buffer = this._noiseBuf;
             const lp = this._ctx.createBiquadFilter();
             lp.type = 'lowpass';
-            lp.frequency.setValueAtTime(1600, t);
+            lp.frequency.setValueAtTime(1600 * rate, t);
             lp.frequency.exponentialRampToValueAtTime(240, t + 0.18);
             const ng = this._ctx.createGain();
             ng.gain.setValueAtTime(0.22, t);
@@ -4269,6 +4813,19 @@ export class ZombieRescueAudio {
         const octWrap = Math.floor(clampedCombo / PENTATONIC_SEMITONES.length);
         const semi = PENTATONIC_SEMITONES[clampedCombo % PENTATONIC_SEMITONES.length] + Math.min(12, octWrap * 5);
         const baseFreq = (kill ? 523.25 : 392) * Math.pow(2, semi / 12) * jitter;
+
+        // Layer 0: Crisp 2.8kHz transient hitmarker click on EVERY hit!
+        const click = this._ctx.createOscillator();
+        const clg = this._ctx.createGain();
+        click.type = 'triangle';
+        click.frequency.setValueAtTime(2800 * jitter, t);
+        click.frequency.exponentialRampToValueAtTime(1680 * jitter, t + 0.015);
+        clg.gain.setValueAtTime(kill || crit ? 0.068 : 0.048, t);
+        clg.gain.exponentialRampToValueAtTime(0.0008, t + 0.018);
+        click.connect(clg);
+        clg.connect(this._masterFilter);
+        click.start(t);
+        click.stop(t + 0.022);
 
         // Layer 1: High-clarity melodic/crit crack
         const osc = this._ctx.createOscillator();
@@ -4312,13 +4869,13 @@ export class ZombieRescueAudio {
             thump.stop(t + 0.11);
         }
 
-        // Layer 2: AI Kill/Crit confirmation crunch + organic bandpass hit-crunch variation!
+        // Layer 2: AI Kill/Crit confirmation sample (ALWAYS layered with tactile crunch noise below!)
+        let bankPlayed = false;
         if (kill || crit) {
             const kRate = Math.min(1.44, (0.94 + Math.min(28, combo) * 0.015) * jitter);
-            if (this._bank.play(this._ctx, this._masterFilter, 'kill', kill ? 0.44 : 0.28, kRate, 0.04)) {
-                return;
-            }
+            bankPlayed = this._bank.play(this._ctx, this._masterFilter, 'kill', kill ? 0.42 : 0.26, kRate, 0.04);
         }
+        // Layer 3: Bandpass crunch noise ALWAYS plays beneath hit_kill.m4a for juicy tactile punch!
         if (this._noiseBuf) {
             const src = this._ctx.createBufferSource();
             src.buffer = this._noiseBuf;
@@ -4327,7 +4884,8 @@ export class ZombieRescueAudio {
             bp.frequency.setValueAtTime((heavyWeight ? 1450 : kill ? 2100 : 2550) * jitter, t);
             bp.Q.value = (kill || crit ? 1.05 : 1.55) * (0.9 + Math.random() * 0.2);
             const ng = this._ctx.createGain();
-            ng.gain.setValueAtTime(heavyWeight ? 0.13 : kill ? 0.092 : 0.042, t);
+            const baseGain = heavyWeight ? 0.13 : kill ? 0.092 : 0.044;
+            ng.gain.setValueAtTime(bankPlayed ? baseGain * 0.72 : baseGain, t);
             ng.gain.exponentialRampToValueAtTime(0.001, t + (kill ? 0.058 : 0.028));
             src.connect(bp);
             bp.connect(ng);
@@ -4335,6 +4893,132 @@ export class ZombieRescueAudio {
             src.start(t);
             src.stop(t + (kill ? 0.065 : 0.034));
         }
+    }
+
+    /** Crisp metallic slide-rack SFX on [B] weapon branch swap! */
+    public playBranchSwap(): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        // Click 1: slide pull back
+        const o1 = this._ctx.createOscillator();
+        const g1 = this._ctx.createGain();
+        o1.type = 'triangle';
+        o1.frequency.setValueAtTime(1420, t);
+        o1.frequency.exponentialRampToValueAtTime(2260, t + 0.028);
+        g1.gain.setValueAtTime(0.085, t);
+        g1.gain.exponentialRampToValueAtTime(0.0008, t + 0.036);
+        o1.connect(g1);
+        g1.connect(this._masterFilter);
+        o1.start(t);
+        o1.stop(t + 0.04);
+
+        // Click 2: metallic chamber lock-in 48ms later
+        const o2 = this._ctx.createOscillator();
+        const g2 = this._ctx.createGain();
+        o2.type = 'square';
+        o2.frequency.setValueAtTime(2680, t + 0.048);
+        o2.frequency.exponentialRampToValueAtTime(1820, t + 0.085);
+        g2.gain.setValueAtTime(0.072, t + 0.048);
+        g2.gain.exponentialRampToValueAtTime(0.0008, t + 0.092);
+        o2.connect(g2);
+        g2.connect(this._masterFilter);
+        o2.start(t + 0.048);
+        o2.stop(t + 0.098);
+
+        if (this._noiseBuf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = this._noiseBuf;
+            const bp = this._ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(3400, t);
+            bp.Q.value = 3.2;
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.065, t);
+            ng.gain.exponentialRampToValueAtTime(0.0008, t + 0.065);
+            src.connect(bp);
+            bp.connect(ng);
+            ng.connect(this._masterFilter);
+            src.start(t);
+            src.stop(t + 0.07);
+        }
+    }
+
+    /** Throttled delicate metallic brass-shell clink on rain-slicked asphalt! */
+    public playShellClink(): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        if (t - this._lastShellClinkTime < 0.068) return;
+        this._lastShellClinkTime = t;
+        const j = 0.9 + Math.random() * 0.24;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(4200 * j, t);
+        osc.frequency.exponentialRampToValueAtTime(5300 * j, t + 0.022);
+        g.gain.setValueAtTime(0.024, t);
+        g.gain.exponentialRampToValueAtTime(0.0006, t + 0.028);
+        osc.connect(g);
+        g.connect(this._masterFilter);
+        osc.start(t);
+        osc.stop(t + 0.032);
+    }
+
+    /** Smooth rising energy-tether extraction hum while rescuing a trapped soul! */
+    public playRescueHumTick(progress: number, isVip: boolean): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        if (t - this._lastRescueHumTime < 0.1) return;
+        this._lastRescueHumTime = t;
+        const p = Math.max(0, Math.min(1, progress));
+        const base = (isVip ? 390 : 290) + p * (isVip ? 540 : 440);
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.12, t + 0.095);
+        g.gain.setValueAtTime(0.042 + p * 0.032, t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + 0.115);
+        osc.connect(g);
+        g.connect(this._masterFilter);
+        osc.start(t);
+        osc.stop(t + 0.12);
+    }
+
+    /** Sharp electric/void zip warning before Stalker or Voltaic Warden teleport snap-in! */
+    public playBlinkWarn(isBoss: boolean): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = isBoss ? 'sawtooth' : 'triangle';
+        osc.frequency.setValueAtTime(isBoss ? 520 : 680, t);
+        osc.frequency.exponentialRampToValueAtTime(isBoss ? 1880 : 2150, t + 0.18);
+        g.gain.setValueAtTime(isBoss ? 0.09 : 0.062, t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
+        osc.connect(g);
+        g.connect(this._masterFilter);
+        osc.start(t);
+        osc.stop(t + 0.21);
+    }
+
+    /** Urgent rising bomber fuse beep warning! */
+    public playFuseBeep(progress01: number): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        const interval = 0.18 - Math.min(0.11, progress01 * 0.11);
+        if (t - this._lastFuseBeepTime < interval) return;
+        this._lastFuseBeepTime = t;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'square';
+        const f = 980 + progress01 * 760;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.048, t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + 0.045);
+        osc.connect(g);
+        g.connect(this._masterFilter);
+        osc.start(t);
+        osc.stop(t + 0.05);
     }
 
     public playMilestone(milestone: number): void {

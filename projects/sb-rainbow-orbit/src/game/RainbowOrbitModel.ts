@@ -376,6 +376,8 @@ export interface StepPhysicsResult {
     bounced: boolean;
     bounceStrong: boolean;
     bounceSpeed?: number;
+    bounceNormal?: Vec2;
+    bouncedPlatIdx?: number;
     boosted: boolean;
     inWind: boolean;
     inGravityWell?: 'attract' | 'repel' | 'goal';
@@ -389,16 +391,20 @@ export interface StepPhysicsResult {
     starPicked: boolean;
     won: boolean;
     crashed: boolean;
+    crashReason?: 'crystal' | 'bounds';
 }
 
 export interface PreviewData {
     points: Vec2[];
     bouncePoints: Vec2[];
     starHits: number[];
+    switchHits: number[];
     willWin: boolean;
     willCrash: boolean;
+    willStall: boolean;
     crashPos?: Vec2;
     crashTime?: number;
+    nearCrystalTimes?: Record<number, number>;
 }
 
 export interface RainbowOrbitModelOptions {
@@ -460,6 +466,9 @@ export class RainbowOrbitModel {
     public levelFailed = false;
     public victoryTimer = 0;
     public stallTimer = 0;
+    public stallAnchorX = 0;
+    public stallAnchorY = 0;
+    public confinedTimer = 0;
 
     private readonly _persistProgress: boolean;
     private _redoStack: InkStroke[] = [];
@@ -472,7 +481,12 @@ export class RainbowOrbitModel {
     }
 
     public get isStalled(): boolean {
-        return this.simulating && !this.levelWon && !this.levelFailed && this.stallTimer >= 1.8;
+        return (
+            this.simulating &&
+            !this.levelWon &&
+            !this.levelFailed &&
+            (this.stallTimer >= 1.8 || this.confinedTimer >= 3.2)
+        );
     }
 
     public canRedo(): boolean {
@@ -624,6 +638,9 @@ export class RainbowOrbitModel {
         this.levelFailed = false;
         this.victoryTimer = 0;
         this.stallTimer = 0;
+        this.stallAnchorX = sp.ballStart.x;
+        this.stallAnchorY = sp.ballStart.y;
+        this.confinedTimer = 0;
         this.ball = this._makeBall(sp.ballStart.x, sp.ballStart.y);
         this.stars = sp.stars.map((p) => ({ x: p.x, y: p.y, collected: false }));
         this.gateUnlocked = (sp.gates ?? []).map(() => false);
@@ -819,16 +836,27 @@ export class RainbowOrbitModel {
     /**
      * Pure non-mutating shadow simulation of flight from ballStart!
      * Uses `persistProgress: false` so previews NEVER read or write localStorage.
-     * Returns points, bounce impact diamonds, star-hit indices & win/crash outcome preview (with crashTime)!
+     * Optionally previews a smoothed clone of `activeStroke` during drag so aim matches release 100%!
+     * Returns points, bounce impact diamonds, star/switch hits, stall state, win/crash & near-crystal arrival times!
      */
-    public computePreviewData(maxSteps = 320): PreviewData {
+    public computePreviewData(maxSteps = 320, activeStroke?: InkStroke | null): PreviewData {
         const shadow = new RainbowOrbitModel({ persistProgress: false });
         shadow.levelIndex = this.levelIndex;
         shadow.customSpec = this.customSpec;
         shadow.playMode = this.playMode;
         shadow.endlessStage = this.endlessStage;
-        // Shallow clone stroke wrappers so bounceFlash doesn't mutate live strokes during preview
-        shadow.strokes = this.strokes.map((s) => ({ ...s }));
+        // Clone stroke wrappers (and smooth a deep copy of activeStroke during drag so preview matches release!)
+        shadow.strokes = this.strokes.map((s) => {
+            if (activeStroke && s === activeStroke && s.points.length >= 4) {
+                const clone: InkStroke = {
+                    ...s,
+                    points: s.points.map((p) => ({ x: p.x, y: p.y })),
+                };
+                shadow.smoothStroke(clone);
+                return clone;
+            }
+            return { ...s };
+        });
         shadow.resetBall(false);
         shadow.simulating = true;
         shadow.ball.vx = 32;
@@ -837,12 +865,38 @@ export class RainbowOrbitModel {
         const bouncePoints: Vec2[] = [];
         let willWin = false;
         let willCrash = false;
+        let willStall = false;
         let crashPos: Vec2 | undefined;
         let crashTime: number | undefined;
+
+        const crystals = shadow.spec.crystals;
+        const bestRailDist = crystals.map(() => Infinity);
+        const bestRailTime = crystals.map(() => -1);
 
         for (let i = 0; i < maxSteps; i++) {
             const ev = shadow.stepPhysics(ORBIT_FIXED_DT);
             points.push({ x: shadow.ball.x, y: shadow.ball.y });
+
+            // Track closest approach of Buddy's preview path to each moving crystal's patrol rail
+            for (let ci = 0; ci < crystals.length; ci++) {
+                const cr = crystals[ci];
+                if (!cr.ampX && !cr.ampY) continue;
+                const ax = cr.ampX ?? 0;
+                const ay = cr.ampY ?? 0;
+                const d = pointToSegmentDistance(
+                    shadow.ball.x,
+                    shadow.ball.y,
+                    cr.x - ax,
+                    cr.y - ay,
+                    cr.x + ax,
+                    cr.y + ay
+                ).dist;
+                if (d < bestRailDist[ci]) {
+                    bestRailDist[ci] = d;
+                    bestRailTime[ci] = shadow.simTime;
+                }
+            }
+
             if ((ev.bounced || ev.bounceStrong) && bouncePoints.length < 4) {
                 const last = bouncePoints[bouncePoints.length - 1];
                 if (!last || Math.hypot(last.x - shadow.ball.x, last.y - shadow.ball.y) > 28) {
@@ -859,12 +913,39 @@ export class RainbowOrbitModel {
                 crashTime = shadow.simTime;
                 break;
             }
+            if (shadow.isStalled) {
+                willStall = true;
+            }
         }
         const starHits: number[] = [];
         for (let i = 0; i < shadow.stars.length; i++) {
             if (shadow.stars[i].collected) starHits.push(i);
         }
-        return { points, bouncePoints, starHits, willWin, willCrash, crashPos, crashTime };
+        const switchHits: number[] = [];
+        for (let i = 0; i < shadow.gateUnlocked.length; i++) {
+            if (shadow.gateUnlocked[i]) switchHits.push(i);
+        }
+        let nearCrystalTimes: Record<number, number> | undefined;
+        for (let ci = 0; ci < crystals.length; ci++) {
+            const cr = crystals[ci];
+            if (!cr.ampX && !cr.ampY) continue;
+            if (bestRailTime[ci] >= 0 && bestRailDist[ci] < cr.radius + ORBIT_BALL_RADIUS + 58) {
+                if (!nearCrystalTimes) nearCrystalTimes = {};
+                nearCrystalTimes[ci] = bestRailTime[ci];
+            }
+        }
+        return {
+            points,
+            bouncePoints,
+            starHits,
+            switchHits,
+            willWin,
+            willCrash,
+            willStall: !willWin && !willCrash && willStall,
+            crashPos,
+            crashTime,
+            nearCrystalTimes,
+        };
     }
 
     public computePreviewTrail(maxSteps = 44): Vec2[] {
@@ -911,6 +992,8 @@ export class RainbowOrbitModel {
         let bounced = false;
         let bounceStrong = false;
         let bounceSpeed = 0;
+        let bounceNormal: Vec2 | undefined;
+        let bouncedPlatIdx: number | undefined;
         let boosted = false;
         let inWind = false;
         let inGravityWell: 'attract' | 'repel' | 'goal' | undefined;
@@ -978,12 +1061,21 @@ export class RainbowOrbitModel {
             b.rot += (b.vx / ORBIT_BALL_RADIUS) * subDt;
 
             // 2. Collide with tilted static PlatformBlocks (transformed into local OBB space with interior fallback!)
-            for (const plat of sp.platforms) {
+            for (let pi = 0; pi < sp.platforms.length; pi++) {
+                const plat = sp.platforms[pi];
                 const hitPlat = this._resolveOBBCollision(plat);
                 if (hitPlat.hit) {
                     bounced = true;
+                    if (plat.bouncy || hitPlat.impactSpeed >= bounceSpeed) {
+                        bounceNormal = { x: hitPlat.nx, y: hitPlat.ny };
+                    }
                     if (hitPlat.impactSpeed > bounceSpeed) bounceSpeed = hitPlat.impactSpeed;
-                    if (plat.bouncy) bounceStrong = true;
+                    if (plat.bouncy) {
+                        bounceStrong = true;
+                        bouncedPlatIdx = pi;
+                    } else if (bouncedPlatIdx === undefined) {
+                        bouncedPlatIdx = pi;
+                    }
                 }
             }
 
@@ -1028,7 +1120,10 @@ export class RainbowOrbitModel {
                                     b.vy -= 1.82 * vn * ny;
                                     bounced = true;
                                     const imp = Math.abs(vn);
-                                    if (imp > bounceSpeed) bounceSpeed = imp;
+                                    if (imp >= bounceSpeed) {
+                                        bounceSpeed = imp;
+                                        if (!bounceStrong) bounceNormal = { x: nx, y: ny };
+                                    }
                                 }
                             }
                         }
@@ -1111,6 +1206,7 @@ export class RainbowOrbitModel {
                             st.wobbleCenterT = centerT;
                             bounced = true;
                             bounceStrong = true;
+                            bounceNormal = { x: nx, y: ny };
                             if (impact > bounceSpeed) bounceSpeed = impact;
                         } else if (st.kind === 'boost') {
                             const restitution = 0.16;
@@ -1140,7 +1236,10 @@ export class RainbowOrbitModel {
                                 st.wobbleNy = -ny;
                                 st.wobbleCenterT = centerT;
                                 bounced = true;
-                                if (impact > bounceSpeed) bounceSpeed = impact;
+                                if (impact >= bounceSpeed) {
+                                    bounceSpeed = impact;
+                                    if (!bounceStrong) bounceNormal = { x: nx, y: ny };
+                                }
                             }
                         }
                     } else if (st.kind === 'boost') {
@@ -1236,6 +1335,8 @@ export class RainbowOrbitModel {
                             bounced,
                             bounceStrong,
                             bounceSpeed: bounceSpeed || undefined,
+                            bounceNormal,
+                            bouncedPlatIdx,
                             boosted,
                             inWind,
                             inGravityWell,
@@ -1271,8 +1372,13 @@ export class RainbowOrbitModel {
                         b.vy -= (1 + rest) * vn * ny;
                         bounced = true;
                         const imp = Math.abs(vn);
+                        if (pl.strength < 0) {
+                            bounceStrong = true;
+                            bounceNormal = { x: nx, y: ny };
+                        } else if (imp >= bounceSpeed && !bounceStrong) {
+                            bounceNormal = { x: nx, y: ny };
+                        }
                         if (imp > bounceSpeed) bounceSpeed = imp;
-                        if (pl.strength < 0) bounceStrong = true;
                     }
                 }
             }
@@ -1287,10 +1393,15 @@ export class RainbowOrbitModel {
                     if (b.trail.length >= 4) {
                         this.ghostTrail = b.trail.map((p) => ({ x: p.x, y: p.y }));
                     }
+                    const cdx = b.x - cp.x;
+                    const cdy = b.y - cp.y;
+                    const cdist = Math.hypot(cdx, cdy) || 1;
                     return {
                         bounced,
                         bounceStrong,
                         bounceSpeed: bounceSpeed || undefined,
+                        bounceNormal: { x: cdx / cdist, y: cdy / cdist },
+                        bouncedPlatIdx,
                         boosted,
                         inWind,
                         inGravityWell,
@@ -1304,6 +1415,7 @@ export class RainbowOrbitModel {
                         starPicked,
                         won: false,
                         crashed: true,
+                        crashReason: 'crystal',
                     };
                 }
             }
@@ -1318,6 +1430,8 @@ export class RainbowOrbitModel {
                     bounced,
                     bounceStrong,
                     bounceSpeed: bounceSpeed || undefined,
+                    bounceNormal,
+                    bouncedPlatIdx,
                     boosted,
                     inWind,
                     inGravityWell,
@@ -1331,16 +1445,24 @@ export class RainbowOrbitModel {
                     starPicked,
                     won: false,
                     crashed: true,
+                    crashReason: 'bounds',
                 };
             }
         }
 
-        // Gentle stalled-ball detection (speed < 18 px/s for > 1.8s)
+        // Gentle stalled-ball detection (speed < 18 px/s for >= 1.8s OR confined within 115px without progress for >= 3.2s)
         const endSpd = Math.hypot(b.vx, b.vy);
         if (endSpd < 18) {
             this.stallTimer += dt;
         } else {
             this.stallTimer = Math.max(0, this.stallTimer - dt * 2.5);
+        }
+        if (starPicked || switchTriggered || warped || Math.hypot(b.x - this.stallAnchorX, b.y - this.stallAnchorY) > 115) {
+            this.stallAnchorX = b.x;
+            this.stallAnchorY = b.y;
+            this.confinedTimer = 0;
+        } else {
+            this.confinedTimer += dt;
         }
 
         b.trail.push({ x: b.x, y: b.y });
@@ -1350,6 +1472,8 @@ export class RainbowOrbitModel {
             bounced,
             bounceStrong,
             bounceSpeed: bounceSpeed || undefined,
+            bounceNormal,
+            bouncedPlatIdx,
             boosted,
             inWind,
             inGravityWell,
@@ -1366,7 +1490,7 @@ export class RainbowOrbitModel {
         };
     }
 
-    private _resolveOBBCollision(plat: PlatformBlock): { hit: boolean; impactSpeed: number } {
+    private _resolveOBBCollision(plat: PlatformBlock): { hit: boolean; impactSpeed: number; nx: number; ny: number } {
         const b = this.ball;
         const cos = Math.cos(-plat.angle);
         const sin = Math.sin(-plat.angle);
@@ -1383,7 +1507,7 @@ export class RainbowOrbitModel {
         const dLy = ly - clampedY;
         const dist = Math.hypot(dLx, dLy);
 
-        if (dist >= ORBIT_BALL_RADIUS) return { hit: false, impactSpeed: 0 };
+        if (dist >= ORBIT_BALL_RADIUS) return { hit: false, impactSpeed: 0, nx: 0, ny: -1 };
 
         let lnx = 0;
         let lny = -1;
@@ -1427,9 +1551,9 @@ export class RainbowOrbitModel {
                 b.vx += 85;
             }
             const imp = Math.abs(vn);
-            return { hit: plat.bouncy === true || imp > 130, impactSpeed: imp };
+            return { hit: plat.bouncy === true || imp > 130, impactSpeed: imp, nx, ny };
         }
-        return { hit: false, impactSpeed: 0 };
+        return { hit: false, impactSpeed: 0, nx, ny };
     }
 }
 
@@ -1826,24 +1950,133 @@ export class RainbowOrbitAudio {
         osc.stop(now + 0.11);
     }
 
-    /** Velocity-scaled elastic pink trampoline / bouncy cloud spring launch! */
+    /** Velocity-scaled elastic pink trampoline / bouncy cloud spring launch (marimba chime + elastic sub-twang)! */
     public playBoing(impactSpeed = 300): void {
         if (this.muted || !this._ctx) return;
         const norm = Math.max(0, Math.min(1, (impactSpeed - 120) / 520));
-        const startF = 240 + norm * 120;
-        const endF = 680 + norm * 240;
         const now = this._ctx.currentTime;
+
+        // 1. Soft elastic sub-twang body
+        const sub = this._ctx.createOscillator();
+        const sg = this._ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(145 + norm * 35, now);
+        sub.frequency.exponentialRampToValueAtTime(245 + norm * 65, now + 0.055);
+        sub.frequency.exponentialRampToValueAtTime(170 + norm * 30, now + 0.19);
+        sg.gain.setValueAtTime(0.001, now);
+        sg.gain.linearRampToValueAtTime(0.14 + norm * 0.03, now + 0.008);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+        sub.connect(sg);
+        sg.connect(this._ctx.destination);
+        sub.start(now);
+        sub.stop(now + 0.22);
+
+        // 2. Joyful upward jelly-spring sweep
         const osc = this._ctx.createOscillator();
         const g = this._ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(startF, now);
-        osc.frequency.exponentialRampToValueAtTime(endF, now + 0.14);
-        g.gain.setValueAtTime(0.16 + norm * 0.04, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.frequency.setValueAtTime(270 + norm * 105, now);
+        osc.frequency.exponentialRampToValueAtTime(660 + norm * 220, now + 0.13);
+        g.gain.setValueAtTime(0.11 + norm * 0.03, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
         osc.connect(g);
         g.connect(this._ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.24);
+        osc.stop(now + 0.22);
+
+        // 3. Crisp pitched marimba chime + harmonic overtone
+        const marimbaF = 587.33 * (1 + norm * 0.24);
+        [1, 2.0].forEach((mult, idx) => {
+            if (!this._ctx) return;
+            const mOsc = this._ctx.createOscillator();
+            const mg = this._ctx.createGain();
+            mOsc.type = idx === 0 ? 'sine' : 'triangle';
+            mOsc.frequency.setValueAtTime(marimbaF * mult, now + 0.006);
+            mg.gain.setValueAtTime(0.001, now + 0.006);
+            mg.gain.linearRampToValueAtTime(idx === 0 ? 0.125 : 0.038, now + 0.011);
+            mg.gain.exponentialRampToValueAtTime(0.0008, now + (idx === 0 ? 0.16 : 0.08));
+            mOsc.connect(mg);
+            mg.connect(this._ctx.destination);
+            mOsc.start(now + 0.006);
+            mOsc.stop(now + 0.18);
+        });
+    }
+
+    /** Soft downward cartoon slide-whistle + airy cloud poof when Buddy drifts out of sky bounds! */
+    public playBoundsFall(): void {
+        if (this.muted || !this._ctx) return;
+        const now = this._ctx.currentTime;
+
+        // 1. Soft descending cartoon slide-whistle
+        const whistle = this._ctx.createOscillator();
+        const wg = this._ctx.createGain();
+        whistle.type = 'sine';
+        whistle.frequency.setValueAtTime(640, now);
+        whistle.frequency.exponentialRampToValueAtTime(410, now + 0.13);
+        whistle.frequency.exponentialRampToValueAtTime(195, now + 0.34);
+        wg.gain.setValueAtTime(0.001, now);
+        wg.gain.linearRampToValueAtTime(0.11, now + 0.018);
+        wg.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        whistle.connect(wg);
+        wg.connect(this._ctx.destination);
+        whistle.start(now);
+        whistle.stop(now + 0.38);
+
+        // 2. Soft pastel cloud poof
+        const buf = this._getNoiseBuffer();
+        if (buf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = buf;
+            const flt = this._ctx.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.Q.setValueAtTime(1.4, now);
+            flt.frequency.setValueAtTime(720, now);
+            flt.frequency.exponentialRampToValueAtTime(240, now + 0.16);
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.001, now);
+            ng.gain.linearRampToValueAtTime(0.085, now + 0.012);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            src.connect(flt);
+            flt.connect(ng);
+            ng.connect(this._ctx.destination);
+            src.start(now);
+            src.stop(now + 0.2);
+        }
+    }
+
+    /** Gentle tactile dry-nib puff when a brush drag runs out of ink! */
+    public playDryNib(): void {
+        if (this.muted || !this._ctx) return;
+        const now = this._ctx.currentTime;
+        const buf = this._getNoiseBuffer();
+        if (buf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = buf;
+            const flt = this._ctx.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.Q.setValueAtTime(2.6, now);
+            flt.frequency.setValueAtTime(1450, now);
+            flt.frequency.exponentialRampToValueAtTime(720, now + 0.075);
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.065, now);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+            src.connect(flt);
+            flt.connect(ng);
+            ng.connect(this._ctx.destination);
+            src.start(now);
+            src.stop(now + 0.095);
+        }
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(310, now);
+        osc.frequency.exponentialRampToValueAtTime(220, now + 0.065);
+        g.gain.setValueAtTime(0.045, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+        osc.connect(g);
+        g.connect(this._ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.085);
     }
 
     /** Crisp crystal shatter + descending comic bonk when Buddy crashes! */
@@ -1903,21 +2136,52 @@ export class RainbowOrbitAudio {
         });
     }
 
-    public playBoostZip(): void {
+    /** Bandpass-filtered airy noise whoosh + speed-scaled ascending fifth harmonic shimmer for Mint Boost rails! */
+    public playBoostZip(speed = 540): void {
         if (this.muted || !this._ctx || this._boostCooldown > 0) return;
-        this._boostCooldown = 0.16;
+        this._boostCooldown = 0.15;
         const now = this._ctx.currentTime;
-        const osc = this._ctx.createOscillator();
-        const g = this._ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(340, now);
-        osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
-        g.gain.setValueAtTime(0.08, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-        osc.connect(g);
-        g.connect(this._ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.15);
+        const spdNorm = Math.max(0, Math.min(1, (speed - 280) / 680));
+
+        // 1. Airy bandpass-filtered noise whoosh
+        const buf = this._getNoiseBuffer();
+        if (buf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = buf;
+            const flt = this._ctx.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.Q.setValueAtTime(2.6, now);
+            flt.frequency.setValueAtTime(760 + spdNorm * 280, now);
+            flt.frequency.exponentialRampToValueAtTime(1650 + spdNorm * 720, now + 0.13);
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.002, now);
+            ng.gain.linearRampToValueAtTime(0.07 + spdNorm * 0.03, now + 0.018);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.145);
+            src.connect(flt);
+            flt.connect(ng);
+            ng.connect(this._ctx.destination);
+            src.start(now);
+            src.stop(now + 0.16);
+        }
+
+        // 2. Speed-scaled ascending fifth harmonic shimmer (pure dreamy sine + triangle, zero sawtooth!)
+        const baseF = 493.88 + spdNorm * 220;
+        [1, 1.5].forEach((ratio, idx) => {
+            if (!this._ctx) return;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = idx === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(baseF * ratio, now);
+            osc.frequency.exponentialRampToValueAtTime(baseF * ratio * 1.24, now + 0.125);
+            const peak = (idx === 0 ? 0.056 : 0.036) + spdNorm * (idx === 0 ? 0.022 : 0.016);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(peak, now + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.145);
+            osc.connect(g);
+            g.connect(this._ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.16);
+        });
     }
 
     /** Crisp playful "whoop-pop" wormhole synth chime! */

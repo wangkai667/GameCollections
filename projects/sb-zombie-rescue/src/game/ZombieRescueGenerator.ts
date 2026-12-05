@@ -204,7 +204,14 @@ export function generateProceduralStreet(
             { id: 'np_h4', kind: 'house', x: -15.0, z: 13.8, sx: 8.4, sy: 5.4, sz: 5.4, color: '#3B0764', rotY: 0 },
             { id: 'np_h5', kind: 'house', x: 15.0, z: 13.8, sx: 8.4, sy: 5.4, sz: 5.4, color: '#3B0764', rotY: 0 }
         );
-        barrelSpawns.push({ x: -6.2, z: -2.0 }, { x: 6.2, z: -2.0 }, { x: -6.0, z: 4.8 }, { x: 6.0, z: 4.8 });
+        barrelSpawns.push(
+            { x: -6.2, z: -2.0 },
+            { x: -5.8, z: 2.3 },
+            { x: 6.2, z: -2.0 },
+            { x: 6.0, z: 2.4 },
+            { x: -6.0, z: 5.4 },
+            { x: 6.0, z: 5.4 }
+        );
         empSpawns.push({ x: -12.5, z: 0.4 }, { x: 12.5, z: 0.4 }, { x: 0, z: 7.8 });
         generatorSpawns.push({ x: -15.2, z: -7.5 }, { x: 15.2, z: -7.5 });
         hiveSpawns.push({ x: -14.8, z: -3.0 }, { x: 14.8, z: -3.0 }, { x: 0.5, z: 9.2 });
@@ -223,12 +230,12 @@ export function generateProceduralStreet(
             { id: 'cd_w5', kind: 'house', x: 15.2, z: 13.8, sx: 8.6, sy: 5.2, sz: 5.6, color: '#1E293B', rotY: 0 }
         );
         barrelSpawns.push(
-            { x: -5.8, z: -4.5 },
-            { x: 5.8, z: -4.5 },
+            { x: -5.8, z: -4.4 },
+            { x: -5.6, z: -0.2 },
+            { x: 5.8, z: -4.4 },
+            { x: 5.6, z: -0.2 },
             { x: -6.2, z: 4.5 },
-            { x: 6.2, z: 4.5 },
-            { x: -14.5, z: 0.4 },
-            { x: 14.5, z: 0.4 }
+            { x: 6.2, z: 4.5 }
         );
         empSpawns.push({ x: -8.0, z: 0.4 }, { x: 8.0, z: 0.4 }, { x: 0, z: -7.5 });
         generatorSpawns.push({ x: -16.5, z: -7.5 }, { x: 16.5, z: -7.5 });
@@ -246,7 +253,14 @@ export function generateProceduralStreet(
             { id: 'hl_b4', kind: 'house', x: -14.8, z: 13.8, sx: 8.6, sy: 5.2, sz: 5.6, color: '#94A3B8', rotY: 0 },
             { id: 'hl_b5', kind: 'house', x: 14.8, z: 13.8, sx: 8.6, sy: 5.2, sz: 5.6, color: '#94A3B8', rotY: 0 }
         );
-        barrelSpawns.push({ x: -5.4, z: -2.2 }, { x: 5.4, z: -2.2 }, { x: -5.4, z: 4.4 }, { x: 5.4, z: 4.4 });
+        barrelSpawns.push(
+            { x: -5.4, z: -2.2 },
+            { x: -5.4, z: 2.1 },
+            { x: 5.4, z: -2.2 },
+            { x: 5.4, z: 2.1 },
+            { x: -5.4, z: 5.2 },
+            { x: 5.4, z: 5.2 }
+        );
         empSpawns.push({ x: -13.8, z: 1.2 }, { x: 13.8, z: 1.2 }, { x: 0, z: 7.4 });
         generatorSpawns.push({ x: -14.8, z: -7.8 }, { x: 14.8, z: -7.8 }, { x: 0, z: -8.6 });
         hiveSpawns.push({ x: -15.0, z: 1.0 }, { x: 15.0, z: 1.0 }, { x: 0, z: 8.4 });
@@ -265,11 +279,11 @@ export function generateProceduralStreet(
         );
         barrelSpawns.push(
             { x: -5.6, z: -4.2 },
+            { x: -5.6, z: 0.1 },
             { x: 5.6, z: -4.2 },
+            { x: 5.6, z: 0.1 },
             { x: -5.8, z: 4.4 },
-            { x: 5.8, z: 4.4 },
-            { x: -15.2, z: 0.2 },
-            { x: 15.2, z: 0.2 }
+            { x: 5.8, z: 4.4 }
         );
         empSpawns.push({ x: -8.6, z: 0.2 }, { x: 8.6, z: 0.2 }, { x: 0, z: 7.4 });
         generatorSpawns.push({ x: -15.8, z: -8.2 }, { x: 15.8, z: -8.2 });
@@ -289,9 +303,11 @@ export function generateProceduralStreet(
         );
         barrelSpawns.push(
             { x: -5.2, z: -3.6 },
+            { x: -5.2, z: 0.6 },
             { x: 5.2, z: -3.6 },
-            { x: -5.2, z: 3.8 },
-            { x: 5.2, z: 3.8 }
+            { x: 5.2, z: 0.6 },
+            { x: -5.2, z: 4.2 },
+            { x: 5.2, z: 4.2 }
         );
         empSpawns.push({ x: -8.2, z: 0.0 }, { x: 8.2, z: 0.0 }, { x: 0, z: 7.2 });
         generatorSpawns.push({ x: -15.4, z: -8.0 }, { x: 15.4, z: -8.0 });
@@ -310,7 +326,14 @@ export function generateProceduralStreet(
             { id: 'sb_h4', kind: 'house', x: -14.5, z: 13.6, sx: 8.4, sy: 5.0, sz: 6.0, color: '#CFC6B8', rotY: 0 },
             { id: 'sb_h5', kind: 'house', x: 15.2, z: 13.6, sx: 8.4, sy: 5.0, sz: 6.0, color: '#DDD3C2', rotY: 0 }
         );
-        barrelSpawns.push({ x: -7.2, z: 1.8 }, { x: 8.2, z: 1.8 }, { x: -4.8, z: -5.2 }, { x: 6.2, z: -5.4 });
+        barrelSpawns.push(
+            { x: -6.8, z: 1.6 },
+            { x: -6.2, z: -2.8 },
+            { x: 6.6, z: 1.8 },
+            { x: 7.2, z: -2.5 },
+            { x: -3.4, z: -5.6 },
+            { x: 10.6, z: 2.2 }
+        );
         empSpawns.push({ x: -12.6, z: 1.8 }, { x: 12.6, z: 1.8 }, { x: 0.6, z: -6.8 });
         generatorSpawns.push({ x: -14.8, z: -7.4 }, { x: 14.8, z: -7.4 });
         hiveSpawns.push({ x: -15.2, z: -1.8 }, { x: 15.2, z: -1.8 }, { x: 0.4, z: -8.2 });

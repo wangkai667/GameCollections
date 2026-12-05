@@ -16,6 +16,7 @@ export const MOSQ_WORLD_W = 2040;
 export const MOSQ_WORLD_H = 1020;
 export const MOSQ_HITSTOP_KILL_SEC = 0.072;
 export const MOSQ_HITSTOP_COUNTER_SEC = 0.095;
+export const COUNTER_WINDOW_PROGRESS = 0.32;
 export const MOSQ_SLAP_BUFFER_SEC = 0.11;
 export const FOCUS_TIME_SCALE = 0.28;
 export const FOCUS_DRAIN_PER_SEC = 38;
@@ -65,7 +66,7 @@ export const SLAP_WEAPONS: Record<SlapWeaponId, SlapWeaponSpec> = {
         label: 'BOOK',
         cnLabel: '厚书猛拍',
         radius: 98,
-        damage: 2,
+        damage: 3,
         cooldown: 0.54,
         noiseHit: 22,
         noiseMiss: 34,
@@ -103,6 +104,7 @@ export interface MosquitoEntity {
     flashTimer: number;
     diveProgress: number;
     summonTimer: number;
+    phase2Triggered: boolean;
 }
 
 export interface MosquitoCoil {
@@ -365,6 +367,7 @@ export interface SlapResolution {
     headline: string;
     subline: string;
     counterKill: boolean;
+    counterParry: boolean;
     silentKill: boolean;
     feverTriggered: boolean;
     prickedCactus: boolean;
@@ -383,6 +386,7 @@ export class MosquitoNightModel {
     public noisePenaltyTimer = 0;
     public focusEnergy = 100;         // 0..100 slow-mo Focus gauge ("屏息凝神")
     public focusing = false;
+    public focusLockout = false;      // Hysteresis lockout until focusEnergy >= 18 after draining to 0
     public handStunTimer = 0;         // Brief comedy stun if player slaps the potted cactus!
     public comboCount = 0;
     public comboTimer = 0;
@@ -571,6 +575,7 @@ export class MosquitoNightModel {
         this.noisePenaltyTimer = 0;
         this.focusEnergy = 100;
         this.focusing = false;
+        this.focusLockout = false;
         this.handStunTimer = 0;
         this.comboCount = 0;
         this.comboTimer = 0;
@@ -626,6 +631,7 @@ export class MosquitoNightModel {
             flashTimer: 0,
             diveProgress: 0,
             summonTimer: kind === 'queen' ? Math.max(4.2, 6.5 - (this.endlessThreat ? this.endlessThreat.tier * 0.55 : 0)) : 0,
+            phase2Triggered: false,
         };
     }
 
@@ -720,6 +726,7 @@ export class MosquitoNightModel {
         const kills: MosquitoEntity[] = [];
         const chainArcs: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
         let counterKill = false;
+        let counterParry = false;
         let silentKill = false;
         let feverTriggered = false;
         let prickedCactus = false;
@@ -755,6 +762,7 @@ export class MosquitoNightModel {
                 headline: 'OUCH! 仙人掌!',
                 subline: cactusScatter ? '惨叫太响 · 吵到邻居蚊群惊散！' : '徒手拍仙人掌扎手啦！快换厚书！',
                 counterKill: false,
+                counterParry: false,
                 silentKill: false,
                 feverTriggered: false,
                 prickedCactus: true,
@@ -778,10 +786,12 @@ export class MosquitoNightModel {
             const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
             const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
             if (dist <= (w.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult) {
-                const wasDiving = m.state === 'dive' && m.diveProgress >= 0.32;
+                const wasDiving = m.state === 'dive' && m.diveProgress >= COUNTER_WINDOW_PROGRESS;
                 const wasPerched = m.state === 'perch';
                 const vulnCrit = m.kind === 'queen' && (m.state === 'perch' || m.state === 'stunned') && this.weapon !== 'hands';
-                const dmg = vulnCrit ? w.damage + 1 : w.damage;
+                const parryCrit = wasDiving && m.maxHp > 1;
+                const baseDmg = m.kind === 'queen' && this.weapon === 'book' ? 2 : w.damage;
+                const dmg = baseDmg + (vulnCrit || parryCrit ? 1 : 0);
                 hits.push(m);
                 m.hp -= dmg;
                 m.flashTimer = 0.14;
@@ -796,6 +806,12 @@ export class MosquitoNightModel {
                         silentKill = true;
                         this.silentKillsThisNight++;
                     }
+                } else if (parryCrit) {
+                    counterParry = true;
+                    m.state = 'stunned';
+                    m.stateTimer = 1.6;
+                    m.vx = 0;
+                    m.vy = 0;
                 } else {
                     m.state = 'dart';
                     m.stateTimer = 0.65;
@@ -821,7 +837,7 @@ export class MosquitoNightModel {
             const limit = Math.min(chainMax, candidates.length);
             for (let i = 0; i < limit; i++) {
                 const m = candidates[i].m;
-                const wasDiving = m.state === 'dive' && m.diveProgress >= 0.32;
+                const wasDiving = m.state === 'dive' && m.diveProgress >= COUNTER_WINDOW_PROGRESS;
                 chainArcs.push({ x1: anchor.x, y1: anchor.y, x2: m.x, y2: m.y });
                 hits.push(m);
                 m.hp -= 1;
@@ -834,8 +850,9 @@ export class MosquitoNightModel {
                     this.totalKills++;
                     if (wasDiving) counterKill = true;
                 } else {
+                    if (wasDiving && m.maxHp > 1) counterParry = true;
                     m.state = 'stunned';
-                    m.stateTimer = 1.45;
+                    m.stateTimer = wasDiving && m.maxHp > 1 ? 1.6 : 1.45;
                     m.vx = 0;
                     m.vy = 0;
                     shockedCampers++;
@@ -845,12 +862,13 @@ export class MosquitoNightModel {
 
         // Book slam & Zapper shockwave knocks nearby wall-campers into dizzy stunned float!
         if (this.weapon === 'book' || this.weapon === 'zapper' || this.feverTimer > 0) {
-            const shockMult = this.weapon === 'book' ? 2.15 + 0.35 * tomeStacks : 2.15;
+            const shockMult = this.weapon === 'book' ? 2.35 + 0.35 * tomeStacks : 2.15;
+            const shockDur = this.weapon === 'book' ? 1.85 : 1.65;
             for (const m of this.mosquitoes) {
                 if (!m.alive || hits.includes(m)) continue;
                 if (Math.hypot(m.x - wx, m.y - wy) <= w.radius * shockMult && (m.state === 'perch' || this.weapon === 'zapper' || this.feverTimer > 0)) {
                     m.state = 'stunned';
-                    m.stateTimer = 1.65;
+                    m.stateTimer = Math.max(m.stateTimer, shockDur);
                     m.vx = 0;
                     m.vy = 0;
                     shockedCampers++;
@@ -865,6 +883,7 @@ export class MosquitoNightModel {
         if (silentKill) {
             this.noisePercent = Math.max(0, this.noisePercent - 4);
             this.focusEnergy = Math.min(100, this.focusEnergy + 18);
+            if (this.focusEnergy >= 18) this.focusLockout = false;
             if (silentStacks > 0) {
                 this.bitePercent = Math.max(0, this.bitePercent - 5 * silentStacks);
             }
@@ -886,7 +905,7 @@ export class MosquitoNightModel {
             }
         }
 
-        // Combo Streak, Clap Fever & Counter-Slap Rewards!
+        // Combo Streak, Clap Fever & Counter-Slap / Parry Rewards!
         if (kills.length > 0) {
             const prevFever = this.feverTimer > 0;
             this.comboCount = this.comboTimer > 0 ? this.comboCount + kills.length : kills.length;
@@ -900,11 +919,19 @@ export class MosquitoNightModel {
                 this.bitePercent = Math.max(0, this.bitePercent - counterHeal);
                 this.focusEnergy = Math.min(100, this.focusEnergy + 35);
             }
+            if (this.focusEnergy >= 18) this.focusLockout = false;
             const feverThreshold = feverStacks > 0 ? 2 : 3;
             if (this.comboCount >= feverThreshold || counterKill) {
                 this.feverTimer = FEVER_DURATION_SEC + 3.0 * feverStacks + (this.hasMutator('blood_moon') ? 2.5 : 0);
                 if (!prevFever) feverTriggered = true;
             }
+        }
+        if (counterParry && !counterKill) {
+            const parryHeal = 4 + 2 * zenStacks;
+            this.bitePercent = Math.max(0, this.bitePercent - parryHeal);
+            this.focusEnergy = Math.min(100, this.focusEnergy + 25);
+            if (this.focusEnergy >= 18) this.focusLockout = false;
+            if (this.comboCount > 0) this.comboTimer = Math.max(this.comboTimer, COMBO_WINDOW_SEC);
         }
 
         let headline = '';
@@ -913,6 +940,10 @@ export class MosquitoNightModel {
             headline = 'COUNTER SLAP!!';
             subline = '极限反杀 · 止痒 -8% · 血脉狂热！';
             this.noteText = 'INSANE COUNTER! That felt SO good!';
+        } else if (counterParry && kills.length === 0) {
+            headline = 'PARRY!!';
+            subline = '完美弹反 · 止痒 -4% · 眩晕破防！';
+            this.noteText = 'PARRY!! Stunned wide open — finish it!';
         } else if (kills.some((k) => k.kind === 'queen')) {
             headline = 'QUEEN SLAYER!!';
             subline = '巨型血蚊母皇伏诛！';
@@ -964,6 +995,7 @@ export class MosquitoNightModel {
             headline,
             subline,
             counterKill,
+            counterParry,
             silentKill,
             feverTriggered,
             prickedCactus,
@@ -985,6 +1017,9 @@ export class MosquitoNightModel {
         gutsTriggered: boolean;
         coilNovaBurst: boolean;
         reinforcementsSpawned: number;
+        queenFrenzyTriggered: boolean;
+        queenFrenzyPos: { x: number; y: number } | null;
+        summonedGnats: Array<{ x: number; y: number; qx: number; qy: number }>;
         won: boolean;
         lost: boolean;
         nearestDist: number;
@@ -997,15 +1032,21 @@ export class MosquitoNightModel {
         const coilNovaStacks = this.getPerkStacks('coil_nova');
         const threat = this.endlessThreat;
 
-        // Focus Bullet-Time management ("屏息凝神")
-        if (wantsFocus && this.focusEnergy > 5) {
+        // Focus Bullet-Time management with hysteresis lockout ("屏息凝神")
+        if (wantsFocus && !this.focusLockout && this.focusEnergy > 0) {
             this.focusing = true;
             this.focusEnergy = Math.max(0, this.focusEnergy - FOCUS_DRAIN_PER_SEC * rawDt);
-            if (this.focusEnergy <= 0) this.focusing = false;
+            if (this.focusEnergy <= 0) {
+                this.focusing = false;
+                this.focusLockout = true;
+            }
         } else {
             this.focusing = false;
             const regen = FOCUS_REGEN_PER_SEC * (1 + 0.65 * zenStacks);
             this.focusEnergy = Math.min(100, this.focusEnergy + regen * rawDt);
+            if (this.focusLockout && this.focusEnergy >= 18) {
+                this.focusLockout = false;
+            }
         }
 
         const timeScale = this.focusing ? FOCUS_TIME_SCALE : 1.0;
@@ -1063,10 +1104,19 @@ export class MosquitoNightModel {
         const biteScale = threat ? threat.biteDamageMult : 1.0;
 
         const spawnedGnats: MosquitoEntity[] = [];
+        const summonedGnats: Array<{ x: number; y: number; qx: number; qy: number }> = [];
+        let queenFrenzyTriggered = false;
+        let queenFrenzyPos: { x: number; y: number } | null = null;
 
         for (const m of this.mosquitoes) {
             if (!m.alive) continue;
             const queenPhase2 = m.kind === 'queen' && m.hp <= Math.max(2, Math.floor(m.maxHp * 0.45));
+            if (queenPhase2 && !m.phase2Triggered) {
+                m.phase2Triggered = true;
+                queenFrenzyTriggered = true;
+                queenFrenzyPos = { x: m.x, y: m.y };
+                this.noteText = 'BLOOD FRENZY!! Queen enraged!';
+            }
             m.wingPhase += dt * (m.state === 'perch' ? 4 : m.state === 'stunned' ? 8 : m.kind === 'swift' || queenPhase2 ? 46 : 32);
             if (m.flashTimer > 0) m.flashTimer = Math.max(0, m.flashTimer - rawDt);
             m.stateTimer -= dt;
@@ -1077,9 +1127,13 @@ export class MosquitoNightModel {
                 if (m.summonTimer <= 0) {
                     const tierTrim = threat ? threat.tier * 0.35 : 0;
                     m.summonTimer = Math.max(3.6, (queenPhase2 ? 5.2 : 7.2) - tierTrim);
-                    spawnedGnats.push(this._makeMosquito('gnat', m.x + (rng() - 0.5) * 90, m.y + 40, false, rng));
+                    const g1 = this._makeMosquito('gnat', m.x + (rng() - 0.5) * 90, m.y + 40, false, rng);
+                    spawnedGnats.push(g1);
+                    summonedGnats.push({ x: g1.x, y: g1.y, qx: m.x, qy: m.y });
                     if (queenPhase2 && this.getAliveCount() + spawnedGnats.length < summonCap) {
-                        spawnedGnats.push(this._makeMosquito('gnat', m.x + (rng() - 0.5) * 110, m.y - 30, false, rng));
+                        const g2 = this._makeMosquito('gnat', m.x + (rng() - 0.5) * 110, m.y - 30, false, rng);
+                        spawnedGnats.push(g2);
+                        summonedGnats.push({ x: g2.x, y: g2.y, qx: m.x, qy: m.y });
                     }
                     this.noteText = queenPhase2 ? 'QUEEN FRENZY! Double gnat swarm!' : 'Queen summoned a mini-gnat! Swat it!';
                 }
@@ -1268,7 +1322,20 @@ export class MosquitoNightModel {
         } else if (lost) {
             this.saveProgress();
         }
-        return { bitten, gutsTriggered, coilNovaBurst, reinforcementsSpawned, won, lost, nearestDist, nearestDx, effectiveTimeScale: timeScale };
+        return {
+            bitten,
+            gutsTriggered,
+            coilNovaBurst,
+            reinforcementsSpawned,
+            queenFrenzyTriggered,
+            queenFrenzyPos,
+            summonedGnats,
+            won,
+            lost,
+            nearestDist,
+            nearestDx,
+            effectiveTimeScale: timeScale,
+        };
     }
 }
 
@@ -1280,6 +1347,10 @@ export class MosquitoAudio {
     private _buzzGain: GainNode | null = null;
     private _buzzPan: StereoPannerNode | null = null;
     private _buzzFilter: BiquadFilterNode | null = null;
+    private _fanOsc: OscillatorNode | null = null;
+    private _fanNoise: AudioBufferSourceNode | null = null;
+    private _fanGain: GainNode | null = null;
+    private _fanLfo: OscillatorNode | null = null;
     private _slapBufShort: AudioBuffer | null = null;
     private _slapBufBook: AudioBuffer | null = null;
     private _buzzDuckUntil = 0;
@@ -1331,6 +1402,44 @@ export class MosquitoAudio {
                 this._buzzGain.connect(this._ctx.destination);
             }
             this._buzzOsc.start();
+
+            // Soft ambient bedroom ceiling-fan hum (warm low drone + filtered air noise + 3.2Hz blade flutter)
+            this._fanGain = this._ctx.createGain();
+            this._fanGain.gain.value = 0.0;
+            this._fanOsc = this._ctx.createOscillator();
+            this._fanOsc.type = 'sine';
+            this._fanOsc.frequency.value = 64;
+            const fanDroneGain = this._ctx.createGain();
+            fanDroneGain.gain.value = 0.42;
+            this._fanOsc.connect(fanDroneGain);
+            fanDroneGain.connect(this._fanGain);
+
+            const fanAirBuf = this._bakeNoiseBuffer(this._ctx, 1.5, 0.0);
+            this._fanNoise = this._ctx.createBufferSource();
+            this._fanNoise.buffer = fanAirBuf;
+            this._fanNoise.loop = true;
+            const fanLp = this._ctx.createBiquadFilter();
+            fanLp.type = 'lowpass';
+            fanLp.frequency.value = 210;
+            const fanAirGain = this._ctx.createGain();
+            fanAirGain.gain.value = 0.58;
+            this._fanNoise.connect(fanLp);
+            fanLp.connect(fanAirGain);
+            fanAirGain.connect(this._fanGain);
+
+            // Subtle ceiling-fan blade-pass amplitude flutter
+            this._fanLfo = this._ctx.createOscillator();
+            this._fanLfo.type = 'sine';
+            this._fanLfo.frequency.value = 3.2;
+            const lfoDepth = this._ctx.createGain();
+            lfoDepth.gain.value = 0.14;
+            this._fanLfo.connect(lfoDepth);
+            lfoDepth.connect(fanAirGain.gain);
+
+            this._fanGain.connect(this._ctx.destination);
+            this._fanOsc.start();
+            this._fanNoise.start();
+            this._fanLfo.start();
         }
         if (this._ctx.state === 'suspended') {
             this._ctx.resume().catch(() => {});
@@ -1352,12 +1461,30 @@ export class MosquitoAudio {
         this._buzzGain.gain.setTargetAtTime(vol, now, 0.05);
         const pitchMult = focusing ? 0.62 : 1.0;
         this._buzzOsc.frequency.setTargetAtTime((495 + closeness * 125 + Math.sin(time * 24) * 18) * pitchMult, now, 0.03);
+        if (this._buzzFilter) {
+            this._buzzFilter.frequency.setTargetAtTime(focusing ? 490 : 920, now, 0.045);
+        }
         if (this._buzzPan) {
             this._buzzPan.pan.setTargetAtTime(Math.max(-0.95, Math.min(0.95, dx / 520)), now, 0.05);
         }
     }
 
-    public playSlap(weapon: SlapWeaponId, hit: boolean, combo = 1, counter = false, chained: boolean | number = false): void {
+    /** Soft continuous ambient ceiling-fan air hum while Ceiling Fan [F] is running! */
+    public updateFanHum(active: boolean, focusing = false): void {
+        if (!this._ctx || !this._fanGain) return;
+        const now = this._ctx.currentTime;
+        const target = this.muted || !active ? 0.0 : focusing ? 0.018 : 0.036;
+        this._fanGain.gain.setTargetAtTime(target, now, 0.12);
+    }
+
+    public playSlap(
+        weapon: SlapWeaponId,
+        hit: boolean,
+        combo = 1,
+        counter = false,
+        chained: boolean | number = false,
+        killed = true
+    ): void {
         if (this.muted || !this._ctx) return;
         const ctx = this._ctx;
         const now = ctx.currentTime;
@@ -1471,6 +1598,25 @@ export class MosquitoAudio {
             g.connect(ctx.destination);
             src.start(now);
 
+            if (weapon === 'hands' && this._slapBufShort) {
+                // 12ms double-transient fleshy skin-clap snap ("PA-KAP!")
+                const tSkin = now + 0.012;
+                const skin = ctx.createBufferSource();
+                skin.buffer = this._slapBufShort;
+                skin.playbackRate.value = 1.28 * jitter;
+                const sbp = ctx.createBiquadFilter();
+                sbp.type = 'bandpass';
+                sbp.Q.value = 1.5;
+                sbp.frequency.value = 2480 * jitter;
+                const sg = ctx.createGain();
+                sg.gain.setValueAtTime(0.32, tSkin);
+                sg.gain.exponentialRampToValueAtTime(0.001, tSkin + 0.048);
+                skin.connect(sbp);
+                sbp.connect(sg);
+                sg.connect(ctx.destination);
+                skin.start(tSkin);
+            }
+
             if (weapon === 'book' && this._slapBufShort) {
                 // Crisp hardcover page-snap transient atop the deep thud
                 const snap = ctx.createBufferSource();
@@ -1504,109 +1650,183 @@ export class MosquitoAudio {
             zap.stop(now + 0.08);
         }
 
-        // Layer 3: Rich Marimba/Woodblock (1..2) -> Bright Fifth Chime (3..4) -> Sparkling Bell (5..7) -> Radiant Bell Chord (8+ / Counter!)
-        const semis = [0, 2, 4, 7, 9, 12, 14, 16, 19];
-        const tier = Math.max(1, combo);
-        const semi = semis[Math.min(semis.length - 1, tier - 1)];
-        const rootF = (counter ? 587.33 : 523.25) * Math.pow(2, semi / 12);
-        const t0 = now + 0.016;
+        // Layer 3: Non-lethal Armor/Queen Chitin "TINK-CRACK!" (NO kill chime) vs Musical Kill Combo Chime!
+        if (!killed) {
+            const tCrack = now + 0.008;
+            // Crisp chitin shell ping ("TINK!")
+            const tink = ctx.createOscillator();
+            const tg = ctx.createGain();
+            tink.type = 'triangle';
+            tink.frequency.setValueAtTime(2040 * jitter, tCrack);
+            tink.frequency.exponentialRampToValueAtTime(1260 * jitter, tCrack + 0.055);
+            tg.gain.setValueAtTime(0.22, tCrack);
+            tg.gain.exponentialRampToValueAtTime(0.001, tCrack + 0.072);
+            tink.connect(tg);
+            tg.connect(ctx.destination);
+            tink.start(tCrack);
+            tink.stop(tCrack + 0.08);
 
-        // Woody marimba/woodblock mallet attack partial (4x harmonic, ultra-crisp 26ms decay!)
-        const mallet = ctx.createOscillator();
-        const mg = ctx.createGain();
-        mallet.type = 'sine';
-        mallet.frequency.setValueAtTime(rootF * 4.0, t0);
-        mg.gain.setValueAtTime(tier <= 4 ? 0.11 : 0.075, t0);
-        mg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.028);
-        mallet.connect(mg);
-        mg.connect(ctx.destination);
-        mallet.start(t0);
-        mallet.stop(t0 + 0.034);
+            // Hollow shell knock resonance ("CRACK!")
+            const knock = ctx.createOscillator();
+            const kg = ctx.createGain();
+            knock.type = 'sine';
+            knock.frequency.setValueAtTime(660 * jitter, tCrack);
+            knock.frequency.exponentialRampToValueAtTime(290, tCrack + 0.068);
+            kg.gain.setValueAtTime(0.18, tCrack);
+            kg.gain.exponentialRampToValueAtTime(0.001, tCrack + 0.078);
+            knock.connect(kg);
+            kg.connect(ctx.destination);
+            knock.start(tCrack);
+            knock.stop(tCrack + 0.085);
 
-        // Core musical tone evolving from warm woody marimba (sine) -> resonant chime (triangle) -> crystalline bell
-        const mainOsc = ctx.createOscillator();
-        const mainG = ctx.createGain();
-        mainOsc.type = tier <= 2 ? 'sine' : tier <= 4 ? 'triangle' : 'sine';
-        const mainDur = tier <= 2 ? 0.165 : tier <= 4 ? 0.22 : 0.3;
-        mainOsc.frequency.setValueAtTime(rootF, t0);
-        if (tier <= 2) {
-            mainOsc.frequency.exponentialRampToValueAtTime(rootF * 1.015, t0 + 0.04);
-        }
-        mainG.gain.setValueAtTime(counter ? 0.25 : 0.21, t0);
-        mainG.gain.exponentialRampToValueAtTime(0.001, t0 + mainDur);
-        mainOsc.connect(mainG);
-        mainG.connect(ctx.destination);
-        mainOsc.start(t0);
-        mainOsc.stop(t0 + mainDur + 0.015);
+            // Crisp high-freq carapace splinter crackle
+            if (this._slapBufShort) {
+                const cSrc = ctx.createBufferSource();
+                cSrc.buffer = this._slapBufShort;
+                cSrc.playbackRate.value = 1.65 * jitter;
+                const cBp = ctx.createBiquadFilter();
+                cBp.type = 'bandpass';
+                cBp.Q.value = 2.8;
+                cBp.frequency.value = 3900 * jitter;
+                const cg = ctx.createGain();
+                cg.gain.setValueAtTime(0.28, tCrack + 0.006);
+                cg.gain.exponentialRampToValueAtTime(0.001, tCrack + 0.052);
+                cSrc.connect(cBp);
+                cBp.connect(cg);
+                cg.connect(ctx.destination);
+                cSrc.start(tCrack + 0.006);
+            }
 
-        // Warm octave wood resonance on low combos (1..4)
-        if (tier <= 4) {
-            const wood2 = ctx.createOscillator();
-            const wg = ctx.createGain();
-            wood2.type = 'sine';
-            wood2.frequency.setValueAtTime(rootF * 2.0, t0);
-            wg.gain.setValueAtTime(0.09, t0);
-            wg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.072);
-            wood2.connect(wg);
-            wg.connect(ctx.destination);
-            wood2.start(t0);
-            wood2.stop(t0 + 0.08);
-        }
+            // Heroic golden PARRY deflect clang when parrying a diving multi-HP bug!
+            if (counter) {
+                const p1 = ctx.createOscillator();
+                const pg1 = ctx.createGain();
+                p1.type = 'triangle';
+                p1.frequency.setValueAtTime(1174.66, now + 0.015);
+                p1.frequency.exponentialRampToValueAtTime(1760, now + 0.12);
+                pg1.gain.setValueAtTime(0.22, now + 0.015);
+                pg1.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+                p1.connect(pg1);
+                pg1.connect(ctx.destination);
+                p1.start(now + 0.015);
+                p1.stop(now + 0.26);
 
-        // Combo 3+ or Counter: sparkling harmonic fifth shimmer!
-        if (tier >= 3 || counter) {
-            const fifth = ctx.createOscillator();
-            const fg = ctx.createGain();
-            const t5 = t0 + 0.026;
-            fifth.type = 'sine';
-            fifth.frequency.setValueAtTime(rootF * 1.5, t5);
-            fg.gain.setValueAtTime(counter ? 0.17 : 0.135, t5);
-            fg.gain.exponentialRampToValueAtTime(0.001, t5 + 0.26);
-            fifth.connect(fg);
-            fg.connect(ctx.destination);
-            fifth.start(t5);
-            fifth.stop(t5 + 0.275);
-        }
+                const p2 = ctx.createOscillator();
+                const pg2 = ctx.createGain();
+                p2.type = 'sine';
+                p2.frequency.setValueAtTime(2349.32, now + 0.028);
+                pg2.gain.setValueAtTime(0.14, now + 0.028);
+                pg2.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                p2.connect(pg2);
+                pg2.connect(ctx.destination);
+                p2.start(now + 0.028);
+                p2.stop(now + 0.24);
+            }
+        } else {
+            // Rich Marimba/Woodblock (1..2) -> Bright Fifth Chime (3..4) -> Sparkling Bell (5..7) -> Radiant Bell Chord (8+ / Counter!)
+            const semis = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+            const tier = Math.max(1, combo);
+            const semi = semis[Math.min(semis.length - 1, tier - 1)];
+            const rootF = (counter ? 587.33 : 523.25) * Math.pow(2, semi / 12);
+            const t0 = now + 0.016;
 
-        // Combo 5+ or Counter: crystalline metallic glockenspiel/bell partial (2.756x) + octave sparkle!
-        if (tier >= 5 || counter) {
-            const bell = ctx.createOscillator();
-            const bellG = ctx.createGain();
-            bell.type = 'sine';
-            bell.frequency.setValueAtTime(rootF * 2.756, t0);
-            bellG.gain.setValueAtTime(0.065, t0);
-            bellG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
-            bell.connect(bellG);
-            bellG.connect(ctx.destination);
-            bell.start(t0);
-            bell.stop(t0 + 0.175);
+            // Woody marimba/woodblock mallet attack partial (4x harmonic, ultra-crisp 26ms decay!)
+            const mallet = ctx.createOscillator();
+            const mg = ctx.createGain();
+            mallet.type = 'sine';
+            mallet.frequency.setValueAtTime(rootF * 4.0, t0);
+            mg.gain.setValueAtTime(tier <= 4 ? 0.11 : 0.075, t0);
+            mg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.028);
+            mallet.connect(mg);
+            mg.connect(ctx.destination);
+            mallet.start(t0);
+            mallet.stop(t0 + 0.034);
 
-            const oct = ctx.createOscillator();
-            const octG = ctx.createGain();
-            const tOct = t0 + 0.048;
-            oct.type = 'sine';
-            oct.frequency.setValueAtTime(rootF * 2.0, tOct);
-            octG.gain.setValueAtTime(counter || tier >= 8 ? 0.15 : 0.11, tOct);
-            octG.gain.exponentialRampToValueAtTime(0.001, tOct + 0.34);
-            oct.connect(octG);
-            octG.connect(ctx.destination);
-            oct.start(tOct);
-            oct.stop(tOct + 0.36);
-        }
+            // Core musical tone evolving from warm woody marimba (sine) -> resonant chime (triangle) -> crystalline bell
+            const mainOsc = ctx.createOscillator();
+            const mainG = ctx.createGain();
+            mainOsc.type = tier <= 2 ? 'sine' : tier <= 4 ? 'triangle' : 'sine';
+            const mainDur = tier <= 2 ? 0.165 : tier <= 4 ? 0.22 : 0.3;
+            mainOsc.frequency.setValueAtTime(rootF, t0);
+            if (tier <= 2) {
+                mainOsc.frequency.exponentialRampToValueAtTime(rootF * 1.015, t0 + 0.04);
+            }
+            mainG.gain.setValueAtTime(counter ? 0.25 : 0.21, t0);
+            mainG.gain.exponentialRampToValueAtTime(0.001, t0 + mainDur);
+            mainOsc.connect(mainG);
+            mainG.connect(ctx.destination);
+            mainOsc.start(t0);
+            mainOsc.stop(t0 + mainDur + 0.015);
 
-        // Combo 8+ or Counter: radiant top sparkle shimmer note!
-        if (tier >= 8 || counter) {
-            const top = ctx.createOscillator();
-            const topG = ctx.createGain();
-            const tTop = t0 + 0.072;
-            top.type = 'sine';
-            top.frequency.setValueAtTime(rootF * 3.0, tTop);
-            topG.gain.setValueAtTime(0.085, tTop);
-            topG.gain.exponentialRampToValueAtTime(0.001, tTop + 0.32);
-            top.connect(topG);
-            topG.connect(ctx.destination);
-            top.start(tTop);
-            top.stop(tTop + 0.34);
+            // Warm octave wood resonance on low combos (1..4)
+            if (tier <= 4) {
+                const wood2 = ctx.createOscillator();
+                const wg = ctx.createGain();
+                wood2.type = 'sine';
+                wood2.frequency.setValueAtTime(rootF * 2.0, t0);
+                wg.gain.setValueAtTime(0.09, t0);
+                wg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.072);
+                wood2.connect(wg);
+                wg.connect(ctx.destination);
+                wood2.start(t0);
+                wood2.stop(t0 + 0.08);
+            }
+
+            // Combo 3+ or Counter: sparkling harmonic fifth shimmer!
+            if (tier >= 3 || counter) {
+                const fifth = ctx.createOscillator();
+                const fg = ctx.createGain();
+                const t5 = t0 + 0.026;
+                fifth.type = 'sine';
+                fifth.frequency.setValueAtTime(rootF * 1.5, t5);
+                fg.gain.setValueAtTime(counter ? 0.17 : 0.135, t5);
+                fg.gain.exponentialRampToValueAtTime(0.001, t5 + 0.26);
+                fifth.connect(fg);
+                fg.connect(ctx.destination);
+                fifth.start(t5);
+                fifth.stop(t5 + 0.275);
+            }
+
+            // Combo 5+ or Counter: crystalline metallic glockenspiel/bell partial (2.756x) + octave sparkle!
+            if (tier >= 5 || counter) {
+                const bell = ctx.createOscillator();
+                const bellG = ctx.createGain();
+                bell.type = 'sine';
+                bell.frequency.setValueAtTime(rootF * 2.756, t0);
+                bellG.gain.setValueAtTime(0.065, t0);
+                bellG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+                bell.connect(bellG);
+                bellG.connect(ctx.destination);
+                bell.start(t0);
+                bell.stop(t0 + 0.175);
+
+                const oct = ctx.createOscillator();
+                const octG = ctx.createGain();
+                const tOct = t0 + 0.048;
+                oct.type = 'sine';
+                oct.frequency.setValueAtTime(rootF * 2.0, tOct);
+                octG.gain.setValueAtTime(counter || tier >= 8 ? 0.15 : 0.11, tOct);
+                octG.gain.exponentialRampToValueAtTime(0.001, tOct + 0.34);
+                oct.connect(octG);
+                octG.connect(ctx.destination);
+                oct.start(tOct);
+                oct.stop(tOct + 0.36);
+            }
+
+            // Combo 8+ or Counter: radiant top sparkle shimmer note!
+            if (tier >= 8 || counter) {
+                const top = ctx.createOscillator();
+                const topG = ctx.createGain();
+                const tTop = t0 + 0.072;
+                top.type = 'sine';
+                top.frequency.setValueAtTime(rootF * 3.0, tTop);
+                topG.gain.setValueAtTime(0.085, tTop);
+                topG.gain.exponentialRampToValueAtTime(0.001, tTop + 0.32);
+                top.connect(topG);
+                topG.connect(ctx.destination);
+                top.start(tTop);
+                top.stop(tTop + 0.34);
+            }
         }
 
         // Layer 4: Staggered Electric Zapper Chain-Crackles (exact 35ms per chained victim!)
@@ -1966,25 +2186,238 @@ export class MosquitoAudio {
         osc.stop(now + 0.21);
     }
 
+    /** Tactile match-strike friction + warm ignition puff + ember sizzle for lighting Mosquito Coil! */
     public playCoilLight(): void {
         if (this.muted || !this._ctx) return;
-        const now = this._ctx.currentTime;
-        const osc = this._ctx.createOscillator();
-        const g = this._ctx.createGain();
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+
+        // 1. Gritty match-strike friction scratch (0..55ms)
+        if (this._slapBufShort) {
+            const strike = ctx.createBufferSource();
+            strike.buffer = this._slapBufShort;
+            strike.playbackRate.value = 1.4;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.Q.value = 2.0;
+            bp.frequency.setValueAtTime(1850, now);
+            bp.frequency.exponentialRampToValueAtTime(4200, now + 0.055);
+            const g1 = ctx.createGain();
+            g1.gain.setValueAtTime(0.28, now);
+            g1.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+            strike.connect(bp);
+            bp.connect(g1);
+            g1.connect(ctx.destination);
+            strike.start(now);
+        }
+
+        // 2. Soft ignition flame "fwoosh" + ember sizzle crackle (+55ms)
+        if (this._slapBufBook) {
+            const tIgn = now + 0.052;
+            const puff = ctx.createBufferSource();
+            puff.buffer = this._slapBufBook;
+            puff.playbackRate.value = 0.85;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'bandpass';
+            lp.Q.value = 0.9;
+            lp.frequency.setValueAtTime(520, tIgn);
+            lp.frequency.exponentialRampToValueAtTime(220, tIgn + 0.11);
+            const g2 = ctx.createGain();
+            g2.gain.setValueAtTime(0.24, tIgn);
+            g2.gain.exponentialRampToValueAtTime(0.001, tIgn + 0.13);
+            puff.connect(lp);
+            lp.connect(g2);
+            g2.connect(ctx.destination);
+            puff.start(tIgn);
+
+            const tSiz = now + 0.085;
+            const siz = ctx.createBufferSource();
+            siz.buffer = this._slapBufBook;
+            siz.playbackRate.value = 1.7;
+            const hp = ctx.createBiquadFilter();
+            hp.type = 'highpass';
+            hp.frequency.value = 4600;
+            const g3 = ctx.createGain();
+            g3.gain.setValueAtTime(0.16, tSiz);
+            g3.gain.exponentialRampToValueAtTime(0.001, tSiz + 0.2);
+            siz.connect(hp);
+            hp.connect(g3);
+            g3.connect(ctx.destination);
+            siz.start(tSiz);
+        }
+
+        // 3. Cozy warm harmonic confirmation
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(420, now);
-        osc.frequency.exponentialRampToValueAtTime(840, now + 0.22);
-        g.gain.setValueAtTime(0.16, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc.frequency.setValueAtTime(440, now + 0.06);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.24);
+        g.gain.setValueAtTime(0.11, now + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
         osc.connect(g);
-        g.connect(this._ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.25);
+        g.connect(ctx.destination);
+        osc.start(now + 0.06);
+        osc.stop(now + 0.28);
+    }
+
+    /** Breath-muffle air whoosh when entering or leaving Focus Bullet-Time! */
+    public playFocusWhoosh(entering: boolean): void {
+        if (this.muted || !this._ctx || !this._slapBufBook) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+        const src = ctx.createBufferSource();
+        src.buffer = this._slapBufBook;
+        src.playbackRate.value = entering ? 0.65 : 0.92;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 1.5;
+        bp.frequency.setValueAtTime(entering ? 1350 : 360, now);
+        bp.frequency.exponentialRampToValueAtTime(entering ? 300 : 1220, now + 0.14);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(entering ? 0.16 : 0.11, now + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        src.start(now);
+    }
+
+    /** Subtle warm low-frequency heartbeat lub-dub pulse while holding Focus! */
+    public playFocusHeartbeat(): void {
+        if (this.muted || !this._ctx) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+        const beats: Array<[number, number, number]> = [
+            [0, 62, 0.13],
+            [0.165, 52, 0.09],
+        ];
+        for (const [delay, freq, vol] of beats) {
+            const t = now + delay;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            osc.frequency.exponentialRampToValueAtTime(34, t + 0.11);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(vol, t + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.14);
+        }
+    }
+
+    /** Dramatic descending distorted boss buzz-shriek when Blood Queen triggers Phase 2 Blood Frenzy! */
+    public playQueenFrenzyShriek(): void {
+        if (this.muted || !this._ctx) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+
+        const shriek = ctx.createOscillator();
+        const bp = ctx.createBiquadFilter();
+        const sg = ctx.createGain();
+        shriek.type = 'sawtooth';
+        shriek.frequency.setValueAtTime(1180, now);
+        shriek.frequency.exponentialRampToValueAtTime(310, now + 0.42);
+        bp.type = 'bandpass';
+        bp.Q.value = 3.0;
+        bp.frequency.setValueAtTime(1600, now);
+        bp.frequency.exponentialRampToValueAtTime(480, now + 0.42);
+        sg.gain.setValueAtTime(0.001, now);
+        sg.gain.linearRampToValueAtTime(0.24, now + 0.03);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        shriek.connect(bp);
+        bp.connect(sg);
+        sg.connect(ctx.destination);
+        shriek.start(now);
+        shriek.stop(now + 0.46);
+
+        // Menacing low crimson drop punch beneath the shriek
+        const sub = ctx.createOscillator();
+        const subG = ctx.createGain();
+        sub.type = 'triangle';
+        sub.frequency.setValueAtTime(165, now);
+        sub.frequency.exponentialRampToValueAtTime(46, now + 0.34);
+        subG.gain.setValueAtTime(0.26, now);
+        subG.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        sub.connect(subG);
+        subG.connect(ctx.destination);
+        sub.start(now);
+        sub.stop(now + 0.38);
+    }
+
+    /** Stereo-panned rapid spawn chirp when Blood Queen summons mini-gnats! */
+    public playQueenSummonChirp(dx = 0): void {
+        if (this.muted || !this._ctx) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+        const out: AudioNode =
+            typeof ctx.createStereoPanner === 'function'
+                ? (() => {
+                      const p = ctx.createStereoPanner();
+                      p.pan.value = Math.max(-0.92, Math.min(0.92, dx / 520));
+                      p.connect(ctx.destination);
+                      return p;
+                  })()
+                : ctx.destination;
+
+        for (let i = 0; i < 2; i++) {
+            const t = now + i * 0.07;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(760 + i * 180, t);
+            osc.frequency.exponentialRampToValueAtTime(1420 + i * 220, t + 0.065);
+            g.gain.setValueAtTime(0.085, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 0.09);
+        }
+    }
+
+    /** Rising multi-bug buzz swell when Endless Reinforcements enter the room! */
+    public playReinforcementSwarm(): void {
+        if (this.muted || !this._ctx) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+        const voices: Array<[number, number, number]> = [
+            [0.0, 440, 780],
+            [0.06, 515, 910],
+            [0.12, 590, 1060],
+        ];
+        for (const [delay, f0, f1] of voices) {
+            const t = now + delay;
+            const osc = ctx.createOscillator();
+            const bp = ctx.createBiquadFilter();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(f0, t);
+            osc.frequency.exponentialRampToValueAtTime(f1, t + 0.36);
+            bp.type = 'bandpass';
+            bp.Q.value = 2.6;
+            bp.frequency.setValueAtTime(f0 * 1.4, t);
+            bp.frequency.exponentialRampToValueAtTime(f1 * 1.35, t + 0.36);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.095, t + 0.14);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+            osc.connect(bp);
+            bp.connect(g);
+            g.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.42);
+        }
     }
 
     public dispose(): void {
         try {
             this._buzzOsc?.stop();
+            this._fanOsc?.stop();
+            this._fanNoise?.stop();
+            this._fanLfo?.stop();
             this._ctx?.close();
         } catch {
             // ignore
@@ -1994,6 +2427,10 @@ export class MosquitoAudio {
         this._buzzGain = null;
         this._buzzPan = null;
         this._buzzFilter = null;
+        this._fanOsc = null;
+        this._fanNoise = null;
+        this._fanGain = null;
+        this._fanLfo = null;
         this._slapBufShort = null;
         this._slapBufBook = null;
         this._buzzDuckUntil = 0;
