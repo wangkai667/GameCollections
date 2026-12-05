@@ -44,8 +44,8 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Preview server running at http://127.0.0.1:${PORT}/`);
-  console.log(`  - Sandbox Hub:         http://127.0.0.1:${PORT}/sandbox/`);
-  console.log(`  - Arena Grapple 3D:    http://127.0.0.1:${PORT}/sandbox/sb-arena-fps/`);
-  console.log(`  - Midnight Rescue:     http://127.0.0.1:${PORT}/sandbox/sb-zombie-rescue/`);
+  console.log(`Preview server running at http://127.0.0.1:${PORT}/ (Unified 13-Game Portal)`);
+  console.log(`  - All 13 Games Hub:    http://127.0.0.1:${PORT}/`);
+  console.log(`  - Horizontal 5 Hub:    http://127.0.0.1:${PORT}/sandbox/`);
+  console.log(`  - Vertical 2048 Hub:   http://127.0.0.1:${PORT}/wechat/`);
 });

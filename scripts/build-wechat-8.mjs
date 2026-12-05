@@ -47,6 +47,7 @@ function makeVerticalGameHtml(game) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230F172A'/><circle cx='16' cy='16' r='9' fill='%234ADE80'/></svg>" />
   <title>${game.tier} · ${game.title} — 微信竖屏小游戏 MVP</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -67,7 +68,7 @@ function makeVerticalGameHtml(game) {
   </style>
 </head>
 <body>
-  <a id="hub-back" href="../index.html">← 返回竖屏 2048 大厅</a>
+  <a id="hub-back" href="../../index.html">← 返回全部游戏合集</a>
   <script src="../../libs/laya.core.js"></script>
   <script src="../../libs/laya.webgl_2D.js"></script>
   <script src="./bundle.js"></script>

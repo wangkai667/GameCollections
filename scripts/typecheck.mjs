@@ -2,15 +2,7 @@
 import path from 'node:path';
 import { ROOT, listAllProjects, runTsc } from './env.mjs';
 
-const DEFAULT_GAMES = [
-  'wc-jelly-run',
-  'wc-zhenxie-2048',
-  'sb-mosquito-slap',
-  'sb-rainbow-orbit',
-  'sb-voxel-tps',
-  'sb-zombie-rescue',
-  'sb-arena-fps',
-];
+const DEFAULT_GAMES = listAllProjects();
 
 const args = process.argv.slice(2);
 const games = args.includes('--all')

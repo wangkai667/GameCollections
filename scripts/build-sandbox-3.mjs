@@ -112,7 +112,7 @@ function makeSandboxGameHtml(game) {
   </style>
 </head>
 <body>
-  <a id="hub-back" href="../index.html" title="返回合集">←</a>
+  <a id="hub-back" href="../../index.html" title="返回全部游戏合集">←</a>
   <script src="../../libs/laya.core.js"></script>
   <script src="../../libs/laya.webgl_2D.js"></script>
   ${game.is3D ? '<script src="../../libs/laya.d3.js"></script>\n  <script src="../../libs/laya.webgl_3D.js"></script>\n  <script src="../../libs/laya.gltf.js"></script>' : ''}
