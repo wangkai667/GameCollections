@@ -44,8 +44,8 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Preview server running at http://127.0.0.1:${PORT}/ (Unified 7-Game Portal)`);
-  console.log(`  - All 7 Games Hub:     http://127.0.0.1:${PORT}/`);
-  console.log(`  - Horizontal 5 Hub:    http://127.0.0.1:${PORT}/sandbox/`);
+  console.log(`Preview server running at http://127.0.0.1:${PORT}/ (Unified 5-Game Portal)`);
+  console.log(`  - All 5 Games Hub:     http://127.0.0.1:${PORT}/`);
+  console.log(`  - Horizontal 4 Hub:    http://127.0.0.1:${PORT}/sandbox/`);
   console.log(`  - Vertical 2048 Hub:   http://127.0.0.1:${PORT}/wechat/`);
 });

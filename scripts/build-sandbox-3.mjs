@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * Builds the 5 Horizontal 16:9 Showcase Games into dist/sandbox/:
- * 1) sb-voxel-tps      (体素牛仔 TPS)
- * 2) sb-zombie-rescue  (暗夜街区双枪)
- * 3) sb-arena-fps      (灰盒钩索 FPS)
- * 4) sb-mosquito-slap  (深夜拍蚊子)
- * 5) sb-rainbow-orbit  (彩虹引力画线)
+ * Builds the 4 Horizontal 16:9 Showcase Games into dist/sandbox/:
+ * 1) sb-zombie-rescue  (暗夜街区双枪)
+ * 2) sb-arena-fps      (灰盒钩索 FPS)
+ * 3) sb-mosquito-slap  (深夜拍蚊子)
+ * 4) sb-rainbow-orbit  (彩虹引力画线)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,18 +18,6 @@ const esbuild = loadEsbuild();
 const REQUIRED_LIBS = ['laya.core.js', 'laya.webgl_2D.js', 'laya.d3.js', 'laya.webgl_3D.js', 'laya.gltf.js'];
 
 export const SANDBOX_GAMES = [
-  {
-    id: 'sb-voxel-tps',
-    is3D: true,
-    badge: '00:00 · @RicardoDeZoete 3D 1:1 复刻',
-    title: '体素牛仔 TPS (VOXEL OVERDRIVE)',
-    tag: 'LayaAir 3.4 真 3D · 体素峡谷与浮空岛 · 喷气背包 + 掩体翻滚 · OVERDRIVE 123 狂暴',
-    desc: '真 3D 复刻视频 00:00–00:01：明媚体素峡谷、悬浮草木空岛与翱翔像素鹰！操控戴宽檐牛仔帽的体素牛仔越肩射击、喷射悬停，积满 OVERDRIVE 触发双枪狂暴连射与满屏黄色跳字！',
-    controls: 'WASD 移动 · 鼠标瞄准/左键射击 · 空格跳跃/长按喷气悬停 · Shift/右键翻滚 · E 激活 OVERDRIVE',
-    bg: '#7BC8FF',
-    accent: '#FACC15',
-    cardBg: '#1B1F33',
-  },
   {
     id: 'sb-zombie-rescue',
     is3D: true,
@@ -217,7 +204,7 @@ export async function buildSandbox3() {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-  <title>横屏精品游戏合集 — 5 款 2D/3D 实机可玩 (LayaAir 3.4)</title>
+  <title>横屏精品游戏合集 — 4 款 2D/3D 实机可玩 (LayaAir 3.4)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -259,12 +246,12 @@ export async function buildSandbox3() {
   <div class="wrap">
     <header>
       <div>
-        <h1>横屏精品游戏合集 · 5 款 2D &amp; 3D 实机可玩 (LayaAir 3.4)</h1>
-        <p class="sub">含 3 款真 3D 射击游戏（体素牛仔 TPS / 暗夜街区双枪 / 灰盒钩索 FPS）+ 2 款 2D 精品游戏（深夜拍蚊子 / 彩虹引力画线）</p>
+        <h1>横屏精品游戏合集 · 4 款 2D &amp; 3D 实机可玩 (LayaAir 3.4)</h1>
+        <p class="sub">含 2 款真 3D 射击游戏（暗夜街区双枪 / 灰盒钩索 FPS）+ 2 款 2D 精品游戏（深夜拍蚊子 / 彩虹引力画线）</p>
       </div>
       <div class="links">
         <a class="link-btn" href="../index.html">← 返回全部合集总览</a>
-        <a class="link-btn" href="../wechat/index.html">📱 2 款竖屏跑道 2048</a>
+        <a class="link-btn" href="../wechat/index.html">📱 果冻分裂跑道 2048</a>
       </div>
     </header>
     <div class="grid">
@@ -286,7 +273,7 @@ export async function buildSandbox3() {
 </html>
 `;
   fs.writeFileSync(path.join(SANDBOX_DIST, 'index.html'), hubHtml, 'utf8');
-  console.log('[build-sandbox-3] Built dist/sandbox/index.html 5-in-1 Horizontal Showcase Hub!');
+  console.log('[build-sandbox-3] Built dist/sandbox/index.html 4-in-1 Horizontal Showcase Hub!');
   return { games: SANDBOX_GAMES, sizes };
 }
 

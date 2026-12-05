@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Builds the 2 Vertical (9:16 / 720x1280) WeChat 2048 Runway MiniGames into dist/wechat/
- * (wc-jelly-run & wc-zhenxie-2048) using real LayaAir 3.4 WebGL 2D runtime + esbuild.
+ * Builds the Vertical (9:16 / 720x1280) WeChat 2048 Runway MiniGame into dist/wechat/
+ * (wc-jelly-run) using real LayaAir 3.4 WebGL 2D runtime + esbuild.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,18 +26,6 @@ export const WECHAT_GAMES = [
     accent: '#FB7185',
     cardBg: '#0E2238',
     previewImg: 'R1_果冻分裂跑道2048_JellyRun2048.jpg',
-  },
-  {
-    id: 'wc-zhenxie-2048',
-    tier: '国风志怪旗舰 · NEW',
-    title: '镇邪 2048：道长开炮',
-    tag: '跑道 2048 × 向僵尸开炮 · 5格多米诺连合 × 射击控分核 × 红门翻吉 × 千年尸王城墙决战',
-    desc: '国风志怪月夜古镇：单手操控5格茅山道长活队列一边发符清尸潮、一边射击控分核精准卡点触发4→8→16→32→64多米诺连爆！打碎红门翻吉、开启道法三选一（五雷正法/八卦烈火/玄冰符阵），终局镇守古刹城墙破印合体绝杀千年尸王，局外含5合1核心道符宝石与2048道行图鉴。',
-    controls: '左右拖拽/A D 走位 · 点击/Space 分裂铺弹幕 · E 一键合体 · 1/2/3 选道法',
-    bg: '#0C1A2B',
-    accent: '#FACC15',
-    cardBg: '#131E30',
-    previewImg: 'NEW_镇邪2048_道长开炮.jpg',
   },
 ];
 
@@ -135,10 +123,6 @@ export async function buildWechat8() {
       }
     }
   }
-  const zhenxieThumb = path.join(ROOT, 'docs', 'concepts', 'zombie-2048', '06_国风志怪_古镇跑道镇邪实战.jpg');
-  if (fs.existsSync(zhenxieThumb)) {
-    fs.copyFileSync(zhenxieThumb, path.join(conceptsDst, 'NEW_镇邪2048_道长开炮.jpg'));
-  }
 
   const report = [];
 
@@ -194,7 +178,7 @@ export async function buildWechat8() {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-  <title>微信竖屏跑道 2048 精选 · 2 款 9:16 实机可玩合集 (LayaAir 3.4)</title>
+  <title>果冻分裂跑道 2048 · 9:16 竖屏小游戏 (LayaAir 3.4)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -277,19 +261,19 @@ export async function buildWechat8() {
   <div class="wrap">
     <header>
       <div>
-        <h1>微信竖屏跑道 2048 精选 · 2 款 9:16 实机可玩合集</h1>
-        <p class="sub">《果冻分裂跑道 2048》原版物理复刻 + 国风志怪旗舰《镇邪 2048：道长开炮》 · LayaAir 3.4 独立工程</p>
+        <h1>微信竖屏跑道 2048 · 9:16 实机可玩</h1>
+        <p class="sub">《果冻分裂跑道 2048》原版弹性物理复刻 · LayaAir 3.4 独立工程</p>
       </div>
       <div class="header-actions">
-        <span class="badge">单包 &lt; 0.2 MB · 远低于 4 MB 微信主包限制</span>
+        <span class="badge">单包 &lt; 0.1 MB · 远低于 4 MB 微信主包限制</span>
         <a class="back-link" href="../index.html">← 返回全部合集总览</a>
-        <a class="back-link" href="../sandbox/index.html">🎮 5 款横屏精品游戏</a>
+        <a class="back-link" href="../sandbox/index.html">🎮 4 款横屏精品游戏</a>
       </div>
     </header>
 
     <div class="section-title">
-      <span class="tier-pill" style="background:#FACC15;color:#090D16">跑道 2048 精选双作</span>
-      <span>《果冻分裂跑道 2048》原版弹性物理 + 《镇邪 2048：道长开炮》国风志怪混搭旗舰</span>
+      <span class="tier-pill" style="background:#FACC15;color:#090D16">竖屏跑道 2048</span>
+      <span>《果冻分裂跑道 2048》原版弹性物理与推块连锁合成</span>
     </div>
     <div class="grid">
       ${WECHAT_GAMES.map((g, i) => `
@@ -314,7 +298,7 @@ export async function buildWechat8() {
 `;
 
   fs.writeFileSync(path.join(WECHAT_DIST, 'index.html'), hubHtml, 'utf8');
-  console.log('[build-wechat-8] Built dist/wechat/index.html 2-in-1 Vertical 2048 Hub!');
+  console.log('[build-wechat-8] Built dist/wechat/index.html Vertical 2048 Hub!');
   return { games: WECHAT_GAMES, report };
 }
 

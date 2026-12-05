@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Deterministic verification suite for the 5 Horizontal Showcase Games:
+ * Deterministic verification suite for the 4 Horizontal Flagship Games:
  * 1) sb-mosquito-slap: Hands/Book/Zapper, Focus Bullet-Time, Counter-Slap, Cactus Prank, Coil Bait, Lamp Lure, Queen Boss + Summons
  * 2) sb-rainbow-orbit: 10 Levels, 3 Functional Inks (Normal / Bounce / Boost), Wormhole Portals, Moving Crystals, Ghost Trail & Preview
- * 3) sb-voxel-tps, sb-zombie-rescue, sb-arena-fps + Stages 10-13 + Deep Polish Regression Suite
+ * 3) sb-zombie-rescue, sb-arena-fps + Stages 10-13 + Deep Polish Regression Suite
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -483,57 +483,7 @@ async function loadTsModule(relPath, outName) {
   console.log(`[test-sandbox-3] PASS 2: sb-rainbow-orbit (10 levels + 25/25 5-Tier Solver-Verified Proofs, ${seenArchetypes.size} archetypes, max ${maxSolveMs}ms, Daily & Hint)`);
 }
 
-// 3. Test sb-voxel-tps (3D Voxel Cowboy TPS)
-{
-  const { VoxelTpsModel, VTPS_FIXED_DT } = await loadTsModule('projects/sb-voxel-tps/src/game/VoxelTpsModel.ts', 'test_vtps');
-  const tps = new VoxelTpsModel();
-  let s = 31;
-  const rng = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-  tps.startRun(rng);
-  assert.equal(tps.getAliveEnemyCount(), 4);
-  assert.equal(tps.waveIndex, 0);
-
-  // Place first enemy directly ahead & test hit + OVERDRIVE 123 activation + Jetpack hover
-  const e0 = tps.enemies[0];
-  e0.x = tps.px;
-  e0.y = 0;
-  e0.z = tps.pz - 6;
-  const baseInput = {
-    forward: 0,
-    right: 0,
-    jumpHeld: false,
-    jumpPressed: false,
-    dashPressed: false,
-    fireHeld: true,
-    overdrivePressed: false,
-    aimYaw: Math.PI,
-    aimPitch: 0,
-  };
-  let hitSeen = false;
-  for (let i = 0; i < 30; i++) {
-    const ev = tps.step(VTPS_FIXED_DT, baseInput, rng);
-    if (ev.popups.length > 0) hitSeen = true;
-  }
-  assert.equal(hitSeen, true, 'Voxel TPS bullets must hit enemy directly ahead and emit damage popups');
-
-  // Test OVERDRIVE 123 activation
-  tps.overdrive = 100;
-  const odEv = tps.step(VTPS_FIXED_DT, { ...baseInput, fireHeld: false, overdrivePressed: true }, rng);
-  assert.equal(odEv.overdriveActivated, true);
-  assert.equal(tps.isOverdriveActive, true);
-  assert.ok(tps.overdrive >= 115, 'OVERDRIVE activates with 123 surge meter');
-
-  // Test Jump + Jetpack hover
-  tps.step(VTPS_FIXED_DT, { ...baseInput, fireHeld: false, jumpPressed: true, jumpHeld: true }, rng);
-  assert.ok(tps.py > 0, 'Jump must lift cowboy off canyon ground');
-  for (let i = 0; i < 10; i++) {
-    tps.step(VTPS_FIXED_DT, { ...baseInput, fireHeld: false, jumpHeld: true }, rng);
-  }
-  assert.equal(tps.jetActive, true, 'Holding jump in midair must engage jetpack thrust');
-  console.log('[test-sandbox-3] PASS 4: sb-voxel-tps (3D Voxel TPS hit popups, OVERDRIVE 123, jetpack hover)');
-}
-
-// 5. Test sb-zombie-rescue (3D Midnight Twin-Stick Shooter)
+// 3. Test sb-zombie-rescue (3D Midnight Twin-Stick Shooter)
 {
   const { ZombieRescueModel, ZR_FIXED_DT, ZR_STREET_PROPS, ZR_TOTAL_SOULS } = await loadTsModule(
     'projects/sb-zombie-rescue/src/game/ZombieRescueModel.ts',
