@@ -29,20 +29,36 @@ globalThis.localStorage = {
 };
 
 console.log('[test-runway-2048] Testing JellyRunModel & JellyAudio...');
-const { JellyRunModel, JellyAudio, format2048, JELLY_SKINS } = await loadModule('projects/wc-jelly-run/src/game/JellyRunModel.ts', 'jelly');
+const { JellyRunModel, JellyAudio, format2048, format2048Display, getTierColors, JELLY_SKINS } = await loadModule('projects/wc-jelly-run/src/game/JellyRunModel.ts', 'jelly');
 assert.equal(JELLY_SKINS.length, 4);
 assert.equal(format2048(1024), '1024');
 assert.equal(format2048(2048), '2K');
 assert.equal(format2048(131072), '128K');
+assert.equal(format2048Display(2048), '2048', 'In-game 2048 badge must display exact iconic 2048 digits');
+assert.equal(format2048Display(4096), '4096');
+assert.equal(format2048Display(16384), '16K');
+const tierHexes = new Set();
+for (let p = 1; p <= 11; p++) {
+  const tc = getTierColors(1 << p);
+  assert.notEqual(tc.front.toUpperCase(), '#F43F5E', 'Tier color must not collide with crimson barrier hazard');
+  tierHexes.add(tc.front.toUpperCase());
+}
+assert.equal(tierHexes.size, 11, 'All 11 jelly tiers 2..2048 must have distinct hues');
+assert.equal(getTierColors(2048).isCrown, true, '2048+ tier must enable prismatic gold crown flag');
 assert.equal(JellyRunModel.splitValue(1024), 512);
 assert.equal(JellyRunModel.splitValue(2), 2);
 assert.equal(JellyRunModel.combineSplitValues(512, 512), 1024);
 assert.equal(JellyRunModel.combineSplitValues(64, 16), 64);
 
 const ja = new JellyAudio();
-for (const fn of ['playMerge', 'playSplit', 'playSlice', 'playNearMiss', 'playPush', 'playCash', 'playJump', 'playLand', 'playFever', 'playLaunch', 'playDiscHit', 'playHit', 'playWin']) {
+for (const fn of ['playMerge', 'playSplit', 'playSlice', 'playBounce', 'playTick', 'playMilestone', 'setBgmState', 'dispose', 'playNearMiss', 'playPush', 'playCash', 'playJump', 'playLand', 'playFever', 'playLaunch', 'playDiscHit', 'playHit', 'playWin']) {
   assert.equal(typeof ja[fn], 'function', `JellyAudio.${fn} must exist`);
 }
+ja.setBgmState('run');
+ja.playBounce();
+ja.playTick();
+ja.playMilestone(2048);
+ja.dispose();
 
 const jm = new JellyRunModel();
 jm.runCash = 100;

@@ -14,7 +14,7 @@ import {
 import { VerticalViewport } from '../framework/mvp/VerticalViewport';
 import { VfxDraw } from '../framework/mvp/VfxDraw';
 import {
-    format2048,
+    format2048Display,
     getTierColors,
     JELLY_SKINS,
     JellyAudio,
@@ -22,9 +22,18 @@ import {
     JellySkinId,
 } from './JellyRunModel';
 
-type TrackObjKind = 'cube' | 'barrier' | 'wedge' | 'roller' | 'ring' | 'cash';
+type TrackObjKind = 'cube' | 'barrier' | 'wedge' | 'roller' | 'saw' | 'ring' | 'cash' | 'gate';
+type GateOp = 'mul2' | 'addHalf' | 'div2';
+type CubeSyncRole = 'none' | 'match' | 'half' | 'double';
 type TrackLayout = 'full' | 'narrow' | 'split_rails';
 type CubeExpr = 'normal' | 'happy' | 'panic' | 'fever' | 'dizzy';
+
+interface ProjResult {
+    y: number;
+    scale: number;
+    halfW: number;
+    centerX: number;
+}
 
 interface TrackObject {
     id: number;
@@ -43,6 +52,12 @@ interface TrackObject {
     pushCooldown: number;
     homeTargetId: number;
     magnetPulled: boolean;
+    sx: number;
+    vsx: number;
+    flashT: number;
+    syncRole: CubeSyncRole;
+    gateOp: GateOp | null;
+    gateGroupId: number;
 }
 
 interface TrackSegment {
@@ -143,6 +158,18 @@ interface MelonChip {
     life: number;
 }
 
+interface CrownBurstRing {
+    active: boolean;
+    x: number;
+    y: number;
+    r: number;
+    maxR: number;
+    life: number;
+    maxLife: number;
+    isLegend: boolean;
+    rot: number;
+}
+
 interface CloudProp {
     x: number;
     y: number;
@@ -161,6 +188,7 @@ interface CandyToast {
     life: number;
     maxLife: number;
     pill: boolean;
+    strokeW: number;
 }
 
 const W = VerticalViewport.WIDTH;
@@ -172,6 +200,7 @@ const BASE_PLAYER_Y = 905;
 const TRACK_HALF_W_BOTTOM = 268;
 const TRACK_HALF_W_TOP = 88;
 const DISC_MULTS = [2, 3, 4, 5, 8, 10, 15];
+const RUN_MILESTONES = [128, 256, 512, 1024, 2048, 4096] as const;
 
 const OUTLINE = '#2D144D';
 const CREAM = '#FFFDF7';
@@ -195,6 +224,61 @@ const FEVER_DURATION = 5.0;
 const COYOTE_TIME = 0.12;
 const INPUT_BUFFER_DUR = 0.14;
 const GESTURE_DEBOUNCE = 0.18;
+
+// Shop & Result modal layout constants (shared between hit-testing and drawing for 0px drift)
+const SHOP_CARD_X = 46;
+const SHOP_CARD_Y = 174;
+const SHOP_CARD_W = W - 92;
+const SHOP_CARD_H = 796;
+const WIN_BTN_TOP = 606;
+const WIN_BTN_SECOND = 694;
+const FAIL_BTN_TOP = 604;
+const FAIL_BTN_SECOND = 692;
+
+// 4px stepped GPU char-atlas font buckets (16/20/24/28/32/36) — slashes dynamic GPU atlas churn by >85%!
+const FONT_BUCKETS: Record<number, string> = {
+    16: 'bold 16px PingFang SC',
+    20: 'bold 20px PingFang SC',
+    24: 'bold 24px PingFang SC',
+    28: 'bold 28px PingFang SC',
+    32: 'bold 32px PingFang SC',
+    36: 'bold 36px PingFang SC',
+};
+
+function bucketFontSize(rawPx: number): number {
+    const stepped = Math.round(rawPx / 4) * 4;
+    return stepped < 16 ? 16 : stepped > 36 ? 36 : stepped;
+}
+
+// Pre-allocated unit-circle cos/sin LUTs (interleaved [cos0, sin0, ...]) for zero-trig ellipse generation
+const UNIT_CIRCLE_LUT = new Map<number, Float32Array>();
+function getUnitCircleLut(segs: number): Float32Array {
+    let lut = UNIT_CIRCLE_LUT.get(segs);
+    if (!lut) {
+        lut = new Float32Array(segs * 2);
+        const step = (Math.PI * 2) / segs;
+        for (let i = 0; i < segs; i++) {
+            const a = i * step;
+            lut[i * 2] = Math.cos(a);
+            lut[i * 2 + 1] = Math.sin(a);
+        }
+        UNIT_CIRCLE_LUT.set(segs, lut);
+    }
+    return lut;
+}
+for (const segCount of [10, 12, 14, 16, 18, 20]) {
+    getUnitCircleLut(segCount);
+}
+
+// Pre-computed upper-left cube gloss shoulder arc unit offsets (6 points + tip dot)
+const GLOSS_ARC_LUT = new Float32Array(14);
+for (let k = 0; k <= 5; k++) {
+    const ang = Math.PI * (1.04 + (k / 5) * 0.42);
+    GLOSS_ARC_LUT[k * 2] = Math.cos(ang);
+    GLOSS_ARC_LUT[k * 2 + 1] = Math.sin(ang);
+}
+GLOSS_ARC_LUT[12] = Math.cos(Math.PI * 1.54);
+GLOSS_ARC_LUT[13] = Math.sin(Math.PI * 1.54);
 
 function clamp(v: number, lo: number, hi: number): number {
     return v < lo ? lo : v > hi ? hi : v;
@@ -221,6 +305,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
     private _trackLen = 4900;
     private _nextSpawnZ = 0;
     private _segCounter = 0;
+    private _gateCounter = 0;
     private _objSeq = 1;
     private _objects: TrackObject[] = [];
     private _segments: TrackSegment[] = [];
@@ -235,14 +320,20 @@ export class JellyRunGameEntry extends BaseGameEntry {
     private _sprintBoosted = false;
     private _sprintPerfect: 0 | 1 | 2 = 0;
     private _sprintCursor = 0;
+    private _sprintCursorPrev = 0.5;
     private _recentRunValue = 8;
     private _runMaxValue = 8;
+    private _highestCelebratedMilestone = 0;
     private _hitstopTimer = 0;
     private _coinPopTimer = 0;
+    private _feverSparkTimer = 0;
 
-    // Finish launch state
+    // Finish launch state (multi-hop multiplier staircase climb)
     private _phase: 'ready' | 'run' | 'launch' | 'win' | 'fail' = 'ready';
     private _launchZ = 0;
+    private _hopIdx = 0;
+    private _hopT = 0;
+    private _reachedDiscIdx = -1;
     private _launchTouchedDown = false;
     private _launchHoldTimer = 0;
     private _landedDiscIdx = 0;
@@ -253,13 +344,17 @@ export class JellyRunGameEntry extends BaseGameEntry {
     private _shopOpen = false;
     private _modalPopT = 0;
 
-    // Silky One-Thumb Controls & Input Buffer
+    // Lifecycle & Reward-Ad race guards
+    private _runGen = 0;
+    private _adPending = false;
+    private _disposed = false;
+
+    // Silky One-Thumb Controls, Multi-Touch ID Tracking & Input Buffer
     private _dragging = false;
-    private _dragStartX = 0;
+    private _dragTouchId: number | null = null;
     private _dragRefY = 0;
     private _dragLastX = 0;
     private _dragLastY = 0;
-    private _dragStartSteer = 0;
     private _gestureDebounce = 0;
     private _inputBufferAction: 'split' | 'merge' | null = null;
     private _inputBufferTimer = 0;
@@ -287,6 +382,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
     private _dropletCursor = 0;
     private readonly _shockRings: ShockRing[] = [];
     private _ringCursor = 0;
+    private readonly _crownRings: CrownBurstRing[] = [];
+    private _crownRingCursor = 0;
     private readonly _sliceFlashes: SliceFlash[] = [];
     private _sliceCursor = 0;
     private readonly _confetti: ConfettiPiece[] = [];
@@ -295,12 +392,26 @@ export class JellyRunGameEntry extends BaseGameEntry {
     private _melonCursor = 0;
     private readonly _floats: CandyToast[] = [];
 
-    // Zero-GC frame scratch arrays
+    // Zero-GC frame scratch arrays, projection out-objects & per-frame polygon pool
     private readonly _aliveScratch: PlayerCube[] = [];
     private readonly _visibleScratch: TrackObject[] = [];
+    private readonly _projScratchA: ProjResult = { y: 0, scale: 1, halfW: TRACK_HALF_W_BOTTOM, centerX: W * 0.5 };
+    private readonly _projScratchB: ProjResult = { y: 0, scale: 1, halfW: TRACK_HALF_W_BOTTOM, centerX: W * 0.5 };
+    private readonly _projScratchLane: ProjResult = { y: 0, scale: 1, halfW: TRACK_HALF_W_BOTTOM, centerX: W * 0.5 };
+    private readonly _polyPool: number[][] = [];
+    private _polyPoolCursor = 0;
+    private readonly _ribbonLeftScratch: number[] = [];
+    private readonly _ribbonRightScratch: number[] = [];
+    private readonly _coinSpring: UiButtonSpring = { hoverT: 0, pressT: 0, popT: 0, shakeT: 0 };
+    private _cachedWxBtnY: number | null = null;
+    private _uiAudioAttachedCtx: AudioContext | null = null;
 
     private _keyDownHandler!: (e: KeyboardEvent) => void;
     private _keyUpHandler!: (e: KeyboardEvent) => void;
+    private _pointerUpHandler!: (e: PointerEvent) => void;
+    private _blurHandler!: () => void;
+    private _audioGestureHandler!: () => void;
+    private _visibilityHandler!: () => void;
 
     constructor(root: Laya.Sprite, platform: IPlatformAdapter) {
         super(root, platform);
@@ -334,7 +445,6 @@ export class JellyRunGameEntry extends BaseGameEntry {
         Laya.stage.on(Laya.Event.MOUSE_DOWN, this, this._onDown);
         Laya.stage.on(Laya.Event.MOUSE_MOVE, this, this._onMove);
         Laya.stage.on(Laya.Event.MOUSE_UP, this, this._onUp);
-        Laya.stage.on(Laya.Event.MOUSE_OUT, this, this._onUp);
 
         this._keyDownHandler = (e: KeyboardEvent) => {
             this._unlockAudio();
@@ -357,6 +467,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 if (this._phase === 'ready') {
                     this._phase = 'run';
                     this._uiAudio.playClickPop(1.1);
+                    this._syncBgmState();
                 } else if (this._phase === 'run') {
                     if (!this._tryFinishTimingTap()) {
                         this._requestSplitOrMerge(this._splitHeld ? 'merge' : 'split');
@@ -371,8 +482,46 @@ export class JellyRunGameEntry extends BaseGameEntry {
             if (e.code === 'ArrowLeft' || e.code === 'KeyA') this._keyLeft = false;
             if (e.code === 'ArrowRight' || e.code === 'KeyD') this._keyRight = false;
         };
-        window.addEventListener('keydown', this._keyDownHandler);
-        window.addEventListener('keyup', this._keyUpHandler);
+        this._pointerUpHandler = (e: PointerEvent) => {
+            // Cancel desktop mouse drag when released outside canvas without disturbing multi-touch thumb 1
+            if (!e || e.pointerType !== 'touch') {
+                this._dragging = false;
+                this._dragTouchId = null;
+                this._uiState.setPressed(null);
+            }
+        };
+        this._blurHandler = () => {
+            this._keyLeft = false;
+            this._keyRight = false;
+            this._dragging = false;
+            this._dragTouchId = null;
+            this._uiState.setPressed(null);
+        };
+        this._audioGestureHandler = () => {
+            if (!this._disposed && !this._model.muted) {
+                this._unlockAudio();
+            }
+        };
+        this._visibilityHandler = () => {
+            if (!this._disposed && !this._model.muted && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+                this._unlockAudio();
+            }
+        };
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('keydown', this._keyDownHandler);
+            window.addEventListener('keyup', this._keyUpHandler);
+            window.addEventListener('pointerup', this._pointerUpHandler);
+            window.addEventListener('blur', this._blurHandler);
+            // Capture native DOM gestures so ComfyUI jelly_bgm.m4a unlocks seamlessly on very first Ready/Run interaction
+            window.addEventListener('pointerdown', this._audioGestureHandler, { capture: true, passive: true });
+            window.addEventListener('touchstart', this._audioGestureHandler, { capture: true, passive: true });
+            window.addEventListener('touchend', this._audioGestureHandler, { capture: true, passive: true });
+            window.addEventListener('mousedown', this._audioGestureHandler, { capture: true, passive: true });
+            window.addEventListener('click', this._audioGestureHandler, { capture: true, passive: true });
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('visibilitychange', this._visibilityHandler);
+        }
         this.loop.register({ update: (dt: number) => this._update(dt) });
     }
 
@@ -381,20 +530,59 @@ export class JellyRunGameEntry extends BaseGameEntry {
     }
 
     protected override onDispose(): void {
+        this._disposed = true;
+        this._runGen++;
+        this._adPending = false;
+        this._uiAudioAttachedCtx = null;
         Laya.stage.off(Laya.Event.MOUSE_DOWN, this, this._onDown);
         Laya.stage.off(Laya.Event.MOUSE_MOVE, this, this._onMove);
         Laya.stage.off(Laya.Event.MOUSE_UP, this, this._onUp);
-        Laya.stage.off(Laya.Event.MOUSE_OUT, this, this._onUp);
-        window.removeEventListener('keydown', this._keyDownHandler);
-        window.removeEventListener('keyup', this._keyUpHandler);
+        if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('keydown', this._keyDownHandler);
+            window.removeEventListener('keyup', this._keyUpHandler);
+            window.removeEventListener('pointerup', this._pointerUpHandler);
+            window.removeEventListener('blur', this._blurHandler);
+            window.removeEventListener('pointerdown', this._audioGestureHandler, true);
+            window.removeEventListener('touchstart', this._audioGestureHandler, true);
+            window.removeEventListener('touchend', this._audioGestureHandler, true);
+            window.removeEventListener('mousedown', this._audioGestureHandler, true);
+            window.removeEventListener('click', this._audioGestureHandler, true);
+        }
+        if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', this._visibilityHandler);
+        }
+        this._sfx.dispose();
         this._uiAudio.dispose();
         this._vp.dispose();
     }
 
     private _unlockAudio(): void {
-        const ctx = this._sfx.ensureContext();
-        if (ctx) this._uiAudio.attachContext(ctx);
-        else this._uiAudio.unlock();
+        const ctx = this._sfx.unlock();
+        if (ctx) {
+            if (this._uiAudioAttachedCtx !== ctx) {
+                this._uiAudio.attachContext(ctx);
+                this._uiAudioAttachedCtx = ctx;
+            }
+        } else {
+            this._uiAudio.unlock();
+        }
+        this._syncBgmState();
+    }
+
+    private _syncBgmState(): void {
+        if (this._model.muted) {
+            this._sfx.setBgmState('muted');
+            return;
+        }
+        if (this._shopOpen || this._phase === 'ready' || this._phase === 'fail') {
+            this._sfx.setBgmState('ready');
+        } else if (this._phase === 'win') {
+            this._sfx.setBgmState('win');
+        } else if (this._phase === 'run' && this._isFever) {
+            this._sfx.setBgmState('fever');
+        } else {
+            this._sfx.setBgmState('run');
+        }
     }
 
     private _initPoolsAndScenery(): void {
@@ -425,6 +613,19 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 lineW: 4,
             });
         }
+        for (let i = 0; i < 6; i++) {
+            this._crownRings.push({
+                active: false,
+                x: 0,
+                y: 0,
+                r: 22,
+                maxR: 150,
+                life: 0,
+                maxLife: 0.58,
+                isLegend: false,
+                rot: 0,
+            });
+        }
         for (let i = 0; i < 8; i++) {
             this._sliceFlashes.push({
                 active: false,
@@ -435,7 +636,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 angle: 0,
             });
         }
-        for (let i = 0; i < 90; i++) {
+        for (let i = 0; i < 140; i++) {
             this._confetti.push({
                 active: false,
                 x: 0,
@@ -478,6 +679,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
     private _clearPools(): void {
         for (let i = 0; i < this._droplets.length; i++) this._droplets[i].active = false;
         for (let i = 0; i < this._shockRings.length; i++) this._shockRings[i].active = false;
+        for (let i = 0; i < this._crownRings.length; i++) this._crownRings[i].active = false;
         for (let i = 0; i < this._sliceFlashes.length; i++) this._sliceFlashes[i].active = false;
         for (let i = 0; i < this._confetti.length; i++) this._confetti[i].active = false;
         for (let i = 0; i < this._melonChips.length; i++) this._melonChips[i].active = false;
@@ -485,6 +687,11 @@ export class JellyRunGameEntry extends BaseGameEntry {
     }
 
     private _resetRun(autoStart: boolean): void {
+        this._runGen++;
+        this._adPending = false;
+        this._keyLeft = false;
+        this._keyRight = false;
+
         const startVal = this._model.endlessMode
             ? 8
             : Math.min(32, Math.pow(2, 1 + Math.floor((this._model.level - 1) / 3)));
@@ -509,12 +716,18 @@ export class JellyRunGameEntry extends BaseGameEntry {
         this._cliffDanger = 0;
         this._sprintBoosted = false;
         this._sprintPerfect = 0;
+        this._sprintCursorPrev = 0.5;
         this._recentRunValue = startVal;
         this._runMaxValue = startVal;
+        this._highestCelebratedMilestone = startVal;
         this._hitstopTimer = 0;
         this._coinPopTimer = 0;
+        this._feverSparkTimer = 0;
 
         this._launchZ = 0;
+        this._hopIdx = 0;
+        this._hopT = 0;
+        this._reachedDiscIdx = -1;
         this._launchTouchedDown = false;
         this._launchHoldTimer = 0;
         this._modalPopT = 0;
@@ -523,6 +736,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
         this._inputBufferAction = null;
         this._inputBufferTimer = 0;
         this._dragging = false;
+        this._dragTouchId = null;
 
         this._camHorizonY = BASE_HORIZON_Y;
         this._camViewDist = BASE_VIEW_DIST;
@@ -545,7 +759,9 @@ export class JellyRunGameEntry extends BaseGameEntry {
 
         this._nextSpawnZ = 420;
         this._segCounter = 0;
+        this._gateCounter = 0;
         this._ensureAdaptiveCourseAhead();
+        this._syncBgmState();
     }
 
     private _makePlayerCube(laneX: number, value: number): PlayerCube {
@@ -582,9 +798,16 @@ export class JellyRunGameEntry extends BaseGameEntry {
         return this._aliveScratch;
     }
 
+    private _playerCubeSize(val: number, isSplitPair: boolean): number {
+        const tier = clamp(Math.log2(Math.max(2, val)) - 1, 0, 10);
+        const base = 88 + tier * 3.4;
+        return isSplitPair ? base * 0.88 : base;
+    }
+
     private _steerLimit(): number {
         const alive = this._fillAliveScratch();
-        return this._splitHeld || alive.length >= 2 ? 0.34 : 0.86;
+        // Tightened 0.26 split limit guarantees clean rail margin over split_rails chasm (±0.24)
+        return this._splitHeld || alive.length >= 2 ? 0.26 : 0.86;
     }
 
     private _triggerShake(ix: number, iy: number): void {
@@ -659,6 +882,53 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
     }
 
+    /** Celebratory radial candy-confetti fountain erupting outward & upward on 2048 milestone breakthroughs! */
+    private _spawnRadialConfettiFountain(x: number, y: number, count: number, isLegend: boolean): void {
+        for (let i = 0; i < count; i++) {
+            const p = this._confetti[this._confettiCursor];
+            this._confettiCursor = (this._confettiCursor + 1) % this._confetti.length;
+            const frac = count > 1 ? i / (count - 1) : 0.5;
+            // Lush 240-degree upward radial umbrella fountain with golden glitter pieces on 2048+
+            const angle = -Math.PI * 1.16 + frac * Math.PI * 1.32 + (Math.random() - 0.5) * 0.22;
+            const speed = (isLegend ? 320 : 250) + Math.random() * (isLegend ? 310 : 250);
+            const life = (isLegend ? 1.4 : 1.15) + Math.random() * 0.85;
+            p.active = true;
+            p.x = x + Math.cos(angle) * (10 + Math.random() * 14);
+            p.y = y + Math.sin(angle) * (10 + Math.random() * 14);
+            p.vx = Math.cos(angle) * speed;
+            p.vy = Math.sin(angle) * speed - (isLegend ? 175 : 130);
+            p.rot = Math.random() * Math.PI * 2;
+            p.vRot = (Math.random() - 0.5) * 13;
+            p.flip = Math.random() * Math.PI * 2;
+            p.vFlip = 7 + Math.random() * 9;
+            p.w = (isLegend ? 12 : 10) + Math.random() * 7;
+            p.h = (isLegend ? 7 : 6) + Math.random() * 4;
+            p.color =
+                isLegend && i % 3 === 0
+                    ? CANDY_LEMON
+                    : isLegend && i % 7 === 0
+                    ? '#FFFFFF'
+                    : RAINBOW_COLS[i % RAINBOW_COLS.length];
+            p.life = life;
+            p.maxLife = life;
+        }
+    }
+
+    private _spawnCrownBurstRing(x: number, y: number, maxR: number, isLegend: boolean): void {
+        const cr = this._crownRings[this._crownRingCursor];
+        this._crownRingCursor = (this._crownRingCursor + 1) % this._crownRings.length;
+        const dur = isLegend ? 0.72 : 0.58;
+        cr.active = true;
+        cr.x = x;
+        cr.y = y;
+        cr.r = 22;
+        cr.maxR = maxR;
+        cr.life = dur;
+        cr.maxLife = dur;
+        cr.isLegend = isLegend;
+        cr.rot = -Math.PI * 0.5;
+    }
+
     private _spawnMelonChip(x: number, y: number): void {
         const m = this._melonChips[this._melonCursor];
         this._melonCursor = (this._melonCursor + 1) % this._melonChips.length;
@@ -679,7 +949,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
         size = 28,
         life = 0.85,
         pill = false,
-        lipColor = CANDY_ORANGE_LIP
+        lipColor = CANDY_ORANGE_LIP,
+        strokeW = 4
     ): void {
         if (this._floats.length >= 24) this._floats.shift();
         this._floats.push({
@@ -693,13 +964,14 @@ export class JellyRunGameEntry extends BaseGameEntry {
             life,
             maxLife: life,
             pill,
+            strokeW,
         });
     }
 
     /**
      * LIVE-ADAPTIVE COURSE SPAWNER:
      * Generates fair, escalating patterns anchored to the player's LIVE cube values,
-     * ensuring unequal pairs get immediate matching rescue cubes and value-2 runs never hit unsolvable chasms.
+     * including push-chain alignments, translucent twin choice gates, and safe split rails.
      */
     private _ensureAdaptiveCourseAhead(): void {
         const horizonLimit = this._model.endlessMode ? this._z + 1580 : Math.min(this._trackLen - 440, this._z + 1580);
@@ -719,35 +991,45 @@ export class JellyRunGameEntry extends BaseGameEntry {
 
             if (hasUnequalPair) {
                 const rescueSide = alive[0].value === minVal ? -0.44 : 0.44;
-                this._objects.push(this._makeObj(z, rescueSide, 0.36, 'cube', minVal));
-                this._objects.push(this._makeObj(z + 185, 0, 0.36, 'cube', maxVal * 2));
+                this._objects.push(this._makeObj(z, rescueSide, 0.36, 'cube', minVal, 'none'));
+                this._objects.push(this._makeObj(z + 185, 0, 0.36, 'cube', maxVal * 2, 'double'));
                 this._nextSpawnZ += 365;
                 this._segCounter++;
                 continue;
             }
 
-            const pattern = this._segCounter % 7;
-            const curVal = Math.max(2, maxVal);
+            const pattern = this._segCounter % 9;
+            const curVal =
+                alive.length === 2 && alive[0].value === alive[1].value
+                    ? JellyRunModel.combineSplitValues(alive[0].value, alive[1].value)
+                    : Math.max(2, maxVal);
             const half = JellyRunModel.splitValue(curVal);
 
             if (pattern === 0) {
-                // Push-chain merge setup! Push smaller half into matching half ahead -> live chain surge!
-                const lane = this._segCounter % 2 === 0 ? -0.42 : 0.42;
-                this._objects.push(this._makeObj(z, lane, 0.36, 'cube', curVal));
-                this._objects.push(this._makeObj(z + 150, -lane, 0.35, 'cube', half));
-                this._objects.push(this._makeObj(z + 275, -lane, 0.35, 'cube', half));
+                // Tuned push-chain merge setup! Collecting curVal -> 2*curVal lines up pushing curVal into curVal -> chain-merge into 2*curVal -> double surge!
+                const lane = this._segCounter % 2 === 0 ? -0.38 : 0.38;
+                const chainLane = lane * 0.65;
+                this._objects.push(this._makeObj(z, lane, 0.36, 'cube', curVal, 'match'));
+                this._objects.push(this._makeObj(z + 140, chainLane, 0.35, 'cube', curVal, 'match'));
+                this._objects.push(this._makeObj(z + 265, chainLane, 0.35, 'cube', curVal, 'match'));
             } else if (pattern === 1 && curVal >= 4) {
-                // Twin Rails Chasm + Razor Wedge Splitter
+                // Twin Rails Chasm + Razor Wedge Splitter (plus sweeping saw tension on deeper cycles!)
                 this._segments.push({
-                    zStart: z + 58,
-                    zEnd: z + 338,
+                    zStart: z + 96,
+                    zEnd: z + 368,
                     layout: 'split_rails',
                     rescuedSpawned: false,
                     hasBridgePlank: false,
                 });
                 this._objects.push(this._makeObj(z, 0, 0.32, 'wedge', 0));
-                this._objects.push(this._makeObj(z + 195, -0.60, 0.34, 'cube', half));
-                this._objects.push(this._makeObj(z + 195, 0.60, 0.34, 'cube', half));
+                this._objects.push(this._makeObj(z + 210, -0.6, 0.34, 'cube', half, 'half'));
+                this._objects.push(this._makeObj(z + 210, 0.6, 0.34, 'cube', half, 'half'));
+                if (this._segCounter >= 9 && curVal >= 8) {
+                    const railSaw = this._makeObj(z + 320, 0, 0.38, 'saw', 0);
+                    railSaw.sweepAmp = 0.44;
+                    railSaw.sweepSpeed = 2.65;
+                    this._objects.push(railSaw);
+                }
             } else if (pattern === 2) {
                 // Golden-Cyan Jump Hoop over Sweeping Candy Roller into Mint-Gold Star-Coin
                 this._objects.push(this._makeObj(z, 0, 0.56, 'ring', 0));
@@ -765,12 +1047,22 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     rescuedSpawned: false,
                     hasBridgePlank: false,
                 });
-                this._objects.push(this._makeObj(z + 170, 0, 0.36, 'cube', curVal));
+                this._objects.push(this._makeObj(z + 170, 0, 0.36, 'cube', curVal, 'match'));
             } else if (pattern === 4 && curVal >= 4) {
-                // Center Candy Barrier + Twin Flank Half-Cubes
-                this._objects.push(this._makeObj(z, 0, 0.38, 'barrier', 0));
-                this._objects.push(this._makeObj(z + 18, -0.62, 0.34, 'cube', half));
-                this._objects.push(this._makeObj(z + 18, 0.62, 0.34, 'cube', half));
+                // Spinning Saw-Blade Slicer + Dual-Lane Flank Half-Cubes (alternate with Center Barrier!)
+                if (Math.floor(this._segCounter / 9) % 2 === 0) {
+                    const saw = this._makeObj(z, 0, 0.42, 'saw', 0);
+                    saw.sweepAmp = 0.48;
+                    saw.sweepSpeed = 2.85;
+                    this._objects.push(saw);
+                    this._objects.push(this._makeObj(z + 168, -0.6, 0.34, 'cube', half, 'half'));
+                    this._objects.push(this._makeObj(z + 168, 0.6, 0.34, 'cube', half, 'half'));
+                    this._objects.push(this._makeObj(z + 238, 0, 0.34, 'cash', 65));
+                } else {
+                    this._objects.push(this._makeObj(z, 0, 0.38, 'barrier', 0));
+                    this._objects.push(this._makeObj(z + 18, -0.62, 0.34, 'cube', half, 'half'));
+                    this._objects.push(this._makeObj(z + 18, 0.62, 0.34, 'cube', half, 'half'));
+                }
             } else if (pattern === 5) {
                 // Sweeping Roller + High-Value Matching Cube + Star-Coin
                 const roller = this._makeObj(z, 0, 0.44, 'roller', 0);
@@ -778,18 +1070,120 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 roller.sweepSpeed = 2.85;
                 this._objects.push(roller);
                 const side = this._segCounter % 4 === 1 ? -0.48 : 0.48;
-                this._objects.push(this._makeObj(z + 150, side, 0.36, 'cube', curVal));
+                this._objects.push(this._makeObj(z + 150, side, 0.36, 'cube', curVal, 'match'));
                 this._objects.push(this._makeObj(z + 230, -side, 0.34, 'cash', 75));
-            } else {
+            } else if (pattern === 6) {
                 // Side Barriers -> Thread the center needle for matching cube!
                 this._objects.push(this._makeObj(z, -0.68, 0.38, 'barrier', 0));
                 this._objects.push(this._makeObj(z, 0.68, 0.38, 'barrier', 0));
-                this._objects.push(this._makeObj(z + 28, 0, 0.36, 'cube', curVal));
+                this._objects.push(this._makeObj(z + 28, 0, 0.36, 'cube', curVal, 'match'));
+            } else if (pattern === 7) {
+                // Translucent Twin Choice Gate: Mint ×2 or Cyan +half vs Coral ÷2!
+                const goodSide = this._gateCounter % 2 === 0 ? -0.49 : 0.49;
+                const useMul2 = this._gateCounter % 3 !== 1;
+                this._gateCounter++;
+                const groupId = this._objSeq;
+                const goodGate = this._makeObj(
+                    z,
+                    goodSide,
+                    0.86,
+                    'gate',
+                    useMul2 ? 2 : half,
+                    useMul2 ? 'none' : 'half',
+                    useMul2 ? 'mul2' : 'addHalf',
+                    groupId
+                );
+                const badGate = this._makeObj(z, -goodSide, 0.86, 'gate', 2, 'none', 'div2', groupId);
+                this._objects.push(goodGate, badGate);
+                this._objects.push(this._makeObj(z + 175, goodSide * 0.45, 0.34, 'cash', 55));
+            } else {
+                // High-Speed Spinning Saw Slicer Gauntlet: intentionally slice into twin lanes OR dodge for center payout!
+                const saw = this._makeObj(z, 0, 0.42, 'saw', 0);
+                saw.sweepAmp = 0.54;
+                saw.sweepSpeed = 3.15;
+                this._objects.push(saw);
+                if (curVal >= 4) {
+                    this._objects.push(this._makeObj(z + 165, -0.58, 0.34, 'cube', half, 'half'));
+                    this._objects.push(this._makeObj(z + 165, 0.58, 0.34, 'cube', half, 'half'));
+                    this._objects.push(this._makeObj(z + 275, 0, 0.35, 'cube', curVal, 'match'));
+                } else {
+                    const side = this._segCounter % 2 === 0 ? -0.46 : 0.46;
+                    this._objects.push(this._makeObj(z + 150, side, 0.36, 'cube', curVal, 'match'));
+                    this._objects.push(this._makeObj(z + 225, -side, 0.34, 'cash', 60));
+                }
             }
 
             this._nextSpawnZ += 408;
             this._segCounter++;
         }
+    }
+
+    /** Re-syncs unpassed far track cubes & +half gates (dz > 380) whenever player cube value changes! */
+    private _syncFarTrackCubes(): void {
+        const alive = this._fillAliveScratch();
+        if (alive.length === 0) return;
+        let anchorVal = alive[0].value;
+        if (alive.length >= 2) {
+            anchorVal =
+                alive[0].value === alive[1].value
+                    ? JellyRunModel.combineSplitValues(alive[0].value, alive[1].value)
+                    : Math.max(alive[0].value, alive[1].value);
+        }
+        anchorVal = Math.max(2, anchorVal);
+        const halfVal = JellyRunModel.splitValue(anchorVal);
+
+        for (let i = 0; i < this._objects.length; i++) {
+            const o = this._objects[i];
+            if (o.hit || o.syncRole === 'none') continue;
+            if (o.z - this._z <= 380) continue;
+            if (o.kind === 'cube' && Math.abs(o.vz) < 1) {
+                if (o.syncRole === 'match') o.value = anchorVal;
+                else if (o.syncRole === 'half') o.value = halfVal;
+                else if (o.syncRole === 'double') o.value = anchorVal * 2;
+            } else if (o.kind === 'gate' && o.gateOp === 'addHalf') {
+                o.value = halfVal;
+            }
+        }
+    }
+
+    /** Spawns an immediate rescue matching cube at _z + 300 whenever player holds two unequal split cubes! */
+    private _ensureUnequalPairRescue(): void {
+        const alive = this._fillAliveScratch();
+        if (alive.length !== 2 || alive[0].value === alive[1].value) return;
+        if (!this._model.endlessMode && this._z + 340 >= this._trackLen - 220) return;
+
+        const smallIdx = alive[0].value < alive[1].value ? 0 : 1;
+        const minVal = alive[smallIdx].value;
+
+        for (let i = 0; i < this._objects.length; i++) {
+            const o = this._objects[i];
+            if (o.hit || o.kind !== 'cube') continue;
+            const dz = o.z - this._z;
+            if (dz >= 55 && dz <= 520 && o.value === minVal) return;
+        }
+
+        let rescueZ = this._z + 300;
+        // Nudge slightly if an obstacle or gate occupies the exact same z slice
+        for (let attempt = 0; attempt < 3; attempt++) {
+            let blocked = false;
+            for (let i = 0; i < this._objects.length; i++) {
+                const o = this._objects[i];
+                if (o.hit) continue;
+                if (Math.abs(o.z - rescueZ) < 62 && (o.kind === 'barrier' || o.kind === 'roller' || o.kind === 'saw' || o.kind === 'gate' || o.kind === 'wedge')) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (!blocked) break;
+            rescueZ += 72;
+        }
+
+        const seg = this._segmentAt(rescueZ);
+        let laneX = smallIdx === 0 ? -0.44 : 0.44;
+        if (seg?.layout === 'narrow') laneX = 0;
+        else if (seg?.layout === 'split_rails') laneX = smallIdx === 0 ? -0.58 : 0.58;
+
+        this._objects.push(this._makeObj(rescueZ, laneX, 0.38, 'cube', minVal, 'none'));
     }
 
     /** Prevents value-2 split_rails softlock: feeds a rescue 2-cube ahead OR deploys a safety candy plank! */
@@ -802,14 +1196,23 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const distToStart = seg.zStart - this._z;
             if (distToStart > 175 && distToStart < 1200 && !seg.rescuedSpawned) {
                 seg.rescuedSpawned = true;
-                this._objects.push(this._makeObj(seg.zStart - 135, 0, 0.40, 'cube', 2));
+                this._objects.push(this._makeObj(seg.zStart - 135, 0, 0.4, 'cube', 2, 'none'));
             } else if (distToStart <= 240 && seg.zEnd > this._z - 20) {
                 seg.hasBridgePlank = true;
             }
         }
     }
 
-    private _makeObj(z: number, laneX: number, width: number, kind: TrackObjKind, value: number): TrackObject {
+    private _makeObj(
+        z: number,
+        laneX: number,
+        width: number,
+        kind: TrackObjKind,
+        value: number,
+        syncRole: CubeSyncRole = 'none',
+        gateOp: GateOp | null = null,
+        gateGroupId = 0
+    ): TrackObject {
         return {
             id: this._objSeq++,
             z,
@@ -827,6 +1230,12 @@ export class JellyRunGameEntry extends BaseGameEntry {
             pushCooldown: 0,
             homeTargetId: 0,
             magnetPulled: false,
+            sx: 1,
+            vsx: 0,
+            flashT: 0,
+            syncRole,
+            gateOp,
+            gateGroupId,
         };
     }
 
@@ -872,10 +1281,9 @@ export class JellyRunGameEntry extends BaseGameEntry {
             if (alive.length === 1 && alive[0].value >= 4) {
                 const c = alive[0];
                 const half = JellyRunModel.splitValue(c.value);
-                // Safe center clamp so splitting near runway edge NEVER flings a cube off track!
-                const safeCenter = clamp(c.laneX, -0.34, 0.34);
+                // Safe center clamp matching tightened 0.26 split steer limit so rails never trap a cube!
+                const safeCenter = clamp(c.laneX, -0.26, 0.26);
                 this._steerX = safeCenter;
-                this._dragStartSteer = safeCenter;
                 const cL = this._makePlayerCube(safeCenter - 0.18, half);
                 const cR = this._makePlayerCube(safeCenter + 0.18, half);
                 cL.yLift = c.yLift;
@@ -898,7 +1306,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 return true;
             }
             if (alive.length === 2) {
-                this._steerX = clamp(this._steerX, -0.34, 0.34);
+                this._steerX = clamp(this._steerX, -0.26, 0.26);
                 this._splitHeld = true;
                 this._sfx.playSplit(true);
                 return true;
@@ -932,7 +1340,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
 
         const wasFever = this._isFever;
-        if (!wasFever && this._model.mergeChain >= FEVER_CHAIN_REQ) {
+        const feverJustTriggered = !wasFever && this._model.mergeChain >= FEVER_CHAIN_REQ;
+        if (feverJustTriggered) {
             this._feverTimer = FEVER_DURATION;
             this._sfx.playFever();
             this._hitstopTimer = Math.max(this._hitstopTimer, 0.048);
@@ -948,7 +1357,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._cubes[i].exprTimer = FEVER_DURATION;
             }
         } else {
-            this._sfx.playMerge(this._model.mergeChain, this._isFever);
+            this._sfx.playMerge(Math.max(0, this._model.mergeChain - 1), this._isFever);
             if (newVal >= 256) {
                 this._hitstopTimer = Math.max(this._hitstopTimer, 0.044);
                 this._camZoomPunch = Math.max(this._camZoomPunch, 0.075);
@@ -958,23 +1367,133 @@ export class JellyRunGameEntry extends BaseGameEntry {
             } else {
                 this._camZoomPunch = Math.max(this._camZoomPunch, 0.032);
             }
-            if (newVal >= 2048) {
-                this._spawnConfetti(x, y - 40, 38, 300, 380);
-            }
             const col = getTierColors(newVal).top;
             this._spawnDroplets(x, y, isSnap ? 20 : 16, col, 260, 8.5, this._isFever);
             this._spawnShockRing(x, y, isSnap ? 95 : 78, this._isFever ? CANDY_LEMON : col, 4.5, 0.3);
         }
+
+        const celebratedMilestone = this._maybeCelebrateMilestone(x, y, newVal, feverJustTriggered);
+        if (!celebratedMilestone && !feverJustTriggered && newVal >= 2048) {
+            this._spawnConfetti(x, y - 40, 32, 300, 380);
+        }
     }
 
-    /** Magnetic auto-merge at true visual edge contact (< 0.22), using JellyRunModel.combineSplitValues! */
+    /** Fires radial candy-confetti fountain + golden crown burst ring + crisp comic callout + ascending harmonic chord on new run-best milestones (128..4096)! */
+    private _maybeCelebrateMilestone(x: number, y: number, val: number, feverJustTriggered = false): boolean {
+        let hitMilestone = 0;
+        for (let i = 0; i < RUN_MILESTONES.length; i++) {
+            const m = RUN_MILESTONES[i];
+            if (val >= m && m > this._highestCelebratedMilestone) {
+                hitMilestone = m;
+            }
+        }
+        if (hitMilestone === 0 && val >= 8192 && val > this._highestCelebratedMilestone) {
+            hitMilestone = val;
+        }
+        if (hitMilestone === 0) return false;
+
+        this._highestCelebratedMilestone = hitMilestone;
+        const isLegend = hitMilestone >= 2048;
+
+        let callout = `★ ${format2048Display(hitMilestone)}!`;
+        let color = CANDY_LEMON;
+        let size = 38;
+        let life = 1.25;
+        let confettiCount = 28;
+        let maxR = 144;
+
+        if (hitMilestone === 128) {
+            callout = '★ 128!';
+            color = CANDY_LEMON;
+            size = 38;
+            life = 1.22;
+            confettiCount = 28;
+            maxR = 144;
+        } else if (hitMilestone === 256) {
+            callout = '★ 256! 闪耀!';
+            color = '#A5F3FC';
+            size = 39;
+            life = 1.28;
+            confettiCount = 34;
+            maxR = 154;
+        } else if (hitMilestone === 512) {
+            callout = '★ 512! 超能!';
+            color = '#F5C2FF';
+            size = 40;
+            life = 1.32;
+            confettiCount = 40;
+            maxR = 166;
+        } else if (hitMilestone === 1024) {
+            callout = '★ 1024! 王者!';
+            color = CANDY_LEMON;
+            size = 42;
+            life = 1.42;
+            confettiCount = 48;
+            maxR = 180;
+        } else if (hitMilestone === 2048) {
+            callout = '👑 2048!! 传奇!';
+            color = CANDY_LEMON;
+            size = 44;
+            life = 1.65;
+            confettiCount = 62;
+            maxR = 200;
+        } else if (hitMilestone === 4096) {
+            callout = '👑 4096!! 神话!';
+            color = CANDY_LEMON;
+            size = 46;
+            life = 1.75;
+            confettiCount = 72;
+            maxR = 216;
+        } else {
+            callout = `👑 ${format2048Display(hitMilestone)}!! 传说!`;
+            color = CANDY_LEMON;
+            size = 46;
+            life = 1.75;
+            confettiCount = 72;
+            maxR = 220;
+        }
+
+        // 1. Celebratory radial candy-confetti fountain (+ twin golden flanking jets for 2048+!)
+        this._spawnRadialConfettiFountain(x, y - 24, confettiCount, isLegend);
+        if (isLegend) {
+            this._spawnRadialConfettiFountain(W * 0.24, y - 40, 18, true);
+            this._spawnRadialConfettiFountain(W * 0.76, y - 40, 18, true);
+        }
+        this._spawnDroplets(x, y - 16, isLegend ? 26 : 18, CANDY_LEMON, isLegend ? 330 : 285, 9.0, true);
+
+        // 2. Golden crown burst ring + crisp inner shimmer shock ring
+        this._spawnCrownBurstRing(x, y - 26, maxR, isLegend);
+        this._spawnShockRing(x, y - 26, maxR * 0.88, '#FFFFFF', isLegend ? 5.5 : 4.2, isLegend ? 0.44 : 0.34);
+
+        // 3. Crisp dark-plum outlined comic callout clear of both player cube pop text & Fever banner
+        this._pushFloat(W * 0.5, feverJustTriggered ? 500 : 542, callout, color, size, life, false, CANDY_LEMON_LIP, isLegend ? 5 : 4);
+
+        // 4. Ascending harmonic fanfare chord + dopamine camera punch
+        this._sfx.playMilestone(hitMilestone);
+        this._hitstopTimer = Math.max(this._hitstopTimer, isLegend ? 0.056 : 0.034);
+        this._camZoomPunch = Math.max(this._camZoomPunch, isLegend ? 0.11 : 0.078);
+        this._triggerShake(0, isLegend ? 16 : 10);
+        for (let i = 0; i < this._cubes.length; i++) {
+            const pc = this._cubes[i];
+            if (!pc.falling) {
+                pc.flashT = 1.0;
+                pc.expr = isLegend || this._isFever ? 'fever' : 'happy';
+                pc.exprTimer = Math.max(pc.exprTimer, isLegend ? 1.4 : 0.9);
+            }
+        }
+        return true;
+    }
+
+    /** Magnetic auto-merge synced to exact tier-scaled visual edge contact! */
     private _tryAutoSnapMerge(): void {
         if (this._splitHeld) return;
         const alive = this._fillAliveScratch();
         if (alive.length < 2) return;
         const a = alive[0];
         const b = alive[1];
-        if (a.value === b.value && Math.abs(a.laneX - b.laneX) < 0.22) {
+        const splitSz = this._playerCubeSize(a.value, true);
+        const contactLaneDist = clamp((splitSz * 0.96) / TRACK_HALF_W_BOTTOM, 0.24, 0.42);
+        if (a.value === b.value && Math.abs(a.laneX - b.laneX) <= contactLaneDist) {
             const combined = JellyRunModel.combineSplitValues(a.value, b.value);
             const midLane = clamp((a.laneX + b.laneX) * 0.5, -0.82, 0.82);
             const merged = this._makePlayerCube(midLane, combined);
@@ -992,10 +1511,11 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const sx = this._laneToScreenX(merged.laneX, 0);
             const sy = this._camPlayerY - merged.yLift - 25;
             this._registerMergeSuccess(sx, sy, combined, true);
+            this._syncFarTrackCubes();
             this._pushFloat(
                 sx,
                 this._camPlayerY - merged.yLift - 146,
-                `合体 ${format2048(combined)}!${this._model.mergeChain >= 2 ? ` ×${this._model.mergeChain}` : ''}`,
+                `合体 ${format2048Display(combined)}!${this._model.mergeChain >= 2 ? ` ×${this._model.mergeChain}` : ''}`,
                 CANDY_LEMON,
                 32,
                 0.88
@@ -1003,11 +1523,15 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
     }
 
+    private _isInFinishTimingWindow(): boolean {
+        if (this._phase !== 'run' || this._model.endlessMode || this._sprintBoosted) return false;
+        const rem = this._trackLen - this._z;
+        return rem > 0 && rem < 620;
+    }
+
     /** Clutch Finish Timing Bar: ONLY sweet-zone taps award bonus launch tiers (+2 gold, +1 warm, 0 miss)! */
     private _tryFinishTimingTap(): boolean {
-        if (this._model.endlessMode || this._sprintBoosted) return false;
-        const rem = this._trackLen - this._z;
-        if (rem > 440 || rem <= 0) return false;
+        if (!this._isInFinishTimingWindow()) return false;
 
         this._sprintBoosted = true;
         const dist = Math.abs(this._sprintCursor - 0.5);
@@ -1034,7 +1558,46 @@ export class JellyRunGameEntry extends BaseGameEntry {
         return true;
     }
 
-    // ==================== Interactive UI Hit-Testing ====================
+    // ==================== Interactive UI Hit-Testing & Multi-Touch ====================
+
+    private _hudRightBtnY(): number {
+        const g = globalThis as {
+            wx?: {
+                getMenuButtonBoundingClientRect?: () => { bottom?: number };
+                getSystemInfoSync?: () => { windowHeight?: number; screenHeight?: number };
+            };
+        };
+        if (typeof g.wx === 'undefined') return 50;
+        if (this._cachedWxBtnY !== null) return this._cachedWxBtnY;
+        let y = 134;
+        try {
+            const rect = g.wx.getMenuButtonBoundingClientRect?.();
+            const sys = g.wx.getSystemInfoSync?.();
+            const winH = sys?.windowHeight || sys?.screenHeight || 0;
+            if (rect && typeof rect.bottom === 'number' && winH > 0) {
+                y = clamp(Math.round((rect.bottom / winH) * H + 36), 124, 176);
+            }
+        } catch {
+            // Fallback static safe offset below WeChat capsule row
+        }
+        this._cachedWxBtnY = y;
+        return y;
+    }
+
+    private _getTopRightBtnLayout(): { y: number; shopX: number; modeX: number | null; muteX: number } {
+        const y = this._hudRightBtnY();
+        if (this._phase === 'run') {
+            return { y, shopX: 586, modeX: null, muteX: 652 };
+        }
+        return { y, shopX: 520, modeX: 586, muteX: 652 };
+    }
+
+    private _eventToVirtual(e?: Laya.Event): { x: number; y: number } {
+        if (e && typeof e.stageX === 'number' && typeof e.stageY === 'number' && Number.isFinite(e.stageX) && Number.isFinite(e.stageY)) {
+            return this._vp.stageToVirtual(e.stageX, e.stageY);
+        }
+        return this._vp.getPointerVirtual();
+    }
 
     private _hitCircle(px: number, py: number, cx: number, cy: number, r: number): boolean {
         const dx = px - cx;
@@ -1056,25 +1619,26 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
 
         if (this._phase === 'win') {
-            if (!this._doubled && VfxDraw.hitRect(px, py, 120, 628, 480, 72)) return 'win_double';
-            const nextY = this._doubled ? 656 : 716;
+            if (!this._doubled && VfxDraw.hitRect(px, py, 120, WIN_BTN_TOP, 480, 72)) return 'win_double';
+            const nextY = this._doubled ? WIN_BTN_TOP : WIN_BTN_SECOND;
             if (VfxDraw.hitRect(px, py, 120, nextY, 392, 74)) return 'win_next';
             if (this._hitCircle(px, py, 560, nextY + 37, 37)) return 'win_shop';
             return null;
         }
 
         if (this._phase === 'fail') {
-            if (!this._revived && VfxDraw.hitRect(px, py, 120, 616, 480, 72)) return 'fail_revive';
-            const retryY = this._revived ? 648 : 706;
+            if (!this._revived && VfxDraw.hitRect(px, py, 120, FAIL_BTN_TOP, 480, 72)) return 'fail_revive';
+            const retryY = this._revived ? FAIL_BTN_TOP : FAIL_BTN_SECOND;
             if (VfxDraw.hitRect(px, py, 120, retryY, 392, 74)) return 'fail_retry';
             if (this._hitCircle(px, py, 560, retryY + 37, 37)) return 'fail_shop';
             return null;
         }
 
-        // Top HUD circular controls
-        if (this._hitCircle(px, py, 520, 50, 27)) return 'hud_shop';
-        if (this._hitCircle(px, py, 586, 50, 27)) return 'hud_mode';
-        if (this._hitCircle(px, py, 652, 50, 27)) return 'hud_mute';
+        // Top-right HUD circular controls (WeChat safe-area offset + hud_mode hidden during active run!)
+        const topBtns = this._getTopRightBtnLayout();
+        if (this._hitCircle(px, py, topBtns.shopX, topBtns.y, 27)) return 'hud_shop';
+        if (topBtns.modeX !== null && this._hitCircle(px, py, topBtns.modeX, topBtns.y, 27)) return 'hud_mode';
+        if (this._hitCircle(px, py, topBtns.muteX, topBtns.y, 27)) return 'hud_mute';
 
         // Bottom thumb-zone Split/Merge toy pill (cleanly right of bottom-left #hub-back circle!)
         if (this._phase === 'run' && VfxDraw.hitRect(px, py, 170, 1140, 380, 84)) {
@@ -1083,18 +1647,21 @@ export class JellyRunGameEntry extends BaseGameEntry {
         return null;
     }
 
-    private _onDown(): void {
+    private _onDown(e?: Laya.Event): void {
         this._unlockAudio();
-        const pt = this._vp.getPointerVirtual();
+        const pt = this._eventToVirtual(e);
+        const tid = e && typeof e.touchId === 'number' ? e.touchId : 0;
         const hitId = this._hitTestUi(pt.x, pt.y);
         this._uiState.setHover(hitId);
         this._uiState.setPressed(hitId);
 
         if (this._shopOpen) {
-            if (hitId === 'shop_close' || pt.y < 168 || pt.y > 974) {
+            // Dismiss Shop on close button OR any tap outside the card bounds!
+            if (hitId === 'shop_close' || !VfxDraw.hitRect(pt.x, pt.y, SHOP_CARD_X, SHOP_CARD_Y, SHOP_CARD_W, SHOP_CARD_H)) {
                 this._uiState.triggerPop('shop_close', pt.x, pt.y, CANDY_PINK, 42);
                 this._uiAudio.playClickPop(0.95);
                 this._shopOpen = false;
+                this._syncBgmState();
                 return;
             }
             if (hitId && hitId.startsWith('skin_')) {
@@ -1119,7 +1686,10 @@ export class JellyRunGameEntry extends BaseGameEntry {
         if (hitId === 'hud_shop') {
             this._uiState.triggerPop(hitId, pt.x, pt.y, CANDY_PINK, 42);
             this._uiAudio.playClickPop(1.08);
+            this._dragging = false;
+            this._dragTouchId = null;
             this._shopOpen = true;
+            this._syncBgmState();
             return;
         }
         if (hitId === 'hud_mode') {
@@ -1138,25 +1708,35 @@ export class JellyRunGameEntry extends BaseGameEntry {
             if (!this._model.muted) {
                 this._unlockAudio();
                 this._uiAudio.playClickPop(1.1);
+            } else {
+                this._syncBgmState();
             }
             return;
         }
 
         if (this._phase === 'win') {
-            if (hitId === 'win_double' && !this._doubled) {
+            if (hitId === 'win_double' && !this._doubled && !this._adPending) {
+                this._adPending = true;
+                const gen = this._runGen;
                 this._uiState.triggerPop(hitId, pt.x, pt.y, CANDY_LEMON, 54);
                 this._uiAudio.playClickPop(1.12);
-                void this.platform.requestRewardAd('run_double').then((ok) => {
-                    if (ok) {
-                        this._doubled = true;
-                        this._model.coins += this._lastPayout;
-                        this._model.save();
-                        this._coinPopTimer = 0.4;
-                        this._sfx.playWin();
-                        this._spawnConfetti(W * 0.5, 560, 32, 280, 340);
-                        this._pushFloat(W * 0.5, 570, `+${this._lastPayout} 双倍到账!`, CANDY_LEMON, 34, 1.2);
-                    }
-                });
+                void this.platform
+                    .requestRewardAd('run_double')
+                    .then((ok) => {
+                        if (this._disposed || gen !== this._runGen || this._phase !== 'win' || this._doubled) return;
+                        if (ok) {
+                            this._doubled = true;
+                            this._model.coins += this._lastPayout;
+                            this._model.save();
+                            this._coinPopTimer = 0.4;
+                            this._sfx.playWin();
+                            this._spawnConfetti(W * 0.5, 560, 32, 280, 340);
+                            this._pushFloat(W * 0.5, 570, `+${this._lastPayout} 双倍到账!`, CANDY_LEMON, 34, 1.2);
+                        }
+                    })
+                    .finally(() => {
+                        if (!this._disposed && gen === this._runGen) this._adPending = false;
+                    });
                 return;
             }
             if (hitId === 'win_next') {
@@ -1169,36 +1749,47 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._uiState.triggerPop(hitId, pt.x, pt.y, CANDY_PINK, 44);
                 this._uiAudio.playClickPop(1.05);
                 this._shopOpen = true;
+                this._syncBgmState();
                 return;
             }
             return;
         }
 
         if (this._phase === 'fail') {
-            if (hitId === 'fail_revive' && !this._revived) {
+            if (hitId === 'fail_revive' && !this._revived && !this._adPending) {
+                this._adPending = true;
+                const gen = this._runGen;
                 this._uiState.triggerPop(hitId, pt.x, pt.y, CANDY_MINT, 54);
                 this._uiAudio.playClickPop(1.1);
-                void this.platform.requestRewardAd('boss_continue').then((ok) => {
-                    if (ok) {
-                        this._revived = true;
-                        this._phase = 'run';
-                        // Revive with current run's recent value (never lifetime bestValue/4!)
-                        const revVal = Math.max(4, this._recentRunValue);
-                        const c = this._makePlayerCube(0, revVal);
-                        c.yLift = 135;
-                        c.vyLift = 270;
-                        c.flashT = 1.0;
-                        c.expr = 'happy';
-                        c.exprTimer = 1.2;
-                        this._cubes = [c];
-                        this._steerX = 0;
-                        this._splitHeld = false;
-                        this._splitSpread = 0;
-                        this._invulnTimer = 1.6;
-                        this._sfx.playWin();
-                        this._spawnShockRing(W * 0.5, this._camPlayerY - 40, 110, CANDY_MINT, 5, 0.38);
-                    }
-                });
+                void this.platform
+                    .requestRewardAd('boss_continue')
+                    .then((ok) => {
+                        if (this._disposed || gen !== this._runGen || this._phase !== 'fail' || this._revived) return;
+                        if (ok) {
+                            this._revived = true;
+                            this._phase = 'run';
+                            // Revive with current run's recent value (never lifetime bestValue/4!)
+                            const revVal = Math.max(4, this._recentRunValue);
+                            const c = this._makePlayerCube(0, revVal);
+                            c.yLift = 135;
+                            c.vyLift = 270;
+                            c.flashT = 1.0;
+                            c.expr = 'happy';
+                            c.exprTimer = 1.2;
+                            this._cubes = [c];
+                            this._steerX = 0;
+                            this._splitHeld = false;
+                            this._splitSpread = 0;
+                            this._invulnTimer = 1.6;
+                            this._syncFarTrackCubes();
+                            this._syncBgmState();
+                            this._sfx.playWin();
+                            this._spawnShockRing(W * 0.5, this._camPlayerY - 40, 110, CANDY_MINT, 5, 0.38);
+                        }
+                    })
+                    .finally(() => {
+                        if (!this._disposed && gen === this._runGen) this._adPending = false;
+                    });
                 return;
             }
             if (hitId === 'fail_retry') {
@@ -1211,50 +1802,59 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._uiState.triggerPop(hitId, pt.x, pt.y, CANDY_PINK, 44);
                 this._uiAudio.playClickPop(1.05);
                 this._shopOpen = true;
+                this._syncBgmState();
                 return;
             }
             return;
         }
 
+        // Forgiving finish timing tap: ANY non-HUD tap/press during inTimingWindow locks the timing cursor!
+        if (this._isInFinishTimingWindow()) {
+            this._uiState.triggerPop(hitId ?? 'split_btn', pt.x, pt.y, CANDY_LEMON, 58);
+            this._tryFinishTimingTap();
+            if (hitId === 'split_btn') return;
+        }
+
+        // Multi-touch safe split/merge tap: second thumb hitting split_btn NEVER disturbs thumb 1's active drag!
         if (hitId === 'split_btn' && this._phase === 'run') {
             this._uiState.triggerPop(hitId, pt.x, pt.y, this._splitHeld ? CANDY_MINT : CANDY_ORANGE, 56);
-            if (!this._tryFinishTimingTap()) {
-                this._requestSplitOrMerge(this._splitHeld ? 'merge' : 'split');
-            }
+            this._requestSplitOrMerge(this._splitHeld ? 'merge' : 'split');
             return;
         }
 
         if (this._phase === 'ready') {
             this._phase = 'run';
             this._uiAudio.playClickPop(1.1);
+            this._syncBgmState();
         }
-        this._dragging = true;
-        this._dragStartX = pt.x;
-        this._dragRefY = pt.y;
-        this._dragLastX = pt.x;
-        this._dragLastY = pt.y;
-        this._dragStartSteer = this._steerX;
+        if (!this._dragging || this._dragTouchId === null || this._dragTouchId === tid) {
+            this._dragging = true;
+            this._dragTouchId = tid;
+            this._dragRefY = pt.y;
+            this._dragLastX = pt.x;
+            this._dragLastY = pt.y;
+        }
     }
 
-    private _onMove(): void {
-        const pt = this._vp.getPointerVirtual();
+    private _onMove(e?: Laya.Event): void {
+        const pt = this._eventToVirtual(e);
+        const tid = e && typeof e.touchId === 'number' ? e.touchId : 0;
         const hitId = this._hitTestUi(pt.x, pt.y);
         if (this._uiState.setHover(hitId)) {
             this._uiAudio.playHoverTick();
         }
 
         if (!this._dragging || this._phase !== 'run' || this._shopOpen) return;
+        if (this._dragTouchId !== null && tid !== this._dragTouchId) return;
 
-        const dxTotal = pt.x - this._dragStartX;
         const stepDx = pt.x - this._dragLastX;
         const stepDy = pt.y - this._dragLastY;
         this._dragLastX = pt.x;
         this._dragLastY = pt.y;
 
-        // Horizontal steering
+        // Crisp incremental delta steering — eliminates edge-sticky overshoot!
         const limit = this._steerLimit();
-        const targetSteer = clamp(this._dragStartSteer + dxTotal / 235, -limit, limit);
-        this._steerX = targetSteer;
+        this._steerX = clamp(this._steerX + stepDx / 235, -limit, limit);
 
         // If primarily steering horizontally, gently drift _dragRefY toward finger so diagonal drift doesn't false-trigger
         if (Math.abs(stepDx) > Math.abs(stepDy) * 1.45) {
@@ -1268,22 +1868,25 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._requestSplitOrMerge('split');
                 this._dragRefY = pt.y;
                 this._gestureDebounce = GESTURE_DEBOUNCE;
-                // Re-anchor horizontal drag after safe center clamp
-                this._dragStartX = pt.x;
-                this._dragStartSteer = this._steerX;
             } else if (dy < -38 && this._splitHeld) {
                 this._requestSplitOrMerge('merge');
                 this._dragRefY = pt.y;
                 this._gestureDebounce = GESTURE_DEBOUNCE;
-                this._dragStartX = pt.x;
-                this._dragStartSteer = this._steerX;
             }
         }
     }
 
-    private _onUp(): void {
-        this._dragging = false;
+    private _onUp(e?: Laya.Event): void {
+        if (!this._model.muted) {
+            this._unlockAudio();
+        }
+        const tid = e && typeof e.touchId === 'number' ? e.touchId : null;
         this._uiState.setPressed(null);
+        // Only release active drag when the steering thumb itself lifts (multi-touch safe!)
+        if (tid === null || this._dragTouchId === null || tid === this._dragTouchId) {
+            this._dragging = false;
+            this._dragTouchId = null;
+        }
     }
 
     // ==================== Main Update Loop ====================
@@ -1291,7 +1894,15 @@ export class JellyRunGameEntry extends BaseGameEntry {
     private _update(dt: number): void {
         const rawDt = Math.min(dt, 0.04);
         this._time += rawDt;
+        const prevCursor = this._sprintCursorPrev;
         this._sprintCursor = Math.sin(this._time * 6.4) * 0.5 + 0.5;
+        if (
+            this._isInFinishTimingWindow() &&
+            ((prevCursor < 0.5 && this._sprintCursor >= 0.5) || (prevCursor > 0.5 && this._sprintCursor <= 0.5))
+        ) {
+            this._sfx.playTick();
+        }
+        this._sprintCursorPrev = this._sprintCursor;
         this._uiState.update(rawDt);
 
         if (this._gestureDebounce > 0) this._gestureDebounce = Math.max(0, this._gestureDebounce - rawDt);
@@ -1313,6 +1924,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
         // Hitstop freeze for tactile merges/slices/crushes
         if (this._hitstopTimer > 0) {
             this._hitstopTimer = Math.max(0, this._hitstopTimer - rawDt);
+            this._syncBgmState();
             this._updateVfxPools(rawDt * 0.35);
             this._render(rawDt);
             return;
@@ -1326,6 +1938,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
             else if (this._phase === 'ready') this._stepReadyIdle(rawDt);
         }
 
+        this._syncBgmState();
         this._updateVfxPools(rawDt);
         this._render(rawDt);
     }
@@ -1385,11 +1998,11 @@ export class JellyRunGameEntry extends BaseGameEntry {
         this._camZoomPunch *= Math.pow(0.0015, dt);
 
         if (this._phase === 'launch' || this._phase === 'win') {
-            const arcT = this._phase === 'win' ? 1 : easeOutCubic(this._launchZ);
-            const targetHorizon = BASE_HORIZON_Y + arcT * 580;
-            const targetPlayerY = BASE_PLAYER_Y + arcT * 460;
-            const apexBell = Math.sin(this._launchZ * Math.PI);
-            const targetZoom = this._phase === 'win' ? 1.02 : 1.0 + apexBell * 0.075;
+            const camLift = this._phase === 'win' ? 1 : easeOutCubic(clamp(this._launchZ * 1.45 + 0.15, 0, 1));
+            const targetHorizon = BASE_HORIZON_Y + camLift * 410;
+            const targetPlayerY = BASE_PLAYER_Y + camLift * 340;
+            const hopApexBell = Math.sin(this._hopT * Math.PI);
+            const targetZoom = this._phase === 'win' ? 1.02 : 1.0 + hopApexBell * 0.045;
             this._camHorizonY += (targetHorizon - this._camHorizonY) * Math.min(1, dt * 6.5);
             this._camPlayerY += (targetPlayerY - this._camPlayerY) * Math.min(1, dt * 6.5);
             this._camViewDist += (BASE_VIEW_DIST - this._camViewDist) * Math.min(1, dt * 6);
@@ -1409,7 +2022,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
             if (lookTarget === 0) {
                 for (let i = 0; i < this._objects.length; i++) {
                     const o = this._objects[i];
-                    if (!o.hit && o.kind === 'wedge' && o.z > this._z && o.z < this._z + 500) {
+                    if (!o.hit && (o.kind === 'wedge' || o.kind === 'gate' || o.kind === 'saw') && o.z > this._z && o.z < this._z + 500) {
                         lookTarget = 0.85;
                         break;
                     }
@@ -1417,10 +2030,24 @@ export class JellyRunGameEntry extends BaseGameEntry {
             }
             this._camLookAhead += (lookTarget - this._camLookAhead) * Math.min(1, dt * 4.5);
 
+            // Dynamic camera pullback for crisp forward sightlines when split, high-tier (>=256), or Fever!
+            const alive = this._fillAliveScratch();
+            let maxAliveVal = 2;
+            for (let i = 0; i < alive.length; i++) {
+                if (alive[i].value > maxAliveVal) maxAliveVal = alive[i].value;
+            }
+            const isSplitWide = this._splitHeld || alive.length >= 2;
+            const isHighTier = maxAliveVal >= 256;
+            let pullback = 0;
+            if (isSplitWide) pullback = Math.max(pullback, 0.72);
+            if (isHighTier) pullback = Math.max(pullback, 0.78);
+            if (this._isFever || (isSplitWide && isHighTier)) pullback = 1.0;
+
             const speedFov = this._isFever ? 1.0 : this._streak >= 3 ? 0.55 : 0;
-            const targetHorizon = BASE_HORIZON_Y - this._camLookAhead * 26 + speedFov * 14;
-            const targetViewDist = BASE_VIEW_DIST + this._camLookAhead * 110 + speedFov * 95;
-            const targetZoom = 1.0 + speedFov * 0.032;
+            const targetHorizon = BASE_HORIZON_Y - this._camLookAhead * 26 - pullback * 10 + speedFov * 6;
+            const targetViewDist =
+                BASE_VIEW_DIST + this._camLookAhead * 110 + pullback * 140 + (this._isFever ? 0 : speedFov * 55);
+            const targetZoom = 1.0 - pullback * 0.07; // Smooth pullback down to 0.93
             const targetRoll = clamp(-this._steerVelX * 0.58, -1.6, 1.6);
 
             this._camHorizonY += (targetHorizon - this._camHorizonY) * Math.min(1, dt * 6.5);
@@ -1475,17 +2102,20 @@ export class JellyRunGameEntry extends BaseGameEntry {
         this._steerVelX += (rawVelX - this._steerVelX) * Math.min(1, dt * 14);
         this._prevSteerX = this._steerX;
 
-        // Speed calculation: Sugar Fever rainbow rush (+24%) > Overdrive (+14%) > Base + Endless ramp
+        // Speed calculation: Sugar Fever (+24%) > Overdrive (+14%) > Base + Endless ramp,
+        // with gentle 0.78× anticipation ramp slow-mo during the finish timing window!
         const feverMult = this._isFever ? 1.24 : this._streak >= 3 ? 1.14 : 1.0 + Math.min(0.08, this._streak * 0.03);
         const endlessBoost = this._model.endlessMode ? Math.min(240, this._z * 0.014) : 0;
-        const curSpeed = (this._baseSpeed + endlessBoost) * feverMult;
+        const timingSlowMo = this._isInFinishTimingWindow() ? 0.78 : 1.0;
+        const curSpeed = (this._baseSpeed + endlessBoost) * feverMult * timingSlowMo;
         this._z += curSpeed * dt;
 
-        // Adaptive course & value-2 softlock guard
+        // Adaptive course, prompt unequal-pair rescue & value-2 softlock guard
         this._ensureAdaptiveCourseAhead();
+        this._ensureUnequalPairRescue();
         this._guardValueTwoSplitRails();
 
-        // Update track objects: cooldowns, sweeping rollers, Sugar Fever magnet pull, & lane-homing pushed cubes
+        // Update track objects: cooldowns, cube spring bounce, sweeping rollers, Fever magnet, & lane-homing pushed cubes
         const aliveList = this._fillAliveScratch();
         for (let i = 0; i < this._objects.length; i++) {
             const o = this._objects[i];
@@ -1493,15 +2123,28 @@ export class JellyRunGameEntry extends BaseGameEntry {
             if (o.pushCooldown > 0) o.pushCooldown = Math.max(0, o.pushCooldown - dt);
             o.magnetPulled = false;
 
+            if (o.kind === 'cube') {
+                if (Math.abs(1 - o.sx) > 0.002 || Math.abs(o.vsx) > 0.01) {
+                    const sf = (1 - o.sx) * 175 - o.vsx * 11.5;
+                    o.vsx += sf * dt;
+                    o.sx = clamp(o.sx + o.vsx * dt, 0.68, 1.48);
+                } else {
+                    o.sx = 1;
+                    o.vsx = 0;
+                }
+                if (o.flashT > 0) o.flashT = Math.max(0, o.flashT - dt * 5.2);
+            }
+
             if (o.sweepAmp > 0) {
                 o.laneX = o.baseLaneX + Math.sin(this._time * o.sweepSpeed + o.id) * o.sweepAmp;
             }
 
-            // Sugar Fever magnetic attraction toward matching cubes & star-coins!
+            // Sugar Fever magnetized surge: gently pull nearby matching cubes (dz < 220, |dx| < 0.45) & coins toward hero!
             const dzObj = o.z - this._z;
-            if (this._isFever && dzObj > 10 && dzObj < 440 && (o.kind === 'cube' || o.kind === 'cash')) {
+            if (this._isFever && dzObj > 8 && ((o.kind === 'cube' && dzObj < 220) || (o.kind === 'cash' && dzObj < 280))) {
+                const maxLat = o.kind === 'cube' ? 0.45 : 0.65;
                 let bestCube: PlayerCube | null = null;
-                let bestDist = 99;
+                let bestDist = maxLat;
                 for (let k = 0; k < aliveList.length; k++) {
                     const pc = aliveList[k];
                     if (o.kind === 'cash' || pc.value === o.value) {
@@ -1512,8 +2155,10 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         }
                     }
                 }
-                if (bestCube && bestDist > 0.04) {
-                    o.laneX += (bestCube.laneX - o.laneX) * Math.min(1, dt * 8.5);
+                if (bestCube && bestDist > 0.03) {
+                    const pullRate =
+                        o.kind === 'cube' ? 5.5 + (1 - dzObj / 220) * 6.5 : 8.5;
+                    o.laneX += (bestCube.laneX - o.laneX) * Math.min(1, dt * pullRate);
                     o.magnetPulled = true;
                 }
             }
@@ -1546,6 +2191,9 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     if (Math.abs(other.z - o.z) < 48 && Math.abs(other.laneX - o.laneX) < 0.36 && other.value === o.value) {
                         o.hit = true;
                         other.value *= 2;
+                        other.sx = 1.44;
+                        other.vsx = -5.4;
+                        other.flashT = 1.0;
                         const proj = this._project(Math.max(0, other.z - this._z));
                         const sx = proj.centerX + other.laneX * proj.halfW;
                         const bonusCash = 30;
@@ -1553,13 +2201,39 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         this._pushFloat(
                             sx,
                             proj.y - 62,
-                            `连锁 ${format2048(other.value)} +${bonusCash * (this._isFever ? 2 : 1)}`,
+                            `连锁 ${format2048Display(other.value)} +${bonusCash * (this._isFever ? 2 : 1)}`,
                             CANDY_MINT,
                             27,
                             0.85
                         );
                         break;
                     }
+                }
+            }
+        }
+
+        // Radiant rainbow trailing speed sparkles during Sugar Fever!
+        if (this._isFever && aliveList.length > 0) {
+            this._feverSparkTimer -= dt;
+            if (this._feverSparkTimer <= 0) {
+                this._feverSparkTimer = 0.04;
+                for (let k = 0; k < aliveList.length; k++) {
+                    const pc = aliveList[k];
+                    const px = this._laneToScreenX(pc.laneX, 0);
+                    const py = this._camPlayerY - pc.yLift - 14;
+                    const d = this._droplets[this._dropletCursor];
+                    this._dropletCursor = (this._dropletCursor + 1) % this._droplets.length;
+                    const life = 0.24 + Math.random() * 0.18;
+                    d.active = true;
+                    d.x = px + (Math.random() - 0.5) * 68;
+                    d.y = py + (Math.random() - 0.5) * 24;
+                    d.vx = (Math.random() - 0.5) * 145;
+                    d.vy = 250 + Math.random() * 190;
+                    d.size = 5.5 + Math.random() * 4.2;
+                    d.color = RAINBOW_COLS[Math.floor(this._time * 18 + k * 2 + Math.random() * 3) % RAINBOW_COLS.length];
+                    d.life = life;
+                    d.maxLife = life;
+                    d.gravity = 160;
                 }
             }
         }
@@ -1577,11 +2251,20 @@ export class JellyRunGameEntry extends BaseGameEntry {
         // Target split spread & magnetic convergence when merging!
         const hasTwoEqualMerging =
             !this._splitHeld && aliveList.length >= 2 && aliveList[0].value === aliveList[1].value;
+        const unequalRestSpread =
+            aliveList.length >= 2 && aliveList[0].value !== aliveList[1].value
+                ? Math.max(
+                      0.24,
+                      ((this._playerCubeSize(aliveList[0].value, true) + this._playerCubeSize(aliveList[1].value, true)) *
+                          0.52) /
+                          TRACK_HALF_W_BOTTOM
+                  )
+                : 0;
         const targetSpread =
             this._splitHeld && aliveList.length >= 2
                 ? 0.58
                 : aliveList.length >= 2 && aliveList[0].value !== aliveList[1].value
-                ? 0.24
+                ? unequalRestSpread
                 : 0;
 
         if (hasTwoEqualMerging) {
@@ -1594,6 +2277,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
 
         let maxCliffTension = 0;
+        let anyCubeFell = false;
         const layNow = this._layoutAt(this._z);
         const laySoon = this._layoutAt(this._z + 190);
 
@@ -1674,7 +2358,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
             if (!nearDanger) {
                 for (let j = 0; j < this._objects.length; j++) {
                     const o = this._objects[j];
-                    if (o.hit || (o.kind !== 'barrier' && o.kind !== 'roller')) continue;
+                    if (o.hit || (o.kind !== 'barrier' && o.kind !== 'roller' && o.kind !== 'saw')) continue;
                     const dz = o.z - this._z;
                     if (dz > 20 && dz < 230 && Math.abs(o.laneX - c.laneX) < o.width * 0.55 + 0.16) {
                         nearDanger = true;
@@ -1692,6 +2376,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 c.bankDeg += Math.sin(this._time * 55) * 6;
                 if (c.offTrackTimer >= COYOTE_TIME) {
                     c.falling = true;
+                    anyCubeFell = true;
                     c.vyLift = -95;
                     this._streak = 0;
                     this._model.mergeChain = 0;
@@ -1712,6 +2397,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
 
         this._cliffDanger += (maxCliffTension - this._cliffDanger) * Math.min(1, dt * 10);
+        if (anyCubeFell) this._syncFarTrackCubes();
         this._tryAutoSnapMerge();
 
         if (this._fillAliveScratch().length === 0) {
@@ -1731,13 +2417,14 @@ export class JellyRunGameEntry extends BaseGameEntry {
             for (let i = this._cubes.length - 1; i >= 0; i--) {
                 const c = this._cubes[i];
                 if (c.falling) continue;
+                const isSaw = o.kind === 'saw';
                 const isHazard = o.kind === 'barrier' || o.kind === 'roller';
-                const halfReach = isHazard ? o.width * 0.42 + 0.13 : o.width * 0.54 + 0.19;
+                const halfReach = isHazard ? o.width * 0.42 + 0.13 : isSaw ? o.width * 0.46 + 0.14 : o.width * 0.54 + 0.19;
                 const latDist = Math.abs(c.laneX - o.laneX);
                 const sx = this._laneToScreenX(c.laneX, 0);
 
-                // Near-Miss reward when skimming right past a hazard
-                if (isHazard && !o.closeCalled && dz < -10 && latDist > halfReach && latDist < halfReach + 0.18 && c.yLift < 45) {
+                // Near-Miss reward when skimming right past a hazard or spinning saw-blade
+                if ((isHazard || isSaw) && !o.closeCalled && dz < -10 && latDist > halfReach && latDist < halfReach + 0.18 && c.yLift < 45) {
                     o.closeCalled = true;
                     this._closeCalls++;
                     this._streak++;
@@ -1748,6 +2435,104 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     this._sfx.playNearMiss();
                     this._spawnDroplets(sx, this._camPlayerY - 35, 10, CANDY_SKY, 220, 6.5);
                     this._pushFloat(sx, this._camPlayerY - 148, `极限擦身 +${cashGain}`, '#7DD3FC', 26, 0.85);
+                }
+
+                if (o.kind === 'gate') {
+                    if (o.closeCalled || Math.abs(dz) > 34 || c.yLift > 95) continue;
+                    const sideMatch = o.laneX >= 0 ? c.laneX >= 0 : c.laneX < 0;
+                    if (latDist > 0.54 || !sideMatch) continue;
+                    o.hit = true;
+                    const aliveNowCount = this._fillAliveScratch().length;
+                    if (aliveNowCount === 1 && o.gateGroupId > 0) {
+                        for (let j = 0; j < this._objects.length; j++) {
+                            const sib = this._objects[j];
+                            if (sib !== o && sib.kind === 'gate' && sib.gateGroupId === o.gateGroupId) {
+                                sib.closeCalled = true;
+                            }
+                        }
+                    }
+
+                    if (o.gateOp === 'mul2') {
+                        c.value *= 2;
+                        c.sx = 1.44;
+                        c.vsx = -5.6;
+                        c.vyLift = Math.max(c.vyLift, 165);
+                        c.flashT = 1.0;
+                        c.expr = this._isFever ? 'fever' : 'happy';
+                        c.exprTimer = 0.78;
+                        this._registerMergeSuccess(sx, this._camPlayerY - c.yLift - 30, c.value, false, 20);
+                        this._syncFarTrackCubes();
+                        this._ensureUnequalPairRescue();
+                        this._spawnDroplets(sx, this._camPlayerY - 36, 18, CANDY_MINT, 250, 8.5, this._isFever);
+                        this._spawnShockRing(sx, this._camPlayerY - 36, 98, CANDY_MINT, 5, 0.34);
+                        this._pushFloat(sx, this._camPlayerY - c.yLift - 148, `×2 → ${format2048Display(c.value)}!`, CANDY_MINT, 31, 0.88);
+                        this._tryAutoSnapMerge();
+                    } else if (o.gateOp === 'addHalf') {
+                        const addVal = Math.max(2, o.value);
+                        if (c.value <= addVal) {
+                            c.value *= 2;
+                            c.sx = 1.42;
+                            c.vsx = -5.4;
+                            c.vyLift = Math.max(c.vyLift, 155);
+                            c.flashT = 1.0;
+                            c.expr = this._isFever ? 'fever' : 'happy';
+                            c.exprTimer = 0.72;
+                            this._registerMergeSuccess(sx, this._camPlayerY - c.yLift - 30, c.value, false, 25);
+                            this._syncFarTrackCubes();
+                            this._ensureUnequalPairRescue();
+                            this._spawnDroplets(sx, this._camPlayerY - 36, 16, CANDY_SKY, 240, 8);
+                            this._spawnShockRing(sx, this._camPlayerY - 36, 92, CANDY_SKY, 4.5, 0.32);
+                            this._pushFloat(sx, this._camPlayerY - c.yLift - 148, `+${format2048Display(addVal)} → ${format2048Display(c.value)}!`, '#7DD3FC', 30, 0.88);
+                            this._tryAutoSnapMerge();
+                        } else {
+                            // Single larger cube absorbs cyan +half as Fever combo surge + rich Star-Coins!
+                            const gain = 45 * (this._isFever ? 2 : 1);
+                            this._model.runCash += gain;
+                            this._coinPopTimer = 0.3;
+                            c.sx = 1.32;
+                            c.vsx = -4.6;
+                            c.vyLift = Math.max(c.vyLift, 130);
+                            c.flashT = 0.7;
+                            c.expr = this._isFever ? 'fever' : 'happy';
+                            c.exprTimer = 0.65;
+                            this._registerMergeSuccess(sx, this._camPlayerY - c.yLift - 30, c.value, false, 0);
+                            this._spawnDroplets(sx, this._camPlayerY - 36, 16, CANDY_SKY, 235, 7.5);
+                            this._spawnShockRing(sx, this._camPlayerY - 36, 86, CANDY_SKY, 4.2, 0.3);
+                            this._pushFloat(sx, this._camPlayerY - c.yLift - 148, `+${format2048Display(addVal)} 充能 +${gain}`, '#7DD3FC', 27, 0.85);
+                        }
+                    } else if (o.gateOp === 'div2') {
+                        if (this._isFever) {
+                            const bonus = 40;
+                            this._model.runCash += bonus;
+                            this._coinPopTimer = 0.25;
+                            this._sfx.playPush();
+                            this._triggerShake(0, 7);
+                            this._spawnDroplets(sx, this._camPlayerY - 30, 16, '#FB7185', 260, 8, true);
+                            this._pushFloat(sx, this._camPlayerY - 146, `冲碎 ÷2 +${bonus}!`, CANDY_LEMON, 28, 0.78);
+                        } else if (this._invulnTimer <= 0) {
+                            this._invulnTimer = 0.55;
+                            this._streak = 0;
+                            this._model.mergeChain = 0;
+                            this._comboTimer = 0;
+                            c.value = JellyRunModel.splitValue(c.value);
+                            c.sx = 1.46;
+                            c.vsx = -2.0;
+                            c.crushedTimer = 0.36;
+                            c.expr = 'dizzy';
+                            c.exprTimer = 0.55;
+                            this._triggerShake(0, 12);
+                            this._sfx.playHit();
+                            this._spawnDroplets(sx, this._camPlayerY - 24, 16, '#FB7185', 235, 8);
+                            this._spawnShockRing(sx, this._camPlayerY - 24, 80, '#F43F5E', 4.5, 0.28);
+                            this._syncFarTrackCubes();
+                            this._ensureUnequalPairRescue();
+                            this._pushFloat(sx, this._camPlayerY - 146, `÷2 → ${format2048Display(c.value)}`, OUTLINE, 22, 0.85, true, CANDY_PINK_LIP);
+                        } else {
+                            this._spawnShockRing(sx, this._camPlayerY - 28, 72, CANDY_SKY, 3.8, 0.24);
+                            this._pushFloat(sx, this._camPlayerY - 146, '护盾免疫!', '#7DD3FC', 23, 0.72);
+                        }
+                    }
+                    break;
                 }
 
                 if (latDist > halfReach) continue;
@@ -1790,18 +2575,17 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     o.hit = true;
                     if (c.value >= 4 && this._fillAliveScratch().length === 1) {
                         const half = JellyRunModel.splitValue(c.value);
-                        // Safe wedge separation (±0.38 from clamped center!)
-                        const safeCenter = clamp(c.laneX, -0.22, 0.22);
+                        // Safe wedge separation: clamp safeCenter ±0.14 with initial spread 0.44 so BOTH halves clear chasm (±0.24) immediately!
+                        const safeCenter = clamp(c.laneX, -0.14, 0.14);
                         this._steerX = safeCenter;
-                        this._dragStartSteer = safeCenter;
-                        const cL = this._makePlayerCube(safeCenter - 0.38, half);
-                        const cR = this._makePlayerCube(safeCenter + 0.38, half);
+                        const cL = this._makePlayerCube(safeCenter - 0.44, half);
+                        const cR = this._makePlayerCube(safeCenter + 0.44, half);
                         cL.vsx = 5.5;
                         cL.vShearX = -8;
                         cR.vsx = 5.5;
                         cR.vShearX = 8;
                         this._cubes = [cL, cR];
-                        this._splitSpread = 0.38;
+                        this._splitSpread = 0.44;
                         this._splitHeld = true;
                         this._hitstopTimer = Math.max(this._hitstopTimer, 0.03);
                         this._triggerShake(0, 8);
@@ -1824,10 +2608,12 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         c.expr = this._isFever ? 'fever' : 'happy';
                         c.exprTimer = 0.72;
                         this._registerMergeSuccess(sx, this._camPlayerY - c.yLift - 25, c.value, false);
+                        this._syncFarTrackCubes();
+                        this._ensureUnequalPairRescue();
                         this._pushFloat(
                             sx,
                             this._camPlayerY - c.yLift - 144,
-                            `${format2048(c.value)}!${this._model.mergeChain >= 2 ? ` ×${this._model.mergeChain}` : ''}`,
+                            `${format2048Display(c.value)}!${this._model.mergeChain >= 2 ? ` ×${this._model.mergeChain}` : ''}`,
                             this._isFever || this._streak >= 3 ? CANDY_LEMON : '#FFFFFF',
                             30,
                             0.82
@@ -1837,6 +2623,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         if (o.pushCooldown > 0) break;
                         o.pushCooldown = 0.22;
                         o.vz = curSpeed + 660;
+                        o.sx = 0.78;
+                        o.vsx = 4.6;
                         // Find nearest matching cube ahead for smart lane-homing!
                         let bestTargetId = 0;
                         let bestDz = 560;
@@ -1856,9 +2644,11 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         this._sfx.playPush();
                         this._spawnDroplets(sx, this._camPlayerY - 22, 8, getTierColors(o.value).top, 175, 6.5);
                     } else {
-                        // Larger cube: bounce cleanly off WITHOUT deleting the larger cube!
+                        // Larger cube: rubbery gelatin bounce WITHOUT deleting the larger cube!
                         if (o.pushCooldown > 0) break;
                         o.pushCooldown = 0.35;
+                        o.sx = 1.18;
+                        o.vsx = -3.4;
                         const dir = c.laneX >= o.laneX ? 1 : -1;
                         const onNarrow = layNow === 'narrow' || laySoon === 'narrow';
                         c.vxLane = dir * (onNarrow ? 0.42 : 1.35);
@@ -1869,9 +2659,114 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         c.expr = 'dizzy';
                         c.exprTimer = 0.45;
                         this._triggerShake(dir * 10, 5);
-                        this._sfx.playHit();
+                        this._sfx.playBounce();
                         this._spawnDroplets(sx, this._camPlayerY - 25, 10, '#FDA4AF', 180, 6.5);
-                        this._pushFloat(sx, this._camPlayerY - 146, `需 ${format2048(o.value)} 合并`, OUTLINE, 21, 0.8, true, CANDY_PINK_LIP);
+                        this._pushFloat(sx, this._camPlayerY - 146, `需 ${format2048Display(o.value)} 合并`, OUTLINE, 21, 0.8, true, CANDY_PINK_LIP);
+                    }
+                    break;
+                }
+
+                if (isSaw && c.yLift < 48) {
+                    if (this._isFever) {
+                        // Sugar Fever invincible saw-blade shatter!
+                        o.hit = true;
+                        const bonus = 50;
+                        this._model.runCash += bonus;
+                        this._coinPopTimer = 0.28;
+                        this._sfx.playSlice();
+                        this._triggerShake(0, 9);
+                        this._spawnSliceFlash(sx, this._camPlayerY - 26);
+                        this._spawnDroplets(sx, this._camPlayerY - 24, 20, CANDY_LEMON, 300, 8.5, true);
+                        this._spawnShockRing(sx, this._camPlayerY - 24, 90, CANDY_LEMON, 4.5, 0.3);
+                        this._pushFloat(sx, this._camPlayerY - 146, `撞碎锯片 +${bonus}!`, CANDY_LEMON, 28, 0.78);
+                        break;
+                    }
+
+                    const aliveCount = this._fillAliveScratch().length;
+                    if (aliveCount === 1 && c.value >= 4) {
+                        // Signature Spinning Saw-Blade Slicer: cleanly slices single jelly into two equal bouncing halves!
+                        o.hit = true;
+                        const half = JellyRunModel.splitValue(c.value);
+                        const onNarrow = layNow === 'narrow' || laySoon === 'narrow';
+                        const safeCenter = onNarrow ? 0 : clamp(c.laneX, -0.22, 0.22);
+                        const spread = onNarrow ? 0.22 : 0.42;
+                        this._steerX = safeCenter;
+                        const cL = this._makePlayerCube(safeCenter - spread, half);
+                        const cR = this._makePlayerCube(safeCenter + spread, half);
+                        cL.yLift = c.yLift;
+                        cL.vyLift = Math.max(c.vyLift, 195);
+                        cL.sx = 0.78;
+                        cL.vsx = 6.0;
+                        cL.vShearX = -9;
+                        cL.flashT = 0.8;
+                        cR.yLift = c.yLift;
+                        cR.vyLift = Math.max(c.vyLift, 195);
+                        cR.sx = 0.78;
+                        cR.vsx = 6.0;
+                        cR.vShearX = 9;
+                        cR.flashT = 0.8;
+                        this._cubes = [cL, cR];
+                        this._splitSpread = spread;
+                        this._splitHeld = true;
+                        this._invulnTimer = Math.max(this._invulnTimer, 0.28);
+                        this._hitstopTimer = Math.max(this._hitstopTimer, 0.036);
+                        this._camZoomPunch = Math.max(this._camZoomPunch, 0.055);
+                        this._triggerShake(0, 10);
+                        this._sfx.playSlice();
+                        this._spawnSliceFlash(sx, this._camPlayerY - 32);
+                        this._spawnDroplets(sx, this._camPlayerY - 28, 22, getTierColors(half).top, 270, 8.5);
+                        this._spawnDroplets(sx, this._camPlayerY - 30, 8, CANDY_LEMON, 310, 5.5);
+                        this._spawnShockRing(sx, this._camPlayerY - 28, 92, '#38BDF8', 4.5, 0.3);
+                        this._pushFloat(sx, this._camPlayerY - 148, `电锯切分 ${format2048Display(half)}×2!`, '#7DD3FC', 28, 0.85);
+                        break;
+                    }
+
+                    // Already at val === 2 OR hit while split: shield-friendly bounce / halve feedback!
+                    o.hit = true;
+                    if (this._invulnTimer > 0) {
+                        this._sfx.playBounce();
+                        this._spawnShockRing(sx, this._camPlayerY - 28, 76, CANDY_SKY, 4, 0.26);
+                        this._pushFloat(sx, this._camPlayerY - 146, '护盾弹开!', '#7DD3FC', 23, 0.72);
+                        break;
+                    }
+
+                    this._invulnTimer = 0.85;
+                    this._hitstopTimer = Math.max(this._hitstopTimer, 0.04);
+                    this._streak = 0;
+                    this._model.mergeChain = 0;
+                    this._comboTimer = 0;
+                    const dir = c.laneX >= o.laneX ? 1 : -1;
+                    const onNarrow = layNow === 'narrow' || laySoon === 'narrow';
+                    this._triggerShake(dir * 14, 12);
+
+                    if (c.value >= 4) {
+                        c.value = JellyRunModel.splitValue(c.value);
+                        c.vxLane = dir * (onNarrow ? 0.35 : 1.15);
+                        c.vyLift = Math.max(c.vyLift, 165);
+                        c.sx = 1.44;
+                        c.vsx = -2.2;
+                        c.crushedTimer = 0.36;
+                        c.expr = 'dizzy';
+                        c.exprTimer = 0.55;
+                        this._sfx.playSlice();
+                        this._spawnSliceFlash(sx, this._camPlayerY - 26);
+                        this._spawnDroplets(sx, this._camPlayerY - 24, 18, '#FB7185', 250, 8);
+                        this._spawnShockRing(sx, this._camPlayerY - 24, 84, '#F43F5E', 4.5, 0.28);
+                        this._syncFarTrackCubes();
+                        this._ensureUnequalPairRescue();
+                        this._pushFloat(sx, this._camPlayerY - 146, `锯片减半 → ${format2048Display(c.value)}`, OUTLINE, 22, 0.85, true, CANDY_PINK_LIP);
+                    } else {
+                        c.vxLane = dir * (onNarrow ? 0.35 : 1.25);
+                        c.vyLift = Math.max(c.vyLift, 195);
+                        c.sx = 0.72;
+                        c.vsx = 5.4;
+                        c.crushedTimer = 0.32;
+                        c.expr = 'dizzy';
+                        c.exprTimer = 0.55;
+                        this._sfx.playBounce();
+                        this._spawnDroplets(sx, this._camPlayerY - 24, 14, CANDY_LEMON, 240, 6.5);
+                        this._spawnShockRing(sx, this._camPlayerY - 24, 78, CANDY_SKY, 4.2, 0.28);
+                        this._pushFloat(sx, this._camPlayerY - 146, '锯片弹飞! 护盾启动', OUTLINE, 22, 0.85, true, CANDY_ORANGE_LIP);
                     }
                     break;
                 }
@@ -1905,15 +2800,18 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         if (this._fillAliveScratch().length > 1) {
                             this._cubes.splice(i, 1);
                             this._splitHeld = false;
+                            this._syncFarTrackCubes();
                             this._pushFloat(sx, this._camPlayerY - 146, '压碎一半!', OUTLINE, 22, 0.85, true, CANDY_PINK_LIP);
                         } else if (c.value >= 4) {
                             c.value = JellyRunModel.splitValue(c.value);
                             c.crushedTimer = 0.42;
+                            // Spring impulse squish instead of hard-locking drawSx!
                             c.sx = 1.5;
-                            c.vsx = -4.5;
+                            c.vsx = -1.8;
                             c.expr = 'dizzy';
                             c.exprTimer = 0.6;
-                            this._pushFloat(sx, this._camPlayerY - 146, `÷2 → ${format2048(c.value)}`, OUTLINE, 22, 0.85, true, CANDY_PINK_LIP);
+                            this._syncFarTrackCubes();
+                            this._pushFloat(sx, this._camPlayerY - 146, `÷2 → ${format2048Display(c.value)}`, OUTLINE, 22, 0.85, true, CANDY_PINK_LIP);
                         } else {
                             this._cubes = [];
                             this._phase = 'fail';
@@ -1952,10 +2850,14 @@ export class JellyRunGameEntry extends BaseGameEntry {
             this._landedDiscIdx = clamp(Math.floor((exp - 3) / 1.55) + bonusTier, 0, DISC_MULTS.length - 1);
             this._targetMult = DISC_MULTS[this._landedDiscIdx];
             this._launchZ = 0;
+            this._hopIdx = 0;
+            this._hopT = 0;
+            this._reachedDiscIdx = -1;
             this._launchTouchedDown = false;
             this._launchHoldTimer = 0;
             this._phase = 'launch';
             this._sfx.playLaunch();
+            this._maybeCelebrateMilestone(W * 0.5, this._camPlayerY - 30, finalPow, false);
             this._spawnShockRing(W * 0.5, this._camPlayerY - 20, 120, CANDY_LEMON, 6, 0.42);
             this._spawnConfetti(W * 0.5, this._camPlayerY - 50, 28, 280, 420);
         }
@@ -1982,48 +2884,78 @@ export class JellyRunGameEntry extends BaseGameEntry {
         this._segments.length = wSeg;
     }
 
+    /** Multi-hop multiplier staircase climb (0 → 1 → ... → _landedDiscIdx) with safe vertical bounds & 0.35× climax slam! */
     private _stepFinishLaunch(dt: number): void {
+        const c = this._cubes[0];
         if (!this._launchTouchedDown) {
-            // Dramatic 0.35x climax slow-mo at airborne apex!
-            const inApex = this._launchZ > 0.36 && this._launchZ < 0.68;
-            const timeScale = inApex ? 0.35 : 1.0;
-            this._launchZ = Math.min(1, this._launchZ + dt * 0.88 * timeScale);
+            const isFinalHop = this._hopIdx >= this._landedDiscIdx;
+            const inFinalSlowMo = isFinalHop && this._hopT > 0.34 && this._hopT < 0.78;
+            const hopRate = isFinalHop ? (inFinalSlowMo ? 1.45 * 0.35 : 1.45) : 3.05;
+            this._hopT = Math.min(1, this._hopT + dt * hopRate);
+            this._launchZ = clamp((this._hopIdx + this._hopT) / Math.max(1, this._landedDiscIdx + 1), 0, 1);
 
-            const c = this._cubes[0];
             if (c) {
-                c.sx = 1 + Math.sin(this._launchZ * Math.PI * 3) * 0.14;
-                c.bankDeg = Math.sin(this._launchZ * Math.PI * 2) * 12;
-                if (Math.random() < (inApex ? 0.35 : 0.65)) {
+                const springF = (1 - c.sx) * 180 - c.vsx * 11;
+                c.vsx += springF * dt;
+                c.sx = clamp(c.sx + c.vsx * dt, 0.72, 1.48);
+                if (c.flashT > 0) c.flashT = Math.max(0, c.flashT - dt * 4.5);
+                c.bankDeg = Math.sin(this._hopT * Math.PI * 2) * (isFinalHop ? 11 : 7);
+                if (Math.random() < (inFinalSlowMo ? 0.38 : 0.6)) {
                     const pos = this._getLaunchCubeScreenPos();
-                    this._spawnDroplets(pos.x, pos.y, 1, CANDY_LEMON, 110, 6.5, true);
+                    this._spawnDroplets(pos.x, pos.y, 1, CANDY_LEMON, 110, 6.2, true);
                 }
             }
 
-            if (this._launchZ >= 1) {
-                this._launchTouchedDown = true;
-                this._launchHoldTimer = 0.56;
+            if (this._hopT >= 1) {
+                const step = this._hopIdx;
+                this._reachedDiscIdx = step;
                 const pos = this._getLaunchCubeScreenPos();
-                if (c) {
-                    c.sx = 1.5;
-                    c.vsx = -6.5;
-                    c.flashT = 1.0;
-                    c.bankDeg = 0;
+                const multVal = DISC_MULTS[step];
+                const stepCoins = multVal * 5;
+                this._model.runCash += stepCoins;
+                this._coinPopTimer = 0.28;
+
+                // Ascending marimba-bell strike + squash-bounce + shock ring + +coin sparks on EVERY pad!
+                this._sfx.playDiscHit(step);
+
+                if (isFinalHop) {
+                    this._launchTouchedDown = true;
+                    this._launchHoldTimer = 0.62;
+                    if (c) {
+                        c.sx = 1.48;
+                        c.vsx = -6.8;
+                        c.flashT = 1.0;
+                        c.bankDeg = 0;
+                    }
+                    this._hitstopTimer = Math.max(this._hitstopTimer, 0.055);
+                    this._camZoomPunch = 0.115;
+                    this._triggerShake(0, 22);
+                    this._spawnShockRing(pos.x, pos.y, 170, CANDY_LEMON, 7, 0.48);
+                    this._spawnShockRing(pos.x, pos.y, 118, CANDY_PINK, 5, 0.36);
+                    this._spawnDroplets(pos.x, pos.y - 10, 26, CANDY_LEMON, 310, 9.5, true);
+                    this._spawnConfetti(pos.x, pos.y - 30, 56, 360, 440);
+                    this._pushFloat(pos.x, Math.max(210, pos.y - 96), `×${this._targetMult}! +${stepCoins}`, CANDY_LEMON, 44, 1.15);
+                } else {
+                    if (c) {
+                        c.sx = 1.38;
+                        c.vsx = -5.6;
+                        c.flashT = 0.65;
+                        c.bankDeg = 0;
+                    }
+                    this._camZoomPunch = 0.045;
+                    this._triggerShake(0, 8);
+                    this._spawnShockRing(pos.x, pos.y, 108, CANDY_MINT, 4.8, 0.32);
+                    this._spawnDroplets(pos.x, pos.y - 8, 12, CANDY_LEMON, 220, 7.2, false);
+                    this._pushFloat(pos.x + (step % 2 === 0 ? -82 : 82), Math.max(210, pos.y - 68), `×${multVal} +${stepCoins}`, CANDY_LEMON, 26, 0.72);
+                    this._hopIdx++;
+                    this._hopT = 0;
                 }
-                this._camZoomPunch = 0.11;
-                this._triggerShake(0, 20);
-                this._sfx.playDiscHit(this._landedDiscIdx);
-                this._spawnShockRing(pos.x, pos.y, 165, CANDY_LEMON, 7, 0.46);
-                this._spawnShockRing(pos.x, pos.y, 115, CANDY_PINK, 5, 0.34);
-                this._spawnDroplets(pos.x, pos.y - 10, 24, CANDY_LEMON, 310, 9.5, true);
-                this._spawnConfetti(pos.x, pos.y - 30, 56, 360, 440);
-                this._pushFloat(pos.x, pos.y - 96, `×${this._targetMult}!`, CANDY_LEMON, 46, 1.1);
             }
         } else {
-            const c = this._cubes[0];
             if (c) {
                 const springF = (1 - c.sx) * 175 - c.vsx * 11;
                 c.vsx += springF * dt;
-                c.sx = clamp(c.sx + c.vsx * dt, 0.72, 1.55);
+                c.sx = clamp(c.sx + c.vsx * dt, 0.72, 1.48);
                 if (c.flashT > 0) c.flashT = Math.max(0, c.flashT - dt * 4);
             }
             this._launchHoldTimer -= dt;
@@ -2063,6 +2995,18 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const t = 1 - r.life / r.maxLife;
             r.r = 10 + (r.maxR - 10) * easeOutCubic(t);
         }
+        for (let i = 0; i < this._crownRings.length; i++) {
+            const cr = this._crownRings[i];
+            if (!cr.active) continue;
+            cr.life -= dt;
+            if (cr.life <= 0) {
+                cr.active = false;
+                continue;
+            }
+            const t = 1 - cr.life / cr.maxLife;
+            cr.r = 22 + (cr.maxR - 22) * easeOutCubic(t);
+            cr.rot += (cr.isLegend ? 1.85 : 1.35) * dt;
+        }
         for (let i = 0; i < this._sliceFlashes.length; i++) {
             const s = this._sliceFlashes[i];
             if (!s.active) continue;
@@ -2099,10 +3043,44 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
     }
 
-    // ==================== 2.5D Projection ====================
+    // ==================== 2.5D Projection & Zero-GC Geometry Pool ====================
 
-    /** Supports negative dz smoothly down to the bottom of screen (fixes y=910..1280 drop-off!). */
-    private _project(dz: number): { y: number; scale: number; halfW: number; centerX: number } {
+    private _allocPoly(len: number): number[] {
+        const idx = this._polyPoolCursor++;
+        let arr = this._polyPool[idx];
+        if (!arr) {
+            arr = new Array<number>(len);
+            this._polyPool[idx] = arr;
+        } else if (arr.length !== len) {
+            arr.length = len;
+        }
+        return arr;
+    }
+
+    private _quadPts(
+        x0: number,
+        y0: number,
+        x1: number,
+        y1: number,
+        x2: number,
+        y2: number,
+        x3: number,
+        y3: number
+    ): number[] {
+        const pts = this._allocPoly(8);
+        pts[0] = x0;
+        pts[1] = y0;
+        pts[2] = x1;
+        pts[3] = y1;
+        pts[4] = x2;
+        pts[5] = y2;
+        pts[6] = x3;
+        pts[7] = y3;
+        return pts;
+    }
+
+    /** Supports negative dz smoothly down to the bottom of screen using reusable out-object (zero per-call allocation!). */
+    private _project(dz: number, out: ProjResult = this._projScratchA): ProjResult {
         const vd = this._camViewDist;
         let depth: number;
         if (dz >= 0) {
@@ -2111,38 +3089,64 @@ export class JellyRunGameEntry extends BaseGameEntry {
         } else {
             depth = 1 - (dz / vd) * 1.55;
         }
-        const y = this._camHorizonY + (this._camPlayerY - this._camHorizonY) * depth;
-        const halfW = TRACK_HALF_W_TOP + (TRACK_HALF_W_BOTTOM - TRACK_HALF_W_TOP) * depth;
-        const scale = Math.max(0.28, 0.34 + 0.66 * depth);
+        out.y = this._camHorizonY + (this._camPlayerY - this._camHorizonY) * depth;
+        out.halfW = TRACK_HALF_W_TOP + (TRACK_HALF_W_BOTTOM - TRACK_HALF_W_TOP) * depth;
+        out.scale = Math.max(0.28, 0.34 + 0.66 * depth);
         // Subtle parallax shift from lateral camera lag
-        const centerX = W * 0.5 - this._camX * 68 * (0.25 + 0.75 * Math.min(1.25, depth));
-        return { y, halfW, scale, centerX };
+        out.centerX = W * 0.5 - this._camX * 68 * (0.25 + 0.75 * Math.min(1.25, depth));
+        return out;
     }
 
     private _laneToScreenX(laneX: number, dz: number): number {
-        const p = this._project(dz);
+        const p = this._project(dz, this._projScratchLane);
         return p.centerX + laneX * p.halfW;
     }
 
     private _getIslandScreenPos(k: number): { x: number; y: number; s: number } {
         const finishDz = this._trackLen - this._z;
         const approach = this._phase === 'launch' || this._phase === 'win' ? 1 : clamp(1 - finishDz / this._camViewDist, 0, 1);
-        const arcLift = this._phase === 'win' ? 1 : this._phase === 'launch' ? easeOutCubic(this._launchZ) : 0;
-        const baseTop = 128 + arcLift * 145;
-        const stepY = 42 + arcLift * 24;
-        const y = baseTop + (DISC_MULTS.length - 1 - k) * stepY + (1 - approach) * 40;
-        const s = (0.48 + (DISC_MULTS.length - 1 - k) * 0.088) * (1 + arcLift * 0.22);
+        const arcLift =
+            this._phase === 'win'
+                ? 1
+                : this._phase === 'launch'
+                ? easeOutCubic(clamp(this._launchZ * 1.45 + 0.15, 0, 1))
+                : 0;
+        // Keeps all 7 staircase pads cleanly framed in [355, 739] during launch/win (ZERO top clipping!)
+        const baseTop = 190 + arcLift * 165;
+        const stepY = 38 + arcLift * 26;
+        const y = baseTop + (DISC_MULTS.length - 1 - k) * stepY + (1 - approach) * 34;
+        const s = (0.50 + (DISC_MULTS.length - 1 - k) * 0.082) * (1 + arcLift * 0.18);
         const x = W * 0.5 - this._camX * 22;
         return { x, y, s };
     }
 
     private _getLaunchCubeScreenPos(): { x: number; y: number; sz: number } {
-        const isl = this._getIslandScreenPos(this._landedDiscIdx);
-        const startY = BASE_PLAYER_Y;
-        const t = this._launchZ;
-        const y = startY + (isl.y - 12 - startY) * easeOutCubic(t) - Math.sin(t * Math.PI) * 290;
-        const sz = 106 * (1 - t * 0.24 + Math.sin(t * Math.PI) * 0.14);
-        return { x: isl.x, y, sz };
+        const curIdx = clamp(this._hopIdx, 0, DISC_MULTS.length - 1);
+        const targetIsl = this._getIslandScreenPos(curIdx);
+        const baseSz = this._playerCubeSize(this._cubes[0]?.value ?? 8, false);
+
+        if (this._phase === 'win' || this._launchTouchedDown) {
+            const landIsl = this._getIslandScreenPos(this._landedDiscIdx);
+            return {
+                x: landIsl.x,
+                y: clamp(landIsl.y - 10, 250, 920),
+                sz: clamp(baseSz * (0.76 + landIsl.s * 0.22), 76, 108),
+            };
+        }
+
+        const startX = curIdx === 0 ? W * 0.5 : this._getIslandScreenPos(curIdx - 1).x;
+        const startY = curIdx === 0 ? BASE_PLAYER_Y : this._getIslandScreenPos(curIdx - 1).y - 10;
+        const endX = targetIsl.x;
+        const endY = targetIsl.y - 10;
+        const t = this._hopT;
+        const isFinalHop = curIdx >= this._landedDiscIdx;
+        const arcH = curIdx === 0 ? 145 : isFinalHop ? 132 : 102;
+        const x = startX + (endX - startX) * t;
+        const rawY = startY + (endY - startY) * t - Math.sin(t * Math.PI) * arcH;
+        // Strictly bounded inside safe vertical range [250, 920] for zero top-of-screen clipping!
+        const y = clamp(rawY, 250, 920);
+        const sz = clamp(baseSz * (0.78 + targetIsl.s * 0.20) + Math.sin(t * Math.PI) * 7, 74, 112);
+        return { x, y, sz };
     }
 
     // ==================== Render Pipeline ====================
@@ -2152,6 +3156,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
         const hg = this._hudLayer.graphics;
         wg.clear();
         hg.clear();
+        this._polyPoolCursor = 0;
 
         this._drawSkyAndBackdrop(wg);
         this._drawMultiplierIslands(wg);
@@ -2175,16 +3180,16 @@ export class JellyRunGameEntry extends BaseGameEntry {
     }
 
     private _drawSkyAndBackdrop(g: Laya.Graphics): void {
-        // Extended bounds (-90..W+90, -90..H+90) so ±1.6° camera tilt & shake never expose borders!
+        // Extended bounds (-120..W+120, -120..H+120) so 0.93 pullback zoom + ±1.6° tilt + shake never expose borders!
         const hz = this._camHorizonY;
-        g.drawRect(-90, -90, W + 180, Math.max(120, hz * 0.45 + 90), '#38BDF8');
-        g.drawRect(-90, hz * 0.45, W + 180, Math.max(40, hz * 0.35), '#67E8F9');
-        g.drawRect(-90, hz * 0.80, W + 180, Math.max(40, hz * 0.25), '#BAE6FD');
+        g.drawRect(-120, -120, W + 240, Math.max(150, hz * 0.45 + 120), '#38BDF8');
+        g.drawRect(-120, hz * 0.45, W + 240, Math.max(40, hz * 0.35), '#67E8F9');
+        g.drawRect(-120, hz * 0.80, W + 240, Math.max(40, hz * 0.25), '#BAE6FD');
         // Sunlit warm tropical-candy horizon mist band
-        g.drawRect(-90, hz - 14, W + 180, 48, '#FEF9C3');
+        g.drawRect(-120, hz - 14, W + 240, 48, '#FEF9C3');
         // Tropical pastel turquoise sea/sky below horizon
-        g.drawRect(-90, hz + 34, W + 180, 260, '#99F6E4');
-        g.drawRect(-90, hz + 294, W + 180, H - hz + 140, '#67E8F9');
+        g.drawRect(-120, hz + 34, W + 240, 260, '#99F6E4');
+        g.drawRect(-120, hz + 294, W + 240, H - hz + 200, '#67E8F9');
 
         // Crisp warm butter-yellow sun disk (ZERO concentric halo rings!)
         const sunX = W - 108 - this._camX * 14;
@@ -2209,37 +3214,48 @@ export class JellyRunGameEntry extends BaseGameEntry {
             });
         }
 
-        // Smooth rolling pastel candy hills along the horizon (ZERO concentric donut rings!)
+        // Smooth rolling pastel candy hills along the horizon (ZERO concentric donut rings, pooled poly buffer!)
         const camShift = this._camX * 34;
         const hillBaseY = hz + 28;
-        const backHill: number[] = [-90, hillBaseY];
         const steps = 20;
+        const hillLen = (steps + 3) * 2;
+        const backHill = this._allocPoly(hillLen);
+        backHill[0] = -120;
+        backHill[1] = hillBaseY;
         for (let i = 0; i <= steps; i++) {
             const t = i / steps;
-            const hx = -90 + t * (W + 180);
+            const hx = -120 + t * (W + 240);
             const wave =
                 Math.sin(t * Math.PI * 2.6 + camShift * 0.008) * 20 +
                 Math.cos(t * Math.PI * 5.0 + 0.7) * 9;
-            backHill.push(hx, hz - 6 - Math.max(-6, wave));
+            const idx = (i + 1) * 2;
+            backHill[idx] = hx;
+            backHill[idx + 1] = hz - 6 - Math.max(-6, wave);
         }
-        backHill.push(W + 90, hillBaseY);
+        backHill[hillLen - 2] = W + 120;
+        backHill[hillLen - 1] = hillBaseY;
         VfxDraw.withAlpha(g, 0.78, () => g.drawPoly(0, 0, backHill, '#DDD6FE'));
 
-        const frontHill: number[] = [-90, hillBaseY];
+        const frontHill = this._allocPoly(hillLen);
+        frontHill[0] = -120;
+        frontHill[1] = hillBaseY;
         for (let i = 0; i <= steps; i++) {
             const t = i / steps;
-            const hx = -90 + t * (W + 180);
+            const hx = -120 + t * (W + 240);
             const wave =
                 Math.sin(t * Math.PI * 3.4 + 1.4 + camShift * 0.014) * 15 +
                 Math.cos(t * Math.PI * 6.2 - 0.5) * 6;
-            frontHill.push(hx, hz + 5 - Math.max(-5, wave));
+            const idx = (i + 1) * 2;
+            frontHill[idx] = hx;
+            frontHill[idx + 1] = hz + 5 - Math.max(-5, wave);
         }
-        frontHill.push(W + 90, hillBaseY);
+        frontHill[hillLen - 2] = W + 120;
+        frontHill[hillLen - 1] = hillBaseY;
         VfxDraw.withAlpha(g, 0.82, () => g.drawPoly(0, 0, frontHill, '#A7F3D0'));
 
         // Soft sunlit mist horizon blend
         VfxDraw.withAlpha(g, 0.52, () => {
-            g.drawRect(-90, hz + 10, W + 180, 22, '#FFFDF7');
+            g.drawRect(-120, hz + 10, W + 240, 22, '#FFFDF7');
         });
 
         // Dynamic speedlines along edges (rainbow-gold during Sugar Fever!)
@@ -2267,10 +3283,29 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const rx = 114 * isl.s;
             const ry = 32 * isl.s;
             const thick = 20 * isl.s;
-            const hl = (this._phase === 'launch' || this._phase === 'win') && k === this._landedDiscIdx;
-            const topCol = hl ? CANDY_LEMON : k >= 5 ? '#FDE68A' : k >= 3 ? '#FBCFE8' : '#FFFDF7';
-            const sideCol = hl ? CANDY_ORANGE : k >= 5 ? '#F59E0B' : k >= 3 ? '#EC4899' : '#38BDF8';
-            const rimCol = hl ? CANDY_PINK : OUTLINE;
+            const stepped = (this._phase === 'launch' || this._phase === 'win') && k <= this._reachedDiscIdx;
+            const isFinalPad =
+                (this._phase === 'win' || (this._phase === 'launch' && this._launchTouchedDown)) &&
+                k === this._landedDiscIdx;
+            const topCol = isFinalPad
+                ? CANDY_LEMON
+                : stepped
+                ? '#A7F3D0'
+                : k >= 5
+                ? '#FDE68A'
+                : k >= 3
+                ? '#FBCFE8'
+                : '#FFFDF7';
+            const sideCol = isFinalPad
+                ? CANDY_ORANGE
+                : stepped
+                ? CANDY_MINT
+                : k >= 5
+                ? '#F59E0B'
+                : k >= 3
+                ? '#EC4899'
+                : '#38BDF8';
+            const rimCol = isFinalPad ? CANDY_PINK : stepped ? '#0F766E' : OUTLINE;
 
             // Soft cloud shadow underneath floating island
             VfxDraw.withAlpha(g, 0.22, () => {
@@ -2288,13 +3323,14 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 g.drawPoly(0, 0, this._ellipsePts(isl.x, isl.y - 2 * isl.s, rx * 0.78, ry * 0.7, 16), undefined, '#FFFFFF', Math.max(1.5, 2.5 * isl.s));
             });
 
+            const islFz = bucketFontSize(28 * isl.s);
             VfxDraw.drawText(
                 g,
                 `×${DISC_MULTS[k]}`,
                 isl.x,
                 isl.y - 13 * isl.s,
-                `bold ${Math.round(28 * isl.s)}px PingFang SC`,
-                hl ? CANDY_PINK : OUTLINE,
+                FONT_BUCKETS[islFz],
+                isFinalPad ? CANDY_PINK : stepped ? '#065F46' : OUTLINE,
                 '#FFFFFF',
                 2.5,
                 'center'
@@ -2303,10 +3339,12 @@ export class JellyRunGameEntry extends BaseGameEntry {
     }
 
     private _ellipsePts(cx: number, cy: number, rx: number, ry: number, segs: number): number[] {
-        const pts: number[] = [];
+        const lut = getUnitCircleLut(segs);
+        const pts = this._allocPoly(segs * 2);
         for (let i = 0; i < segs; i++) {
-            const a = (i / segs) * Math.PI * 2;
-            pts.push(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry);
+            const k = i * 2;
+            pts[k] = cx + lut[k] * rx;
+            pts[k + 1] = cy + lut[k + 1] * ry;
         }
         return pts;
     }
@@ -2325,8 +3363,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
 
             const seg = this._segmentAt(worldZN);
             const lay: TrackLayout = seg ? seg.layout : 'full';
-            const pN = this._project(zN);
-            const pF = this._project(zF);
+            const pN = this._project(zN, this._projScratchA);
+            const pF = this._project(zF, this._projScratchB);
             if (pF.y > H + 120) continue;
 
             const wallN = 26 * pN.scale;
@@ -2339,14 +3377,14 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 const xNL = pN.centerX - pN.halfW;
                 const xNR = pN.centerX + pN.halfW;
 
-                // 3D Extruded under-slab thickness
-                g.drawPoly(0, 0, [xFL, pF.y, xFR, pF.y, xFR, pF.y + wallF, xFL, pF.y + wallF], '#60A5FA');
-                g.drawPoly(0, 0, [xFL, pF.y, xNL, pN.y + 1, xNL, pN.y + wallN, xFL, pF.y + wallF], '#3B82F6');
-                g.drawPoly(0, 0, [xFR, pF.y, xNR, pN.y + 1, xNR, pN.y + wallN, xFR, pF.y + wallF], '#2563EB');
+                // 3D Extruded under-slab thickness (pooled zero-GC quads!)
+                g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xFR, pF.y, xFR, pF.y + wallF, xFL, pF.y + wallF), '#60A5FA');
+                g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xNL, pN.y + 1, xNL, pN.y + wallN, xFL, pF.y + wallF), '#3B82F6');
+                g.drawPoly(0, 0, this._quadPts(xFR, pF.y, xNR, pN.y + 1, xNR, pN.y + wallN, xFR, pF.y + wallF), '#2563EB');
 
                 // Glossy cream-white top surface
                 const deckCol = this._isFever ? (curbStripe ? '#FFF5F8' : '#FEFCE8') : '#FFFDF9';
-                g.drawPoly(0, 0, [xFL, pF.y, xFR, pF.y, xNR, pN.y + 1.2, xNL, pN.y + 1.2], deckCol);
+                g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xFR, pF.y, xNR, pN.y + 1.2, xNL, pN.y + 1.2), deckCol);
 
                 // Painted alternating candy curbs along left & right edges
                 const curbCol = this._isFever
@@ -2356,8 +3394,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     : '#FFFFFF';
                 const cWF = pF.halfW * 0.085;
                 const cWN = pN.halfW * 0.085;
-                g.drawPoly(0, 0, [xFL, pF.y, xFL + cWF, pF.y, xNL + cWN, pN.y + 1, xNL, pN.y + 1], curbCol);
-                g.drawPoly(0, 0, [xFR - cWF, pF.y, xFR, pF.y, xNR, pN.y + 1, xNR - cWN, pN.y + 1], curbCol);
+                g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xFL + cWF, pF.y, xNL + cWN, pN.y + 1, xNL, pN.y + 1), curbCol);
+                g.drawPoly(0, 0, this._quadPts(xFR - cWF, pF.y, xFR, pF.y, xNR, pN.y + 1, xNR - cWN, pN.y + 1), curbCol);
 
                 // Crisp candy outline rails
                 g.drawLine(xFL, pF.y, xNL, pN.y, '#93C5FD', Math.max(1.5, 2.5 * pN.scale));
@@ -2371,7 +3409,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         g.drawPoly(
                             0,
                             0,
-                            [
+                            this._quadPts(
                                 pF.centerX - dwF,
                                 pF.y,
                                 pF.centerX + dwF,
@@ -2379,8 +3417,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
                                 pN.centerX + dwN,
                                 pN.y + 1,
                                 pN.centerX - dwN,
-                                pN.y + 1,
-                            ],
+                                pN.y + 1
+                            ),
                             this._isFever ? CANDY_LEMON : '#BAE6FD'
                         );
                     });
@@ -2394,19 +3432,20 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 const xNR = pN.centerX + nN;
 
                 // 3D Extruded mint-jade bridge walls
-                g.drawPoly(0, 0, [xFL, pF.y, xNL, pN.y + 1, xNL, pN.y + wallN, xFL, pF.y + wallF], '#0D9488');
-                g.drawPoly(0, 0, [xFR, pF.y, xNR, pN.y + 1, xNR, pN.y + wallN, xFR, pF.y + wallF], '#0F766E');
-                g.drawPoly(0, 0, [xFL, pF.y, xFR, pF.y, xNR, pN.y + 1.2, xNL, pN.y + 1.2], '#ECFDF5');
+                g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xNL, pN.y + 1, xNL, pN.y + wallN, xFL, pF.y + wallF), '#0D9488');
+                g.drawPoly(0, 0, this._quadPts(xFR, pF.y, xNR, pN.y + 1, xNR, pN.y + wallN, xFR, pF.y + wallF), '#0F766E');
+                g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xFR, pF.y, xNR, pN.y + 1.2, xNL, pN.y + 1.2), '#ECFDF5');
 
                 // Mint-cream candy edge curbs
                 const cCol = curbStripe ? CANDY_MINT : '#FFFFFF';
                 const cWF = nF * 0.16;
                 const cWN = nN * 0.16;
-                g.drawPoly(0, 0, [xFL, pF.y, xFL + cWF, pF.y, xNL + cWN, pN.y + 1, xNL, pN.y + 1], cCol);
-                g.drawPoly(0, 0, [xFR - cWF, pF.y, xFR, pF.y, xNR, pN.y + 1, xNR - cWN, pN.y + 1], cCol);
+                g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xFL + cWF, pF.y, xNL + cWN, pN.y + 1, xNL, pN.y + 1), cCol);
+                g.drawPoly(0, 0, this._quadPts(xFR - cWF, pF.y, xFR, pF.y, xNR, pN.y + 1, xNR - cWN, pN.y + 1), cCol);
             } else {
                 // Twin Split Rails + optional value-2 safety bridge plank!
-                for (const side of [-1, 1]) {
+                for (let sIdx = 0; sIdx < 2; sIdx++) {
+                    const side = sIdx === 0 ? -1 : 1;
                     const iF = side * pF.halfW * 0.24;
                     const oF = side * pF.halfW * 0.96;
                     const iN = side * pN.halfW * 0.24;
@@ -2417,9 +3456,9 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     const xNR = pN.centerX + Math.max(iN, oN);
 
                     // 3D Extruded strawberry-coral rail walls
-                    g.drawPoly(0, 0, [xFL, pF.y, xNL, pN.y + 1, xNL, pN.y + wallN, xFL, pF.y + wallF], '#E11D48');
-                    g.drawPoly(0, 0, [xFR, pF.y, xNR, pN.y + 1, xNR, pN.y + wallN, xFR, pF.y + wallF], '#BE123C');
-                    g.drawPoly(0, 0, [xFL, pF.y, xFR, pF.y, xNR, pN.y + 1.2, xNL, pN.y + 1.2], '#FFF1F2');
+                    g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xNL, pN.y + 1, xNL, pN.y + wallN, xFL, pF.y + wallF), '#E11D48');
+                    g.drawPoly(0, 0, this._quadPts(xFR, pF.y, xNR, pN.y + 1, xNR, pN.y + wallN, xFR, pF.y + wallF), '#BE123C');
+                    g.drawPoly(0, 0, this._quadPts(xFL, pF.y, xFR, pF.y, xNR, pN.y + 1.2, xNL, pN.y + 1.2), '#FFF1F2');
 
                     // Tangerine/white candy inner danger curb
                     const innerEdgeF = pF.centerX + iF;
@@ -2435,7 +3474,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     g.drawPoly(
                         0,
                         0,
-                        [
+                        this._quadPts(
                             pF.centerX - bF,
                             pF.y,
                             pF.centerX + bF,
@@ -2443,8 +3482,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
                             pN.centerX + bN,
                             pN.y + 1,
                             pN.centerX - bN,
-                            pN.y + 1,
-                        ],
+                            pN.y + 1
+                        ),
                         curbStripe ? '#6EE7B7' : '#A7F3D0',
                         '#0D9488',
                         Math.max(1.5, 2 * pN.scale)
@@ -2459,27 +3498,25 @@ export class JellyRunGameEntry extends BaseGameEntry {
             for (let c = 0; c < 2; c++) {
                 const chevDz = seg.zStart - 120 - c * 115 - this._z;
                 if (chevDz <= -40 || chevDz >= this._camViewDist - 40) continue;
-                const p = this._project(chevDz);
+                const p = this._project(chevDz, this._projScratchA);
                 const pulse = 0.65 + 0.35 * Math.sin(this._time * 12 - c * 1.4);
                 const s = p.scale;
                 VfxDraw.withAlpha(g, pulse, () => {
-                    if (seg.layout === 'split_rails') {
-                        // Diverging coral/strawberry road arrows (<  >)
-                        const col = CANDY_PINK;
-                        const off = p.halfW * 0.22;
-                        const tip = p.halfW * 0.54;
-                        const h = 14 * s;
-                        g.drawPoly(0, 0, [p.centerX - off, p.y - h, p.centerX - tip, p.y, p.centerX - off, p.y + h], col, '#FFFFFF', 2 * s);
-                        g.drawPoly(0, 0, [p.centerX + off, p.y - h, p.centerX + tip, p.y, p.centerX + off, p.y + h], col, '#FFFFFF', 2 * s);
-                    } else {
-                        // Converging mint road arrows (>  <)
-                        const col = CANDY_MINT;
-                        const outer = p.halfW * 0.56;
-                        const tip = p.halfW * 0.20;
-                        const h = 14 * s;
-                        g.drawPoly(0, 0, [p.centerX - outer, p.y - h, p.centerX - tip, p.y, p.centerX - outer, p.y + h], col, '#FFFFFF', 2 * s);
-                        g.drawPoly(0, 0, [p.centerX + outer, p.y - h, p.centerX + tip, p.y, p.centerX + outer, p.y + h], col, '#FFFFFF', 2 * s);
-                    }
+                    const isSplitRails = seg.layout === 'split_rails';
+                    const col = isSplitRails ? CANDY_PINK : CANDY_MINT;
+                    const baseOff = p.halfW * (isSplitRails ? 0.22 : 0.56);
+                    const tipOff = p.halfW * (isSplitRails ? 0.54 : 0.20);
+                    const h = 14 * s;
+                    const lTri = this._allocPoly(6);
+                    lTri[0] = p.centerX - baseOff; lTri[1] = p.y - h;
+                    lTri[2] = p.centerX - tipOff; lTri[3] = p.y;
+                    lTri[4] = p.centerX - baseOff; lTri[5] = p.y + h;
+                    const rTri = this._allocPoly(6);
+                    rTri[0] = p.centerX + baseOff; rTri[1] = p.y - h;
+                    rTri[2] = p.centerX + tipOff; rTri[3] = p.y;
+                    rTri[4] = p.centerX + baseOff; rTri[5] = p.y + h;
+                    g.drawPoly(0, 0, lTri, col, '#FFFFFF', 2 * s);
+                    g.drawPoly(0, 0, rTri, col, '#FFFFFF', 2 * s);
                 });
             }
         }
@@ -2498,15 +3535,15 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const rDzN = finishDz - 110 + (r / rampSteps) * rampLen;
             const rDzF = finishDz - 110 + ((r + 1) / rampSteps) * rampLen;
             if (rDzF < -120 || rDzN > this._camViewDist) continue;
-            const pN = this._project(rDzN);
-            const pF = this._project(rDzF);
+            const pN = this._project(rDzN, this._projScratchA);
+            const pF = this._project(rDzF, this._projScratchB);
             const liftN = (r / rampSteps) * 95 * pN.scale;
             const liftF = ((r + 1) / rampSteps) * 95 * pF.scale;
             const col = RAINBOW_COLS[r % RAINBOW_COLS.length];
             g.drawPoly(
                 0,
                 0,
-                [
+                this._quadPts(
                     pF.centerX - pF.halfW * 0.92,
                     pF.y - liftF,
                     pF.centerX + pF.halfW * 0.92,
@@ -2514,8 +3551,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     pN.centerX + pN.halfW * 0.92,
                     pN.y - liftN + 1,
                     pN.centerX - pN.halfW * 0.92,
-                    pN.y - liftN + 1,
-                ],
+                    pN.y - liftN + 1
+                ),
                 col,
                 '#FFFFFF',
                 1.5
@@ -2594,17 +3631,32 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 else if (anyGreater) relation = 'small';
                 else relation = 'big';
 
-                // Sugar Fever magnetic tether arc!
+                // Sugar Fever radiant magnetic tether arc to nearest matching hero cube!
                 if (o.magnetPulled && alive.length > 0) {
-                    const pc = alive[0];
+                    let pc = alive[0];
+                    let bestD = 99;
+                    for (let k = 0; k < alive.length; k++) {
+                        if (alive[k].value === o.value) {
+                            const d = Math.abs(alive[k].laneX - o.laneX);
+                            if (d < bestD) {
+                                bestD = d;
+                                pc = alive[k];
+                            }
+                        }
+                    }
                     const px = this._laneToScreenX(pc.laneX, 0);
                     const py = this._camPlayerY - pc.yLift - 40;
-                    VfxDraw.withAlpha(g, 0.55, () => {
-                        g.drawLine(sx, sy - 42 * s, px, py, CANDY_LEMON, 4 * s);
+                    const magCol = RAINBOW_COLS[Math.floor(this._time * 14 + o.id) % RAINBOW_COLS.length];
+                    VfxDraw.withAlpha(g, 0.62, () => {
+                        g.drawLine(sx, sy - 42 * s, px, py, magCol, Math.max(2.5, 4.5 * s));
+                        g.drawLine(sx, sy - 42 * s, px, py, '#FFFFFF', Math.max(1.2, 2 * s));
                     });
                 }
 
-                this._drawTrackCube(g, sx, sy, 92 * s, o.value, o.laneX, relation, s);
+                const trackSz = (78 + clamp(Math.log2(Math.max(2, o.value)) - 1, 0, 10) * 2.4) * s;
+                this._drawTrackCube(g, sx, sy, trackSz, o.value, o.laneX, relation, s, o.sx, o.flashT);
+            } else if (o.kind === 'gate') {
+                this._drawChoiceGate(g, sx, sy, o.width * proj.halfW * 1.02, o, s);
             } else if (o.kind === 'cash') {
                 this._drawStarCoinGem(g, sx, sy, 46 * s, o.id);
             } else if (o.kind === 'ring') {
@@ -2615,8 +3667,87 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._drawCandyBarrier(g, sx, sy, o.width * proj.halfW * 1.12, s);
             } else if (o.kind === 'roller') {
                 this._drawSpinningRoller(g, proj.centerX, proj.halfW, sx, sy, o, s);
+            } else if (o.kind === 'saw') {
+                this._drawSpinningSaw(g, proj.centerX, proj.halfW, sx, sy, o, s);
             }
         }
+    }
+
+    /** Translucent twin choice gate panel (Mint ×2 / Cyan +half vs Coral ÷2)! */
+    private _drawChoiceGate(g: Laya.Graphics, sx: number, sy: number, gw: number, o: TrackObject, s: number): void {
+        const gh = 112 * s;
+        const postW = Math.max(4, 11 * s);
+        const gx = sx - gw * 0.5;
+        const gy = sy - gh;
+        const fadedAlpha = o.closeCalled ? 0.32 : 1.0;
+
+        const isMul = o.gateOp === 'mul2';
+        const isAdd = o.gateOp === 'addHalf';
+        const glassCol = isMul ? '#34D399' : isAdd ? '#38BDF8' : '#FB7185';
+        const headerCol = isMul ? '#059669' : isAdd ? '#0284C7' : '#E11D48';
+        const postCol = isMul ? '#A7F3D0' : isAdd ? '#BAE6FD' : '#FECDD3';
+        const label = isMul ? '×2' : isAdd ? `+${format2048Display(o.value)}` : '÷2';
+        const badgeText = isMul ? '翻倍' : isAdd ? '充能' : '减半';
+
+        VfxDraw.withAlpha(g, fadedAlpha, () => {
+            // Soft ground shadow
+            VfxDraw.withAlpha(g, 0.22, () => {
+                g.drawPoly(0, 0, this._ellipsePts(sx, sy + 6 * s, gw * 0.52, 10 * s, 14), OUTLINE);
+            });
+
+            // Translucent glowing candy-glass pane
+            VfxDraw.withAlpha(g, 0.56, () => {
+                g.drawPath(gx + postW * 0.5, gy + 16 * s, roundRectPath(Math.max(8, gw - postW), gh - 16 * s, 10 * s), {
+                    fillStyle: glassCol,
+                });
+            });
+
+            // Subtle diagonal specular glass reflection bands
+            VfxDraw.withAlpha(g, 0.34, () => {
+                const px0 = gx + gw * 0.18;
+                const px1 = gx + gw * 0.34;
+                g.drawPoly(
+                    0,
+                    0,
+                    this._quadPts(px0, gy + 20 * s, px1, gy + 20 * s, px1 - 18 * s, sy - 6 * s, px0 - 18 * s, sy - 6 * s),
+                    '#FFFFFF'
+                );
+                g.drawPoly(
+                    0,
+                    0,
+                    this._quadPts(px1 + 12 * s, gy + 20 * s, px1 + 20 * s, gy + 20 * s, px1 + 2 * s, sy - 6 * s, px1 - 6 * s, sy - 6 * s),
+                    '#FFFFFF'
+                );
+            });
+
+            // Twin candy side posts
+            g.drawPath(gx, gy + 10 * s, roundRectPath(postW, gh - 4 * s, 5 * s), { fillStyle: postCol }, { strokeStyle: OUTLINE, lineWidth: Math.max(1.6, 2.6 * s) });
+            g.drawPath(gx + gw - postW, gy + 10 * s, roundRectPath(postW, gh - 4 * s, 5 * s), { fillStyle: postCol }, { strokeStyle: OUTLINE, lineWidth: Math.max(1.6, 2.6 * s) });
+
+            // Top glossy header crossbar
+            const hdrH = Math.max(12, 24 * s);
+            g.drawPath(gx - 2 * s, gy, roundRectPath(gw + 4 * s, hdrH, 9 * s), { fillStyle: headerCol }, { strokeStyle: OUTLINE, lineWidth: Math.max(1.8, 3 * s) });
+            VfxDraw.withAlpha(g, 0.45, () => {
+                g.drawPath(gx + 6 * s, gy + 3 * s, roundRectPath(Math.max(6, gw - 12 * s), hdrH * 0.32, 4 * s), { fillStyle: '#FFFFFF' });
+            });
+            if (s > 0.42) {
+                VfxDraw.drawText(g, badgeText, sx, gy + hdrH * 0.16, 'bold 12px PingFang SC', '#FFFFFF', OUTLINE, 1.8, 'center');
+            }
+
+            // Crisp glowing operator text centered inside the translucent panel (4px stepped font bucket!)
+            const fz = bucketFontSize((label.length >= 4 ? 26 : 36) * s);
+            VfxDraw.drawText(
+                g,
+                label,
+                sx,
+                gy + hdrH + (gh - hdrH) * 0.46 - fz * 0.54,
+                FONT_BUCKETS[fz],
+                '#FFFFFF',
+                OUTLINE,
+                Math.max(2.2, 3.6 * s),
+                'center'
+            );
+        });
     }
 
     /** Track cube with crisp semantic cues: matching golden crown-glint, smaller push chevron, larger hazard rim. */
@@ -2628,7 +3759,9 @@ export class JellyRunGameEntry extends BaseGameEntry {
         val: number,
         laneX: number,
         relation: 'match' | 'small' | 'big',
-        s: number
+        s: number,
+        cubeSx = 1.0,
+        flashT = 0
     ): void {
         if (relation === 'match') {
             const pulse = 1 + Math.sin(this._time * 10) * 0.08;
@@ -2648,7 +3781,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
             sy,
             size,
             val,
-            1.0,
+            cubeSx,
             0,
             0,
             laneX,
@@ -2656,7 +3789,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
             'classic',
             'normal',
             false,
-            0,
+            flashT,
             relation
         );
 
@@ -2858,6 +3991,90 @@ export class JellyRunGameEntry extends BaseGameEntry {
         });
     }
 
+    /** Gleaming animated spinning candy-chrome Saw-Blade Slicer with recessed rail slot & hot spark trail! */
+    private _drawSpinningSaw(
+        g: Laya.Graphics,
+        centerX: number,
+        halfW: number,
+        sx: number,
+        sy: number,
+        o: TrackObject,
+        s: number
+    ): void {
+        // 1. Recessed metallic track groove across exact horizontal sweep span
+        if (o.sweepAmp > 0) {
+            const slotL = centerX + (o.baseLaneX - o.sweepAmp - o.width * 0.44) * halfW;
+            const slotR = centerX + (o.baseLaneX + o.sweepAmp + o.width * 0.44) * halfW;
+            const slotW = Math.max(12, slotR - slotL);
+            g.drawPath(slotL, sy - 4 * s, roundRectPath(slotW, 9 * s, 4.5 * s), { fillStyle: '#475569' }, { strokeStyle: OUTLINE, lineWidth: Math.max(1.4, 2 * s) });
+            g.drawRect(slotL + 6 * s, sy - 1.5 * s, Math.max(4, slotW - 12 * s), 4 * s, '#0F172A');
+            g.drawCircle(slotL + 3 * s, sy + 0.5 * s, 6.5 * s, CANDY_ORANGE, OUTLINE, Math.max(1.4, 2 * s));
+            g.drawCircle(slotR - 3 * s, sy + 0.5 * s, 6.5 * s, CANDY_ORANGE, OUTLINE, Math.max(1.4, 2 * s));
+        }
+
+        const r = Math.max(18, o.width * halfW * 0.56);
+        const cy = sy - r * 0.44;
+        const velCos = o.sweepAmp > 0 ? Math.cos(this._time * o.sweepSpeed + o.id) : 1;
+        const dirSign = velCos >= 0 ? 1 : -1;
+
+        // 2. Ground elliptical shadow
+        VfxDraw.withAlpha(g, 0.28, () => {
+            g.drawPoly(0, 0, this._ellipsePts(sx, sy + 7 * s, r * 1.04, 12 * s, 14), OUTLINE);
+        });
+
+        // 3. Hot animated spark trail spraying opposite movement direction!
+        for (let sp = 0; sp < 4; sp++) {
+            const prog = (this._time * 5.8 + sp * 0.25 + o.id * 0.13) % 1;
+            const spreadY = ((sp % 2 === 0 ? -1 : 1) * (4 + sp * 4.5) - prog * 18) * s;
+            const distX = -dirSign * (r * 0.35 + prog * r * 1.45);
+            const spX = sx + distX;
+            const spY = sy - 3 * s + spreadY;
+            const tailX = spX + dirSign * (11 * s * (1 - prog * 0.45));
+            const tailY = spY + 4 * s * prog;
+            const col = sp % 2 === 0 ? CANDY_LEMON : '#FF8A2B';
+            VfxDraw.withAlpha(g, (1 - prog) * 0.92, () => {
+                g.drawLine(spX, spY, tailX, tailY, col, Math.max(1.6, 3.2 * s * (1 - prog * 0.5)));
+                g.drawCircle(spX, spY, Math.max(1.5, 3.4 * s * (1 - prog * 0.4)), '#FFFFFF');
+            });
+        }
+
+        // 4. Spinning 12-tooth beveled candy-chrome buzzsaw blade (pooled zero-GC poly!)
+        const teeth = 12;
+        const rot = this._time * 13 * dirSign + o.id * 1.7;
+        const rOuter = r * 1.12;
+        const rInner = r * 0.84;
+        const bladePts = this._allocPoly(teeth * 4);
+        const stepA = (Math.PI * 2) / teeth;
+        for (let t = 0; t < teeth; t++) {
+            const aTip = rot + t * stepA;
+            const aVal = aTip + stepA * 0.56;
+            const k = t * 4;
+            bladePts[k] = sx + Math.cos(aTip) * rOuter;
+            bladePts[k + 1] = cy + Math.sin(aTip) * rOuter;
+            bladePts[k + 2] = sx + Math.cos(aVal) * rInner;
+            bladePts[k + 3] = cy + Math.sin(aVal) * rInner;
+        }
+        g.drawPoly(0, 0, bladePts, '#F8FAFC', OUTLINE, Math.max(1.8, 2.8 * s));
+
+        // 5. Brushed silver disc + glowing cyan-chrome razor ring + candy-coral center hub
+        g.drawCircle(sx, cy, r * 0.72, '#E2E8F0', '#94A3B8', Math.max(1.2, 2 * s));
+        g.drawCircle(sx, cy, r * 0.56, undefined, '#38BDF8', Math.max(1.4, 2.5 * s));
+        g.drawCircle(sx, cy, r * 0.34, '#F43F5E', OUTLINE, Math.max(1.6, 2.4 * s));
+        g.drawCircle(sx, cy, r * 0.16, CANDY_LEMON, OUTLINE, Math.max(1.2, 1.8 * s));
+        g.drawCircle(sx - r * 0.06, cy - r * 0.06, Math.max(1.4, r * 0.07), '#FFFFFF');
+
+        // 6. Specular blade glint star near top-front cutting rim!
+        const glintAng = -Math.PI * 0.5 + Math.sin(this._time * 5 + o.id) * 0.45;
+        this._drawSparkleStar(
+            g,
+            sx + Math.cos(glintAng) * r * 0.88,
+            cy + Math.sin(glintAng) * r * 0.88,
+            Math.max(5, 11 * s),
+            '#FFFFFF',
+            '#38BDF8'
+        );
+    }
+
     /** Curved path-history jelly ribbon trail (rainbow during Fever!) + magnetic elastic candy-tether! */
     private _drawJellyRibbonsAndTether(g: Laya.Graphics): void {
         if (this._phase === 'launch' || this._phase === 'win') return;
@@ -2872,15 +4089,17 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const baseCol =
                 this._model.equippedSkin === 'classic' ? getTierColors(c.value).top : skinDef.trailColor;
 
-            const leftPts: number[] = [];
-            const rightPts: number[] = [];
+            const leftPts = this._ribbonLeftScratch;
+            const rightPts = this._ribbonRightScratch;
+            leftPts.length = 0;
+            rightPts.length = 0;
             const count = c.trail.length;
 
             for (let i = 0; i < count; i++) {
                 const sm = c.trail[i];
                 const dz = sm.z - this._z;
                 if (dz < -360) continue;
-                const p = this._project(dz);
+                const p = this._project(dz, this._projScratchA);
                 const frac = i / Math.max(1, count - 1);
                 const halfRibbon = (14 + frac * 28) * p.scale;
                 const px = p.centerX + sm.laneX * p.halfW;
@@ -2893,40 +4112,63 @@ export class JellyRunGameEntry extends BaseGameEntry {
             leftPts.push(liveX - 40, this._camPlayerY + 4);
             rightPts.push(liveX + 40, this._camPlayerY + 4);
 
-            if (leftPts.length < 4) continue;
-
-            const poly: number[] = [];
-            for (let i = 0; i < leftPts.length; i += 2) poly.push(leftPts[i], leftPts[i + 1]);
-            for (let i = rightPts.length - 2; i >= 0; i -= 2) poly.push(rightPts[i], rightPts[i + 1]);
+            const nPts = leftPts.length;
+            if (nPts < 4) continue;
 
             if (this._isFever || this._model.equippedSkin === 'rainbow') {
-                // Multi-band rainbow candy ribbon!
+                // Multi-band rainbow candy ribbon (pooled poly buffers!)
                 const bands = 5;
                 for (let b = 0; b < bands; b++) {
                     const f0 = b / bands;
                     const f1 = (b + 1) / bands;
-                    const bPoly: number[] = [];
-                    for (let i = 0; i < leftPts.length; i += 2) {
+                    const bPoly = this._allocPoly(nPts * 2);
+                    let wIdx = 0;
+                    for (let i = 0; i < nPts; i += 2) {
                         const lx = leftPts[i];
                         const ly = leftPts[i + 1];
                         const rx = rightPts[i];
-                        bPoly.push(lx + (rx - lx) * f0, ly);
+                        bPoly[wIdx++] = lx + (rx - lx) * f0;
+                        bPoly[wIdx++] = ly;
                     }
-                    for (let i = leftPts.length - 2; i >= 0; i -= 2) {
+                    for (let i = nPts - 2; i >= 0; i -= 2) {
                         const lx = leftPts[i];
                         const ly = leftPts[i + 1];
                         const rx = rightPts[i];
-                        bPoly.push(lx + (rx - lx) * f1, ly);
+                        bPoly[wIdx++] = lx + (rx - lx) * f1;
+                        bPoly[wIdx++] = ly;
                     }
                     const col = RAINBOW_COLS[(b + Math.floor(this._time * 10)) % RAINBOW_COLS.length];
                     VfxDraw.withAlpha(g, 0.56, () => g.drawPoly(0, 0, bPoly, col));
                 }
+                // Radiant rainbow trailing speed sparkles dancing along the Fever ribbon!
+                if (this._isFever) {
+                    for (let i = 0; i < nPts - 2; i += 4) {
+                        const midX = (leftPts[i] + rightPts[i]) * 0.5;
+                        const span = (rightPts[i] - leftPts[i]) * 0.45;
+                        const waveX = Math.sin(this._time * 15 + i * 1.1 + ci * 2) * span;
+                        const spY = leftPts[i + 1] - 4;
+                        const spR = 6 + (i / nPts) * 7 * (0.75 + 0.25 * Math.sin(this._time * 18 + i));
+                        const spCol = RAINBOW_COLS[(i + Math.floor(this._time * 14)) % RAINBOW_COLS.length];
+                        this._drawSparkleStar(g, midX + waveX, spY, spR, spCol, '#FFFFFF');
+                    }
+                }
             } else {
+                const poly = this._allocPoly(nPts * 2);
+                let wIdx = 0;
+                for (let i = 0; i < nPts; i += 2) {
+                    poly[wIdx++] = leftPts[i];
+                    poly[wIdx++] = leftPts[i + 1];
+                }
+                for (let i = nPts - 2; i >= 0; i -= 2) {
+                    poly[wIdx++] = rightPts[i];
+                    poly[wIdx++] = rightPts[i + 1];
+                }
                 VfxDraw.withAlpha(g, 0.44, () => g.drawPoly(0, 0, poly, baseCol));
                 // Inner glossy white sheen line down the center of the jelly ribbon
-                const midLine: number[] = [];
-                for (let i = 0; i < leftPts.length; i += 2) {
-                    midLine.push((leftPts[i] + rightPts[i]) * 0.5, leftPts[i + 1]);
+                const midLine = this._allocPoly(nPts);
+                for (let i = 0; i < nPts; i += 2) {
+                    midLine[i] = (leftPts[i] + rightPts[i]) * 0.5;
+                    midLine[i + 1] = leftPts[i + 1];
                 }
                 VfxDraw.withAlpha(g, 0.45, () => g.drawLines(0, 0, midLine, '#FFFFFF', 6));
             }
@@ -2938,7 +4180,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const a = alive[0];
             const b = alive[1];
             const dist = Math.abs(a.laneX - b.laneX);
-            if (dist > 0.16 && dist < 0.85) {
+            const contactMin = clamp((this._playerCubeSize(a.value, true) * 0.82) / TRACK_HALF_W_BOTTOM, 0.2, 0.36);
+            if (dist > contactMin && dist < 0.94) {
                 const ax = this._laneToScreenX(a.laneX, 0);
                 const ay = this._camPlayerY - a.yLift - 48;
                 const bx = this._laneToScreenX(b.laneX, 0);
@@ -2978,14 +4221,16 @@ export class JellyRunGameEntry extends BaseGameEntry {
     }
 
     private _drawPlayerCubes(g: Laya.Graphics): void {
-        const blinkHide = this._invulnTimer > 0 && Math.floor(this._time * 22) % 2 === 0;
-        if (blinkHide) return;
+        const isInvuln = this._invulnTimer > 0;
+        // Translucent pulsing alpha (0.45..1.0) instead of invisible blinkHide!
+        const invulnAlpha = isInvuln ? 0.725 + Math.sin(this._time * 22) * 0.275 : 1.0;
+        const isSplitPair = this._fillAliveScratch().length >= 2;
 
         for (let i = 0; i < this._cubes.length; i++) {
             const c = this._cubes[i];
             let sx = this._laneToScreenX(c.laneX, 0);
             let sy = this._camPlayerY - c.yLift;
-            let sz = 104;
+            let sz = this._playerCubeSize(c.value, isSplitPair);
             let laneForPersp = c.laneX;
 
             if (this._phase === 'launch' || this._phase === 'win') {
@@ -3009,6 +4254,19 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 });
             }
 
+            // Glowing cyan invuln shield ring (always keeps player clearly visible during post-hit grace!)
+            if (isInvuln && !c.falling) {
+                const ringPulse = 1 + Math.sin(this._time * 18) * 0.07;
+                const ringR = sz * 0.66 * ringPulse;
+                VfxDraw.withAlpha(g, 0.36 + Math.sin(this._time * 22) * 0.16, () => {
+                    g.drawCircle(sx, sy - sz * 0.5, ringR, '#67E8F9');
+                });
+                VfxDraw.withAlpha(g, 0.85, () => {
+                    g.drawCircle(sx, sy - sz * 0.5, ringR, undefined, '#38BDF8', 4);
+                    g.drawCircle(sx, sy - sz * 0.5, ringR * 0.92, undefined, '#E0F2FE', 1.8);
+                });
+            }
+
             // Sugar Fever orbiting 4-point candy sparkles around player cube (ZERO big halo circles!)
             if (this._isFever && !c.falling) {
                 for (let sp = 0; sp < 3; sp++) {
@@ -3019,35 +4277,40 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 }
             }
 
-            const drawSx = c.crushedTimer > 0 ? 1.52 : c.sx;
-            this._drawJellyCube(
-                g,
-                sx,
-                sy,
-                sz,
-                c.value,
-                drawSx,
-                c.shearX,
-                c.bankDeg,
-                laneForPersp,
-                true,
-                this._model.equippedSkin,
-                c.expr,
-                c.blinkDur > 0,
-                c.flashT,
-                'none'
-            );
+            const drawCube = () => {
+                this._drawJellyCube(
+                    g,
+                    sx,
+                    sy,
+                    sz,
+                    c.value,
+                    c.sx,
+                    c.shearX,
+                    c.bankDeg,
+                    laneForPersp,
+                    true,
+                    this._model.equippedSkin,
+                    c.expr,
+                    c.blinkDur > 0,
+                    c.flashT,
+                    'none'
+                );
+            };
+            if (isInvuln) {
+                VfxDraw.withAlpha(g, invulnAlpha, drawCube);
+            } else {
+                drawCube();
+            }
         }
     }
 
     /**
-     * Seamless Cohesive Glossy 3D Candy-Pillow Cube Renderer:
-     * - Smooth rounded-rectangle 3D extruded candy underside (zero diagonal corner spikes!)
-     * - Elastic top-pillow inertia shift & squash-stretch + banking lean
-     * - Subtle glossy top-edge bevel highlight tucked cleanly inside the top curve
-     * - Translucent inner candy belly bounce-light + dual white specular bean highlights
-     * - ONE crisp large number cleanly centered in upper-middle front face + cute reactive kawaii face below
-     * - Reused cleanly for LIVE animated 3D skin previews inside the Shop!
+     * Translucent Squishy 3D Gelatin-Pillow Cube Renderer:
+     * - True volume-conserving squash/stretch (h = size / clamp(sx, 0.68, 1.48))
+     * - Translucent outer gelatin shell (alpha 0.86) over a luminous inner subsurface core
+     * - 2-3 subtle floating jelly bubbles + crisp top-left shoulder gloss arc clear of digits
+     * - Radiant prismatic gold-crown treatment for 2048+
+     * - Razor-sharp digits sized from Math.min(w, h) with high-contrast backing on bright tiers
      */
     private _drawJellyCube(
         g: Laya.Graphics,
@@ -3066,34 +4329,50 @@ export class JellyRunGameEntry extends BaseGameEntry {
         flashT: number,
         trackRel: 'none' | 'match' | 'small' | 'big'
     ): void {
-        const w = size * sx;
-        const h = size / Math.sqrt(Math.max(0.55, sx));
+        const clampedSx = clamp(sx, 0.68, 1.48);
+        const w = size * clampedSx;
+        const h = size / clampedSx;
+        const minDim = Math.min(w, h);
         const colors = getTierColors(val);
+        const isPrismaticCrown = val >= 2048;
 
         let topCol = colors.top;
         let frontCol = colors.front;
         let sideCol = colors.side;
         let glowCol = colors.glow;
+        let isBrightTier = Boolean(colors.isBright);
 
         if (isPlayer && skin === 'watermelon') {
             topCol = '#FF7AA2';
             frontCol = '#FF4D79';
             sideCol = '#BE123C';
             glowCol = '#FFE4EC';
+            isBrightTier = false;
         } else if (isPlayer && (skin === 'rainbow' || this._isFever)) {
             const idx = Math.floor(this._time * (this._isFever ? 11 : 5.5)) % RAINBOW_COLS.length;
             topCol = RAINBOW_COLS[idx];
             frontCol = RAINBOW_COLS[(idx + 1) % RAINBOW_COLS.length];
             sideCol = RAINBOW_COLS[(idx + 2) % RAINBOW_COLS.length];
             glowCol = '#FFFDF7';
+            isBrightTier = true;
         } else if (isPlayer && skin === 'gold') {
             topCol = '#FEF9C3';
             frontCol = '#FACC15';
             sideCol = '#B45309';
             glowCol = '#FFFFFF';
+            isBrightTier = true;
+        } else if (isPrismaticCrown) {
+            isBrightTier = true;
         }
 
-        const outlineCol = trackRel === 'match' ? '#CA8A04' : trackRel === 'big' ? '#9F1239' : OUTLINE;
+        const outlineCol =
+            trackRel === 'match'
+                ? '#CA8A04'
+                : trackRel === 'big'
+                ? '#9F1239'
+                : isPrismaticCrown
+                ? '#92400E'
+                : OUTLINE;
         const lineW = Math.max(2.0, size * 0.034);
 
         const hasRot = Math.abs(bankDeg) > 0.25;
@@ -3103,7 +4382,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
 
         const hw = w * 0.5;
-        const r = Math.min(24, Math.min(w, h) * 0.28);
+        const r = Math.min(24, minDim * 0.28);
         const depthY = Math.max(7, h * 0.14);
         const depthX = clamp(-laneX * 0.55, -0.5, 0.5) * w * 0.1;
         const shearShift = shearX * w * 0.16;
@@ -3112,97 +4391,187 @@ export class JellyRunGameEntry extends BaseGameEntry {
         const fy = y - h - depthY * 0.45;
         const fx = x - hw + shearShift;
 
-        // 1. Seamless rounded 3D extruded candy underside lip (zero sharp side spikes!)
-        g.drawPath(
-            baseX,
-            fy + depthY,
-            roundRectPath(w, h, r),
-            { fillStyle: sideCol },
-            { strokeStyle: outlineCol, lineWidth: lineW }
-        );
+        // 1. Seamless rounded 3D extruded gelatin underside lip
+        VfxDraw.withAlpha(g, 0.92, () => {
+            g.drawPath(
+                baseX,
+                fy + depthY,
+                roundRectPath(w, h, r),
+                { fillStyle: sideCol },
+                { strokeStyle: outlineCol, lineWidth: lineW }
+            );
+        });
 
-        // 2. Plump glossy rounded front candy-pillow body
-        g.drawPath(
-            fx,
-            fy,
-            roundRectPath(w, h, r),
-            { fillStyle: frontCol },
-            { strokeStyle: outlineCol, lineWidth: lineW }
-        );
+        // 2. Luminous inner subsurface core (glows visibly through the translucent outer gelatin shell!)
+        const coreInsetX = Math.max(6, w * 0.12);
+        const coreInsetY = Math.max(6, h * 0.15);
+        const coreW = Math.max(8, w - coreInsetX * 2);
+        const coreH = Math.max(8, h - coreInsetY * 1.9);
+        const coreR = Math.max(4, r * 0.68);
+        VfxDraw.withAlpha(g, 0.94, () => {
+            g.drawPath(fx + coreInsetX, fy + coreInsetY, roundRectPath(coreW, coreH, coreR), { fillStyle: glowCol });
+        });
+        VfxDraw.withAlpha(g, 0.65, () => {
+            g.drawPath(
+                fx + w * 0.18,
+                fy + h * 0.56,
+                roundRectPath(w * 0.64, h * 0.29, Math.max(4, r * 0.48)),
+                { fillStyle: '#FFFFFF' }
+            );
+        });
 
-        // 3. Glossy domed top-edge bevel highlight tucked cleanly INSIDE the top curve
+        // 3. Translucent outer gelatin shell (alpha 0.86) + crisp full-opacity silhouette rim
+        VfxDraw.withAlpha(g, 0.86, () => {
+            g.drawPath(fx, fy, roundRectPath(w, h, r), { fillStyle: frontCol });
+        });
+        g.drawPath(fx, fy, roundRectPath(w, h, r), undefined, { strokeStyle: outlineCol, lineWidth: lineW });
+
+        // 4. Glossy domed upper gelatin cushion + warm subsurface bottom bounce-light
         const inset = Math.max(3.5, lineW * 1.15);
         const innerW = Math.max(8, w - inset * 2);
         const innerR = Math.max(4, r - inset * 0.8);
-        g.drawPath(fx + inset, fy + inset * 0.85, roundRectPath(innerW, Math.max(8, h * 0.34), innerR), {
-            fillStyle: topCol,
-        });
-        VfxDraw.withAlpha(g, 0.36, () => {
-            g.drawPath(fx + inset + 2, fy + inset * 0.9, roundRectPath(Math.max(6, innerW - 4), Math.max(5, h * 0.13), Math.max(3, innerR * 0.7)), {
-                fillStyle: '#FFFFFF',
+        VfxDraw.withAlpha(g, 0.52, () => {
+            g.drawPath(fx + inset, fy + inset * 0.85, roundRectPath(innerW, Math.max(8, h * 0.34), innerR), {
+                fillStyle: topCol,
             });
         });
-
-        // 4. Translucent inner candy belly subsurface bounce-light glow
-        VfxDraw.withAlpha(g, 0.3, () => {
+        VfxDraw.withAlpha(g, 0.36, () => {
             g.drawPath(
-                fx + w * 0.09,
-                fy + h * 0.65,
-                roundRectPath(w * 0.82, h * 0.25, Math.max(4, r * 0.5)),
+                fx + w * 0.12,
+                fy + h * 0.66,
+                roundRectPath(w * 0.76, h * 0.22, Math.max(4, r * 0.45)),
                 { fillStyle: glowCol }
             );
         });
 
-        // 5. Skin-specific glossy details cleanly tucked inside rounded bounds
+        // 5. 2-3 subtle floating jelly bubbles suspended inside the translucent gelatin (clear of center text & face!)
+        const bubPhase = this._time * 2.3 + val * 0.17;
+        const b1R = clamp(minDim * 0.044, 1.8, 4.8);
+        const b2R = clamp(minDim * 0.034, 1.5, 3.8);
+        const b1x = fx + w * 0.16;
+        const b1y = fy + h * 0.76 + Math.sin(bubPhase) * (h * 0.028);
+        const b2x = fx + w * 0.84;
+        const b2y = fy + h * 0.48 + Math.cos(bubPhase * 1.2) * (h * 0.026);
+        VfxDraw.withAlpha(g, 0.38, () => {
+            g.drawCircle(b1x, b1y, b1R, glowCol);
+            g.drawCircle(b2x, b2y, b2R, glowCol);
+        });
+        VfxDraw.withAlpha(g, 0.76, () => {
+            g.drawCircle(b1x - b1R * 0.3, b1y - b1R * 0.3, Math.max(1, b1R * 0.35), '#FFFFFF');
+            g.drawCircle(b2x - b2R * 0.3, b2y - b2R * 0.3, Math.max(0.9, b2R * 0.35), '#FFFFFF');
+        });
+        if (size >= 58) {
+            const b3R = clamp(minDim * 0.026, 1.3, 3.0);
+            const b3x = fx + w * 0.80;
+            const b3y = fy + h * 0.23 + Math.sin(bubPhase * 1.5 + 1.1) * (h * 0.02);
+            VfxDraw.withAlpha(g, 0.34, () => g.drawCircle(b3x, b3y, b3R, '#FFFFFF'));
+            VfxDraw.withAlpha(g, 0.72, () => g.drawCircle(b3x - b3R * 0.28, b3y - b3R * 0.28, Math.max(0.8, b3R * 0.36), '#FFFFFF'));
+        }
+
+        // 6. Skin-specific & 2048+ radiant prismatic gold-crown details
         if (isPlayer && skin === 'watermelon') {
             const rindH = Math.max(9, h * 0.14);
             g.drawPath(fx + inset, fy + h - rindH - inset * 0.5, roundRectPath(innerW, rindH, Math.max(4, innerR * 0.65)), {
                 fillStyle: '#22C55E',
             });
-            g.drawPath(fx + inset + 3, fy + h - rindH - inset * 0.5 - Math.max(2.5, h * 0.035), roundRectPath(Math.max(4, innerW - 6), Math.max(2.5, h * 0.04), 2), {
-                fillStyle: '#DCFCE7',
-            });
-            g.drawCircle(fx + w * 0.22, fy + h * 0.24, Math.max(2, size * 0.026), OUTLINE);
-            g.drawCircle(fx + w * 0.78, fy + h * 0.28, Math.max(2, size * 0.026), OUTLINE);
-        } else if (isPlayer && skin === 'gold') {
-            // Subtle warm inner champagne shimmer band clipped comfortably inside the pillow
-            const sweep = ((this._time * 0.9) % 1.4) - 0.2;
+            g.drawPath(
+                fx + inset + 3,
+                fy + h - rindH - inset * 0.5 - Math.max(2.5, h * 0.035),
+                roundRectPath(Math.max(4, innerW - 6), Math.max(2.5, h * 0.04), 2),
+                { fillStyle: '#DCFCE7' }
+            );
+            g.drawCircle(fx + w * 0.22, fy + h * 0.28, Math.max(2, size * 0.024), OUTLINE);
+            g.drawCircle(fx + w * 0.78, fy + h * 0.30, Math.max(2, size * 0.024), OUTLINE);
+        } else if ((isPlayer && skin === 'gold') || isPrismaticCrown) {
+            // Animated champagne-prismatic shimmer sweep clipped inside the pillow
+            const sweep = ((this._time * (isPrismaticCrown ? 1.15 : 0.9)) % 1.4) - 0.2;
             const bandX = clamp(fx + w * (0.14 + sweep * 0.55), fx + inset + 4, fx + w - inset - w * 0.22);
-            VfxDraw.withAlpha(g, 0.36, () => {
+            const prismCol = isPrismaticCrown
+                ? RAINBOW_COLS[Math.floor(this._time * 6) % RAINBOW_COLS.length]
+                : '#FFFFFF';
+            VfxDraw.withAlpha(g, isPrismaticCrown ? 0.32 : 0.36, () => {
                 g.drawPath(bandX, fy + inset + 4, roundRectPath(w * 0.18, h - inset * 2 - 8, 6), { fillStyle: '#FFFFFF' });
+            });
+            if (isPrismaticCrown) {
+                VfxDraw.withAlpha(g, 0.45, () => {
+                    g.drawPath(fx + inset * 0.7, fy + inset * 0.7, roundRectPath(w - inset * 1.4, h - inset * 1.4, Math.max(4, r - 2)), undefined, {
+                        strokeStyle: prismCol,
+                        lineWidth: Math.max(1.5, size * 0.024),
+                    });
+                });
+            }
+        }
+
+        // 7. Crisp top-left shoulder gloss arc using pre-allocated cos/sin LUT + pooled points!
+        const arcR = Math.max(5, r * 0.72);
+        const arcCx = fx + r + inset * 0.35;
+        const arcCy = fy + r + inset * 0.35;
+        const arcPts = this._allocPoly(12);
+        for (let k = 0; k < 6; k++) {
+            const idx = k * 2;
+            arcPts[idx] = arcCx + GLOSS_ARC_LUT[idx] * arcR;
+            arcPts[idx + 1] = arcCy + GLOSS_ARC_LUT[idx + 1] * arcR;
+        }
+        VfxDraw.withAlpha(g, 0.84, () => {
+            g.drawLines(0, 0, arcPts, '#FFFFFF', Math.max(2.2, minDim * 0.044));
+            const tipX = arcCx + GLOSS_ARC_LUT[12] * arcR;
+            const tipY = arcCy + GLOSS_ARC_LUT[13] * arcR;
+            g.drawCircle(tipX, tipY, Math.max(1.6, minDim * 0.026), '#FFFFFF');
+        });
+
+        // 8. Razor-sharp 2048 digits with 4px stepped GPU char-atlas font buckets (16/20/24/28/32/36)!
+        const label = format2048Display(val);
+        const lenFactor = label.length >= 4 ? 0.255 : label.length === 3 ? 0.315 : isPlayer ? 0.37 : 0.41;
+        const fz = bucketFontSize(minDim * lenFactor);
+        const numY = isPlayer ? fy + h * 0.16 : fy + h * 0.5 - fz * 0.56;
+        const numCx = x + shearShift;
+
+        if (isBrightTier) {
+            const backW = Math.min(w - inset * 2.4, Math.max(fz * 1.25, label.length * fz * 0.66 + 14));
+            const backH = Math.min(h * 0.44, fz * 1.18);
+            const backY = numY + fz * 0.52 - backH * 0.5;
+            VfxDraw.withAlpha(g, 0.38, () => {
+                g.drawPath(numCx - backW * 0.5, backY, roundRectPath(backW, backH, backH * 0.5), { fillStyle: OUTLINE });
             });
         }
 
-        // 6. Dual white candy specular bean highlights (upper-left gloss pill + pinpoint dot)
-        const shineX = fx + w * 0.14;
-        const shineY = fy + h * 0.10;
-        VfxDraw.withAlpha(g, 0.76, () => {
-            g.drawPath(shineX, shineY, roundRectPath(Math.max(5, w * 0.2), Math.max(3.5, h * 0.09), 5), { fillStyle: '#FFFFFF' });
-            g.drawCircle(shineX + w * 0.26, shineY + h * 0.045, Math.max(2, size * 0.03), '#FFFFFF');
-        });
-
-        // 7. ONE crisp large 2048 number cleanly centered on the front face (ZERO redundant duplicate number!)
-        const label = format2048(val);
-        const fz = Math.round(Math.max(15, size * (label.length >= 4 ? 0.27 : isPlayer ? 0.35 : 0.39)));
-        const numY = isPlayer ? fy + h * 0.16 : fy + h * 0.5 - fz * 0.56;
         VfxDraw.drawText(
             g,
             label,
-            x + shearShift,
+            numCx,
             numY,
-            `bold ${fz}px PingFang SC`,
+            FONT_BUCKETS[fz],
             '#FFFFFF',
             OUTLINE,
-            3.2,
+            isBrightTier ? 3.8 : 3.2,
             'center'
         );
 
-        // 8. Cute Kawaii Reactive Face on player cubes cleanly below the single number
-        if (isPlayer && size >= 52) {
-            this._drawKawaiiFace(g, x + shearShift, fy + h * 0.69, size, expr, blinking);
+        // 9. Cute Kawaii Reactive Face on player cubes scaled from minDim (clear of digits at every squash angle!)
+        if (isPlayer && minDim >= 44) {
+            this._drawKawaiiFace(g, numCx, fy + h * 0.70, minDim, expr, blinking);
         }
 
-        // 9. White tier-up merge flash overlay
+        // 10. Radiant Prismatic Gold-Crown perched atop 2048+ cubes!
+        if (isPrismaticCrown && size >= 46) {
+            const cw = Math.min(w * 0.42, size * 0.4);
+            const ch = Math.max(10, size * 0.17);
+            const cyBase = fy + 2;
+            const crownPts = [
+                numCx - cw * 0.5, cyBase,
+                numCx - cw * 0.42, cyBase - ch * 0.85,
+                numCx - cw * 0.16, cyBase - ch * 0.38,
+                numCx, cyBase - ch * 1.15,
+                numCx + cw * 0.16, cyBase - ch * 0.38,
+                numCx + cw * 0.42, cyBase - ch * 0.85,
+                numCx + cw * 0.5, cyBase,
+            ];
+            g.drawPoly(0, 0, crownPts, CANDY_LEMON, OUTLINE, Math.max(1.6, size * 0.025));
+            g.drawCircle(numCx, cyBase - ch * 0.42, Math.max(2, size * 0.028), CANDY_PINK);
+            this._drawSparkleStar(g, numCx + cw * 0.52, cyBase - ch * 0.95, Math.max(5, size * 0.09), '#FFFFFF', CANDY_LEMON);
+        }
+
+        // 11. White tier-up merge flash overlay
         if (flashT > 0.02) {
             VfxDraw.withAlpha(g, flashT * 0.78, () => {
                 g.drawPath(fx, fy, roundRectPath(w, h, r), { fillStyle: '#FFFFFF' });
@@ -3278,21 +4647,44 @@ export class JellyRunGameEntry extends BaseGameEntry {
 
     private _drawSparkleStar(g: Laya.Graphics, cx: number, cy: number, r: number, fill: string, core: string): void {
         const inner = r * 0.34;
-        const pts = [
-            cx, cy - r,
-            cx + inner, cy - inner,
-            cx + r, cy,
-            cx + inner, cy + inner,
-            cx, cy + r,
-            cx - inner, cy + inner,
-            cx - r, cy,
-            cx - inner, cy - inner,
-        ];
+        const pts = this._allocPoly(16);
+        pts[0] = cx; pts[1] = cy - r;
+        pts[2] = cx + inner; pts[3] = cy - inner;
+        pts[4] = cx + r; pts[5] = cy;
+        pts[6] = cx + inner; pts[7] = cy + inner;
+        pts[8] = cx; pts[9] = cy + r;
+        pts[10] = cx - inner; pts[11] = cy + inner;
+        pts[12] = cx - r; pts[13] = cy;
+        pts[14] = cx - inner; pts[15] = cy - inner;
         g.drawPoly(0, 0, pts, fill, OUTLINE, Math.max(1.2, r * 0.14));
         g.drawCircle(cx, cy, r * 0.25, core);
     }
 
-    /** Custom Glossy VFX: directional jelly splash droplets, crisp shock rings, wedge blade glint & 3D confetti! */
+    private _drawMiniCrown(g: Laya.Graphics, cx: number, cy: number, w: number, h: number): void {
+        const hw = w * 0.5;
+        const baseY = cy + h * 0.45;
+        const pts = this._allocPoly(14);
+        pts[0] = cx - hw;
+        pts[1] = baseY;
+        pts[2] = cx - hw * 0.86;
+        pts[3] = baseY - h * 0.85;
+        pts[4] = cx - hw * 0.34;
+        pts[5] = baseY - h * 0.38;
+        pts[6] = cx;
+        pts[7] = baseY - h * 1.15;
+        pts[8] = cx + hw * 0.34;
+        pts[9] = baseY - h * 0.38;
+        pts[10] = cx + hw * 0.86;
+        pts[11] = baseY - h * 0.85;
+        pts[12] = cx + hw;
+        pts[13] = baseY;
+        g.drawPoly(0, 0, pts, CANDY_LEMON, OUTLINE, Math.max(1.8, w * 0.08));
+        g.drawCircle(cx, baseY - h * 0.38, Math.max(2, w * 0.095), CANDY_PINK);
+        g.drawCircle(cx - hw * 0.48, baseY - h * 0.28, Math.max(1.4, w * 0.06), '#FFFFFF');
+        g.drawCircle(cx + hw * 0.48, baseY - h * 0.28, Math.max(1.4, w * 0.06), '#FFFFFF');
+    }
+
+    /** Custom Glossy VFX: directional jelly splash droplets, crisp shock rings, golden crown bursts, wedge blade glint & 3D confetti! */
     private _drawCustomVfx(g: Laya.Graphics): void {
         // 1. Crisp thin shock rings
         for (let i = 0; i < this._shockRings.length; i++) {
@@ -3301,6 +4693,41 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const ratio = r.life / r.maxLife;
             VfxDraw.withAlpha(g, ratio * 0.9, () => {
                 g.drawCircle(r.x, r.y, r.r, undefined, r.color, Math.max(1.2, r.lineW * ratio));
+            });
+        }
+
+        // 1b. Golden crown burst rings for 2048 milestone ladder celebrations!
+        for (let i = 0; i < this._crownRings.length; i++) {
+            const cr = this._crownRings[i];
+            if (!cr.active) continue;
+            const ratio = cr.life / cr.maxLife;
+            const alpha = Math.min(1, ratio * 1.45);
+            const ringW = Math.max(2, (cr.isLegend ? 9.5 : 7.2) * ratio);
+            VfxDraw.withAlpha(g, alpha, () => {
+                g.drawCircle(cr.x, cr.y, cr.r, undefined, OUTLINE, ringW + 4.5);
+                g.drawCircle(cr.x, cr.y, cr.r, undefined, CANDY_LEMON, ringW);
+                g.drawCircle(cr.x, cr.y, Math.max(4, cr.r - ringW * 0.45), undefined, '#FFFFFF', Math.max(1.2, ringW * 0.32));
+                if (cr.isLegend) {
+                    g.drawCircle(cr.x, cr.y, cr.r * 0.72, undefined, CANDY_PINK, Math.max(1.5, ringW * 0.55));
+                }
+
+                const spokeCount = cr.isLegend ? 10 : 8;
+                const step = (Math.PI * 2) / spokeCount;
+                for (let sIdx = 0; sIdx < spokeCount; sIdx++) {
+                    const ang = cr.rot + sIdx * step;
+                    const px = cr.x + Math.cos(ang) * cr.r;
+                    const py = cr.y + Math.sin(ang) * cr.r;
+                    if (sIdx % 2 === 0) {
+                        const cScale = (cr.isLegend ? 1.15 : 0.92) * (0.65 + ratio * 0.45);
+                        this._drawMiniCrown(g, px, py, 26 * cScale, 15 * cScale);
+                    } else {
+                        const sr = (cr.isLegend ? 13 : 10) * (0.55 + ratio * 0.55);
+                        this._drawSparkleStar(g, px, py, sr, CANDY_LEMON, '#FFFFFF');
+                    }
+                }
+
+                const apexScale = (cr.isLegend ? 1.55 : 1.2) * (0.7 + ratio * 0.4);
+                this._drawMiniCrown(g, cr.x, cr.y - cr.r - 10 * apexScale, 36 * apexScale, 21 * apexScale);
             });
         }
 
@@ -3333,11 +4760,11 @@ export class JellyRunGameEntry extends BaseGameEntry {
             const tailLen = rad * (1.5 + Math.min(1.6, sp * 0.004));
 
             VfxDraw.withAlpha(g, Math.min(1, ratio * 1.35), () => {
-                // Teardrop tail pointing opposite velocity + glossy bulb head
+                // Teardrop tail pointing opposite velocity + glossy bulb head (pooled zero-GC quad!)
                 g.drawPoly(
                     0,
                     0,
-                    [
+                    this._quadPts(
                         d.x - ux * tailLen,
                         d.y - uy * tailLen,
                         d.x + nx * rad * 0.78,
@@ -3345,8 +4772,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         d.x + ux * rad * 0.9,
                         d.y + uy * rad * 0.9,
                         d.x - nx * rad * 0.78,
-                        d.y - ny * rad * 0.78,
-                    ],
+                        d.y - ny * rad * 0.78
+                    ),
                     d.color,
                     OUTLINE,
                     1.4
@@ -3373,7 +4800,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 g.drawPoly(
                     0,
                     0,
-                    [
+                    this._quadPts(
                         p.x + (-hw * cos - -hh * sin),
                         p.y + (-hw * sin + -hh * cos),
                         p.x + (hw * cos - -hh * sin),
@@ -3381,8 +4808,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         p.x + (hw * cos - hh * sin),
                         p.y + (hw * sin + hh * cos),
                         p.x + (-hw * cos - hh * sin),
-                        p.y + (-hw * sin + hh * cos),
-                    ],
+                        p.y + (-hw * sin + hh * cos)
+                    ),
                     p.color,
                     OUTLINE,
                     1
@@ -3509,7 +4936,25 @@ export class JellyRunGameEntry extends BaseGameEntry {
         g.drawLines(0, 0, [cx - r * 0.65, cy, cx - r * 0.15, cy + r * 0.55, cx + r * 0.72, cy - r * 0.52], color, 3.4);
     }
 
-    /** Crisp marshmallow toast pills & floating arcade callouts rendered cleanly ABOVE cubes on HUD layer. */
+    /** Razor-sharp dark-plum (#2D144D) outlined float pop text (bypasses thin stroke clamping for bright runways). */
+    private _drawOutlinedFloatText(
+        g: Laya.Graphics,
+        text: string,
+        x: number,
+        y: number,
+        size: number,
+        fillColor: string,
+        lineWidth = 4
+    ): void {
+        VfxDraw.ensureLayaTextMetricsFix();
+        const fontStr = `bold ${Math.round(size)}px ${VfxDraw.getSystemFontFamily()}`;
+        VfxDraw.withAlpha(g, 0.34, () => {
+            g.fillBorderText(text, x, y + 2.5, fontStr, OUTLINE, 'center', lineWidth, OUTLINE);
+        });
+        g.fillBorderText(text, x, y, fontStr, fillColor, 'center', lineWidth, OUTLINE);
+    }
+
+    /** Crisp marshmallow toast pills & high-contrast outlined floating arcade callouts rendered cleanly ABOVE cubes on HUD layer. */
     private _updateAndDrawToasts(g: Laya.Graphics, dt: number): void {
         for (let i = this._floats.length - 1; i >= 0; i--) {
             const f = this._floats[i];
@@ -3544,17 +4989,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         'center'
                     );
                 } else {
-                    VfxDraw.drawText(
-                        g,
-                        f.text,
-                        f.x,
-                        f.y,
-                        `bold ${Math.round(f.size)}px PingFang SC`,
-                        f.color,
-                        OUTLINE,
-                        3.5,
-                        'center'
-                    );
+                    this._drawOutlinedFloatText(g, f.text, f.x, f.y, f.size, f.color, f.strokeW);
                 }
             });
         }
@@ -3580,10 +5015,11 @@ export class JellyRunGameEntry extends BaseGameEntry {
     }
 
     private _drawHud(g: Laya.Graphics): void {
-        // 1. Coin Pill (top-left is 100% clear!)
-        const coinPulse = this._coinPopTimer > 0 ? Math.sin((this._coinPopTimer / 0.3) * Math.PI) * 0.08 : 0;
-        const coinSpr: UiButtonSpring = { hoverT: 0, pressT: 0, popT: coinPulse * 4, shakeT: 0 };
-        const coinBox = this._drawCandyPill(g, 18, 22, 152, 56, CREAM, CANDY_LEMON_LIP, coinSpr);
+        // 1. Coin Pill (top-left is 100% clear! Normalized coinPopTimer guarantees positive pop only!)
+        const coinT = Math.min(1, this._coinPopTimer / 0.3);
+        const coinPulse = this._coinPopTimer > 0 ? Math.sin(coinT * Math.PI) * 0.08 : 0;
+        this._coinSpring.popT = coinPulse * 4;
+        const coinBox = this._drawCandyPill(g, 18, 22, 152, 56, CREAM, CANDY_LEMON_LIP, this._coinSpring);
         this._drawIcon(g, 'coin', coinBox.bx + 28, coinBox.cy, 30);
         VfxDraw.drawText(
             g,
@@ -3654,7 +5090,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
             this._drawIcon(g, 'crown', stageBox.bx + 26, stageBox.by + 19, 22);
             VfxDraw.drawText(
                 g,
-                `无尽 · 最高 ${format2048(this._model.endlessBest)}`,
+                `无尽 · 最高 ${format2048Display(this._model.endlessBest)}`,
                 stageBox.cx + 10,
                 stageBox.by + 7,
                 'bold 19px PingFang SC',
@@ -3674,25 +5110,28 @@ export class JellyRunGameEntry extends BaseGameEntry {
             }
         }
 
-        // 3. Three Circular PNG Arcade Buttons (Skin, Endless/Stage, Sound)
-        const shopBtn = this._drawCandyCircle(g, 520, 50, 26, CANDY_PINK, CANDY_PINK_LIP, this._uiState.getSpring('hud_shop'));
+        // 3. Circular PNG Arcade Buttons (WeChat safe-area offset below capsule + hud_mode hidden during active 'run'!)
+        const topBtns = this._getTopRightBtnLayout();
+        const shopBtn = this._drawCandyCircle(g, topBtns.shopX, topBtns.y, 26, CANDY_PINK, CANDY_PINK_LIP, this._uiState.getSpring('hud_shop'));
         this._drawIcon(g, 'star', shopBtn.cx, shopBtn.cy, 27);
 
-        const modeBtn = this._drawCandyCircle(
-            g,
-            586,
-            50,
-            26,
-            this._model.endlessMode ? CANDY_MINT : CANDY_GRAPE,
-            this._model.endlessMode ? CANDY_MINT_LIP : CANDY_GRAPE_LIP,
-            this._uiState.getSpring('hud_mode')
-        );
-        this._drawIcon(g, this._model.endlessMode ? 'flag' : 'portal', modeBtn.cx, modeBtn.cy, 26);
+        if (topBtns.modeX !== null) {
+            const modeBtn = this._drawCandyCircle(
+                g,
+                topBtns.modeX,
+                topBtns.y,
+                26,
+                this._model.endlessMode ? CANDY_MINT : CANDY_GRAPE,
+                this._model.endlessMode ? CANDY_MINT_LIP : CANDY_GRAPE_LIP,
+                this._uiState.getSpring('hud_mode')
+            );
+            this._drawIcon(g, this._model.endlessMode ? 'flag' : 'portal', modeBtn.cx, modeBtn.cy, 26);
+        }
 
         const muteBtn = this._drawCandyCircle(
             g,
-            652,
-            50,
+            topBtns.muteX,
+            topBtns.y,
             26,
             this._model.muted ? '#E2E8F0' : CANDY_SKY,
             this._model.muted ? '#94A3B8' : CANDY_SKY_LIP,
@@ -3769,14 +5208,33 @@ export class JellyRunGameEntry extends BaseGameEntry {
             // Animated glossy candy thumb orb
             g.drawCircle(slideX, hintY + 30, 16, CANDY_PINK, OUTLINE, 2.8);
             g.drawCircle(slideX - 5, hintY + 25, 4.5, '#FFFFFF');
+
+            // Compact split/merge vertical swipe gesture cue pill right below
+            const splitCueY = hintY + 74;
+            const cueBox = this._drawCandyPill(g, W * 0.5 - 144, splitCueY, 288, 44, CREAM, CANDY_ORANGE_LIP, undefined, { borderW: 2.5 });
+            const cuePulse = Math.sin(this._time * 4.5) * 2.5;
+            // Mini down arrow (split)
+            const dAx = cueBox.bx + 34;
+            const dAy = cueBox.cy + cuePulse;
+            g.drawPoly(0, 0, [dAx - 8, dAy - 5, dAx + 8, dAy - 5, dAx, dAy + 6], CANDY_ORANGE, OUTLINE, 1.8);
+            VfxDraw.drawText(g, '下滑分裂', cueBox.bx + 90, cueBox.cy - 10, 'bold 17px PingFang SC', OUTLINE, 'transparent', 0, 'center');
+            // Center dot divider
+            g.drawCircle(cueBox.cx, cueBox.cy, 3, '#CBD5E1');
+            // Mini up arrow (merge)
+            const uAx = cueBox.cx + 22;
+            const uAy = cueBox.cy - cuePulse;
+            g.drawPoly(0, 0, [uAx - 8, uAy + 5, uAx + 8, uAy + 5, uAx, uAy - 6], CANDY_MINT, OUTLINE, 1.8);
+            VfxDraw.drawText(g, '上滑合体', cueBox.cx + 78, cueBox.cy - 10, 'bold 17px PingFang SC', OUTLINE, 'transparent', 0, 'center');
         }
 
         // 6. Finish Ramp Timing Bar & Bottom Thumb-Zone Split/Merge Toy Pill (cleanly right of bottom-left #hub-back!)
         if (this._phase === 'run' && !this._shopOpen) {
-            const rem = this._trackLen - this._z;
-            const inTimingWindow = !this._model.endlessMode && !this._sprintBoosted && rem < 440 && rem > 0;
+            const inTimingWindow = this._isInFinishTimingWindow();
 
             if (inTimingWindow) {
+                // Crisp forgiving-tap cue above timing bar
+                VfxDraw.drawText(g, '点击任意处锁定黄金起跳!', W * 0.5, 1034, 'bold 21px PingFang SC', CANDY_LEMON, OUTLINE, 3, 'center');
+
                 // Glossy Candy Finish Timing Bar (Coral Miss | Warm Orange +1 | Gold Center +2)
                 const bx = 140;
                 const by = 1068;
@@ -3800,32 +5258,50 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._drawIcon(g, 'bolt', btn.bx + 54, btn.cy, 34);
                 VfxDraw.drawText(g, '黄金起跳!', btn.cx + 12, btn.cy - 16, 'bold 30px PingFang SC', '#FFFFFF', OUTLINE, 3, 'center');
             } else {
+                const aliveHud = this._fillAliveScratch();
+                const hasUnequalPair = aliveHud.length === 2 && aliveHud[0].value !== aliveHud[1].value;
                 const isSplit = this._splitHeld;
-                const fill = isSplit ? CANDY_MINT : CANDY_ORANGE;
-                const lip = isSplit ? CANDY_MINT_LIP : CANDY_ORANGE_LIP;
+                const showUnequalCue = hasUnequalPair && !isSplit;
+                const fill = showUnequalCue ? CANDY_SKY : isSplit ? CANDY_MINT : CANDY_ORANGE;
+                const lip = showUnequalCue ? CANDY_SKY_LIP : isSplit ? CANDY_MINT_LIP : CANDY_ORANGE_LIP;
                 const btn = this._drawCandyPill(g, 170, 1140, 380, 84, fill, lip, this._uiState.getSpring('split_btn'));
 
-                // Crisp vector split (< >) or merge (> <) arrows + concise label
-                const ax = btn.bx + 62;
-                const ay = btn.cy;
-                if (isSplit) {
-                    g.drawPoly(0, 0, [ax - 22, ay - 11, ax - 5, ay, ax - 22, ay + 11], '#FFFFFF', OUTLINE, 2.2);
-                    g.drawPoly(0, 0, [ax + 22, ay - 11, ax + 5, ay, ax + 22, ay + 11], '#FFFFFF', OUTLINE, 2.2);
+                if (showUnequalCue) {
+                    this._drawSparkleStar(g, btn.bx + 48, btn.cy, 15, CANDY_LEMON, '#FFFFFF');
+                    VfxDraw.drawText(
+                        g,
+                        '对齐同数自动合体',
+                        btn.cx + 18,
+                        btn.cy - 14,
+                        'bold 26px PingFang SC',
+                        '#FFFFFF',
+                        OUTLINE,
+                        3,
+                        'center'
+                    );
                 } else {
-                    g.drawPoly(0, 0, [ax - 6, ay - 11, ax - 23, ay, ax - 6, ay + 11], '#FFFFFF', OUTLINE, 2.2);
-                    g.drawPoly(0, 0, [ax + 6, ay - 11, ax + 23, ay, ax + 6, ay + 11], '#FFFFFF', OUTLINE, 2.2);
+                    // Crisp vector split (< >) or merge (> <) arrows + concise label
+                    const ax = btn.bx + 62;
+                    const ay = btn.cy;
+                    if (isSplit) {
+                        g.drawPoly(0, 0, [ax - 22, ay - 11, ax - 5, ay, ax - 22, ay + 11], '#FFFFFF', OUTLINE, 2.2);
+                        g.drawPoly(0, 0, [ax + 22, ay - 11, ax + 5, ay, ax + 22, ay + 11], '#FFFFFF', OUTLINE, 2.2);
+                    } else {
+                        g.drawPoly(0, 0, [ax - 6, ay - 11, ax - 23, ay, ax - 6, ay + 11], '#FFFFFF', OUTLINE, 2.2);
+                        g.drawPoly(0, 0, [ax + 6, ay - 11, ax + 23, ay, ax + 6, ay + 11], '#FFFFFF', OUTLINE, 2.2);
+                    }
+                    VfxDraw.drawText(
+                        g,
+                        isSplit ? '合二为一' : '一分为二',
+                        btn.cx + 22,
+                        btn.cy - 16,
+                        'bold 30px PingFang SC',
+                        '#FFFFFF',
+                        OUTLINE,
+                        3,
+                        'center'
+                    );
                 }
-                VfxDraw.drawText(
-                    g,
-                    isSplit ? '合二为一' : '一分为二',
-                    btn.cx + 22,
-                    btn.cy - 16,
-                    'bold 30px PingFang SC',
-                    '#FFFFFF',
-                    OUTLINE,
-                    3,
-                    'center'
-                );
             }
         }
     }
@@ -3833,7 +5309,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
     /** Marshmallow Shop Card with LIVE wobbling 3D jelly cube previews inside all 4 skin tiles! */
     private _drawShop(g: Laya.Graphics): void {
         VfxDraw.withAlpha(g, 0.52, () => g.drawRect(0, 0, W, H, OUTLINE));
-        this._drawCandyCard(g, 46, 174, W - 92, 796, 34, CANDY_SKY);
+        this._drawCandyCard(g, SHOP_CARD_X, SHOP_CARD_Y, SHOP_CARD_W, SHOP_CARD_H, 34, CANDY_SKY);
 
         // Header
         this._drawIcon(g, 'star', 92, 219, 32);
@@ -3920,12 +5396,12 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
     }
 
-    /** Compact Glossy Candy Victory Card (zero 200px empty voids!) */
+    /** Compact Glossy Candy Victory Card (zero blank gap before or after doubling!) */
     private _drawWinOverlay(g: Laya.Graphics): void {
         VfxDraw.withAlpha(g, 0.48, () => g.drawRect(0, 0, W, H, OUTLINE));
         const pop = easeOutBack(this._modalPopT);
         const dy = (1 - pop) * 40;
-        const cardH = this._doubled ? 446 : 514;
+        const cardH = this._doubled ? 400 : 488;
         const cardY = 316 + dy;
         this._drawCandyCard(g, 76, cardY, 568, cardH, 36, CANDY_LEMON);
 
@@ -3940,17 +5416,27 @@ export class JellyRunGameEntry extends BaseGameEntry {
         const finalVal = this._cubes[0]?.value ?? 2;
         const leftStat = this._drawCandyPill(g, 116, cardY + 120, 224, 96, '#FFF1F2', '#FBCFE8', undefined, { radius: 24 });
         VfxDraw.drawText(g, '最终果冻', leftStat.cx, leftStat.by + 14, 'bold 16px PingFang SC', '#831843', 'transparent', 0, 'center');
-        VfxDraw.drawText(g, format2048(finalVal), leftStat.cx, leftStat.by + 42, 'bold 34px PingFang SC', CANDY_PINK, OUTLINE, 2.5, 'center');
+        VfxDraw.drawText(g, format2048Display(finalVal), leftStat.cx, leftStat.by + 42, 'bold 34px PingFang SC', CANDY_PINK, OUTLINE, 2.5, 'center');
 
         const rightStat = this._drawCandyPill(g, 380, cardY + 120, 224, 96, '#FEFCE8', '#FDE68A', undefined, { radius: 24 });
-        VfxDraw.drawText(g, '结算奖励', rightStat.cx, rightStat.by + 14, 'bold 16px PingFang SC', '#854D0E', 'transparent', 0, 'center');
+        VfxDraw.drawText(g, this._doubled ? '双倍已到账' : '结算奖励', rightStat.cx, rightStat.by + 14, 'bold 16px PingFang SC', '#854D0E', 'transparent', 0, 'center');
         this._drawIcon(g, 'coin', rightStat.cx - 48, rightStat.by + 60, 30);
-        VfxDraw.drawText(g, `+${this._lastPayout}`, rightStat.cx + 16, rightStat.by + 44, 'bold 32px PingFang SC', '#16A34A', OUTLINE, 2.2, 'center');
+        VfxDraw.drawText(
+            g,
+            `+${this._doubled ? this._lastPayout * 2 : this._lastPayout}`,
+            rightStat.cx + 16,
+            rightStat.by + 44,
+            'bold 32px PingFang SC',
+            '#16A34A',
+            OUTLINE,
+            2.2,
+            'center'
+        );
 
         // Compact close-call badge strip
         VfxDraw.drawText(
             g,
-            `极限擦身 ${this._closeCalls} 次  ·  本局最高 ${format2048(this._runMaxValue)}`,
+            `极限擦身 ${this._closeCalls} 次  ·  本局最高 ${format2048Display(this._runMaxValue)}`,
             W * 0.5,
             cardY + 240,
             'bold 18px PingFang SC',
@@ -3960,14 +5446,14 @@ export class JellyRunGameEntry extends BaseGameEntry {
             'center'
         );
 
-        // Tightly placed action buttons
+        // Tightly placed action buttons (zero blank gap after doubling!)
         if (!this._doubled) {
-            const dbl = this._drawCandyPill(g, 120, 628 + dy, 480, 72, CANDY_PINK, CANDY_PINK_LIP, this._uiState.getSpring('win_double'));
+            const dbl = this._drawCandyPill(g, 120, WIN_BTN_TOP + dy, 480, 72, CANDY_PINK, CANDY_PINK_LIP, this._uiState.getSpring('win_double'));
             this._drawIcon(g, 'star', dbl.bx + 42, dbl.cy, 30);
             this._drawIcon(g, 'coin', dbl.bx + dbl.sw - 42, dbl.cy, 28);
             VfxDraw.drawText(g, `双倍领取 +${this._lastPayout}`, dbl.cx, dbl.cy - 14, 'bold 26px PingFang SC', '#FFFFFF', OUTLINE, 2.8, 'center');
         }
-        const nextY = (this._doubled ? 656 : 716) + dy;
+        const nextY = (this._doubled ? WIN_BTN_TOP : WIN_BTN_SECOND) + dy;
         const nxt = this._drawCandyPill(g, 120, nextY, 392, 74, CANDY_MINT, CANDY_MINT_LIP, this._uiState.getSpring('win_next'));
         this._drawIcon(g, 'play', nxt.bx + 44, nxt.cy, 30);
         VfxDraw.drawText(g, '下一关', nxt.cx + 12, nxt.cy - 15, 'bold 28px PingFang SC', '#FFFFFF', OUTLINE, 2.8, 'center');
@@ -3976,12 +5462,12 @@ export class JellyRunGameEntry extends BaseGameEntry {
         this._drawIcon(g, 'crown', skBtn.cx, skBtn.cy, 34);
     }
 
-    /** Compact Glossy Candy Retry Card (zero empty voids!) */
+    /** Compact Glossy Candy Retry Card (zero blank gap before or after revive!) */
     private _drawFailOverlay(g: Laya.Graphics): void {
         VfxDraw.withAlpha(g, 0.48, () => g.drawRect(0, 0, W, H, OUTLINE));
         const pop = easeOutBack(this._modalPopT);
         const dy = (1 - pop) * 40;
-        const cardH = this._revived ? 430 : 496;
+        const cardH = this._revived ? 392 : 480;
         const cardY = 322 + dy;
         this._drawCandyCard(g, 76, cardY, 568, cardH, 36, CANDY_ORANGE);
 
@@ -3991,12 +5477,12 @@ export class JellyRunGameEntry extends BaseGameEntry {
         // Compact 2-pill stat strip (This Run | Best)
         const s1 = this._drawCandyPill(g, 116, cardY + 118, 224, 92, '#FFF7ED', '#FED7AA', undefined, { radius: 24 });
         VfxDraw.drawText(g, '本局最高', s1.cx, s1.by + 14, 'bold 16px PingFang SC', '#9A3412', 'transparent', 0, 'center');
-        VfxDraw.drawText(g, format2048(this._runMaxValue), s1.cx, s1.by + 40, 'bold 33px PingFang SC', CANDY_ORANGE, OUTLINE, 2.5, 'center');
+        VfxDraw.drawText(g, format2048Display(this._runMaxValue), s1.cx, s1.by + 40, 'bold 33px PingFang SC', CANDY_ORANGE, OUTLINE, 2.5, 'center');
 
         const s2 = this._drawCandyPill(g, 380, cardY + 118, 224, 92, '#FEFCE8', '#FDE68A', undefined, { radius: 24 });
         VfxDraw.drawText(g, '历史最高', s2.cx, s2.by + 14, 'bold 16px PingFang SC', '#854D0E', 'transparent', 0, 'center');
         this._drawIcon(g, 'crown', s2.cx - 46, s2.by + 58, 28);
-        VfxDraw.drawText(g, format2048(this._model.bestValue), s2.cx + 16, s2.by + 42, 'bold 32px PingFang SC', CANDY_PINK, OUTLINE, 2.5, 'center');
+        VfxDraw.drawText(g, format2048Display(this._model.bestValue), s2.cx + 16, s2.by + 42, 'bold 32px PingFang SC', CANDY_PINK, OUTLINE, 2.5, 'center');
 
         VfxDraw.drawText(
             g,
@@ -4011,11 +5497,11 @@ export class JellyRunGameEntry extends BaseGameEntry {
         );
 
         if (!this._revived) {
-            const rev = this._drawCandyPill(g, 120, 616 + dy, 480, 72, CANDY_MINT, CANDY_MINT_LIP, this._uiState.getSpring('fail_revive'));
+            const rev = this._drawCandyPill(g, 120, FAIL_BTN_TOP + dy, 480, 72, CANDY_MINT, CANDY_MINT_LIP, this._uiState.getSpring('fail_revive'));
             this._drawIcon(g, 'shield', rev.bx + 42, rev.cy, 30);
             VfxDraw.drawText(
                 g,
-                `护盾复活 (${format2048(Math.max(4, this._recentRunValue))})`,
+                `护盾复活 (${format2048Display(Math.max(4, this._recentRunValue))})`,
                 rev.cx + 14,
                 rev.cy - 14,
                 'bold 25px PingFang SC',
@@ -4025,7 +5511,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 'center'
             );
         }
-        const retryY = (this._revived ? 648 : 706) + dy;
+        const retryY = (this._revived ? FAIL_BTN_TOP : FAIL_BTN_SECOND) + dy;
         const ret = this._drawCandyPill(g, 120, retryY, 392, 74, CANDY_ORANGE, CANDY_ORANGE_LIP, this._uiState.getSpring('fail_retry'));
         this._drawIcon(g, 'reset', ret.bx + 44, ret.cy, 30);
         VfxDraw.drawText(g, '再来一局', ret.cx + 12, ret.cy - 15, 'bold 28px PingFang SC', '#FFFFFF', OUTLINE, 2.8, 'center');

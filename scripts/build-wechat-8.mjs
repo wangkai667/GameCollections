@@ -17,15 +17,16 @@ const REQUIRED_LIBS = ['laya.core.js', 'laya.webgl_2D.js'];
 export const WECHAT_GAMES = [
   {
     id: 'wc-jelly-run',
-    tier: '1:1 原版物理 · R1',
+    tier: '竖屏 2048 跑道 · AI 原声',
     title: '果冻分裂跑道 2048 (Jelly Run 2048)',
-    tag: '原版物理机制 · 弹性弹簧果冻 × 推块连锁合成 × 物理切刀/双轨悬崖 × 射程坡道飞跃',
-    desc: '严格复刻原版 2048 碰撞：同数翻倍、撞小块推前触发连锁合成、撞大块弹回！含物理楔形切刀、窄桥与双轨悬崖坠落、分裂不等值磁吸并行自动合体、西瓜掉瓜片与 ∞ 无尽模式！',
-    controls: '左右拖拽/A D 走位 · 点击屏幕/底部按钮/Space 分裂与合体',
+    tag: '半透明果冻物理 × 选择倍增门 × 旋转电锯切分 × 终点阶梯倍增飞跃 · 热带马林巴 BGM',
+    desc: '体积守恒高弹果冻 2048 跑道：×2/÷2 糖果玻璃选择门、12齿旋转电锯战术切分、糖果狂热磁吸连消、终点多级倍增阶梯冲刺与 ∞ 无尽模式，配 ComfyUI 阳光热带 BGM 与 Q 弹果冻音效！',
+    controls: '左右滑动/A D 走位 · 点击屏幕/底部按钮/Space 分裂与合体',
     bg: '#0284C7',
     accent: '#FB7185',
     cardBg: '#0E2238',
     previewImg: 'R1_果冻分裂跑道2048_JellyRun2048.jpg',
+    coverImg: 'cover-jelly.jpg',
   },
 ];
 
@@ -150,16 +151,18 @@ export async function buildWechat8() {
 
     let texBytes = 0;
     let texCount = 0;
-    const texSrcDir = path.join(ROOT, 'projects', game.id, 'assets', 'textures');
-    const texDstDir = path.join(outDir, 'assets', 'textures');
-    if (fs.existsSync(texSrcDir)) {
-      fs.mkdirSync(texDstDir, { recursive: true });
-      for (const f of fs.readdirSync(texSrcDir)) {
-        const full = path.join(texSrcDir, f);
-        if (fs.statSync(full).isFile()) {
-          fs.copyFileSync(full, path.join(texDstDir, f));
-          texBytes += fs.statSync(full).size;
-          texCount++;
+    for (const sub of ['textures', 'audio']) {
+      const assetSrcDir = path.join(ROOT, 'projects', game.id, 'assets', sub);
+      const assetDstDir = path.join(outDir, 'assets', sub);
+      if (fs.existsSync(assetSrcDir)) {
+        fs.mkdirSync(assetDstDir, { recursive: true });
+        for (const f of fs.readdirSync(assetSrcDir)) {
+          const full = path.join(assetSrcDir, f);
+          if (fs.statSync(full).isFile()) {
+            fs.copyFileSync(full, path.join(assetDstDir, f));
+            texBytes += fs.statSync(full).size;
+            texCount++;
+          }
         }
       }
     }

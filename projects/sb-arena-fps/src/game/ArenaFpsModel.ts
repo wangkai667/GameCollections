@@ -678,6 +678,7 @@ export interface FpsStepEvents {
     diveSlamImpact: { x: number; y: number; z: number } | null;
     forgeActivated: boolean;
     shieldHealed: number;
+    airKill: boolean;
     styleTag: string | null;
     styleRankUp: AfpsStyleRankId | null;
     effectiveTimeScale: number;
@@ -804,6 +805,7 @@ export class ArenaFpsModel {
     public airJumpsLeft = 0;
     public coyoteTimer = 0;
     public jumpBufferTimer = 0;
+    public bhopGraceTimer = 0;
     public hp = 100;
     public maxHp = 100;
     public alive = true;
@@ -901,6 +903,11 @@ export class ArenaFpsModel {
     public rockets: ArenaPlasmaRocket[] = [];
     public vortexes: ArenaGravityVortex[] = [];
     private _nextId = 1;
+    private readonly _raycastSeen = new Set<number>();
+
+    public get wallRunning(): boolean {
+        return this.wallRunSide !== 0;
+    }
 
     public getOperatorSpec(): AfpsOperatorSpec {
         return AFPS_OPERATORS.find((o) => o.id === this.operatorId) ?? AFPS_OPERATORS[0];
@@ -1749,6 +1756,7 @@ export class ArenaFpsModel {
         this.airJumpsLeft = this.getModStacks('double_jump') > 0 ? 1 : 0;
         this.coyoteTimer = AFPS_COYOTE_SEC;
         this.jumpBufferTimer = 0;
+        this.bhopGraceTimer = 0;
         this.alive = true;
         this.respawnTimer = 0;
         this.invulnTimer = 0;
@@ -2025,10 +2033,16 @@ export class ArenaFpsModel {
         return Math.max(0.08, 0.65 * cdMult);
     }
 
+    public getParryReach(): number {
+        const cupMods = this.weeklyCup?.modifiers ?? null;
+        return 4.6 * (cupMods ? cupMods.parryWindowMult : 1.0) * this.relicMods.parryReachMult;
+    }
+
     public tryAttachGrapple(dx: number, dy: number, dz: number, ev?: FpsStepEvents): boolean {
         if (!this.alive || this.grappleCharges <= 0) return false;
         const anchor = this.previewGrappleAnchor(dx, dy, dz);
         if (!anchor) return false;
+        this.diveSlamming = false;
         this.grappleCharges--;
         if (this.grappleCooldown <= 0) {
             this.grappleCooldown = this._getGrappleChargeCooldown();
@@ -2075,6 +2089,9 @@ export class ArenaFpsModel {
         }
 
         this.grappling = true;
+        this.diveSlamming = false;
+        this.wallRunSide = 0;
+        this.wallRunTimer = 0;
         this._grappleTimer = 0;
         this._grappleStallTimer = 0;
         this._jumpCuttable = false;
@@ -2131,11 +2148,15 @@ export class ArenaFpsModel {
         // Compute additive & stackable ULTRAKILL Style Rank points + Aggressive Shield-Siphon!
         let pts = viaMelee ? 45 : 20;
         const mods: string[] = [];
-        const airborne = !this.grounded || this.grappling;
+        const airborne = !this.grounded || this.wallRunning || this.grappling;
+        if (airborne) {
+            ev.airKill = true;
+            pts += 10;
+        }
         if (viaMelee) {
             mods.push('FIST K.O.');
         }
-        if (this.wallRunSide !== 0) {
+        if (this.wallRunning) {
             pts += 22;
             mods.push('WALL-RUN');
         } else if (this.grappling) {
@@ -2190,9 +2211,16 @@ export class ArenaFpsModel {
             siphonHealed = actual > 0 || viaMelee || airborne;
         }
 
-        // ULTRAKILL-style Aerial Kill Momentum Refund: airborne kills refund 50% grapple cooldown + 1 mid-air jump!
+        // ULTRAKILL-style Aerial Kill Momentum Loop: refund >=35% max grapple CD (and >=50% remaining) + instant charge restore!
         if (airborne) {
-            this.grappleCooldown *= 0.5;
+            const maxCd = this._getGrappleChargeCooldown();
+            this.grappleCooldown = Math.max(0, Math.min(this.grappleCooldown * 0.5, this.grappleCooldown - maxCd * 0.35));
+            if (this.grappleCooldown <= 0 && this.grappleCharges < this.grappleMaxCharges) {
+                this.grappleCharges++;
+                if (this.grappleCharges < this.grappleMaxCharges) {
+                    this.grappleCooldown = maxCd;
+                }
+            }
             if (this.getModStacks('double_jump') > 0 && this.airJumpsLeft === 0) {
                 this.airJumpsLeft = 1;
             }
@@ -2260,6 +2288,7 @@ export class ArenaFpsModel {
             diveSlamImpact: null,
             forgeActivated: false,
             shieldHealed: 0,
+            airKill: false,
             styleTag: null,
             styleRankUp: null,
             effectiveTimeScale: 1,
@@ -2369,6 +2398,7 @@ export class ArenaFpsModel {
         if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
         if (this.gutsCooldown > 0) this.gutsCooldown = Math.max(0, this.gutsCooldown - dt);
         if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - rawDt * 7.2);
+        if (this.bhopGraceTimer > 0) this.bhopGraceTimer = Math.max(0, this.bhopGraceTimer - rawDt);
         if (this.slideTimer > 0) this.slideTimer = Math.max(0, this.slideTimer - rawDt);
         if (this.slideCooldown > 0) this.slideCooldown = Math.max(0, this.slideCooldown - rawDt);
         if (this.overclockTimer > 0) this.overclockTimer = Math.max(0, this.overclockTimer - rawDt);
@@ -2550,6 +2580,7 @@ export class ArenaFpsModel {
                         this.vy = Math.max(this.vy, rk.nuke ? 17.5 : 14.8);
                         this.grounded = false;
                         this._jumpCuttable = false;
+                        this.diveSlamming = false;
                         this._wasHighSpeedAir = true;
                         rocketJump = true;
                         this._addStyle(20, 'ROCKET JUMP +20', ev);
@@ -2596,6 +2627,8 @@ export class ArenaFpsModel {
         // Player Respawn (TDM) or Live Control
         if (!this.alive) {
             this.grappling = false;
+            this.diveSlamming = false;
+            this.bhopGraceTimer = 0;
             this._grappleTimer = 0;
             this._grappleStallTimer = 0;
             this._jumpCuttable = false;
@@ -2608,6 +2641,8 @@ export class ArenaFpsModel {
             this.respawnTimer -= rawDt;
             if (this.respawnTimer <= 0) {
                 this.alive = true;
+                this.diveSlamming = false;
+                this.bhopGraceTimer = 0;
                 this.hp = this.maxHp;
                 this.px = (rng() - 0.5) * 6;
                 this.py = 0;
@@ -2624,6 +2659,7 @@ export class ArenaFpsModel {
                 this.reloadTimer = 0;
                 this.reloadDuration = FPS_WEAPONS[this.weapon].reloadSec;
                 this.fireCooldown = Math.min(this.fireCooldown, 0.1);
+                this.recoil = 0;
             }
             if (input.branchTogglePressed) {
                 const nextSlot = this.toggleWeaponBranch(this.weapon);
@@ -2678,9 +2714,9 @@ export class ArenaFpsModel {
                 this.meleeSwingTimer = 0.24;
                 ev.meleeSwung = true;
 
-                // 1. Check Parryable Enemy Plasma Orbs within 4.6m (expanded in Blade Parry Cup & Chrono Parry Chip!)
+                // 1. Check Parryable Enemy Plasma Orbs within getParryReach() (expanded in Blade Parry Cup & Chrono Parry Chip!)
                 let parriedAny = false;
-                const parryDist = 4.6 * (cupMods ? cupMods.parryWindowMult : 1.0) * this.relicMods.parryReachMult;
+                const parryDist = this.getParryReach();
                 const parryReflect = cupMods ? cupMods.parryReflectMult : 1.0;
                 for (let oi = 0; oi < this.energyOrbs.length; oi++) {
                     const orb = this.energyOrbs[oi];
@@ -2877,8 +2913,9 @@ export class ArenaFpsModel {
                     const sDirX = input.forward !== 0 || input.right !== 0 ? fwdX * input.forward + rightX * input.right : fwdX;
                     const sDirZ = input.forward !== 0 || input.right !== 0 ? fwdZ * input.forward + rightZ * input.right : fwdZ;
                     const sLen = Math.hypot(sDirX, sDirZ) || 1;
-                    this.vx = (sDirX / sLen) * 16.8;
-                    this.vz = (sDirZ / sLen) * 16.8;
+                    const slideSpd = Math.min(27.5, Math.max(16.8, Math.hypot(this.vx, this.vz) * 1.04));
+                    this.vx = (sDirX / sLen) * slideSpd;
+                    this.vz = (sDirZ / sLen) * slideSpd;
                     this.slideTimer = 0.44;
                     this.slideCooldown = 0.95;
                     ev.slideTriggered = true;
@@ -2895,6 +2932,7 @@ export class ArenaFpsModel {
                     else if (hasLeft) this.wallRunSide = -1;
                 }
                 if (this.wallRunSide !== 0) {
+                    this.diveSlamming = false;
                     this.wallRunTimer += rawDt;
                     this.wallRunCoyoteTimer = 0.14;
                     this.lastWallRunSide = this.wallRunSide;
@@ -2925,9 +2963,22 @@ export class ArenaFpsModel {
                             (cupMods ? cupMods.moveSpeedMult : 1.0) *
                             customSpd;
                         if (this.grounded) {
-                            const accel = ml > 0.05 ? 16 : 22;
-                            this.vx += (mx * targetSpd - this.vx) * Math.min(1, dt * accel);
-                            this.vz += (mz * targetSpd - this.vz) * Math.min(1, dt * accel);
+                            if (this.jumpBufferTimer > 0 || this.bhopGraceTimer > 0) {
+                                // Skip grounded horizontal friction damping during buffered jump or 0.04s bhop grace window so slingshots chain at 100% speed!
+                                if (ml > 0.001) {
+                                    const curSpeed = this.vx * mx + this.vz * mz;
+                                    const addSpeed = targetSpd - curSpeed;
+                                    if (addSpeed > 0) {
+                                        const accelSpeed = Math.min(addSpeed, 16 * targetSpd * dt);
+                                        this.vx += mx * accelSpeed;
+                                        this.vz += mz * accelSpeed;
+                                    }
+                                }
+                            } else {
+                                const accel = ml > 0.05 ? 16 : 22;
+                                this.vx += (mx * targetSpd - this.vx) * Math.min(1, dt * accel);
+                                this.vz += (mz * targetSpd - this.vz) * Math.min(1, dt * accel);
+                            }
                         } else if (ml > 0.001) {
                             // Source/Quake-style AirAccelerate: preserves 100% of slingshot/slide/wall-kick/rocket carry while enabling silky air-strafing!
                             const airWishCap = Math.min(targetSpd, 10.8);
@@ -2952,6 +3003,7 @@ export class ArenaFpsModel {
                 this.wallRunChainCount = 0;
             } else {
                 this.coyoteTimer = Math.max(0, this.coyoteTimer - rawDt);
+                this.bhopGraceTimer = 0;
             }
 
             if (this.jumpBufferTimer > 0) {
@@ -2962,6 +3014,7 @@ export class ArenaFpsModel {
                     const chainFwd = this.wallRunChainCount * 1.2;
                     this.vy = 11.8;
                     this._jumpCuttable = false;
+                    this.diveSlamming = false;
                     this.vx += rightX * kickSide * 9.5 + fwdX * (3.5 + chainFwd);
                     this.vz += rightZ * kickSide * 9.5 + fwdZ * (3.5 + chainFwd);
                     this.wallRunSide = 0;
@@ -2989,13 +3042,16 @@ export class ArenaFpsModel {
                     }
                     this.vy = 11.6;
                     this._jumpCuttable = true;
+                    this.diveSlamming = false;
                     this.grounded = false;
                     this.slideTimer = 0;
                     this.coyoteTimer = 0;
+                    this.bhopGraceTimer = 0;
                     this.jumpBufferTimer = 0;
                 } else if (this.airJumpsLeft > 0) {
                     this.vy = 11.0;
                     this._jumpCuttable = true;
+                    this.diveSlamming = false;
                     this.airJumpsLeft--;
                     this.jumpBufferTimer = 0;
                     if (this.hasSynergy('fortress_core')) {
@@ -3026,8 +3082,11 @@ export class ArenaFpsModel {
             const beforePy = this.py;
             const beforePz = this.pz;
             const cupGrav = cupMods ? cupMods.gravityMult : 1.0;
-            const gravScale = (this.activeMutator === 'low_gravity' ? 0.62 : 1.0) * cupGrav * (this.wallRunSide !== 0 ? 0.15 : 1.0);
-            const grav = (this.vy < 0 ? AFPS_GRAVITY * AFPS_FALL_GRAVITY_MULT : AFPS_GRAVITY) * gravScale;
+            const gravScale =
+                (this.activeMutator === 'low_gravity' ? 0.62 : 1.0) *
+                cupGrav *
+                (this.grappling ? 0.35 : this.wallRunSide !== 0 ? 0.15 : 1.0);
+            const grav = (!this.grappling && this.vy < 0 ? AFPS_GRAVITY * AFPS_FALL_GRAVITY_MULT : AFPS_GRAVITY) * gravScale;
             this.vy -= grav * dt;
             if (this.wallRunSide !== 0 && this.vy < -1.6) this.vy = -1.6;
             const preLandVy = this.vy;
@@ -3080,6 +3139,7 @@ export class ArenaFpsModel {
             }
             if (!prevGrounded && this.grounded) {
                 this._jumpCuttable = false;
+                this.bhopGraceTimer = 0.04;
                 if (preLandVy < -4.5) {
                     ev.landImpactSpeed = Math.abs(preLandVy);
                 }
@@ -3152,6 +3212,7 @@ export class ArenaFpsModel {
                 const effPellets = branch.pelletsOverride ?? wSpec.pellets;
                 const effSpread = branch.spreadOverride ?? wSpec.spread;
                 const effPierce = branch.pierceOverride ?? Boolean(wSpec.pierce);
+                const spreadMult = input.adsHeld ? 0.45 : 1 + this.recoil * 0.55;
                 this.fireCooldown = effFireRate / rateMult;
                 if (this.overclockTimer <= 0) this.ammo[this.weapon]--;
                 this.recoil = Math.min(1, this.recoil + wSpec.recoil * (input.adsHeld ? 0.65 : 1.0));
@@ -3162,7 +3223,6 @@ export class ArenaFpsModel {
                 const eyeX = this.px;
                 const eyeY = this.py + AFPS_EYE_HEIGHT;
                 const eyeZ = this.pz;
-                const spreadMult = input.adsHeld ? 0.45 : 1.0;
                 const opSpec = this.getOperatorSpec();
                 const isHeavyWep = this.weapon === 'railgun' || this.weapon === 'launcher';
                 const cupHeavyBonus = cupMods && isHeavyWep ? cupMods.heavyWeaponBonusMult : 1.0;
@@ -4022,6 +4082,7 @@ export class ArenaFpsModel {
                     this.hp = Math.max(0, this.hp - effDmg);
                     if (this.hp <= 0) {
                         this.alive = false;
+                        this.diveSlamming = false;
                         this.respawnTimer = 2.4;
                         this.redScore++;
                         ev.playerDied = true;
@@ -4087,7 +4148,8 @@ export class ArenaFpsModel {
                 if (!b.alive || b.team !== targetTeam) continue;
                 const hitRad = b.role === 'target' ? 1.12 : 0.96;
                 if (Math.hypot(x - b.x, z - b.z) <= hitRad && y >= b.y - 0.1 && y <= b.y + 2.15) {
-                    return { bot: b, headshot: y >= b.y + 1.48, endX: x, endY: y, endZ: z, endDist: dist };
+                    const headshot = b.role === 'drone' ? y >= b.y + 0.65 && y <= b.y + 1.25 : y >= b.y + 1.48;
+                    return { bot: b, headshot, endX: x, endY: y, endZ: z, endDist: dist };
                 }
             }
             const rampY = getArenaRampHeight(x, z, this.activeRamps);
@@ -4110,7 +4172,8 @@ export class ArenaFpsModel {
     ): { hits: Array<{ bot: ArenaBot; headshot: boolean; x: number; y: number; z: number; dist: number }>; endX: number; endY: number; endZ: number; endDist: number } {
         const maxDist = 56;
         const steps = 112;
-        const seen = new Set<number>();
+        const seen = this._raycastSeen;
+        seen.clear();
         const hits: Array<{ bot: ArenaBot; headshot: boolean; x: number; y: number; z: number; dist: number }> = [];
         for (let i = 1; i <= steps; i++) {
             const dist = (i / steps) * maxDist;
@@ -4123,7 +4186,8 @@ export class ArenaFpsModel {
                 const hitRad = b.role === 'target' ? 1.15 : 0.98;
                 if (Math.hypot(x - b.x, z - b.z) <= hitRad && y >= b.y - 0.1 && y <= b.y + 2.18) {
                     seen.add(b.id);
-                    hits.push({ bot: b, headshot: y >= b.y + 1.48, x, y, z, dist });
+                    const headshot = b.role === 'drone' ? y >= b.y + 0.65 && y <= b.y + 1.25 : y >= b.y + 1.48;
+                    hits.push({ bot: b, headshot, x, y, z, dist });
                 }
             }
             const rampY = getArenaRampHeight(x, z, this.activeRamps);
@@ -4511,6 +4575,7 @@ export class ArenaFpsModel {
                     }
                     this.grounded = false;
                     this._jumpCuttable = false;
+                    this.diveSlamming = false;
                     this._wasHighSpeedAir = true;
                     ev.jumpPadTriggered = true;
                     this._addStyle(15, 'JUMP PAD +15', ev);
@@ -4692,6 +4757,7 @@ export class ArenaFpsModel {
                         this.hp = Math.max(0, this.hp - orb.damage);
                         if (this.hp <= 0) {
                             this.alive = false;
+                            this.diveSlamming = false;
                             this.respawnTimer = 2.4;
                             this.redScore++;
                             ev.playerDied = true;
@@ -4810,20 +4876,39 @@ export class ArenaFpsModel {
             if (b.slamTelegraph > 0) {
                 b.slamTelegraph -= dt;
                 if (b.slamTelegraph <= 0) {
-                    ev.bossSlamHit = { x: b.x, y: b.y, z: b.z };
+                    const groundY = this.getSurfaceHeightAt(b.x, b.z);
+                    ev.bossSlamHit = { x: b.x, y: groundY, z: b.z };
                     const slamRange = b.slamRange ?? (b.variant === 'inferno' ? 9.6 : 7.8);
-                    if (this.alive && dist <= slamRange && this.py <= b.y + 2.2 && this.invulnTimer <= 0) {
+                    if (this.alive && dist <= slamRange && this.py <= groundY + 2.2 && this.invulnTimer <= 0) {
                         const dmg = b.variant === 'inferno' ? 28 : 24;
-                        this.hp = Math.max(1, this.hp - dmg);
-                        this.vy = 11.5;
-                        this._jumpCuttable = false;
-                        this.vx += (dx / dist) * 12;
-                        this.vz += (dz / dist) * 12;
-                        this.grounded = false;
                         this.stylePoints = Math.max(0, this.stylePoints - 26);
                         this.styleRank = resolveStyleRank(this.stylePoints).id;
                         this.styleHurtFlash = 1.0;
                         ev.playerHitAngle = Math.atan2(b.x - this.px, b.z - this.pz) - this.yaw;
+                        const prevRatio = this.hp / this.maxHp;
+                        if (this.hp - dmg <= 0 && prevRatio > AFPS_GUTS_MIN_HP_RATIO && this.gutsCooldown <= 0) {
+                            this.hp = 1;
+                            this.gutsCooldown = AFPS_GUTS_COOLDOWN_SEC;
+                            this.invulnTimer = 0.5;
+                            ev.gutsTriggered = true;
+                        } else {
+                            this.hp = Math.max(0, this.hp - dmg);
+                            if (this.hp <= 0) {
+                                this.alive = false;
+                                this.diveSlamming = false;
+                                this.respawnTimer = 2.4;
+                                this.redScore++;
+                                ev.playerDied = true;
+                            }
+                        }
+                        if (this.alive) {
+                            this.vy = 11.5;
+                            this._jumpCuttable = false;
+                            this.diveSlamming = false;
+                            this.vx += (dx / dist) * 12;
+                            this.vz += (dz / dist) * 12;
+                            this.grounded = false;
+                        }
                     }
                     b.slamTimer = b.variant === 'inferno' ? 3.2 : 5.4;
                 }
@@ -4938,6 +5023,7 @@ export class ArenaFpsModel {
  * Dual-Layer Punch + Crack FPS WebAudio with Sidechain Lowpass Ducking (`game-feel-polish §1.3`).
  */
 type AfpsSfxKey =
+    | 'afps_bgm'
     | 'rifle'
     | 'smg'
     | 'shotgun'
@@ -4950,9 +5036,13 @@ type AfpsSfxKey =
     | 'shield'
     | 'hit_kill'
     | 'siphon'
-    | 'rank_up';
+    | 'rank_up'
+    | 'wall_kick'
+    | 'slide_whoosh'
+    | 'jump_pad';
 
 const AFPS_SFX_MANIFEST: Record<AfpsSfxKey, string> = {
+    afps_bgm: 'assets/audio/afps_bgm.m4a',
     rifle: 'assets/audio/rifle_shot.m4a',
     smg: 'assets/audio/plasma_smg.m4a',
     shotgun: 'assets/audio/shotgun_blast.m4a',
@@ -4966,7 +5056,12 @@ const AFPS_SFX_MANIFEST: Record<AfpsSfxKey, string> = {
     hit_kill: 'assets/audio/hit_kill.m4a',
     siphon: 'assets/audio/soul_nova.m4a',
     rank_up: 'assets/audio/soul_rescue.m4a',
+    wall_kick: 'assets/audio/wall_kick.m4a',
+    slide_whoosh: 'assets/audio/slide_whoosh.m4a',
+    jump_pad: 'assets/audio/jump_pad.m4a',
 };
+
+export type AfpsBgmState = 'menu' | 'play' | 'boss' | 'muted';
 
 export class ArenaFpsAudio {
     public muted = false;
@@ -4974,10 +5069,20 @@ export class ArenaFpsAudio {
     private _compressor: DynamicsCompressorNode | null = null;
     private _masterFilter: BiquadFilterNode | null = null;
     private _noiseBuf: AudioBuffer | null = null;
+    private _windNoiseBuf: AudioBuffer | null = null;
     private _slowMoOn = false;
     private _wireOsc: OscillatorNode | null = null;
     private _wireFilter: BiquadFilterNode | null = null;
     private _wireGain: GainNode | null = null;
+    private _wireStopTimer: ReturnType<typeof setTimeout> | null = null;
+    private _windSrc: AudioBufferSourceNode | null = null;
+    private _windFilter: BiquadFilterNode | null = null;
+    private _windGain: GainNode | null = null;
+    private readonly _reloadTimers: ReturnType<typeof setTimeout>[] = [];
+    private readonly _reloadOscs: OscillatorNode[] = [];
+    private _bgmState: AfpsBgmState = 'muted';
+    private _bgmDesiredState: AfpsBgmState = 'muted';
+    private _bgmLoopRequested = false;
     private readonly _bank = new SfxBank<AfpsSfxKey>(AFPS_SFX_MANIFEST);
 
     constructor() {
@@ -4986,6 +5091,10 @@ export class ArenaFpsAudio {
 
     public getAudioContext(): AudioContext | null {
         return this._ctx;
+    }
+
+    public isStudioBgmActive(): boolean {
+        return this._bgmLoopRequested || this._bank.isLoopPlaying() || this._bank.has('afps_bgm');
     }
 
     public unlock(): void {
@@ -5012,9 +5121,211 @@ export class ArenaFpsAudio {
             const d = buf.getChannelData(0);
             for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
             this._noiseBuf = buf;
+
+            // Seamless 1.6s pink-tinted noise buffer for continuous aerodynamic speed wind rush
+            const wLen = Math.floor(sr * 1.6);
+            const wBuf = this._ctx.createBuffer(1, wLen, sr);
+            const wd = wBuf.getChannelData(0);
+            let b0 = 0;
+            let b1 = 0;
+            let b2 = 0;
+            for (let i = 0; i < wLen; i++) {
+                const white = Math.random() * 2 - 1;
+                b0 = 0.997 * b0 + white * 0.029;
+                b1 = 0.985 * b1 + white * 0.032;
+                b2 = 0.95 * b2 + white * 0.048;
+                wd[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.14) * 1.9));
+            }
+            const xfade = Math.min(2048, Math.floor(wLen * 0.04));
+            for (let i = 0; i < xfade; i++) {
+                const u = i / xfade;
+                wd[wLen - xfade + i] = wd[wLen - xfade + i] * (1 - u) + wd[i] * u;
+            }
+            this._windNoiseBuf = wBuf;
         }
-        if (this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
-        this._bank.decodeAll(this._ctx);
+        const ctx = this._ctx;
+        this._bank.decodeAll(ctx);
+        if (ctx.state !== 'running' && ctx.state !== 'closed') {
+            ctx.resume()
+                .then(() => {
+                    if (this._ctx !== ctx || this.muted) return;
+                    this._bank.decodeAll(ctx);
+                    if (this._bgmDesiredState !== 'muted') {
+                        this.setBgmState(this._bgmDesiredState);
+                    }
+                })
+                .catch(() => {});
+        }
+        if (this._bgmDesiredState !== 'muted') {
+            this.setBgmState(this._bgmDesiredState);
+        }
+    }
+
+    /** Seamless ComfyUI Studio BGM intensity controller (menu=0.14, play=0.26, boss/SSS=0.32, muted=stopped). */
+    public setBgmState(state: AfpsBgmState): void {
+        this._bgmDesiredState = state;
+        const eff: AfpsBgmState = this.muted ? 'muted' : state;
+        if (!this._ctx || !this._masterFilter) {
+            this._bgmState = eff;
+            return;
+        }
+        if (eff === 'muted') {
+            if (this._bgmState !== 'muted' || this._bgmLoopRequested || this._bank.isLoopPlaying()) {
+                this._bank.stopLoop(this._ctx, 0.2);
+            }
+            this._bgmLoopRequested = false;
+            this._bgmState = 'muted';
+            return;
+        }
+        const gain = eff === 'boss' ? 0.32 : eff === 'play' ? 0.26 : 0.14;
+        const loopPlaying = this._bank.isLoopPlaying();
+        const hasBgmBuf = this._bank.has('afps_bgm');
+        const loopArmed = loopPlaying || (this._bgmLoopRequested && !hasBgmBuf);
+        if (this._bgmState === eff && loopArmed) {
+            return;
+        }
+        if (loopArmed) {
+            this._bank.setLoopGain(this._ctx, gain, 0.35);
+        } else {
+            this._bgmLoopRequested = true;
+            this._bank.playLoop(this._ctx, this._masterFilter, 'afps_bgm', gain, 0.45);
+        }
+        this._bgmState = eff;
+    }
+
+    /** Continuous speed-reactive aerodynamic wind rush ramping smoothly above 13 m/s. */
+    public updateSpeedWind(speed: number, airborne: boolean, sliding: boolean, diving: boolean): void {
+        if (this.muted || !this._ctx || !this._masterFilter) {
+            if (this._windGain && this._ctx) {
+                const t = this._ctx.currentTime;
+                this._windGain.gain.cancelScheduledValues(t);
+                this._windGain.gain.setTargetAtTime(0.0001, t, 0.045);
+            }
+            return;
+        }
+        const excess = Math.max(0, speed - 13);
+        let norm = Math.min(1, excess / 14.5);
+        if (diving) norm = Math.max(norm, 0.85);
+        else if (sliding && speed > 11.5) norm = Math.max(norm, Math.min(0.45, (speed - 11.5) / 14));
+        if (airborne) norm = Math.min(1, norm * 1.15);
+
+        const t = this._ctx.currentTime;
+        if (norm <= 0.005) {
+            if (this._windGain) {
+                this._windGain.gain.cancelScheduledValues(t);
+                this._windGain.gain.setTargetAtTime(0.0001, t, 0.06);
+            }
+            return;
+        }
+
+        if (!this._windSrc && this._windNoiseBuf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = this._windNoiseBuf;
+            src.loop = true;
+            const bp = this._ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(620, t);
+            bp.Q.value = 1.15;
+            const g = this._ctx.createGain();
+            g.gain.setValueAtTime(0.0001, t);
+            src.connect(bp);
+            bp.connect(g);
+            g.connect(this._masterFilter);
+            src.start(t);
+            this._windSrc = src;
+            this._windFilter = bp;
+            this._windGain = g;
+        }
+        if (this._windFilter && this._windGain) {
+            const targetFreq = diving
+                ? 1450 + norm * 1250
+                : sliding
+                  ? 480 + norm * 650
+                  : (airborne ? 680 : 520) + norm * 1380;
+            const targetQ = diving ? 1.8 : sliding ? 1.35 : 1.08;
+            const targetGain = 0.0001 + norm * norm * (diving ? 0.145 : airborne ? 0.11 : 0.075);
+            this._windFilter.frequency.setTargetAtTime(targetFreq, t, 0.055);
+            this._windFilter.Q.setTargetAtTime(targetQ, t, 0.06);
+            this._windGain.gain.setTargetAtTime(targetGain, t, 0.055);
+        }
+    }
+
+    /** Cancel all scheduled reload audio stages cleanly on weapon swap / pause / death / dispose. */
+    public cancelReload(): void {
+        for (let i = 0; i < this._reloadTimers.length; i++) {
+            clearTimeout(this._reloadTimers[i]);
+        }
+        this._reloadTimers.length = 0;
+        for (let i = 0; i < this._reloadOscs.length; i++) {
+            try {
+                this._reloadOscs[i].stop();
+                this._reloadOscs[i].disconnect();
+            } catch {}
+        }
+        this._reloadOscs.length = 0;
+    }
+
+    /** Cleanly stop BGM/wind/wire loops, cancel timers & suspend/close AudioContext on scene teardown. */
+    public dispose(): void {
+        this.cancelReload();
+        if (this._wireStopTimer !== null) {
+            clearTimeout(this._wireStopTimer);
+            this._wireStopTimer = null;
+        }
+        this._bank.stopLoop(this._ctx, 0);
+        this._bgmLoopRequested = false;
+        this._bgmState = 'muted';
+        this._bgmDesiredState = 'muted';
+        if (this._wireOsc) {
+            try {
+                this._wireOsc.stop();
+                this._wireOsc.disconnect();
+            } catch {}
+            this._wireOsc = null;
+        }
+        if (this._wireFilter) {
+            try {
+                this._wireFilter.disconnect();
+            } catch {}
+            this._wireFilter = null;
+        }
+        if (this._wireGain) {
+            try {
+                this._wireGain.disconnect();
+            } catch {}
+            this._wireGain = null;
+        }
+        if (this._windSrc) {
+            try {
+                this._windSrc.stop();
+                this._windSrc.disconnect();
+            } catch {}
+            this._windSrc = null;
+        }
+        if (this._windFilter) {
+            try {
+                this._windFilter.disconnect();
+            } catch {}
+            this._windFilter = null;
+        }
+        if (this._windGain) {
+            try {
+                this._windGain.disconnect();
+            } catch {}
+            this._windGain = null;
+        }
+        if (this._ctx) {
+            const ctx = this._ctx;
+            this._ctx = null;
+            this._compressor = null;
+            this._masterFilter = null;
+            this._noiseBuf = null;
+            this._windNoiseBuf = null;
+            try {
+                if (typeof ctx.suspend === 'function') ctx.suspend().catch(() => {});
+                if (typeof ctx.close === 'function') ctx.close().catch(() => {});
+            } catch {}
+        }
     }
 
     public setAirSlowMode(active: boolean): void {
@@ -5060,9 +5371,41 @@ export class ArenaFpsAudio {
         osc.stop(t + 0.18);
     }
 
-    public playWeapon(w: FpsWeaponId): void {
+    public playWeapon(w: FpsWeaponId, lowMag = false): void {
         if (this.muted || !this._ctx || !this._masterFilter) return;
         const t = this._ctx.currentTime;
+        // Low-mag metallic dry-click warning on final 25% of magazine!
+        if (lowMag) {
+            const clickDest = this._compressor ?? this._masterFilter;
+            const ct = t + 0.016;
+            const clk = this._ctx.createOscillator();
+            const cg = this._ctx.createGain();
+            clk.type = 'triangle';
+            clk.frequency.setValueAtTime(2950, ct);
+            clk.frequency.exponentialRampToValueAtTime(1620, ct + 0.022);
+            cg.gain.setValueAtTime(0.001, ct);
+            cg.gain.linearRampToValueAtTime(0.092, ct + 0.002);
+            cg.gain.exponentialRampToValueAtTime(0.001, ct + 0.028);
+            clk.connect(cg);
+            cg.connect(clickDest);
+            clk.start(ct);
+            clk.stop(ct + 0.032);
+            if (this._noiseBuf) {
+                const ns = this._ctx.createBufferSource();
+                ns.buffer = this._noiseBuf;
+                const hp = this._ctx.createBiquadFilter();
+                hp.type = 'highpass';
+                hp.frequency.setValueAtTime(5200, ct);
+                const ng = this._ctx.createGain();
+                ng.gain.setValueAtTime(0.078, ct);
+                ng.gain.exponentialRampToValueAtTime(0.001, ct + 0.016);
+                ns.connect(hp);
+                hp.connect(ng);
+                ng.connect(clickDest);
+                ns.start(ct);
+                ns.stop(ct + 0.02);
+            }
+        }
         // Electric arc crackle overlay on Railgun shots (always layered even when audio bank plays!)
         if (w === 'railgun') {
             const dest = this._masterFilter;
@@ -5104,6 +5447,23 @@ export class ArenaFpsAudio {
         const rate = w === 'railgun' ? 1.32 : w === 'smg' ? 1.12 : 1.0;
         // Subtle +-3.5% pitch randomization so automatic & rapid gunshots stay organic and alive!
         if (this._bank.play(this._ctx, this._masterFilter, bankKey, vol, rate, 0.035)) {
+            // Layer subtle sub-transient chest-kick under heavy .m4a shots (shotgun / sniper / launcher)!
+            if (w === 'shotgun' || w === 'sniper' || w === 'launcher') {
+                const sub = this._ctx.createOscillator();
+                const sg = this._ctx.createGain();
+                sub.type = 'sine';
+                const fStart = w === 'launcher' ? 98 : w === 'sniper' ? 138 : 118;
+                const fEnd = w === 'launcher' ? 30 : w === 'sniper' ? 42 : 36;
+                const sDur = w === 'launcher' ? 0.16 : 0.125;
+                sub.frequency.setValueAtTime(fStart, t);
+                sub.frequency.exponentialRampToValueAtTime(fEnd, t + sDur);
+                sg.gain.setValueAtTime(w === 'launcher' ? 0.18 : 0.155, t);
+                sg.gain.exponentialRampToValueAtTime(0.001, t + sDur + 0.01);
+                sub.connect(sg);
+                sg.connect(this._masterFilter);
+                sub.start(t);
+                sub.stop(t + sDur + 0.02);
+            }
             return;
         }
         const jitter = 0.965 + Math.random() * 0.07;
@@ -5165,6 +5525,7 @@ export class ArenaFpsAudio {
     }
 
     public playReload(durationSec = 1.4): void {
+        this.cancelReload();
         if (this.muted || !this._ctx || !this._masterFilter) return;
         const dur = Math.max(0.28, Math.min(2.6, durationSec));
         const seatMs = Math.round(dur * 440);
@@ -5172,12 +5533,17 @@ export class ArenaFpsAudio {
         if (this._bank.play(this._ctx, this._masterFilter, 'reload', 0.44, 0.92, 0.03)) {
             const ctx = this._ctx;
             const dest = this._masterFilter;
-            setTimeout(() => {
-                if (!this.muted) this._bank.play(ctx, dest, 'reload', 0.48, 1.06, 0.03);
+            const t1 = setTimeout(() => {
+                const idx = this._reloadTimers.indexOf(t1);
+                if (idx >= 0) this._reloadTimers.splice(idx, 1);
+                if (!this.muted && this._ctx === ctx) this._bank.play(ctx, dest, 'reload', 0.48, 1.06, 0.03);
             }, seatMs);
-            setTimeout(() => {
-                if (!this.muted) this._bank.play(ctx, dest, 'reload', 0.46, 1.26, 0.025);
+            const t2 = setTimeout(() => {
+                const idx = this._reloadTimers.indexOf(t2);
+                if (idx >= 0) this._reloadTimers.splice(idx, 1);
+                if (!this.muted && this._ctx === ctx) this._bank.play(ctx, dest, 'reload', 0.46, 1.26, 0.025);
             }, rackMs);
+            this._reloadTimers.push(t1, t2);
             return;
         }
         const t = this._ctx.currentTime;
@@ -5198,8 +5564,240 @@ export class ArenaFpsAudio {
             g.gain.exponentialRampToValueAtTime(0.001, st + 0.06);
             osc.connect(g);
             g.connect(this._masterFilter);
+            this._reloadOscs.push(osc);
+            osc.onended = () => {
+                const idx = this._reloadOscs.indexOf(osc);
+                if (idx >= 0) this._reloadOscs.splice(idx, 1);
+            };
             osc.start(st);
             osc.stop(st + 0.065);
+        }
+    }
+
+    /** ComfyUI Studio parkour boot wall-kick + upward snap foley. */
+    public playWallKick(): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        if (this._bank.play(this._ctx, this._masterFilter, 'wall_kick', 0.56, 1.0, 0.05)) {
+            return;
+        }
+        const t = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(175, t);
+        osc.frequency.exponentialRampToValueAtTime(64, t + 0.085);
+        g.gain.setValueAtTime(0.18, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+        osc.connect(g);
+        g.connect(this._masterFilter);
+        osc.start(t);
+        osc.stop(t + 0.105);
+        if (this._noiseBuf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = this._noiseBuf;
+            const bp = this._ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(950, t);
+            bp.frequency.exponentialRampToValueAtTime(2900, t + 0.11);
+            bp.Q.value = 1.6;
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.14, t);
+            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+            src.connect(bp);
+            bp.connect(ng);
+            ng.connect(this._masterFilter);
+            src.start(t);
+            src.stop(t + 0.13);
+        }
+    }
+
+    /** ComfyUI Studio metallic knee-slide & aerodynamic rush foley. */
+    public playSlide(): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        if (this._bank.play(this._ctx, this._masterFilter, 'slide_whoosh', 0.54, 1.0, 0.05)) {
+            return;
+        }
+        const t = this._ctx.currentTime;
+        if (this._noiseBuf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = this._noiseBuf;
+            const bp = this._ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(1950, t);
+            bp.frequency.exponentialRampToValueAtTime(620, t + 0.22);
+            bp.Q.value = 1.3;
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.001, t);
+            ng.gain.linearRampToValueAtTime(0.16, t + 0.028);
+            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.23);
+            src.connect(bp);
+            bp.connect(ng);
+            ng.connect(this._masterFilter);
+            src.start(t);
+            src.stop(t + 0.24);
+        }
+        const scrape = this._ctx.createOscillator();
+        const sg = this._ctx.createGain();
+        scrape.type = 'triangle';
+        scrape.frequency.setValueAtTime(520, t);
+        scrape.frequency.exponentialRampToValueAtTime(220, t + 0.18);
+        sg.gain.setValueAtTime(0.055, t);
+        sg.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+        scrape.connect(sg);
+        sg.connect(this._masterFilter);
+        scrape.start(t);
+        scrape.stop(t + 0.2);
+    }
+
+    /** ComfyUI Studio pneumatic energy jump-pad launch foley. */
+    public playJumpPad(): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        if (this._bank.play(this._ctx, this._masterFilter, 'jump_pad', 0.60, 1.0, 0.04)) {
+            return;
+        }
+        const t = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(115, t);
+        osc.frequency.exponentialRampToValueAtTime(760, t + 0.22);
+        g.gain.setValueAtTime(0.20, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        osc.connect(g);
+        g.connect(this._masterFilter);
+        osc.start(t);
+        osc.stop(t + 0.25);
+        if (this._noiseBuf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = this._noiseBuf;
+            const bp = this._ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(520, t);
+            bp.frequency.exponentialRampToValueAtTime(3400, t + 0.2);
+            bp.Q.value = 1.4;
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.15, t);
+            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+            src.connect(bp);
+            bp.connect(ng);
+            ng.connect(this._masterFilter);
+            src.start(t);
+            src.stop(t + 0.23);
+        }
+    }
+
+    /** Crisp 2-stage mechanical weapon-handling draw & lock clack tailored by weapon weight. */
+    public playWeaponSwap(w: FpsWeaponId): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        const heavy = w === 'shotgun' || w === 'sniper' || w === 'launcher' || w === 'railgun';
+        const baseFreq = heavy ? 340 : 540;
+        const lockFreq = heavy ? 680 : 1040;
+        const stages: ReadonlyArray<{ off: number; f0: number; f1: number; amp: number; dur: number }> = [
+            { off: 0, f0: baseFreq, f1: baseFreq * 0.68, amp: heavy ? 0.09 : 0.068, dur: 0.036 },
+            { off: 0.052, f0: lockFreq, f1: lockFreq * 1.32, amp: heavy ? 0.082 : 0.062, dur: 0.032 },
+        ];
+        for (let i = 0; i < stages.length; i++) {
+            const s = stages[i];
+            const st = t + s.off;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = i === 0 ? 'triangle' : 'square';
+            osc.frequency.setValueAtTime(s.f0, st);
+            osc.frequency.exponentialRampToValueAtTime(s.f1, st + s.dur);
+            g.gain.setValueAtTime(s.amp, st);
+            g.gain.exponentialRampToValueAtTime(0.001, st + s.dur + 0.006);
+            osc.connect(g);
+            g.connect(this._masterFilter);
+            osc.start(st);
+            osc.stop(st + s.dur + 0.01);
+        }
+        if (this._noiseBuf) {
+            const ns = this._ctx.createBufferSource();
+            ns.buffer = this._noiseBuf;
+            const bp = this._ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(heavy ? 2400 : 3800, t + 0.048);
+            bp.Q.value = 2.6;
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.08, t + 0.048);
+            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.078);
+            ns.connect(bp);
+            bp.connect(ng);
+            ng.connect(this._masterFilter);
+            ns.start(t + 0.048);
+            ns.stop(t + 0.084);
+        }
+    }
+
+    /** Crisp mechanical Shotgun pump rack or Sniper bolt-action cycle synced to viewmodel animation. */
+    public playActionCycle(kind: 'pump' | 'bolt'): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        const steps: ReadonlyArray<{ off: number; f0: number; f1: number; bpFreq: number; amp: number }> =
+            kind === 'pump'
+                ? [
+                      { off: 0, f0: 290, f1: 180, bpFreq: 1850, amp: 0.11 },
+                      { off: 0.095, f0: 220, f1: 390, bpFreq: 2550, amp: 0.125 },
+                  ]
+                : [
+                      { off: 0, f0: 760, f1: 1180, bpFreq: 3800, amp: 0.085 },
+                      { off: 0.075, f0: 620, f1: 420, bpFreq: 2900, amp: 0.09 },
+                      { off: 0.165, f0: 540, f1: 980, bpFreq: 4200, amp: 0.095 },
+                  ];
+        for (let i = 0; i < steps.length; i++) {
+            const s = steps[i];
+            const st = t + s.off;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(s.f0, st);
+            osc.frequency.exponentialRampToValueAtTime(s.f1, st + 0.042);
+            g.gain.setValueAtTime(s.amp, st);
+            g.gain.exponentialRampToValueAtTime(0.001, st + 0.052);
+            osc.connect(g);
+            g.connect(this._masterFilter);
+            osc.start(st);
+            osc.stop(st + 0.058);
+            if (this._noiseBuf) {
+                const ns = this._ctx.createBufferSource();
+                ns.buffer = this._noiseBuf;
+                const bp = this._ctx.createBiquadFilter();
+                bp.type = 'bandpass';
+                bp.frequency.setValueAtTime(s.bpFreq, st);
+                bp.Q.value = 2.8;
+                const ng = this._ctx.createGain();
+                ng.gain.setValueAtTime(s.amp * 0.9, st);
+                ng.gain.exponentialRampToValueAtTime(0.001, st + 0.036);
+                ns.connect(bp);
+                bp.connect(ng);
+                ng.connect(this._masterFilter);
+                ns.start(st);
+                ns.stop(st + 0.042);
+            }
+        }
+    }
+
+    /** Crisp ascending harmonic chime on Aerial / Wall-Run / Grapple-Vault Kills (+⚡ Grapple Refund!). */
+    public playAirKillChime(): void {
+        if (this.muted || !this._ctx) return;
+        const t = this._ctx.currentTime;
+        const dest = this._compressor ?? this._masterFilter ?? this._ctx.destination;
+        const notes = [1046.5, 1318.51, 1567.98, 2093.0];
+        for (let i = 0; i < notes.length; i++) {
+            const st = t + i * 0.032;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = i === notes.length - 1 ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(notes[i], st);
+            osc.frequency.exponentialRampToValueAtTime(notes[i] * 1.015, st + 0.14);
+            g.gain.setValueAtTime(0.001, st);
+            g.gain.linearRampToValueAtTime(i === notes.length - 1 ? 0.088 : 0.064, st + 0.004);
+            g.gain.exponentialRampToValueAtTime(0.001, st + 0.155);
+            osc.connect(g);
+            g.connect(dest);
+            osc.start(st);
+            osc.stop(st + 0.165);
         }
     }
 
@@ -5324,7 +5922,9 @@ export class ArenaFpsAudio {
                 try {
                     osc.stop(this._ctx.currentTime + 0.09);
                 } catch {}
-                setTimeout(() => {
+                if (this._wireStopTimer !== null) clearTimeout(this._wireStopTimer);
+                this._wireStopTimer = setTimeout(() => {
+                    this._wireStopTimer = null;
                     try {
                         osc.disconnect();
                         filt?.disconnect();

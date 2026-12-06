@@ -17,6 +17,7 @@ import {
     WindZone,
     WormholePair,
 } from './RainbowOrbitModel';
+import { ORBIT_EXTRA_CAMPAIGN_HINTS } from './OrbitCampaignLevels';
 
 export type OrbitArchetype =
     | 'bridge_gap'
@@ -26,7 +27,9 @@ export type OrbitArchetype =
     | 'wormhole_maze'
     | 'switch_wind_combo'
     | 'cloud_bounce_combo'
-    | 'dual_planet_weave';
+    | 'dual_planet_weave'
+    | 'dual_wormhole_relay'
+    | 'twin_gate_fortress';
 
 export interface OrbitDifficultyProfile {
     stage: number;
@@ -64,6 +67,8 @@ const ARCHETYPE_ORDER: readonly OrbitArchetype[] = [
     'dual_planet_weave',
     'wormhole_maze',
     'switch_wind_combo',
+    'dual_wormhole_relay',
+    'twin_gate_fortress',
 ];
 
 const TIER_META: Record<1 | 2 | 3 | 4 | 5, { label: string; color: string }> = {
@@ -108,8 +113,12 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
                         'dual_planet_weave',
                         'wormhole_maze',
                         'switch_wind_combo',
+                        'dual_wormhole_relay',
+                        'twin_gate_fortress',
                     ]
                   : [
+                        'dual_wormhole_relay',
+                        'twin_gate_fortress',
                         'wormhole_maze',
                         'switch_wind_combo',
                         'dual_planet_weave',
@@ -146,7 +155,13 @@ const ARCHETYPE_CN: Record<OrbitArchetype, string> = {
     switch_wind_combo: '风道晶门',
     cloud_bounce_combo: '粉云跃风',
     dual_planet_weave: '双星绕轨',
+    dual_wormhole_relay: '双门星跃',
+    twin_gate_fortress: '晶门圣堡',
 };
+
+export function getOrbitArchetypeLabel(archetype: OrbitArchetype): string {
+    return ARCHETYPE_CN[archetype];
+}
 
 export interface DailySeedInfo {
     dateKey: string;
@@ -717,6 +732,105 @@ function buildArchetypeLayout(
             candidates.push(makeQuadArc(p0, { x: 560, y: ctrlY }, p1, 14, 'boost'));
             candidates.push(makeQuadArc(p0, { x: 590, y: ctrlY + 18 }, p1, 14, 'normal'));
         }
+    } else if (archetype === 'dual_wormhole_relay') {
+        // Dual Wormhole Portal Relay across twin amethyst crystal barriers!
+        const startY = 210 + rng() * 45;
+        const wall1X = 515 + rng() * 25;
+        const wall2X = 815 + rng() * 25;
+        const p1AY = 425 + rng() * 55;
+        const p1BY = 205 + rng() * 45;
+        const p2AY = 420 + rng() * 55;
+        const p2BY = 215 + rng() * 55;
+        const goalX = 1060 + rng() * 35;
+        const goalY = 340 + rng() * 75;
+        ballStart = { x: 185, y: startY };
+        platforms.push({ x: 185, y: startY + 56, w: Math.min(188, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        for (let k = 0; k < 4; k++) {
+            crystals.push({ x: wall1X, y: 185 + k * 105, radius: 33 });
+            crystals.push({ x: wall2X, y: 185 + k * 105, radius: 33 });
+        }
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: (wall1X + wall2X) * 0.5, y: 545, radius: 27, ampX: 46, speed: cSpd, phase: rng() * 6 });
+        }
+        const p1B = { x: wall1X + 95, y: p1BY };
+        const p2A = { x: wall2X - 95, y: p2AY };
+        const exitAng1 = Math.atan2(p2A.y - p1B.y, p2A.x - p1B.x);
+        const p2B = { x: wall2X + 95, y: p2BY };
+        const exitAng2 = Math.atan2(goalY - p2B.y, goalX - p2B.x) * 0.7;
+        portals.push(
+            {
+                id: `ep1_${displayId}`,
+                a: { x: wall1X - 108, y: p1AY },
+                b: p1B,
+                radius: Math.max(27, 34 - diff.tier * 1.1),
+                color: '#A855F7',
+                exitAngleB: exitAng1,
+            },
+            {
+                id: `ep2_${displayId}`,
+                a: p2A,
+                b: p2B,
+                radius: Math.max(27, 34 - diff.tier * 1.1),
+                color: '#14B8A6',
+                exitAngleB: exitAng2,
+            }
+        );
+        for (const dip of [8, 38, 70]) {
+            const p0 = { x: 275, y: startY + 66 };
+            const p1 = { x: wall1X - 118, y: p1AY + 8 };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + dip }, p1, 12, 'normal'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + dip - 18 }, p1, 12, 'boost'));
+        }
+    } else if (archetype === 'twin_gate_fortress') {
+        // Grand Fortress: Repel Planet + Diamond Switch Gate + Cosmic Wind Corridor + Patrolling Crystals!
+        const startY = 225 + rng() * 45;
+        const swX = 585 + rng() * 55;
+        const swY = 475 + rng() * 35;
+        const gateX = 845 + rng() * 30;
+        const goalX = 1045 + rng() * 35;
+        const goalY = 265 + rng() * 80;
+        ballStart = { x: 190, y: startY };
+        platforms.push({ x: 190, y: startY + 58, w: Math.min(194, platW), h: 46, angle: 0.16, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({
+            x: 590 + rng() * 45,
+            y: 255 + rng() * 35,
+            radius: 44,
+            gravityRadius: 195,
+            strength: -(10800000 + diff.tier * 350000),
+            isGoal: false,
+            bodyColor: '#FBCFE8',
+            patchColorA: '#F472B6',
+            patchColorB: '#FFFFFF',
+        });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        crystals.push({ x: 435, y: 165, radius: 30, ampY: 42, speed: cSpd, phase: 0.9 });
+        crystals.push({ x: 750, y: 170, radius: 29, ampX: 42, speed: cSpd * 1.1, phase: 2.2 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: 745, y: 550, radius: 28, ampY: 36, speed: cSpd * 1.15, phase: 4.1 });
+        }
+        gates.push({
+            id: `efg_${displayId}`,
+            switchPos: { x: swX, y: swY },
+            switchRadius: Math.max(22, 29 - diff.tier * 1.1),
+            gateA: { x: gateX, y: 140 },
+            gateB: { x: gateX, y: 530 },
+            color: '#F59E0B',
+        });
+        winds.push({
+            x: swX + 68,
+            y: 235,
+            w: 175,
+            h: 265,
+            fx: 285,
+            fy: -395,
+            color: '#38BDF8',
+        });
+        for (const endY of [swY + 14, swY - 22, swY - 58]) {
+            const p0 = { x: 288, y: startY + 72 };
+            const p1 = { x: swX + 112, y: endY };
+            candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 24 }, p1, 14, 'boost'));
+        }
     } else {
         // 'switch_wind_combo': Hit Diamond Switch Orb -> unlock Prismatic Laser Gate -> ride Cosmic Wind Updraft to Goal!
         const startY = 235 + rng() * 45;
@@ -777,6 +891,77 @@ function buildArchetypeLayout(
     return { spec, candidates };
 }
 
+const ENDLESS_ONBOARD_ARCHETYPES: readonly OrbitArchetype[] = [
+    'bridge_gap',
+    'trampoline_vault',
+    'boost_climb',
+    'cloud_bounce_combo',
+    'gravity_slingshot',
+];
+
+const ENDLESS_ONBOARD_HINTS: readonly string[] = [
+    '画一条彩虹星桥越过断崖，顺着虚线辅助轨迹滚向暖黄星球！',
+    '按 [2] 切换弹力粉垫，在紫晶石墙前造一个高抛蹦床！',
+    '按 [3] 切换薄荷加速道，迎着斜坡高速冲刺摘星！',
+    '提示：辅助线已缩短！落到粉云上借着气流跃向终点！',
+    '★ 第5关试炼 · 辅助线仅剩起步段！贴近星球引力完成优雅甩尾！',
+    '辅助线已关闭！观察星球引力圈与上次飞行残影，凭直觉破阵吧！',
+];
+
+function mirrorOrbitLevelAndStroke(
+    spec: OrbitLevelSpec,
+    stroke: InkStroke
+): { spec: OrbitLevelSpec; stroke: InkStroke } {
+    const mx = (x: number) => Number((1280 - x).toFixed(2));
+    const mAng = (a: number) => Number((Math.PI - a).toFixed(3));
+    const mirroredSpec: OrbitLevelSpec = {
+        ...spec,
+        ballStart: { x: mx(spec.ballStart.x), y: spec.ballStart.y },
+        launchVx: -32,
+        platforms: spec.platforms.map((p) => ({
+            ...p,
+            x: mx(p.x),
+            angle: Number((-p.angle).toFixed(3)),
+        })),
+        planets: spec.planets.map((p) => ({ ...p, x: mx(p.x) })),
+        crystals: spec.crystals.map((c) => ({
+            ...c,
+            x: mx(c.x),
+            ...(c.ampX ? { ampX: -c.ampX } : {}),
+        })),
+        portals: spec.portals
+            ? spec.portals.map((pt) => ({
+                  ...pt,
+                  a: { x: mx(pt.a.x), y: pt.a.y },
+                  b: { x: mx(pt.b.x), y: pt.b.y },
+                  ...(pt.exitAngleA !== undefined ? { exitAngleA: mAng(pt.exitAngleA) } : {}),
+                  ...(pt.exitAngleB !== undefined ? { exitAngleB: mAng(pt.exitAngleB) } : {}),
+              }))
+            : undefined,
+        winds: spec.winds
+            ? spec.winds.map((w) => ({
+                  ...w,
+                  x: Number((1280 - (w.x + w.w)).toFixed(2)),
+                  fx: -w.fx,
+              }))
+            : undefined,
+        gates: spec.gates
+            ? spec.gates.map((g) => ({
+                  ...g,
+                  switchPos: { x: mx(g.switchPos.x), y: g.switchPos.y },
+                  gateA: { x: mx(g.gateA.x), y: g.gateA.y },
+                  gateB: { x: mx(g.gateB.x), y: g.gateB.y },
+              }))
+            : undefined,
+        stars: spec.stars.map((s) => ({ x: mx(s.x), y: s.y })),
+    };
+    const mirroredStroke: InkStroke = {
+        ...stroke,
+        points: stroke.points.map((p) => ({ x: mx(p.x), y: p.y })),
+    };
+    return { spec: mirroredSpec, stroke: mirroredStroke };
+}
+
 /**
  * Real-Time Solver-Verified Procedural Level Generator with 5-Tier Sawtooth Difficulty Curve:
  * 1) Computes exact OrbitDifficultyProfile (goal size, patrols, hazards, tight PAR ink budget)
@@ -797,13 +982,24 @@ export function generateSolvedOrbitLevel(
         Math.min(ORBIT_PAR_INK_RATIO, Math.max(0.22, 1 - diff.inkUsageRatio - 0.05)).toFixed(3)
     );
     const dailyMix = Math.imul((baseSeed >>> 0) ^ ((baseSeed >>> 0) >>> 16), 2654435761) >>> 0;
+    const isMainEndless = difficultyStageOverride === undefined && displayId !== 99;
+    const onboardArch =
+        !archetypeOverride && isMainEndless && displayId >= 1 && displayId <= ENDLESS_ONBOARD_ARCHETYPES.length
+            ? ENDLESS_ONBOARD_ARCHETYPES[displayId - 1]
+            : undefined;
+    const wantMirror =
+        !archetypeOverride &&
+        ((isMainEndless && displayId >= 7 && ((dailyMix >>> 4) % 3) === 0) ||
+            (displayId === 99 && ((dailyMix >>> 5) % 3) === 0));
 
     for (let attempt = 0; attempt < 22; attempt++) {
         const seed = (baseSeed + attempt * 7919) >>> 0;
         const rng = createSeededRng(seed);
         const pool = diff.allowedArchetypes;
         const startArchIdx = displayId === 99 ? dailyMix % pool.length : (displayId - 1) % pool.length;
-        const archetype = archetypeOverride ?? pool[(startArchIdx + attempt) % pool.length];
+        const archetype =
+            archetypeOverride ??
+            (attempt < 8 && onboardArch ? onboardArch : pool[(startArchIdx + attempt) % pool.length]);
         const { spec, candidates } = buildArchetypeLayout(archetype, rng, displayId, diff);
 
         // Hard Gate #1: Anti-Freebie check — level MUST NOT auto-win with 0 strokes!
@@ -843,16 +1039,31 @@ export function generateSolvedOrbitLevel(
                 Math.max(640, minHumanMargin),
                 Math.min(1480, Math.round(bestStroke.cost / diff.inkUsageRatio))
             );
-            const finalSpec: OrbitLevelSpec = {
+            const customHint =
+                isMainEndless && displayId >= 1 && displayId <= ENDLESS_ONBOARD_HINTS.length
+                    ? ENDLESS_ONBOARD_HINTS[displayId - 1]
+                    : spec.hint;
+            let finalSpec: OrbitLevelSpec = {
                 ...spec,
+                hint: customHint,
                 inkBudget: calibratedBudget,
                 parInkRatio,
                 stars: safeStars,
             };
+            let finalStroke: InkStroke = bestStroke;
+            if (wantMirror) {
+                const mirrored = mirrorOrbitLevelAndStroke(finalSpec, finalStroke);
+                const mEmpty = simulateCandidate(mirrored.spec, [], 340);
+                const mSol = simulateCandidate(mirrored.spec, [mirrored.stroke], 340);
+                if (!mEmpty.won && mSol.won) {
+                    finalSpec = mirrored.spec;
+                    finalStroke = mirrored.stroke;
+                }
+            }
             const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
             return {
                 spec: finalSpec,
-                solution: bestStroke,
+                solution: finalStroke,
                 archetype,
                 difficulty: diff,
                 seed,
@@ -896,13 +1107,25 @@ export function generateSolvedOrbitLevel(
 const _campaignHintCache = new Map<number, InkStroke>();
 
 /**
- * Returns a solver-verified blueprint hint stroke for any of the 10 handcrafted campaign stages!
- * Cached per level index so repeated loads/toggles are instant (0ms).
+ * Returns a solver-verified blueprint hint stroke for any of the 60 campaign stages!
+ * Lv 11..60 use pre-baked 60Hz-verified strokes (0ms instant); Lv 1..10 cache on first request.
  */
 export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
     const idx = Math.max(0, Math.min(ORBIT_LEVELS.length - 1, levelIndex));
     const cached = _campaignHintCache.get(idx);
     if (cached) return cached;
+
+    if (idx >= 10) {
+        const baked = ORBIT_EXTRA_CAMPAIGN_HINTS[idx - 10];
+        if (baked) {
+            const copy: InkStroke = {
+                ...baked,
+                points: baked.points.map((p) => ({ x: p.x, y: p.y })),
+            };
+            _campaignHintCache.set(idx, copy);
+            return copy;
+        }
+    }
 
     const spec = ORBIT_LEVELS[idx];
     const cands: InkStroke[] = [];

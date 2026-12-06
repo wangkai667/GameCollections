@@ -13,14 +13,15 @@ import {
 import { VfxDraw } from '../framework/mvp/VfxDraw';
 import { TextureAtlasManager } from '../framework/resource/TextureAtlasManager';
 import {
-    CACTUS_RADIUS,
     CACTUS_WORLD_X,
     CACTUS_WORLD_Y,
     COMBO_WINDOW_SEC,
+    computeEndlessThreat,
     COUNTER_WINDOW_PROGRESS,
     DINING_LAMP_X,
     DINING_LAMP_Y,
     FEVER_DURATION_SEC,
+    isPointOnCactus,
     MOSQ_FIXED_DT,
     MOSQ_HITSTOP_COUNTER_SEC,
     MOSQ_HITSTOP_KILL_SEC,
@@ -28,12 +29,14 @@ import {
     MOSQ_SLAP_BUFFER_SEC,
     MOSQ_WORLD_H,
     MOSQ_WORLD_W,
-    MosqPerkId,
+    MosqBgmState,
     MosqPerkIcon,
     MosquitoAudio,
     MosquitoEntity,
     MosquitoNightModel,
+    NIGHT_MUTATORS,
     NIGHT_SPECS,
+    NightMutatorId,
     SLAP_WEAPONS,
     SlapWeaponId,
     STUDY_LAMP_X,
@@ -144,6 +147,7 @@ interface FloatingPop {
     color: string;
     size: number;
     rot: number;
+    delay: number;
     life: number;
     maxLife: number;
 }
@@ -160,10 +164,26 @@ interface CactusSpine {
     maxLife: number;
 }
 
+interface FeverTrailDot {
+    active: boolean;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    size: number;
+    life: number;
+    maxLife: number;
+    isStar: boolean;
+    rot: number;
+    vrot: number;
+    layer: 'hand' | 'reticle';
+}
+
 const MOSQUITO_MANIFEST: Record<string, string> = {
     room_study: './assets/textures/room_study.jpg',
     room_dining: './assets/textures/room_dining.jpg',
     hands_open: './assets/textures/hands_open.png',
+    hands_mid: './assets/textures/hands_mid.png',
     hands_clap: './assets/textures/hands_clap.png',
     book_idle: './assets/textures/book_idle.png',
     book_slam: './assets/textures/book_slam.png',
@@ -215,11 +235,11 @@ const TITLE_ROW_X0 = W * 0.5 - (6 * TITLE_BTN_W + 5 * TITLE_BTN_GAP) * 0.5;
 const TITLE_ROW_Y = 532;
 
 // Perk draft sticker cards
-const PERK_CARD_W = 196;
-const PERK_CARD_H = 252;
-const PERK_CARD_GAP = 28;
+const PERK_CARD_W = 228;
+const PERK_CARD_H = 266;
+const PERK_CARD_GAP = 24;
 const PERK_ROW_X0 = W * 0.5 - (3 * PERK_CARD_W + 2 * PERK_CARD_GAP) * 0.5;
-const PERK_ROW_Y = 200;
+const PERK_ROW_Y = 186;
 
 // Tactile Analog Bedroom × Comic Pop-Art Sticker Palette
 const PAPER_CREAM = '#FFFBEB';
@@ -232,17 +252,6 @@ const LED_RED = '#FF4D4D';
 const LAMP_GOLD = '#F59E0B';
 const LAMP_GOLD_LIP = '#B45309';
 const LAMP_BRIGHT = '#FBBF24';
-
-const PERK_UI_META: Record<MosqPerkId, { shortName: string; badge: string; cue: string }> = {
-    chain_surge: { shortName: '电弧', badge: '+2', cue: '连锁+2 · 范围↑' },
-    silent_palm: { shortName: '静掌', badge: '+22%', cue: '掌围↑ · 暗杀止痒' },
-    heavy_tome: { shortName: '重书', badge: '-40%', cue: '震波↑ · 噪音↓' },
-    coil_nova: { shortName: '香爆', badge: '+1', cue: '+1香 · 燃尽全晕' },
-    zen_focus: { shortName: '凝神', badge: '+65%', cue: '回能↑ · 反杀止痒' },
-    fever_spark: { shortName: '狂热', badge: '+3s', cue: '2连狂热 · 延时' },
-    gale_master: { shortName: '强风', badge: '-55%', cue: '0噪扇 · 俯冲减速' },
-    iron_skin: { shortName: '护体', badge: '-25%', cue: '立止痒 · 叮咬减伤' },
-};
 
 /**
  * Tactile Analog Bedroom × Comic Pop-Art Sticker 《深夜拍蚊子》:
@@ -283,7 +292,20 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _zoomPivotY = 470;
     private _zoomPivotHold = 0;
     private _modalAnim = 0;
+    private _modalElapsed = 0;
+    private _nightBannerTimer = 0;
     private _gradeStampPlayed = false;
+
+    // Bedroom atmosphere kinetics (inertia-coasting ceiling fans + randomized thunderstorm double-flash)
+    private _fanSpinSpeed = 0;
+    private _fanAngle = 0;
+    private _stormCooldown = 2.4;
+    private _lightningFlash = 0;
+    private _lightningAfterFlashDelay = 0;
+    private _lightningBoltSeed = 1;
+    private _thunderDelay = 0;
+    private _thunderIntensity = 1.0;
+    private readonly _bugAltitude = new Map<number, number>();
 
     // Animated trailing delta bars for tactile gauge feel
     private _biteTrail = 0.15;
@@ -327,11 +349,16 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _slapAnim = 0;
     private _slapCooldown = 0;
     private _slapBuffer = 0;
+    private _slapImpactX = W * 0.5;
+    private _slapImpactY = H * 0.5;
     private _victoryDelay = 0;
     private _headlineText = '';
     private _headlineColor = LAMP_BRIGHT;
     private _headlineTimer = 0;
+    private _headlineMaxTimer = 0.92;
     private _feverMaxDuration = FEVER_DURATION_SEC;
+    private _pointerInside = false;
+    private _lastCursor = '';
     private _biteFlash = 0;
     private _killReticleFlash = 0;
     private _nearestDx = 0;
@@ -340,7 +367,16 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _diveWhineCd = 0;
     private _counterGlintChirpIds = new Set<number>();
     private _counterGlintChirpCd = 0;
-    private _coyoteHistory: Array<Map<number, { x: number; y: number }>> = [];
+    private readonly _coyoteHistory: Array<Map<number, { x: number; y: number }>> = [
+        new Map(),
+        new Map(),
+        new Map(),
+        new Map(),
+    ];
+    private readonly _coyotePointPools: Array<Array<{ x: number; y: number }>> = [[], [], [], []];
+    private _coyoteCursor = 0;
+    private _coyoteCount = 0;
+    private readonly _tmpMat = new Laya.Matrix();
     private _splats: SplatMark[] = [];
     private readonly _sparks: SparkDot[] = [];
     private _sparkCursor = 0;
@@ -360,6 +396,12 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _pageCursor = 0;
     private readonly _wallBangs: WallBangFx[] = [];
     private _wallBangCursor = 0;
+    private readonly _feverTrailDots: FeverTrailDot[] = [];
+    private _feverTrailCursor = 0;
+    private _feverTrailDistAccum = 0;
+    private _feverAmbientTimer = 0;
+    private _prevFeverHandX = W * 0.5;
+    private _prevFeverHandY = H - 165;
 
     private _keys = { up: false, down: false, left: false, right: false, shift: false };
     private _rightMouseDown = false;
@@ -368,6 +410,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _ctxMenuHandler!: (e: MouseEvent) => void;
     private _mouseDownWinHandler!: (e: MouseEvent) => void;
     private _mouseUpWinHandler!: (e: MouseEvent) => void;
+    private _pointerUnlockHandler!: () => void;
     private _blurHandler!: () => void;
     private _visChangeHandler!: () => void;
 
@@ -410,7 +453,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._chainBolts.push({ active: false, x1: 0, y1: 0, x2: 0, y2: 0, delay: 0, life: 0, maxLife: 0.26 });
         }
         for (let i = 0; i < 18; i++) {
-            this._floatingPops.push({ active: false, x: 0, y: 0, vy: -64, text: '', color: '#4ADE80', size: 24, rot: 0, life: 0, maxLife: 0.85 });
+            this._floatingPops.push({ active: false, x: 0, y: 0, vy: -64, text: '', color: '#4ADE80', size: 24, rot: 0, delay: 0, life: 0, maxLife: 0.85 });
         }
         for (let i = 0; i < 6; i++) {
             this._comicBursts.push({ active: false, x: 0, y: 0, life: 0, maxLife: 0.28 });
@@ -421,6 +464,22 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
         for (let i = 0; i < 4; i++) {
             this._wallBangs.push({ active: false, x: 0, y: 0, delay: 0, fired: false, life: 0, maxLife: 0.44, label: 'BANG!', rot: 0 });
+        }
+        for (let i = 0; i < 44; i++) {
+            this._feverTrailDots.push({
+                active: false,
+                x: 0,
+                y: 0,
+                vx: 0,
+                vy: 0,
+                size: 3.5,
+                life: 0,
+                maxLife: 0.36,
+                isStar: false,
+                rot: 0,
+                vrot: 0,
+                layer: 'reticle',
+            });
         }
 
         this._model.startNight(0);
@@ -435,32 +494,53 @@ export class MosquitoGameEntry extends BaseGameEntry {
         Laya.stage.on(Laya.Event.MOUSE_OUT, this, this._onOut);
 
         this._ctxMenuHandler = (e: MouseEvent) => e.preventDefault();
+        this._pointerUnlockHandler = () => {
+            if (!this._model.muted && this._ui.hoverId !== 'sound_btn') {
+                this._unlockAudio();
+            }
+        };
         this._mouseDownWinHandler = (e: MouseEvent) => {
             if (e.button === 2) this._rightMouseDown = true;
+            if (!this._model.muted && this._ui.hoverId !== 'sound_btn') {
+                this._unlockAudio();
+            }
         };
         this._mouseUpWinHandler = (e: MouseEvent) => {
             if (e.button === 2) this._rightMouseDown = false;
         };
         this._blurHandler = () => {
+            this._pointerInside = false;
             this._clearHeldInputs();
             if (this._phase === 'play' && this._victoryDelay <= 0) {
                 this._setPhase('pause');
+            } else {
+                this._syncCursor();
             }
             this._sfx.updateBuzz(false, 9999, 0, this._time, false);
             this._sfx.updateFanHum(false, false);
+            this._syncBgmState();
         };
         this._visChangeHandler = () => {
             if (typeof document !== 'undefined' && document.hidden) {
+                this._pointerInside = false;
                 this._clearHeldInputs();
                 if (this._phase === 'play' && this._victoryDelay <= 0) {
                     this._setPhase('pause');
+                } else {
+                    this._syncCursor();
                 }
                 this._sfx.updateBuzz(false, 9999, 0, this._time, false);
                 this._sfx.updateFanHum(false, false);
+                this._syncBgmState();
+            } else if (!this._model.muted && this._sfx.getContext()) {
+                this._unlockAudio();
+            } else {
+                this._syncBgmState();
             }
         };
 
         this._keyDownHandler = (e: KeyboardEvent) => {
+            this._unlockAudio();
             if (e.code === 'KeyW' || e.code === 'ArrowUp') this._keys.up = true;
             if (e.code === 'KeyS' || e.code === 'ArrowDown') this._keys.down = true;
             if (e.code === 'KeyA' || e.code === 'ArrowLeft') this._keys.left = true;
@@ -468,7 +548,6 @@ export class MosquitoGameEntry extends BaseGameEntry {
             if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this._keys.shift = true;
             if (e.code === 'Space') {
                 e.preventDefault();
-                this._unlockAudio();
                 if (this._phase === 'title') {
                     this._uiSfx.playClickPop(1.1);
                     if (this._titleEndlessSelected) this._beginEndlessNight(6, true);
@@ -520,6 +599,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
             window.addEventListener('contextmenu', this._ctxMenuHandler);
             window.addEventListener('mousedown', this._mouseDownWinHandler);
             window.addEventListener('mouseup', this._mouseUpWinHandler);
+            window.addEventListener('pointerdown', this._pointerUnlockHandler);
+            window.addEventListener('touchstart', this._pointerUnlockHandler);
             window.addEventListener('blur', this._blurHandler);
         }
         if (typeof document !== 'undefined') {
@@ -554,6 +635,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
             this._spawnChainBolt(540, 420, 740, 355);
             this._spawnImpactRing(540, 420, '#38BDF8', 110);
+            this._seedFeverShowcaseTrail();
         } else if (mode === 'boss') {
             this._model.highestUnlockedNight = 2;
             this._beginNight(2);
@@ -575,6 +657,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._wonNight = true;
             this._setPhase('result');
             this._modalAnim = 1;
+            this._modalElapsed = 1;
         } else if (mode === 'endless') {
             this._beginEndlessNight(9, true);
             this._model.applyPerk('chain_surge');
@@ -591,6 +674,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 q.hp = 4;
                 q.state = 'perch';
             }
+            this._seedFeverShowcaseTrail();
         } else if (mode === 'endless_n15') {
             this._beginEndlessNight(15, true);
             this._model.applyPerk('chain_surge');
@@ -615,6 +699,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._pendingNextNight = 7;
             this._setPhase('perk');
             this._modalAnim = 1;
+            this._modalElapsed = 1;
         } else if (mode === 'title_endless') {
             this._model.highestUnlockedNight = 4;
             this._model.nightGrades = ['S', 'S', 'A', 'S', 'A'];
@@ -623,6 +708,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._titleEndlessSelected = true;
             this._setPhase('title');
             this._modalAnim = 1;
+            this._modalElapsed = 1;
         }
     }
 
@@ -641,11 +727,16 @@ export class MosquitoGameEntry extends BaseGameEntry {
             window.removeEventListener('contextmenu', this._ctxMenuHandler);
             window.removeEventListener('mousedown', this._mouseDownWinHandler);
             window.removeEventListener('mouseup', this._mouseUpWinHandler);
+            window.removeEventListener('pointerdown', this._pointerUnlockHandler);
+            window.removeEventListener('touchstart', this._pointerUnlockHandler);
             window.removeEventListener('blur', this._blurHandler);
         }
         if (typeof document !== 'undefined') {
             document.removeEventListener('visibilitychange', this._visChangeHandler);
-            if (document.body) document.body.style.cursor = 'default';
+            if (document.body) {
+                this._lastCursor = 'default';
+                document.body.style.cursor = 'default';
+            }
         }
         this._uiSfx.dispose();
         this._sfx.dispose();
@@ -653,10 +744,40 @@ export class MosquitoGameEntry extends BaseGameEntry {
     }
 
     private _unlockAudio(): void {
+        if (this._model.muted) {
+            this._syncBgmState();
+            return;
+        }
+        this._sfx.muted = false;
+        this._uiSfx.muted = false;
+        // Set target BGM state first so unlock() starts mosq_bgm.m4a directly at the live Title/Play/Fever gain!
+        this._syncBgmState();
         this._sfx.unlock();
         const sharedCtx = this._sfx.getContext();
         if (sharedCtx) this._uiSfx.attachContext(sharedCtx);
         this._uiSfx.unlock();
+        this._syncBgmState();
+    }
+
+    private _syncBgmState(): void {
+        const hidden = typeof document !== 'undefined' && document.hidden;
+        let desired: MosqBgmState;
+        if (this._model.muted || hidden) {
+            desired = 'muted';
+        } else if (this._phase === 'play' && this._victoryDelay <= 0) {
+            if (this._model.focusing) desired = 'focus';
+            else if (this._model.feverTimer > 0) desired = 'fever';
+            else desired = 'play';
+        } else {
+            desired = 'title';
+        }
+        this._sfx.setBgmState(desired);
+    }
+
+    private _getActiveMutatorList(): NightMutatorId[] {
+        if (this._model.activeMutators.length > 0) return this._model.activeMutators;
+        if (this._model.activeMutator !== 'none') return [this._model.activeMutator];
+        return [];
     }
 
     private _clearHeldInputs(): void {
@@ -667,17 +788,37 @@ export class MosquitoGameEntry extends BaseGameEntry {
         this._keys.shift = false;
         this._rightMouseDown = false;
         this._focusUiToggle = false;
+        this._slapBuffer = 0;
         this._camVx = 0;
         this._camVy = 0;
     }
 
+    /** Updates UiFeedbackState.hoverId without directly mutating document.body.style.cursor (avoiding double-writes). */
+    private _setUiHover(id: string | null): boolean {
+        const changed = id !== this._ui.hoverId;
+        this._ui.hoverId = id;
+        return changed && id !== null;
+    }
+
     private _syncCursor(): void {
         if (typeof document === 'undefined' || !document.body) return;
-        if (this._phase === 'play' && !this._ui.hoverId) {
-            document.body.style.cursor = 'none';
-        } else {
-            document.body.style.cursor = this._ui.hoverId ? 'pointer' : 'default';
+        const desired =
+            this._phase === 'play' && this._pointerInside && !this._ui.hoverId
+                ? 'none'
+                : this._ui.hoverId
+                  ? 'pointer'
+                  : 'default';
+        if (this._lastCursor !== desired || document.body.style.cursor !== desired) {
+            this._lastCursor = desired;
+            document.body.style.cursor = desired;
         }
+    }
+
+    private _showHeadline(text: string, color: string, duration = 0.92): void {
+        this._headlineText = text;
+        this._headlineColor = color;
+        this._headlineTimer = duration;
+        this._headlineMaxTimer = Math.max(0.15, duration);
     }
 
     private _getZoomPivotScreen(cx = this._camX, cy = this._camY): { x: number; y: number } {
@@ -701,22 +842,54 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _setPhase(next: 'title' | 'play' | 'perk' | 'pause' | 'result'): void {
         this._phase = next;
         this._modalAnim = 0;
+        this._modalElapsed = 0;
         this._gradeStampPlayed = false;
         this._ui.setPressed(null);
-        this._ui.setHover(null);
-        if (next !== 'play') this._clearHeldInputs();
+        this._setUiHover(null);
+        this._clearHeldInputs();
+        if (next === 'play' && this._pointerInside && this._vp) {
+            const pt = this._vp.getPointerVirtual();
+            if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+                this._reticleX = Math.max(36, Math.min(W - 36, pt.x));
+                this._reticleY = Math.max(36, Math.min(H - 36, pt.y));
+                this._prevReticleX = this._reticleX;
+                this._prevReticleY = this._reticleY;
+                this._reticleVx = 0;
+                this._reticleVy = 0;
+                this._setUiHover(this._hitTestUi(pt.x, pt.y));
+            }
+        }
         this._syncCursor();
+        this._syncBgmState();
+    }
+
+    /** Restores a spotless Night 1 bedroom showcase (live orbiting bugs, warm lamp, zero splats/coils/fans/mutators). */
+    private _resetToTitleShowcase(): void {
+        const keepEndless = this._model.endlessMode;
+        const keepNightIdx = Math.min(this._model.highestUnlockedNight, Math.max(0, this._model.nightIndex));
+        this._model.startNight(0);
+        this._model.nightIndex = keepNightIdx;
+        this._titleEndlessSelected = keepEndless;
+        this._resetStageVisuals();
+        this._nightBannerTimer = 0;
+        this._camX = 690;
+        this._camY = 456;
+        this._prevCamX = 690;
+        this._prevCamY = 456;
+        this._setPhase('title');
     }
 
     private _beginNight(idx: number, resetPerks = true): void {
         this._model.startNight(idx, Math.random, resetPerks);
         this._resetStageVisuals();
+        this._nightBannerTimer = 2.2;
         this._setPhase('play');
     }
 
     private _beginEndlessNight(nightNum: number, resetRun = false): void {
         this._model.startEndlessNight(nightNum, resetRun);
         this._resetStageVisuals();
+        this._nightBannerTimer = 2.2;
         this._setPhase('play');
     }
 
@@ -743,6 +916,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
         this._slapAnim = 0;
         this._slapCooldown = 0;
         this._slapBuffer = 0;
+        this._slapImpactX = W * 0.5;
+        this._slapImpactY = H * 0.5;
         this._hitStop = 0;
         this._slowMoTail = 0;
         this._goldEdgeFlash = 0;
@@ -758,6 +933,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
         this._victoryDelay = 0;
         this._headlineText = '';
         this._headlineTimer = 0;
+        this._headlineMaxTimer = 0.92;
         this._feverMaxDuration = FEVER_DURATION_SEC;
         this._biteFlash = 0;
         this._killReticleFlash = 0;
@@ -782,7 +958,17 @@ export class MosquitoGameEntry extends BaseGameEntry {
         this._diveWhineCd = 0;
         this._counterGlintChirpIds.clear();
         this._counterGlintChirpCd = 0;
-        this._coyoteHistory = [];
+        for (let i = 0; i < this._coyoteHistory.length; i++) {
+            this._coyoteHistory[i].clear();
+        }
+        this._coyoteCursor = 0;
+        this._coyoteCount = 0;
+        this._bugAltitude.clear();
+        this._fanSpinSpeed = this._model.fanOn ? (this._model.hasMutator('gale_wind') ? 17.0 : 13.5) : 0;
+        this._stormCooldown = 2.0 + Math.random() * 2.4;
+        this._lightningFlash = 0;
+        this._lightningAfterFlashDelay = 0;
+        this._thunderDelay = 0;
         this._splats = [];
         for (const p of this._sparks) p.active = false;
         for (const r of this._impactRings) r.active = false;
@@ -793,6 +979,11 @@ export class MosquitoGameEntry extends BaseGameEntry {
         for (const sp of this._cactusSpines) sp.active = false;
         for (const pg of this._paperPages) pg.active = false;
         for (const wb of this._wallBangs) wb.active = false;
+        for (const fd of this._feverTrailDots) fd.active = false;
+        this._feverTrailDistAccum = 0;
+        this._feverAmbientTimer = 0;
+        this._prevFeverHandX = W * 0.5;
+        this._prevFeverHandY = H - 165;
         this._vp?.setShake(0, 0);
     }
 
@@ -880,6 +1071,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._sfx.updateBuzz(false, 9999, 0, this._time, false);
             this._sfx.updateFanHum(false, false);
         }
+        this._syncBgmState();
     }
 
     private _compactHeadline(raw: string): string {
@@ -904,9 +1096,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._sfx.playCoilLight();
             this._spawnSparks(pos.x, pos.y, '#4ADE80', 14);
             this._spawnImpactRing(pos.x, pos.y, '#4ADE80', 48);
-            this._headlineText = 'COIL LIT!';
-            this._headlineColor = '#4ADE80';
-            this._headlineTimer = 0.78;
+            this._showHeadline('COIL LIT!', '#4ADE80', 0.78);
         } else {
             this._ui.triggerReject('slot_3');
             this._uiSfx.playReject();
@@ -945,7 +1135,15 @@ export class MosquitoGameEntry extends BaseGameEntry {
             return null;
         }
 
-        // Play HUD interactive hit targets
+        // Play HUD interactive hit targets (including mutator pips & mini perk medallions for hover tooltips!)
+        const mutList = this._getActiveMutatorList();
+        for (let mi = 0; mi < mutList.length; mi++) {
+            if (Math.hypot(px - (34 + mi * 24), py - 72) <= 12) return `mut_pip_${mi}`;
+        }
+        const activePerks = this._model.getActivePerks();
+        for (let pi = 0; pi < activePerks.length; pi++) {
+            if (Math.hypot(px - (193 + pi * 21), py - 84) <= 10.5) return `hud_perk_${pi}`;
+        }
         if (Math.hypot(px - SOUND_CX, py - SOUND_CY) <= 22) return 'sound_btn';
         if (Math.hypot(px - PAUSE_CX, py - PAUSE_CY) <= 22) return 'pause_btn';
         if (VfxDraw.hitRect(px, py, LAMP_CX - 22, LAMP_CY - 23, 44, 46)) return 'lamp_btn';
@@ -960,13 +1158,14 @@ export class MosquitoGameEntry extends BaseGameEntry {
     }
 
     private _onMove(): void {
+        this._pointerInside = true;
         const pt = this._vp.getPointerVirtual();
         const hit = this._hitTestUi(pt.x, pt.y);
         if (this._phase === 'play' && !hit) {
             this._reticleX = Math.max(36, Math.min(W - 36, pt.x));
             this._reticleY = Math.max(36, Math.min(H - 36, pt.y));
         }
-        if (this._ui.setHover(hit)) {
+        if (this._setUiHover(hit)) {
             this._uiSfx.playHoverTick();
         }
         this._syncCursor();
@@ -977,16 +1176,16 @@ export class MosquitoGameEntry extends BaseGameEntry {
     }
 
     private _onOut(): void {
+        this._pointerInside = false;
         this._ui.setPressed(null);
-        this._ui.setHover(null);
-        if (typeof document !== 'undefined' && document.body) {
-            document.body.style.cursor = 'default';
-        }
+        this._setUiHover(null);
+        this._syncCursor();
     }
 
     private _onDown(e: Laya.Event): void {
         if ((e.nativeEvent as MouseEvent | undefined)?.button === 2) return;
 
+        this._pointerInside = true;
         const pt = this._vp.getPointerVirtual();
         const hit = this._hitTestUi(pt.x, pt.y);
         this._ui.setPressed(hit);
@@ -1044,7 +1243,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 else this._beginNight(this._model.nightIndex, false);
             } else if (hit === 'pause_menu') {
                 this._uiSfx.playClickPop(0.85);
-                this._setPhase('title');
+                this._resetToTitleShowcase();
             }
             return;
         }
@@ -1054,12 +1253,15 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 this._handleResultPrimary();
             } else if (hit === 'res_menu') {
                 this._uiSfx.playClickPop(0.9);
-                this._setPhase('title');
+                this._resetToTitleShowcase();
             }
             return;
         }
 
         // Play HUD clicks (reticle position is preserved so CLAP & COIL fire at the player's aimed spot!)
+        if (hit && (hit.startsWith('mut_pip_') || hit.startsWith('hud_perk_'))) {
+            return;
+        }
         if (hit === 'sound_btn') {
             this._toggleSoundAction(SOUND_CX, SOUND_CY);
             return;
@@ -1117,10 +1319,13 @@ export class MosquitoGameEntry extends BaseGameEntry {
         this._reticleX = Math.max(36, Math.min(W - 36, pt.x));
         this._reticleY = Math.max(36, Math.min(H - 36, pt.y));
 
-        // Lamp Lure Clickable In-World Switches (Study Desk Lamp OR Dining Wall Switch!)
+        // Lamp Lure Clickable In-World Switches (Study Desk Lamp, Dining Pendant Globe OR Dining Wall Switch!)
         const clickWorld = this._screenToWorld(pt.x, pt.y);
         if (
             Math.hypot(clickWorld.x - STUDY_LAMP_X, clickWorld.y - STUDY_LAMP_Y) < 60 ||
+            Math.hypot(clickWorld.x - 122, clickWorld.y - 600) < 60 ||
+            Math.hypot(clickWorld.x - DINING_LAMP_X, clickWorld.y - DINING_LAMP_Y) < 76 ||
+            Math.hypot(clickWorld.x - DINING_LAMP_X, clickWorld.y - 135) < 88 ||
             Math.hypot(clickWorld.x - 1955, clickWorld.y - 460) < 46
         ) {
             this._toggleLampAction();
@@ -1148,12 +1353,61 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _stepFixed(dt: number): void {
         this._time += dt;
         this._ui.update(dt);
+        this._syncBgmState();
         if (this._phase !== 'play') {
             this._modalAnim = Math.min(1, this._modalAnim + dt * 3.4);
+            this._modalElapsed += dt;
             if (this._phase === 'result' && this._modalAnim > 0.55 && !this._gradeStampPlayed) {
                 this._gradeStampPlayed = true;
                 this._uiSfx.playStarPop(this._wonNight ? 2 : 0);
                 this._shake = 5;
+            }
+        } else if (this._nightBannerTimer > 0) {
+            this._nightBannerTimer = Math.max(0, this._nightBannerTimer - dt);
+        }
+
+        // Inertia-smoothed ceiling fan spin & coasting rotation (always mounted even when OFF!)
+        const targetFanSpin =
+            this._phase === 'play' && this._model.fanOn
+                ? this._model.hasMutator('gale_wind')
+                    ? 17.0
+                    : 13.5
+                : 0;
+        const fanAccel = targetFanSpin > this._fanSpinSpeed ? 3.8 : 1.45;
+        this._fanSpinSpeed += (targetFanSpin - this._fanSpinSpeed) * Math.min(1, dt * fanAccel);
+        if (targetFanSpin === 0 && this._fanSpinSpeed < 0.04) this._fanSpinSpeed = 0;
+        this._fanAngle += this._fanSpinSpeed * dt;
+
+        // Thunderstorm randomized double-flash room-wide lightning + delayed distant rolling thunder SFX!
+        if (this._lightningFlash > 0) {
+            this._lightningFlash = Math.max(0, this._lightningFlash - dt * 5.2);
+        }
+        if (this._lightningAfterFlashDelay > 0) {
+            this._lightningAfterFlashDelay -= dt;
+            if (this._lightningAfterFlashDelay <= 0) {
+                this._lightningAfterFlashDelay = 0;
+                this._lightningFlash = 0.88;
+                this._lightningBoltSeed = Math.floor(Math.random() * 9999);
+            }
+        }
+        if (this._thunderDelay > 0) {
+            this._thunderDelay -= dt;
+            if (this._thunderDelay <= 0) {
+                this._thunderDelay = 0;
+                if (this._phase === 'play') {
+                    this._sfx.playThunder(this._thunderIntensity);
+                }
+            }
+        }
+        if (this._phase === 'play' && this._victoryDelay <= 0 && this._model.hasMutator('thunderstorm')) {
+            this._stormCooldown -= dt;
+            if (this._stormCooldown <= 0) {
+                this._lightningFlash = 1.0;
+                this._lightningAfterFlashDelay = 0.14 + Math.random() * 0.09;
+                this._lightningBoltSeed = Math.floor(Math.random() * 9999);
+                this._thunderDelay = 0.36 + Math.random() * 0.38;
+                this._thunderIntensity = 0.78 + Math.random() * 0.35;
+                this._stormCooldown = 4.6 + Math.random() * 5.4;
             }
         }
 
@@ -1259,8 +1513,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
 
         // Track smooth cursor velocity for dynamic velocity-tilted weapons (±11°) & fast-swipe slash arcs!
-        const rawVx = (this._reticleX - this._prevReticleX) / dt;
-        const rawVy = (this._reticleY - this._prevReticleY) / dt;
+        const prevRx = this._prevReticleX;
+        const prevRy = this._prevReticleY;
+        const rawVx = (this._reticleX - prevRx) / dt;
+        const rawVy = (this._reticleY - prevRy) / dt;
         this._prevReticleX = this._reticleX;
         this._prevReticleY = this._reticleY;
         const velSmooth = Math.min(1, dt * 14);
@@ -1269,6 +1525,96 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const maxTiltRad = (11 * Math.PI) / 180;
         const targetTilt = Math.max(-maxTiltRad, Math.min(maxTiltRad, this._reticleVx * 0.00024));
         this._weaponTilt += (targetTilt - this._weaponTilt) * Math.min(1, dt * 12);
+
+        // Update & emit Clap Fever crisp golden trailing shimmer dots behind moving reticle & hands!
+        for (const fd of this._feverTrailDots) {
+            if (!fd.active) continue;
+            fd.x += fd.vx * dt;
+            fd.y += fd.vy * dt;
+            fd.vx *= Math.pow(0.16, dt);
+            fd.vy = fd.vy * Math.pow(0.18, dt) - 20 * dt;
+            fd.rot += fd.vrot * dt;
+            fd.life -= dt;
+            if (fd.life <= 0) fd.active = false;
+        }
+        const curHandX =
+            this._model.weapon === 'hands'
+                ? W * 0.5 + (this._reticleX - W * 0.5) * 0.42
+                : Math.min(W - 146, Math.max(W * 0.55, this._reticleX + 134));
+        const curHandY =
+            this._model.weapon === 'hands'
+                ? H - 165 + (this._reticleY - H * 0.5) * 0.24
+                : Math.min(H - 133, Math.max(H * 0.52, this._reticleY + 110));
+        if (this._phase === 'play' && this._victoryDelay <= 0 && this._model.feverTimer > 0) {
+            const rdx = this._reticleX - prevRx;
+            const rdy = this._reticleY - prevRy;
+            const moveDist = Math.hypot(rdx, rdy);
+            if (moveDist > 1.5) {
+                const ux = rdx / moveDist;
+                const uy = rdy / moveDist;
+                this._feverTrailDistAccum += moveDist;
+                let spawned = 0;
+                while (this._feverTrailDistAccum >= 12 && spawned < 4) {
+                    this._feverTrailDistAccum -= 12;
+                    spawned++;
+                    const frac = Math.min(1, spawned / 4);
+                    const jitter = (Math.random() - 0.5) * 14;
+                    const sx = prevRx + rdx * frac - uy * jitter;
+                    const sy = prevRy + rdy * frac + ux * jitter;
+                    const isStar = (this._feverTrailCursor & 3) === 0;
+                    this._spawnFeverTrailDot(
+                        sx,
+                        sy,
+                        -ux * (22 + Math.random() * 24) + (Math.random() - 0.5) * 18,
+                        -uy * (22 + Math.random() * 24) - 8 + (Math.random() - 0.5) * 16,
+                        isStar ? 3.2 + Math.random() * 1.6 : 2.5 + Math.random() * 2.1,
+                        0.26 + Math.random() * 0.18,
+                        isStar,
+                        'reticle'
+                    );
+                }
+                if (this._feverTrailDistAccum > 48) this._feverTrailDistAccum = 0;
+            }
+            const hdx = curHandX - this._prevFeverHandX;
+            const hdy = curHandY - this._prevFeverHandY;
+            const handMove = Math.hypot(hdx, hdy);
+            if (handMove > 4.5 || this._slapAnim > 0.42) {
+                const slapBlend = this._slapAnim > 0.42 ? 0.55 : 0;
+                const hx = curHandX + (this._slapImpactX - curHandX) * slapBlend;
+                const hy = curHandY + (this._slapImpactY - curHandY) * slapBlend;
+                const spreadX = this._model.weapon === 'hands' ? (Math.random() < 0.5 ? -58 : 58) + (Math.random() - 0.5) * 28 : (Math.random() - 0.5) * 44;
+                const spreadY = (Math.random() - 0.5) * 34;
+                const isStar = (this._feverTrailCursor % 3) === 0;
+                this._spawnFeverTrailDot(
+                    hx + spreadX,
+                    hy + spreadY,
+                    -hdx * 1.4 + (Math.random() - 0.5) * 24,
+                    -hdy * 1.4 - 14 + (Math.random() - 0.5) * 20,
+                    isStar ? 3.6 + Math.random() * 1.8 : 2.8 + Math.random() * 2.2,
+                    0.28 + Math.random() * 0.2,
+                    isStar,
+                    'hand'
+                );
+            }
+            this._feverAmbientTimer -= dt;
+            if (this._feverAmbientTimer <= 0) {
+                this._feverAmbientTimer = 0.085;
+                const ang = this._time * 3.8 + Math.random() * 1.4;
+                const orbitR = 17 + Math.random() * 11;
+                this._spawnFeverTrailDot(
+                    this._reticleX + Math.cos(ang) * orbitR,
+                    this._reticleY + Math.sin(ang) * orbitR,
+                    Math.cos(ang) * 14,
+                    Math.sin(ang) * 14 - 16,
+                    2.2 + Math.random() * 1.5,
+                    0.34,
+                    (this._feverTrailCursor & 1) === 0,
+                    'reticle'
+                );
+            }
+        }
+        this._prevFeverHandX = curHandX;
+        this._prevFeverHandY = curHandY;
 
         const vfxDt = dt * Math.min(this._victoryDelay > 0 ? 0.48 : 1.0, slowTailScale);
         if (this._slapBuffer > 0) this._slapBuffer = Math.max(0, this._slapBuffer - dt);
@@ -1326,6 +1672,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
         for (const fp of this._floatingPops) {
             if (!fp.active) continue;
+            if (fp.delay > 0) {
+                fp.delay = Math.max(0, fp.delay - vfxDt);
+                continue;
+            }
             fp.life -= vfxDt;
             fp.y += fp.vy * vfxDt;
             fp.vy *= Math.pow(0.18, vfxDt);
@@ -1385,6 +1735,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 m.x = nx;
                 m.y = ny;
                 m.state = 'dart';
+                this._bugAltitude.set(m.id, 1.0);
             }
             this._sfx.updateBuzz(false, 9999, 0, this._time, false);
             this._sfx.updateFanHum(false, false);
@@ -1419,10 +1770,11 @@ export class MosquitoGameEntry extends BaseGameEntry {
             return Math.sign(norm) * t * t;
         };
         const focusPanDamp = this._model.focusing ? 0.35 : 1.0;
+        const allowEdgePan = this._pointerInside && !overHud;
         const keyX = (this._keys.right ? 1 : 0) - (this._keys.left ? 1 : 0);
         const keyY = (this._keys.down ? 1 : 0) - (this._keys.up ? 1 : 0);
-        const desiredVx = keyX * 560 + (overHud ? 0 : edgeRamp(normX) * 380 * focusPanDamp);
-        const desiredVy = keyY * 380 + (overHud ? 0 : edgeRamp(normY) * 250 * focusPanDamp);
+        const desiredVx = keyX * 560 + (allowEdgePan ? edgeRamp(normX) * 380 * focusPanDamp : 0);
+        const desiredVy = keyY * 380 + (allowEdgePan ? edgeRamp(normY) * 250 * focusPanDamp : 0);
         const camSmooth = Math.min(1, dt * 12);
         this._camVx += (desiredVx - this._camVx) * camSmooth;
         this._camVy += (desiredVy - this._camVy) * camSmooth;
@@ -1441,13 +1793,28 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const aimWorldX = aimWorld.x;
         const aimWorldY = aimWorld.y;
 
-        // Snapshot live mosquito positions for subtle 55ms coyote hit-frame forgiveness (model stays 100% deterministic!)
-        const coyoteSnap = new Map<number, { x: number; y: number }>();
-        for (const m of this._model.mosquitoes) {
-            if (m.alive) coyoteSnap.set(m.id, { x: m.x, y: m.y });
+        // Snapshot live mosquito positions into 4 pooled Maps (zero 60Hz GC!) for 55ms coyote hit-frame forgiveness
+        const cSlot = this._coyoteCursor;
+        const coyoteSnap = this._coyoteHistory[cSlot];
+        const ptPool = this._coyotePointPools[cSlot];
+        coyoteSnap.clear();
+        let ptIdx = 0;
+        for (let i = 0; i < this._model.mosquitoes.length; i++) {
+            const m = this._model.mosquitoes[i];
+            if (!m.alive) continue;
+            let pt = ptPool[ptIdx];
+            if (!pt) {
+                pt = { x: m.x, y: m.y };
+                ptPool[ptIdx] = pt;
+            } else {
+                pt.x = m.x;
+                pt.y = m.y;
+            }
+            coyoteSnap.set(m.id, pt);
+            ptIdx++;
         }
-        this._coyoteHistory.push(coyoteSnap);
-        if (this._coyoteHistory.length > 4) this._coyoteHistory.shift();
+        this._coyoteCursor = (cSlot + 1) & 3;
+        if (this._coyoteCount < 4) this._coyoteCount++;
 
         // Cactus-stun blocked-click shake + band-aid flash!
         if (this._slapBuffer > 0 && this._model.handStunTimer > 0) {
@@ -1463,6 +1830,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
             const w = SLAP_WEAPONS[this._model.weapon];
             this._slapCooldown = w.cooldown;
             this._slapAnim = 1.0;
+            this._slapImpactX = this._reticleX;
+            this._slapImpactY = this._reticleY;
 
             // Capture directional swipe vector for fast-swing slash arcs & directional recoil!
             const swipeSpd = Math.hypot(this._reticleVx, this._reticleVy);
@@ -1485,6 +1854,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
 
             if (res.silentKill && !res.counterKill && res.chainArcs.length === 0) {
                 this._sfx.playSilentThwip(res.comboAfter);
+            } else if (res.hits.length === 0 && res.shockedCampers > 0 && !res.prickedCactus) {
+                this._sfx.playWallThud();
             } else if (!res.prickedCactus) {
                 this._sfx.playSlap(
                     this._model.weapon,
@@ -1518,11 +1889,13 @@ export class MosquitoGameEntry extends BaseGameEntry {
                   ? 9
                   : res.noiseScatter
                     ? 9
-                    : res.prickedCactus
-                      ? 8
-                      : this._model.weapon === 'book'
-                        ? 7
-                        : 3;
+                    : res.hits.length === 0 && res.shockedCampers > 0
+                      ? 8.5
+                      : res.prickedCactus
+                        ? 8
+                        : this._model.weapon === 'book'
+                          ? 7
+                          : 3;
 
             if (this._model.feverTimer > 0 && (res.kills.length > 0 || this._model.feverTimer > this._feverMaxDuration)) {
                 this._feverMaxDuration = Math.max(FEVER_DURATION_SEC, this._model.feverTimer);
@@ -1537,18 +1910,43 @@ export class MosquitoGameEntry extends BaseGameEntry {
                         ? '#FDE047'
                         : PAPER_CREAM;
             this._spawnImpactRing(slapAim.x, slapAim.y, ringCol, Math.min(64, w.radius * 0.65), 2.4);
+            if (this._model.feverTimer > 0) {
+                for (let fi = 0; fi < 6; fi++) {
+                    const fa = (fi * Math.PI * 2) / 6 + Math.random() * 0.4;
+                    const fSpd = 46 + Math.random() * 64;
+                    this._spawnFeverTrailDot(
+                        this._slapImpactX + Math.cos(fa) * 16,
+                        this._slapImpactY + Math.sin(fa) * 16,
+                        Math.cos(fa) * fSpd,
+                        Math.sin(fa) * fSpd - 12,
+                        fi % 2 === 0 ? 4.4 : 3.2,
+                        0.32 + Math.random() * 0.14,
+                        fi % 2 === 0,
+                        'reticle'
+                    );
+                }
+            }
 
-            // Book heavy-slugger wall shockwave + fluttering paper pages!
+            // Book heavy-slugger true-radius wall shockwave (230–333px) + fluttering paper pages!
             if (this._model.weapon === 'book' && !res.prickedCactus) {
-                this._spawnImpactRing(slapAim.x, slapAim.y, '#FDE68A', 124, 3.8);
-                this._spawnImpactRing(slapAim.x, slapAim.y, '#E7E5E4', 152, 2.2);
+                const bookShockR = w.radius * (2.35 + 0.35 * this._model.getPerkStacks('heavy_tome'));
+                this._spawnImpactRing(slapAim.x, slapAim.y, '#FDE68A', Math.round(bookShockR * 0.62), 3.8);
+                this._spawnImpactRing(slapAim.x, slapAim.y, '#E7E5E4', Math.round(bookShockR), 2.6);
                 this._spawnSparks(slapAim.x, slapAim.y, '#E7E5E4', 10, 'dust');
                 this._spawnPaperPages(slapAim.x, slapAim.y, res.kills.length > 0 ? 8 : 5);
             }
 
+            // Staggered chain lightning bolts + exact 35ms staggered "ZAP!" pops on chain victims!
             for (let ci = 0; ci < res.chainArcs.length; ci++) {
                 const arc = res.chainArcs[ci];
                 this._spawnChainBolt(arc.x1, arc.y1, arc.x2, arc.y2, ci * 0.035);
+                this._spawnFloatingPop(arc.x2, arc.y2 - 22, 'ZAP!', '#38BDF8', 21, ci * 0.035);
+            }
+
+            // Wall-shocked camper "DIZZY!" micro-pops + tiny golden stun stars!
+            for (const scBug of res.shockedTargets) {
+                this._spawnFloatingPop(scBug.x, scBug.y - 24, 'DIZZY!', '#FDE047', 20);
+                this._spawnSparks(scBug.x, scBug.y, '#FDE047', 6, 'star');
             }
 
             if (res.prickedCactus) {
@@ -1650,11 +2048,47 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 }
             } else {
                 this._spawnSparks(slapAim.x, slapAim.y, '#FEF08A', 6, 'streak');
+                // Near-miss graze feedback ("CLOSE!" micro-pop + soft dust puff when reach < dist <= reach + 52px)
+                const feverBoost = this._model.feverTimer > 0 ? 1.25 : 1.0;
+                const silentStacks = this._model.getPerkStacks('silent_palm');
+                const weaponRadiusMult = this._model.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0;
+                let grazeBug: MosquitoEntity | null = null;
+                let bestGap = Infinity;
+                for (const m of this._model.mosquitoes) {
+                    if (!m.alive || res.shockedTargets.includes(m)) continue;
+                    const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
+                    const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
+                    const reach = (w.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult;
+                    const dist = Math.hypot(m.x - slapAim.x, m.y - slapAim.y);
+                    if (dist > reach && dist <= reach + 52 && dist - reach < bestGap) {
+                        bestGap = dist - reach;
+                        grazeBug = m;
+                    }
+                }
+                if (grazeBug) {
+                    const gx = (slapAim.x + grazeBug.x) * 0.5;
+                    const gy = (slapAim.y + grazeBug.y) * 0.5;
+                    this._spawnSparks(slapAim.x, slapAim.y, '#E2E8F0', 7, 'dust');
+                    this._spawnFloatingPop(gx, gy - 14, 'CLOSE!', '#FDE68A', 17);
+                }
             }
 
-            if (res.headline) {
-                this._headlineText = this._compactHeadline(res.headline);
-                this._headlineColor =
+            // Clap Fever activation fanfare + golden radial burst + unmistakable FEVER!! callout!
+            if (res.feverTriggered) {
+                const fAnchor = res.kills[0] ?? slapAim;
+                this._sfx.playFeverFanfare();
+                this._goldEdgeFlash = Math.max(this._goldEdgeFlash, 0.048);
+                this._spawnImpactRing(fAnchor.x, fAnchor.y, '#FDE047', 210, 4.2);
+                this._spawnImpactRing(fAnchor.x, fAnchor.y, '#FB923C', 142, 2.8);
+                this._spawnSparks(fAnchor.x, fAnchor.y, '#FDE047', 16, 'star');
+                this._spawnSparks(fAnchor.x, fAnchor.y, '#FB923C', 12, 'streak');
+                this._spawnFloatingPop(fAnchor.x, fAnchor.y - 54, 'FEVER!!', '#FDE047', 28);
+            }
+
+            if (res.feverTriggered && !res.counterKill && !killedQueen) {
+                this._showHeadline('FEVER!!', '#FDE047', 1.05);
+            } else if (res.headline) {
+                const hlCol =
                     res.counterKill || res.counterParry || res.chainArcs.length > 0
                         ? '#FBBF24'
                         : res.silentKill
@@ -1664,7 +2098,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                             : res.noiseScatter && res.kills.length === 0
                               ? '#FCA5A5'
                               : PAPER_CREAM;
-                this._headlineTimer = 0.92;
+                this._showHeadline(this._compactHeadline(res.headline), hlCol, 0.92);
             }
         }
 
@@ -1672,6 +2106,29 @@ export class MosquitoGameEntry extends BaseGameEntry {
         // Pass camera view center (NOT cursor!) so stereo buzz, radar & dive trajectories match camera!
         const simDt = dt * slowTailScale;
         const step = this._model.step(simDt, this._camX, this._camY, wantsFocus);
+
+        // Smooth wall-cast shadow altitude per mosquito (converges cleanly to 0 as a bug lands on the wall!)
+        for (let i = 0; i < this._model.mosquitoes.length; i++) {
+            const m = this._model.mosquitoes[i];
+            if (!m.alive) {
+                this._bugAltitude.delete(m.id);
+                continue;
+            }
+            let targetAlt: number;
+            if (m.state === 'perch') {
+                targetAlt = 0;
+            } else if (m.state === 'dive') {
+                targetAlt = 1.0 + m.diveProgress * 0.95;
+            } else if (m.state === 'stunned') {
+                targetAlt = 0.62;
+            } else {
+                const dTarget = Math.hypot(m.targetX - m.x, m.targetY - m.y);
+                targetAlt = dTarget < 115 ? 0.28 + 0.72 * (dTarget / 115) : 1.0;
+            }
+            const curAlt = this._bugAltitude.get(m.id) ?? targetAlt;
+            const rate = targetAlt < curAlt ? 7.8 : 5.4;
+            this._bugAltitude.set(m.id, curAlt + (targetAlt - curAlt) * Math.min(1, dt * rate));
+        }
         if (this._model.focusLockout) {
             this._focusUiToggle = false;
         }
@@ -1692,7 +2149,18 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
         this._nearestDist = step.nearestDist;
         this._nearestDx = step.nearestDx;
-        this._sfx.updateBuzz(true, step.nearestDist, step.nearestDx, this._time, this._model.focusing);
+        const buzzIsQueen = step.maxDiveProgress > 0.05 ? step.divingIsQueen : step.nearestIsQueen;
+        this._sfx.updateBuzz(
+            true,
+            step.nearestDist,
+            step.nearestDx,
+            this._time,
+            this._model.focusing,
+            step.maxDiveProgress,
+            step.divingDx,
+            buzzIsQueen,
+            step.nearestSputtering
+        );
         this._sfx.updateFanHum(this._model.fanOn, this._model.focusing);
 
         // Rising dive-whine telegraph + razor Counter-Slap eye-glint chirp synced to COUNTER_WINDOW_PROGRESS!
@@ -1735,9 +2203,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._spawnSparks(qp.x, qp.y, '#F43F5E', 22, 'streak');
             this._spawnSparks(qp.x, qp.y, '#FDE047', 8, 'star');
             this._sfx.playQueenFrenzyShriek();
-            this._headlineText = 'BLOOD FRENZY!!';
-            this._headlineColor = '#FB7185';
-            this._headlineTimer = 1.1;
+            this._showHeadline('BLOOD FRENZY!!', '#FB7185', 1.1);
         }
         // Queen Boss Gnat Summon rings + sparks + chirp!
         if (step.summonedGnats.length > 0) {
@@ -1750,40 +2216,50 @@ export class MosquitoGameEntry extends BaseGameEntry {
 
         if (step.coilNovaBurst) {
             this._shake = 10;
-            this._sfx.playCoilLight();
-            this._spawnImpactRing(this._model.coil.x, this._model.coil.y, '#4ADE80', 110, 3.6);
-            this._headlineText = 'COIL NOVA!';
-            this._headlineColor = '#4ADE80';
-            this._headlineTimer = 0.9;
+            this._sfx.playCoilNova();
+            this._spawnImpactRing(this._model.coil.x, this._model.coil.y, '#4ADE80', 320, 4.4);
+            this._spawnImpactRing(this._model.coil.x, this._model.coil.y, '#BBF7D0', 195, 2.8);
+            this._spawnSparks(this._model.coil.x, this._model.coil.y, '#4ADE80', 18, 'star');
+            this._spawnSparks(this._model.coil.x, this._model.coil.y, '#DCFCE7', 12, 'dust');
+            let novaPops = 0;
+            for (const mq of this._model.mosquitoes) {
+                if (!mq.alive || novaPops >= 4) continue;
+                this._spawnFloatingPop(mq.x, mq.y - 24, 'DIZZY!', '#86EFAC', 19, novaPops * 0.04);
+                novaPops++;
+            }
+            this._showHeadline('COIL NOVA!', '#4ADE80', 0.95);
         }
         if (step.reinforcementsSpawned > 0) {
             this._shake = 8;
             this._sfx.playReinforcementSwarm();
-            this._headlineText = `+${step.reinforcementsSpawned} SWARM!`;
-            this._headlineColor = LED_RED;
-            this._headlineTimer = 0.95;
+            this._showHeadline(`+${step.reinforcementsSpawned} SWARM!`, LED_RED, 0.95);
         }
         if (step.bitten) {
             this._biteFlash = 1.0;
             this._itchCardRattle = 1.0;
-            this._shake = 8;
-            this._sfx.playBite();
+            this._shake = step.gutsTriggered ? 11 : 8;
             if (step.gutsTriggered) {
-                this._headlineText = 'LAST STAND!';
-                this._headlineColor = '#FCA5A5';
-                this._headlineTimer = 0.9;
+                this._hitStop = Math.max(this._hitStop, 0.06);
+                this._goldEdgeFlash = Math.max(this._goldEdgeFlash, 0.048);
+                this._sfx.playGutsSave();
+                this._showHeadline('LAST STAND!', '#FCA5A5', 1.0);
+            } else {
+                this._sfx.playBite();
             }
         }
         if (step.won) {
             this._wonNight = true;
             this._victoryDelay = 0.68;
             if (!this._headlineText || this._headlineTimer < 0.45) {
-                this._headlineText = 'SWEET DREAMS!';
-                this._headlineColor = '#4ADE80';
+                this._showHeadline('SWEET DREAMS!', '#4ADE80', 0.92);
+            } else {
+                this._headlineTimer = Math.max(this._headlineTimer, 0.92);
+                this._headlineMaxTimer = Math.max(this._headlineMaxTimer, this._headlineTimer);
             }
-            this._headlineTimer = Math.max(this._headlineTimer, 0.92);
             this._sfx.updateBuzz(false, 9999, 0, this._time, false);
             this._sfx.updateFanHum(false, false);
+            this._sfx.playVictory();
+            this._syncBgmState();
         } else if (step.lost) {
             this._wonNight = false;
             this._setPhase('result');
@@ -1794,7 +2270,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
 
     /** Subtle 55ms coyote hit-frame forgiveness so zippy bugs that just left the reticle still register cleanly. */
     private _applyCoyoteHitForgiveness(wx: number, wy: number): { x: number; y: number } {
-        if (this._model.weapon === 'hands' && Math.hypot(wx - CACTUS_WORLD_X, wy - CACTUS_WORLD_Y) <= CACTUS_RADIUS) {
+        if (this._model.weapon === 'hands' && isPointOnCactus(wx, wy)) {
             return { x: wx, y: wy };
         }
         const w = SLAP_WEAPONS[this._model.weapon];
@@ -1825,7 +2301,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             if (curDist > reach + 24) continue;
 
             let wasInRange = false;
-            for (let i = 0; i < this._coyoteHistory.length; i++) {
+            for (let i = 0; i < this._coyoteCount; i++) {
                 const prev = this._coyoteHistory[i].get(m.id);
                 if (prev && Math.hypot(prev.x - wx, prev.y - wy) <= reach) {
                     wasInRange = true;
@@ -1846,7 +2322,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const nudge = Math.min(24, len);
         const nx = wx + (dx / len) * nudge;
         const ny = wy + (dy / len) * nudge;
-        if (this._model.weapon === 'hands' && Math.hypot(nx - CACTUS_WORLD_X, ny - CACTUS_WORLD_Y) <= CACTUS_RADIUS) {
+        if (this._model.weapon === 'hands' && isPointOnCactus(nx, ny)) {
             return { x: wx, y: wy };
         }
         return { x: nx, y: ny };
@@ -1866,10 +2342,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
         r.x = wx;
         r.y = wy;
         r.r = 8;
-        r.maxR = Math.min(165, maxR);
+        r.maxR = Math.min(380, maxR);
         r.color = color;
         r.lineW = lineW;
-        r.maxLife = maxR > 90 ? 0.28 : 0.19;
+        r.maxLife = maxR > 200 ? 0.36 : maxR > 90 ? 0.28 : 0.19;
         r.life = r.maxLife;
     }
 
@@ -1908,7 +2384,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
         cb.life = 0.28;
     }
 
-    private _spawnFloatingPop(wx: number, wy: number, text: string, color: string, size = 24): void {
+    private _spawnFloatingPop(wx: number, wy: number, text: string, color: string, size = 24, delay = 0): void {
         const fp = this._floatingPops[this._popCursor];
         this._popCursor = (this._popCursor + 1) % this._floatingPops.length;
         fp.active = true;
@@ -1920,6 +2396,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
         fp.size = size;
         // Punchy ±8° comic sticker tilt
         fp.rot = ((Math.random() * 2 - 1) * 8 * Math.PI) / 180;
+        fp.delay = Math.max(0, delay);
         fp.maxLife = 0.88;
         fp.life = 0.88;
     }
@@ -1986,6 +2463,48 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
     }
 
+    private _spawnFeverTrailDot(
+        x: number,
+        y: number,
+        vx: number,
+        vy: number,
+        size: number,
+        maxLife: number,
+        isStar: boolean,
+        layer: 'hand' | 'reticle'
+    ): void {
+        const fd = this._feverTrailDots[this._feverTrailCursor];
+        this._feverTrailCursor = (this._feverTrailCursor + 1) % this._feverTrailDots.length;
+        fd.active = true;
+        fd.x = x;
+        fd.y = y;
+        fd.vx = vx;
+        fd.vy = vy;
+        fd.size = size;
+        fd.maxLife = maxLife;
+        fd.life = maxLife;
+        fd.isStar = isStar;
+        fd.rot = Math.random() * Math.PI;
+        fd.vrot = (Math.random() - 0.5) * 5.2;
+        fd.layer = layer;
+    }
+
+    private _seedFeverShowcaseTrail(): void {
+        for (let i = 0; i < 7; i++) {
+            const u = (i + 1) / 7;
+            this._spawnFeverTrailDot(
+                this._reticleX - u * 86 + Math.sin(u * 4.5) * 10,
+                this._reticleY + u * 26 - Math.cos(u * 3.2) * 8,
+                -18,
+                -10,
+                4.2 - u * 1.4,
+                0.38,
+                i % 2 === 0,
+                'reticle'
+            );
+        }
+    }
+
     private _spawnSparks(
         sx: number,
         sy: number,
@@ -2026,8 +2545,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
 
         const cx = this._prevCamX + (this._camX - this._prevCamX) * alpha;
         const cy = this._prevCamY + (this._camY - this._prevCamY) * alpha;
-        const ox = W * 0.5 - cx + this._shakeX + this._recoilX;
-        const oy = H * 0.5 - cy + this._shakeY + this._recoilY;
+        const ox = Math.min(0, Math.max(W - MOSQ_WORLD_W, W * 0.5 - cx + this._shakeX + this._recoilX));
+        const oy = Math.min(0, Math.max(H - MOSQ_WORLD_H, H * 0.5 - cy + this._shakeY + this._recoilY));
         const panDx = cx - MOSQ_WORLD_W * 0.5;
         const panDy = cy - MOSQ_WORLD_H * 0.5;
 
@@ -2158,12 +2677,27 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
         }
 
-        // 2. Chiaroscuro Blackout / Lamp-Off Darkness Veil BEFORE light cones, moonlight, coil, lightning & dive lock-ons!
+        // 2. True Per-Room Chiaroscuro Darkness Split at Divider Wall (ox + 1040) BEFORE light cones, moonlight, flashlight & coil!
+        const dividerX = ox + 1040;
         const blackout = this._model.hasMutator('blackout');
-        if (!this._model.lampWarmOn || blackout) {
-            const veilAlpha = blackout ? (this._model.lampWarmOn ? 0.5 : 0.56) : 0.34;
-            VfxDraw.withAlpha(g, veilAlpha, () => {
-                g.drawRect(ox - 80, oy - 80, MOSQ_WORLD_W + 160, MOSQ_WORLD_H + 160, '#050816');
+        const flashLift = this._lightningFlash * 0.34;
+        if (blackout) {
+            const bothAlpha = Math.max(0.14, 0.56 - flashLift);
+            VfxDraw.withAlpha(g, bothAlpha, () => {
+                g.drawRect(ox - 80, oy - 80, 1120, MOSQ_WORLD_H + 160, '#050816');
+                g.drawRect(dividerX, oy - 80, MOSQ_WORLD_W - 1040 + 80, MOSQ_WORLD_H + 160, '#050816');
+            });
+        } else if (this._model.lampWarmOn) {
+            // Study is warm & crisp; Dining is shadowy (0.36)!
+            const diningAlpha = Math.max(0.08, 0.36 - flashLift * 0.55);
+            VfxDraw.withAlpha(g, diningAlpha, () => {
+                g.drawRect(dividerX, oy - 80, MOSQ_WORLD_W - 1040 + 80, MOSQ_WORLD_H + 160, '#050816');
+            });
+        } else {
+            // Dining is brightly lit; Study is cool midnight shadow (0.38)!
+            const studyAlpha = Math.max(0.08, 0.38 - flashLift * 0.55);
+            VfxDraw.withAlpha(g, studyAlpha, () => {
+                g.drawRect(ox - 80, oy - 80, 1120, MOSQ_WORLD_H + 160, '#050816');
             });
         }
 
@@ -2457,7 +2991,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
         // Tilted (±8°) on-target comic pop stickers!
         for (const fp of this._floatingPops) {
-            if (!fp.active) continue;
+            if (!fp.active || fp.delay > 0) continue;
             const p = fp.life / fp.maxLife;
             const popIn = easeOutBack(Math.min(1, (1 - p) * 5.2));
             const fx = fp.x + ox;
@@ -2513,13 +3047,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             });
         }
         if (this._model.feverTimer > 0 && this._phase === 'play') {
-            const fa = 0.09 + Math.sin(this._time * 8) * 0.03;
-            VfxDraw.withAlpha(g, fa, () => {
-                g.drawRect(0, 0, W, 5, LAMP_BRIGHT);
-                g.drawRect(0, H - 5, W, 5, LAMP_BRIGHT);
-                g.drawRect(0, 0, 5, H, LAMP_BRIGHT);
-                g.drawRect(W - 5, 0, 5, H, LAMP_BRIGHT);
-            });
+            this._drawFeverCornerShimmer(g);
         }
         // Diegetic pulsing crimson edge-vignette scaling smoothly from bitePercent = 72% -> 99%!
         if (this._phase === 'play' && this._model.bitePercent >= 72) {
@@ -2557,11 +3085,15 @@ export class MosquitoGameEntry extends BaseGameEntry {
             });
         }
 
-        // 7. First-Person Weapon & Clean Single-Ring Precision Reticle
+        // 7. First-Person Weapon, Clap Fever Golden Swat Trail & Clean Single-Ring Precision Reticle
+        if (this._phase === 'play') {
+            this._drawFeverTrailDots(g, 'hand');
+        }
         if (this._phase !== 'title') {
             this._drawFirstPersonWeapon(g);
         }
         if (this._phase === 'play') {
+            this._drawFeverTrailDots(g, 'reticle');
             this._drawReticle(g);
         }
 
@@ -2574,7 +3106,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
             diveAlertRight = alertSides.right;
         }
         if (this._headlineTimer > 0 && this._phase === 'play') {
-            const t = Math.min(1, (0.95 - this._headlineTimer) * 7.5);
+            const elapsed = Math.max(0, this._headlineMaxTimer - this._headlineTimer);
+            const t = Math.min(1, elapsed * 7.5);
             const pop = easeOutBack(t);
             VfxDraw.withAlpha(g, Math.min(1, this._headlineTimer * 2.6), () => {
                 VfxDraw.drawText(
@@ -2615,29 +3148,77 @@ export class MosquitoGameEntry extends BaseGameEntry {
             g.drawTexture(studyTex, ox, oy, roomW + 20, roomH);
             g.drawTexture(diningTex, ox + roomW - 20, oy, MOSQ_WORLD_W - roomW + 40, roomH);
 
-            // Subtle translucent crimson window glass wash ONLY during Blood Moon mutator (never draws a second moon!)
+            // Subtle translucent crimson window glass wash on BOTH rooms during Blood Moon mutator
             if (this._model.hasMutator('blood_moon')) {
-                VfxDraw.withAlpha(g, 0.16, () => {
+                VfxDraw.withAlpha(g, 0.18, () => {
                     g.drawRect(ox + 602, oy + 126, 340, 396, '#BE123C');
+                    g.drawRect(ox + 1772, oy + 164, 142, 654, '#BE123C');
+                });
+            }
+
+            // Thunderstorm animated diagonal rain streaks & outdoor lightning fork inside windows!
+            if (this._model.hasMutator('thunderstorm')) {
+                // Study window glass (ox + 604..940, oy + 128..520)
+                const winL = ox + 604;
+                const winT = oy + 128;
+                const winW = 336;
+                const winH = 392;
+                if (this._lightningFlash > 0.12) {
+                    VfxDraw.withAlpha(g, this._lightningFlash * 0.45, () => {
+                        g.drawRect(winL, winT, winW, winH, '#E0F2FE');
+                        g.drawRect(ox + 1772, oy + 164, 142, 654, '#DBEAFE');
+                    });
+                    const boltX = winL + 60 + ((this._lightningBoltSeed * 53) % 200);
+                    VfxDraw.withAlpha(g, Math.min(1, this._lightningFlash * 1.15), () => {
+                        VfxDraw.drawLightning(
+                            g,
+                            boltX,
+                            winT + 8,
+                            boltX - 38,
+                            winT + winH - 22,
+                            '#93C5FD',
+                            '#FFFFFF',
+                            6,
+                            20,
+                            this._lightningBoltSeed,
+                            3.0
+                        );
+                    });
+                }
+                const rainAlpha = 0.28 + this._lightningFlash * 0.28;
+                VfxDraw.withAlpha(g, rainAlpha, () => {
+                    for (let r = 0; r < 22; r++) {
+                        const t = (this._time * (1.85 + (r % 4) * 0.25) + r * 0.173) % 1;
+                        const x0 = winL + ((r * 47 + 20) % (winW - 24));
+                        const y0 = winT + t * (winH - 42);
+                        const len = 26 + (r % 3) * 11;
+                        const x1 = Math.max(winL + 2, x0 - len * 0.34);
+                        const y1 = Math.min(winT + winH - 4, y0 + len);
+                        g.drawLine(x0, y0, x1, y1, r % 3 === 0 ? '#E0F2FE' : '#93C5FD', r % 3 === 0 ? 1.8 : 1.2);
+                    }
+                    // Diagonal rain sheen across Dining tall glass door (ox + 1774..1910, oy + 166..812)
+                    for (let r = 0; r < 14; r++) {
+                        const t = (this._time * (1.75 + (r % 3) * 0.24) + r * 0.21) % 1;
+                        const dx0 = ox + 1784 + ((r * 37) % 118);
+                        const dy0 = oy + 168 + t * 600;
+                        const len = 30 + (r % 3) * 12;
+                        const dx1 = Math.max(ox + 1774, dx0 - len * 0.34);
+                        const dy1 = Math.min(oy + 812, dy0 + len);
+                        g.drawLine(dx0, dy0, dx1, dy1, '#BAE6FD', 1.3);
+                    }
                 });
             }
 
             g.drawRect(ox + roomW - 14, oy, 28, roomH, '#251D20', '#0E0C12', 3.5);
 
-            // Cool moonlit indigo tint over off-state Study Lamp shade when study lamp is OFF
+            // Soft moonlit dim tucked cleanly inside whichever painted lamp shade is currently OFF
             if (!this._model.lampWarmOn) {
-                VfxDraw.withAlpha(g, 0.36, () => {
-                    g.drawPoly(
-                        0,
-                        0,
-                        [
-                            STUDY_LAMP_X + ox - 44, STUDY_LAMP_Y + oy - 54,
-                            STUDY_LAMP_X + ox + 44, STUDY_LAMP_Y + oy - 54,
-                            STUDY_LAMP_X + ox + 58, STUDY_LAMP_Y + oy - 2,
-                            STUDY_LAMP_X + ox - 58, STUDY_LAMP_Y + oy - 2,
-                        ],
-                        '#3B82F6'
-                    );
+                VfxDraw.withAlpha(g, 0.24, () => {
+                    g.drawPath(ox + 79, oy + 563, roundRectPath(86, 71, 8), { fillStyle: '#1E293B' });
+                });
+            } else {
+                VfxDraw.withAlpha(g, 0.3, () => {
+                    g.drawCircle(DINING_LAMP_X + ox, 118 + oy, 76, '#1E3A8A');
                 });
             }
 
@@ -2722,12 +3303,12 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const fShiftY = fgOy - oy;
         const isBlood = this._model.hasMutator('blood_moon');
         const isBlackout = this._model.hasMutator('blackout');
-        const stormFlash =
-            this._model.hasMutator('thunderstorm') &&
-            (Math.sin(this._time * 2.1) > 0.94 || Math.sin(this._time * 5.7) > 0.985);
-        const shaftOuter = stormFlash ? '#E0F2FE' : isBlood ? '#F43F5E' : '#BAE6FD';
-        const shaftInner = stormFlash ? '#FFFFFF' : isBlood ? '#FDA4AF' : '#E0F2FE';
-        VfxDraw.withAlpha(g, stormFlash ? 0.3 : isBlood ? 0.17 : isBlackout ? 0.13 : 0.095, () => {
+        const lFlash = this._lightningFlash;
+        const shaftOuter = lFlash > 0.1 ? '#E0F2FE' : isBlood ? '#F43F5E' : '#BAE6FD';
+        const shaftInner = lFlash > 0.1 ? '#FFFFFF' : isBlood ? '#FDA4AF' : '#E0F2FE';
+        const outerShaftA = lFlash > 0.1 ? 0.14 + lFlash * 0.28 : isBlood ? 0.17 : isBlackout ? 0.13 : 0.095;
+        const innerShaftA = lFlash > 0.1 ? 0.10 + lFlash * 0.22 : isBlood ? 0.12 : isBlackout ? 0.095 : 0.068;
+        VfxDraw.withAlpha(g, outerShaftA, () => {
             g.drawPoly(
                 0,
                 0,
@@ -2735,7 +3316,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 shaftOuter
             );
         });
-        VfxDraw.withAlpha(g, stormFlash ? 0.24 : isBlood ? 0.12 : isBlackout ? 0.095 : 0.068, () => {
+        VfxDraw.withAlpha(g, innerShaftA, () => {
             g.drawPoly(
                 0,
                 0,
@@ -2744,60 +3325,155 @@ export class MosquitoGameEntry extends BaseGameEntry {
             );
         });
 
-        // Multi-Layer Volumetric Triangular Warm Lamp Light Cone + Filament Highlight (ZERO flat yellow circle!)
+        // Room-Wide Double-Flash Thunderstorm Illumination across BOTH rooms!
+        if (lFlash > 0.01) {
+            VfxDraw.withAlpha(g, lFlash * 0.26, () => {
+                g.drawRect(ox - 80, oy - 80, MOSQ_WORLD_W + 160, MOSQ_WORLD_H + 160, '#DBEAFE');
+            });
+            // Bright cool diagonal lightning bounce off Dining tall glass door!
+            const dWx = 1772 + ox;
+            const dWy = 164 + oy;
+            VfxDraw.withAlpha(g, lFlash * 0.24, () => {
+                g.drawPoly(
+                    0,
+                    0,
+                    [dWx, dWy, dWx + 142, dWy, dWx - 80 + fShiftX, dWy + 720 + fShiftY, dWx - 280 + fShiftX, dWy + 700 + fShiftY],
+                    '#E0F2FE'
+                );
+            });
+        }
+
+        // Blood Moon Crimson Atmospheric Spill & Floating Red Motes across BOTH rooms!
+        if (isBlood) {
+            const crimsonPulse = 0.075 + Math.sin(this._time * 2.2) * 0.018;
+            VfxDraw.withAlpha(g, crimsonPulse, () => {
+                g.drawRect(ox - 40, oy, MOSQ_WORLD_W + 80, 460, '#9F1239');
+            });
+            const dWx = 1772 + ox;
+            const dWy = 164 + oy;
+            VfxDraw.withAlpha(g, 0.14, () => {
+                g.drawPoly(
+                    0,
+                    0,
+                    [dWx, dWy, dWx + 142, dWy, dWx - 75 + fShiftX, dWy + 730 + fShiftY, dWx - 295 + fShiftX, dWy + 710 + fShiftY],
+                    '#F43F5E'
+                );
+            });
+            for (let bm = 0; bm < 20; bm++) {
+                const isFg = bm >= 12;
+                const pxOff = isFg ? fgOx : ox;
+                const pyOff = isFg ? fgOy : oy;
+                const bSeed = bm * 193.7;
+                const bmx = ((bSeed * 19 + this._time * (16 + (bm % 4) * 5 + this._fanSpinSpeed * 2.8)) % (MOSQ_WORLD_W - 100)) + 50 + pxOff;
+                const bmy = ((bSeed * 31 - this._time * (14 + (bm % 3) * 4) + 2000) % (MOSQ_WORLD_H - 160)) + 80 + pyOff;
+                if (bmx < -12 || bmx > W + 12 || bmy < -12 || bmy > H + 12) continue;
+                const pulse = 0.34 + 0.34 * (0.5 + 0.5 * Math.sin(this._time * 3.1 + bm));
+                const r = (isFg ? 3.2 : 2.1) + (bm % 2) * 0.8;
+                VfxDraw.withAlpha(g, pulse * 0.52, () => g.drawCircle(bmx, bmy, r * 2.1, '#F43F5E'));
+                VfxDraw.withAlpha(g, pulse, () => g.drawCircle(bmx, bmy, r, '#FDA4AF'));
+            }
+        }
+
+        // Multi-Layer Volumetric Triangular Warm Lamp Light Cone + Filament Highlight (Dining pendant gently sways when Fan blows!)
         const lx = (this._model.lampWarmOn ? STUDY_LAMP_X : DINING_LAMP_X) + ox;
         const ly = (this._model.lampWarmOn ? STUDY_LAMP_Y : DINING_LAMP_Y) + oy;
         const flicker = Math.sin(this._time * 3.8) * 5;
+        const fanRatio = Math.min(1.25, this._fanSpinSpeed / 13.5);
+        const pendantSway = !this._model.lampWarmOn ? fanRatio * (22 + Math.sin(this._time * 3.6) * 18) : 0;
         const darkContrast = isBlackout || !this._model.lampWarmOn;
         const baseA = isBlackout ? 0.24 : darkContrast ? 0.18 : 0.13;
         // Layer 1: Wide outer warm amber atmospheric spill cone
         VfxDraw.withAlpha(g, baseA * 0.58, () => {
-            g.drawPoly(0, 0, [lx - 42, ly - 10, lx + 42, ly - 10, lx + 235 + flicker, ly + 335, lx - 235 - flicker, ly + 335], '#F59E0B');
+            g.drawPoly(
+                0,
+                0,
+                [
+                    lx - 42 + pendantSway * 0.12, ly - 10,
+                    lx + 42 + pendantSway * 0.12, ly - 10,
+                    lx + 235 + flicker + pendantSway, ly + 335,
+                    lx - 235 - flicker + pendantSway, ly + 335,
+                ],
+                '#F59E0B'
+            );
         });
         // Layer 2: Mid volumetric golden triangular light cone
         VfxDraw.withAlpha(g, baseA, () => {
-            g.drawPoly(0, 0, [lx - 32, ly - 10, lx + 32, ly - 10, lx + 165 + flicker * 0.6, ly + 290, lx - 165 - flicker * 0.6, ly + 290], '#FEF08A');
+            g.drawPoly(
+                0,
+                0,
+                [
+                    lx - 32 + pendantSway * 0.12, ly - 10,
+                    lx + 32 + pendantSway * 0.12, ly - 10,
+                    lx + 165 + flicker * 0.6 + pendantSway * 0.85, ly + 290,
+                    lx - 165 - flicker * 0.6 + pendantSway * 0.85, ly + 290,
+                ],
+                '#FEF08A'
+            );
         });
         // Layer 3: Bright tight incandescent inner core cone
         VfxDraw.withAlpha(g, baseA * 1.18, () => {
-            g.drawPoly(0, 0, [lx - 18, ly - 8, lx + 18, ly - 8, lx + 82, ly + 175, lx - 82, ly + 175], '#FFFBEB');
+            g.drawPoly(
+                0,
+                0,
+                [
+                    lx - 18 + pendantSway * 0.12, ly - 8,
+                    lx + 18 + pendantSway * 0.12, ly - 8,
+                    lx + 82 + pendantSway * 0.52, ly + 175,
+                    lx - 82 + pendantSway * 0.52, ly + 175,
+                ],
+                '#FFFBEB'
+            );
         });
         // Crisp glowing bulb filament highlight tucked inside the lampshade mouth
+        const filX = lx + pendantSway * 0.12;
         VfxDraw.withAlpha(g, 0.85 + Math.sin(this._time * 7.5) * 0.12, () => {
-            g.drawPoly(0, 0, [lx - 10, ly - 7, lx + 10, ly - 7, lx + 5, ly + 7, lx - 5, ly + 7], '#FEF9C3');
-            g.drawLines(0, 0, [lx - 5, ly - 3, lx - 2, ly + 4, lx + 2, ly + 4, lx + 5, ly - 3], '#FFFFFF', 1.8);
+            g.drawPoly(0, 0, [filX - 10, ly - 7, filX + 10, ly - 7, filX + 5, ly + 7, filX - 5, ly + 7], '#FEF9C3');
+            g.drawLines(0, 0, [filX - 5, ly - 3, filX - 2, ly + 4, filX + 2, ly + 4, filX + 5, ly - 3], '#FFFFFF', 1.8);
         });
 
-        // Spinning Top-Edge Ceiling Fan Blade Silhouettes when Fan [F] is active!
-        if (this._model.fanOn) {
-            const fanAnchors = [520, 1520];
-            for (let fi = 0; fi < fanAnchors.length; fi++) {
-                const fx = fanAnchors[fi] + ox;
-                const fy = 28 + oy;
-                if (fx < -240 || fx > W + 240) continue;
-                const rot = this._time * 13.5 + fi * 1.1;
-                // Subtle spinning air-disc blur streak
-                VfxDraw.withAlpha(g, 0.16, () => {
+        // Blackout Cursor Flashlight Spotlight Halo (crisp soft layered radial beam following cursor!)
+        const aimW = this._screenToWorld(this._reticleX, this._reticleY);
+        if (isBlackout && this._phase === 'play') {
+            const flx = aimW.x + ox;
+            const fly = aimW.y + oy;
+            VfxDraw.withAlpha(g, 0.05, () => g.drawCircle(flx, fly, 215, '#FEF3C7'));
+            VfxDraw.withAlpha(g, 0.08, () => g.drawCircle(flx, fly, 154, '#FEF9C3'));
+            VfxDraw.withAlpha(g, 0.11, () => g.drawCircle(flx, fly, 102, '#FFFBEB'));
+            VfxDraw.withAlpha(g, 0.085, () => g.drawCircle(flx, fly, 56, '#FFFFFF'));
+            VfxDraw.withAlpha(g, 0.15, () => g.drawCircle(flx, fly, 154, undefined, '#FEF9C3', 2.0));
+        }
+
+        // Mounted Top-Edge Ceiling Fans (ALWAYS visible even when OFF, coasting smoothly with inertia _fanSpinSpeed!)
+        const fanAnchors = [520, 1520];
+        const blurRatio = Math.min(1, this._fanSpinSpeed / 11.5);
+        for (let fi = 0; fi < fanAnchors.length; fi++) {
+            const fx = fanAnchors[fi] + ox;
+            const fy = 28 + oy;
+            if (fx < -240 || fx > W + 240) continue;
+            const rot = this._fanAngle + fi * 1.1;
+            // Subtle spinning air-disc blur streak scaled smoothly by current fan speed
+            if (blurRatio > 0.08) {
+                VfxDraw.withAlpha(g, 0.16 * blurRatio, () => {
                     g.save();
                     g.translate(fx, fy + 16);
                     g.scale(1, 0.16);
                     g.drawCircle(0, 0, 152, '#0F172A');
                     g.restore();
                 });
-                // 4 foreshortened sweeping dark ceiling fan blades
-                for (let b = 0; b < 4; b++) {
-                    const a = rot + (b * Math.PI) * 0.5;
-                    const tipX = fx + Math.cos(a) * 146;
-                    const tipY = fy + 16 + Math.sin(a) * 20;
-                    const side = Math.sin(a) * 7;
-                    VfxDraw.withAlpha(g, 0.68, () => {
-                        g.drawPoly(0, 0, [fx, fy + 14, tipX - side, tipY - 4, tipX + side, tipY + 5, fx, fy + 18], '#110C1B');
-                    });
-                }
-                // Downrod & motor hub silhouette
-                g.drawRect(fx - 4, fy - 30, 8, 44, '#110C1B');
-                g.drawPath(fx - 20, fy + 8, roundRectPath(40, 14, 7), { fillStyle: '#1E162B' }, { strokeStyle: '#090612', lineWidth: 1.5 });
             }
+            // 4 foreshortened sweeping dark ceiling fan blades
+            for (let b = 0; b < 4; b++) {
+                const a = rot + (b * Math.PI) * 0.5;
+                const tipX = fx + Math.cos(a) * 146;
+                const tipY = fy + 16 + Math.sin(a) * 20;
+                const side = Math.sin(a) * 7;
+                VfxDraw.withAlpha(g, 0.62 + 0.16 * (1 - blurRatio), () => {
+                    g.drawPoly(0, 0, [fx, fy + 14, tipX - side, tipY - 4, tipX + side, tipY + 5, fx, fy + 18], '#110C1B');
+                });
+            }
+            // Downrod & motor hub silhouette
+            g.drawRect(fx - 4, fy - 30, 8, 44, '#110C1B');
+            g.drawPath(fx - 20, fy + 8, roundRectPath(40, 14, 7), { fillStyle: '#1E162B' }, { strokeStyle: '#090612', lineWidth: 1.5 });
         }
 
         // Drifting Midground (1.0x) & Foreground (1.09x) Warm Midnight Dust Motes
@@ -2806,7 +3482,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             const seed = i * 137.5;
             const pxOff = isFg ? fgOx : ox;
             const pyOff = isFg ? fgOy : oy;
-            const mx = ((seed * 17 + this._time * (this._model.fanOn ? 68 : 9 + (i % 5) * 2.5)) % (MOSQ_WORLD_W - 120)) + 60 + pxOff;
+            const mx = ((seed * 17 + this._time * (9 + (i % 5) * 2.5 + this._fanSpinSpeed * 4.4)) % (MOSQ_WORLD_W - 120)) + 60 + pxOff;
             const my = ((seed * 29 + Math.sin(this._time * 0.9 + i) * 36) % (MOSQ_WORLD_H - 180)) + 90 + pyOff;
             if (mx < -10 || mx > W + 10 || my < -10 || my > H + 10) continue;
             const twinkle = 0.22 + 0.32 * (0.5 + 0.5 * Math.sin(this._time * 2.4 + i));
@@ -2817,8 +3493,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
             });
         }
 
-        // World-Space Animated Ceiling Fan Breeze Ribbons (tracks camera smoothly when panning!)
-        if (this._model.fanOn) {
+        // World-Space Animated Ceiling Fan Breeze Ribbons (smoothly fade in/out with fan inertia!)
+        if (blurRatio > 0.06) {
             const span = MOSQ_WORLD_W + 320;
             for (let k = 0; k < 8; k++) {
                 const worldBx = ((this._time * 285 + k * 295) % span) - 160;
@@ -2826,30 +3502,30 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 const bx = worldBx + ox;
                 const by = worldBy + oy;
                 if (bx < -160 || bx > W + 160 || by < -40 || by > H + 40) continue;
-                VfxDraw.withAlpha(g, 0.22, () => {
+                VfxDraw.withAlpha(g, 0.22 * blurRatio, () => {
                     g.drawLines(0, 0, [bx, by, bx + 54, by + 7, bx + 114, by - 5, bx + 152, by + 2], '#E0F2FE', 2.0);
                 });
             }
         }
 
-        // Warm Hover Rim on Clickable In-World Study Lamp & Dining Wall Switch!
-        const aimW = this._screenToWorld(this._reticleX, this._reticleY);
+        // Warm Hover Rim on Clickable In-World Study Lamp, Dining Pendant Globe & Dining Wall Switch!
         if (this._phase === 'play' && !this._ui.hoverId) {
             const hoverPulse = 0.65 + 0.35 * Math.sin(this._time * 9);
-            if (Math.hypot(aimW.x - STUDY_LAMP_X, aimW.y - STUDY_LAMP_Y) < 68) {
-                const slx = STUDY_LAMP_X + ox;
-                const sly = STUDY_LAMP_Y + oy;
+            if (Math.hypot(aimW.x - STUDY_LAMP_X, aimW.y - STUDY_LAMP_Y) < 68 || Math.hypot(aimW.x - 122, aimW.y - 600) < 64) {
                 VfxDraw.withAlpha(g, 0.88 * hoverPulse, () => {
-                    g.drawPoly(
-                        0,
-                        0,
-                        [slx - 46, sly - 56, slx + 46, sly - 56, slx + 60, sly, slx - 60, sly],
-                        undefined,
-                        LAMP_BRIGHT,
-                        3.0
-                    );
+                    g.drawPath(ox + 74, oy + 557, roundRectPath(96, 84, 10), undefined, { strokeStyle: LAMP_BRIGHT, lineWidth: 3.0 });
                 });
-                this._drawRoundKeyBadge(g, slx + 48, sly - 48, 'L', LAMP_BRIGHT, COMIC_INK);
+                this._drawRoundKeyBadge(g, ox + 174, oy + 560, 'L', LAMP_BRIGHT, COMIC_INK);
+            } else if (
+                Math.hypot(aimW.x - DINING_LAMP_X, aimW.y - DINING_LAMP_Y) < 78 ||
+                Math.hypot(aimW.x - DINING_LAMP_X, aimW.y - 135) < 92
+            ) {
+                const dlx = DINING_LAMP_X + ox;
+                const dly = 122 + oy;
+                VfxDraw.withAlpha(g, 0.9 * hoverPulse, () => {
+                    g.drawCircle(dlx, dly, 82, undefined, LAMP_BRIGHT, 3.0);
+                });
+                this._drawRoundKeyBadge(g, dlx + 74, dly + 42, 'L', LAMP_BRIGHT, COMIC_INK);
             } else if (Math.hypot(aimW.x - 1955, aimW.y - 460) < 54) {
                 const swx = 1940 + ox;
                 const swy = 436 + oy;
@@ -2860,12 +3536,16 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
         }
 
-        // Contextual Cactus Thorn Warning Icon ONLY when bare-hand aiming near cactus
+        // Contextual Cactus Thorn Warning Icon ONLY when bare-hand aiming near cactus stem/body
         const cxPos = CACTUS_WORLD_X + ox;
         const cyPos = CACTUS_WORLD_Y + oy;
-        if (this._phase === 'play' && this._model.weapon === 'hands' && Math.hypot(aimW.x - CACTUS_WORLD_X, aimW.y - CACTUS_WORLD_Y) < 115) {
+        const nearCactus =
+            isPointOnCactus(aimW.x, aimW.y) ||
+            (Math.abs(aimW.x - CACTUS_WORLD_X) < 98 && aimW.y >= CACTUS_WORLD_Y - 155 && aimW.y <= CACTUS_WORLD_Y + 95);
+        if (this._phase === 'play' && this._model.weapon === 'hands' && nearCactus) {
             const bob = Math.sin(this._time * 10) * 3;
-            UiIcons.drawWarningTri(g, cxPos, cyPos - 52 + bob, 13, '#4ADE80');
+            const onHazard = isPointOnCactus(aimW.x, aimW.y);
+            UiIcons.drawWarningTri(g, cxPos - 4, cyPos - 134 + bob, 13, onHazard ? LED_RED : '#F59E0B');
         }
     }
 
@@ -2887,6 +3567,87 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const diveScale = m.state === 'dive' ? 1 + m.diveProgress * 0.72 : 1;
         const size = baseSize * diveScale;
 
+        // Shrinking On-Screen Dive Telegraph Ring + Subtle Aim Cone (crimson wind-up 0..0.32 -> golden parry brackets 0.32..1.0)!
+        if (m.state === 'dive') {
+            const p = Math.max(0, Math.min(1, m.diveProgress));
+            const ready = p >= COUNTER_WINDOW_PROGRESS;
+            const rMin = isQueen ? 44 : 24;
+            const rMax = isQueen ? 114 : 72;
+            const ringR = rMax - (rMax - rMin) * p;
+
+            // Subtle directional dive aim cone pointing along live dive velocity toward view center
+            let dirX = m.vx;
+            let dirY = m.vy;
+            let dirLen = Math.hypot(dirX, dirY);
+            if (dirLen < 1) {
+                dirX = this._camX - m.x;
+                dirY = this._camY - m.y;
+                dirLen = Math.hypot(dirX, dirY) || 1;
+            }
+            const ux = dirX / dirLen;
+            const uy = dirY / dirLen;
+            const nx = -uy;
+            const ny = ux;
+            const coneLen = (isQueen ? 96 : 64) * (0.75 + p * 0.55);
+            const coneHalf = (isQueen ? 34 : 22) * (1.15 - p * 0.35);
+            const tipX = sx + ux * coneLen;
+            const tipY = sy + uy * coneLen;
+            const c1x = tipX + nx * coneHalf;
+            const c1y = tipY + ny * coneHalf;
+            const c2x = tipX - nx * coneHalf;
+            const c2y = tipY - ny * coneHalf;
+            const coneFill = ready ? '#FDE047' : '#F43F5E';
+            const coneAlpha = ready ? 0.13 + Math.sin(this._time * 24) * 0.04 : 0.1 + (p / COUNTER_WINDOW_PROGRESS) * 0.1;
+            VfxDraw.withAlpha(g, coneAlpha, () => {
+                g.drawPoly(0, 0, [sx, sy, c1x, c1y, c2x, c2y], coneFill);
+            });
+            VfxDraw.withAlpha(g, 0.34, () => {
+                g.drawLine(sx, sy, c1x, c1y, coneFill, 1.5);
+                g.drawLine(sx, sy, c2x, c2y, coneFill, 1.5);
+            });
+
+            // Inner bite-impact threshold guide ring
+            VfxDraw.withAlpha(g, 0.32, () => {
+                g.drawCircle(sx, sy, rMin, undefined, ready ? '#FEF08A' : '#FCA5A5', 1.5);
+            });
+
+            if (!ready) {
+                // Phase 1 (0..0.32): Crimson fill + shrinking crimson warning ring
+                const fillRatio = p / COUNTER_WINDOW_PROGRESS;
+                VfxDraw.withAlpha(g, 0.08 + fillRatio * 0.13, () => {
+                    g.drawCircle(sx, sy, ringR, '#F43F5E');
+                });
+                VfxDraw.withAlpha(g, 0.85, () => {
+                    g.drawCircle(sx, sy, ringR, undefined, LED_RED, 2.5);
+                });
+            } else {
+                // Phase 2 (0.32..1.0): Golden counter-parry ring + 4 bold counter-parry corner brackets!
+                const urgentPulse = p > 0.8 ? 0.72 + 0.28 * Math.sin(this._time * 36) : 0.92;
+                const col = p > 0.85 && Math.sin(this._time * 36) > 0.3 ? '#FFFFFF' : '#FDE047';
+                VfxDraw.withAlpha(g, 0.14 * urgentPulse, () => {
+                    g.drawCircle(sx, sy, ringR, '#FDE047');
+                });
+                VfxDraw.withAlpha(g, urgentPulse, () => {
+                    g.drawCircle(sx, sy, ringR, undefined, col, 2.8);
+                    const bR = ringR + 5;
+                    const arm = isQueen ? 14 : 10;
+                    const corners: Array<[number, number]> = [
+                        [-1, -1],
+                        [1, -1],
+                        [1, 1],
+                        [-1, 1],
+                    ];
+                    for (const [cxS, cyS] of corners) {
+                        const bx = sx + cxS * bR * 0.72;
+                        const by = sy + cyS * bR * 0.72;
+                        const pts = [bx - cxS * arm, by, bx, by, bx, by - cyS * arm];
+                        g.drawLines(0, 0, pts, COMIC_INK, 5.2);
+                        g.drawLines(0, 0, pts, col, 2.8);
+                    }
+                });
+            }
+        }
+
         // Fiery amber 2-dot wing/speed trail behind airborne swift mosquitoes!
         if (m.kind === 'swift' && m.state !== 'perch' && m.state !== 'stunned') {
             const spd = Math.hypot(m.vx, m.vy);
@@ -2903,14 +3664,45 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
         }
 
-        // Crisp tight grounded wall contact shadow when perched!
-        if (m.state === 'perch') {
-            VfxDraw.withAlpha(g, 0.32, () => {
+        // Soft offset wall-cast depth shadow beneath ALL bugs (converges smoothly under the bug as it lands!)
+        const alt = this._bugAltitude.get(m.id) ?? (m.state === 'perch' ? 0 : 1);
+        const activeLampX = this._model.lampWarmOn ? STUDY_LAMP_X : DINING_LAMP_X;
+        const activeLampY = this._model.lampWarmOn ? STUDY_LAMP_Y : DINING_LAMP_Y;
+        const ldx = m.x - activeLampX;
+        const ldy = m.y - activeLampY;
+        const lLen = Math.hypot(ldx, ldy) || 1;
+        const castX = 3 + ((ldx / lLen) * 16 + 6) * alt;
+        const castY = (isQueen ? 18 : 11) + (Math.max(10, (ldy / lLen) * 14 + 22)) * alt;
+        const shRad = (isQueen ? 21 : 9.5) * (1 + alt * 0.36);
+        const shAlpha = Math.max(0.11, 0.34 - alt * 0.13);
+        if (alt > 0.14) {
+            VfxDraw.withAlpha(g, shAlpha * 0.45, () => {
                 g.save();
-                g.translate(sx + 3, sy + (isQueen ? 18 : 11));
-                g.scale(1, 0.48);
-                g.drawCircle(0, 0, isQueen ? 21 : 9.5, '#090B14');
+                g.translate(sx + castX, sy + castY);
+                g.scale(1.12 + alt * 0.12, 0.5 + alt * 0.08);
+                g.drawCircle(0, 0, shRad * 1.38, '#05070E');
                 g.restore();
+            });
+        }
+        VfxDraw.withAlpha(g, shAlpha, () => {
+            g.save();
+            g.translate(sx + castX, sy + castY);
+            g.scale(1.0 + alt * 0.1, 0.48 + alt * 0.06);
+            g.drawCircle(0, 0, shRad, '#090B14');
+            g.restore();
+        });
+
+        // Faint high-contrast rim highlight around airborne mosquitoes in Blackout so dark-room hunting stays crisp & thrilling!
+        if (this._model.hasMutator('blackout') && m.state !== 'perch') {
+            const aimW = this._screenToWorld(this._reticleX, this._reticleY);
+            const inBeam = this._phase === 'play' && Math.hypot(m.x - aimW.x, m.y - aimW.y) < 185;
+            const rimR = (isQueen ? 36 : isArmor ? 22 : 16) * Math.min(1.3, diveScale);
+            const rimCol = m.state === 'dive' ? '#FEF08A' : inBeam ? '#FFFBEB' : '#BAE6FD';
+            VfxDraw.withAlpha(g, inBeam ? 0.24 : 0.13, () => {
+                g.drawCircle(sx, sy, rimR * 1.28, rimCol);
+            });
+            VfxDraw.withAlpha(g, inBeam ? 0.56 : 0.32, () => {
+                g.drawCircle(sx, sy, rimR, undefined, rimCol, 1.8);
             });
         }
 
@@ -2973,24 +3765,53 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._drawComicEyeGlint(g, eyeX, eyeY, size, m.diveProgress);
         }
 
-        // Clean Crisp PNG Diegetic Status Emblems
+        // Decoupled Pass A — Persistent Identity Emblems (Queen crown & Armored segmented HP/shield pips up to 3-HP N14+!)
+        const crownY = sy - size * 0.48;
         if (isQueen) {
-            UiIcons.drawCrown(g, sx, sy - size * 0.5, (queenPhase2 ? 15 : 13) * Math.min(1.25, diveScale), LAMP_BRIGHT, COMIC_INK);
+            UiIcons.drawCrown(g, sx, crownY, (queenPhase2 ? 15 : 13) * Math.min(1.25, diveScale), LAMP_BRIGHT, COMIC_INK);
             if (m.state === 'perch' || m.state === 'stunned') {
                 UiIcons.drawCrosshair(g, sx, sy, 18, LAMP_BRIGHT);
             }
-        } else if (m.state === 'dive') {
+        } else if (isArmor) {
+            const scaleClamp = Math.min(1.25, diveScale);
+            if (m.hp > 1) {
+                UiIcons.drawShield(g, sx + 32 * scaleClamp, sy - 22, 10.5, m.hp >= 3 ? '#93C5FD' : '#CBD5E1', COMIC_INK);
+            }
+            // Segmented HP / shell pips cleanly readable for both 2-HP and N14+ 3-HP armored shells!
+            const totalPips = Math.max(2, m.maxHp);
+            const pipW = 10;
+            const pipH = 5.5;
+            const pipGap = 3.5;
+            const rowW = totalPips * pipW + (totalPips - 1) * pipGap;
+            const px0 = sx - rowW * 0.5;
+            const py = sy + 27 * scaleClamp;
+            for (let pi = 0; pi < totalPips; pi++) {
+                const filled = pi < m.hp;
+                const fillCol = !filled ? '#1E293B' : pi === 0 ? '#FB923C' : pi >= 2 ? '#93C5FD' : '#E2E8F0';
+                g.drawPath(
+                    px0 + pi * (pipW + pipGap),
+                    py,
+                    roundRectPath(pipW, pipH, 2.5),
+                    { fillStyle: fillCol },
+                    { strokeStyle: COMIC_INK, lineWidth: 1.5 }
+                );
+            }
+        }
+
+        // Decoupled Pass B — Transient State Emblems (drawn for ALL kinds so Queens & Armored show Dive & Stun cues!)
+        if (m.state === 'dive') {
             const ready = m.diveProgress >= COUNTER_WINDOW_PROGRESS;
-            const badgeY = sy - Math.round(38 * (0.88 + diveScale * 0.2));
-            if (ready) UiIcons.drawBolt(g, sx, badgeY, 10, LAMP_BRIGHT);
-            else UiIcons.drawWarningTri(g, sx, badgeY, 9.5, LED_RED);
+            const badgeY = isQueen ? crownY - 24 : sy - Math.round(38 * (0.88 + diveScale * 0.2));
+            if (ready) UiIcons.drawBolt(g, sx, badgeY, isQueen ? 11.5 : 10, LAMP_BRIGHT);
+            else UiIcons.drawWarningTri(g, sx, badgeY, isQueen ? 11 : 9.5, LED_RED);
         } else if (m.state === 'stunned') {
+            const orbitR = isQueen ? 38 : 22;
+            const starY = isQueen ? sy - size * 0.32 : sy - 34;
+            const starR = isQueen ? 7.6 : 6.5;
             for (let i = 0; i < 3; i++) {
                 const a = this._time * 6 + (i * Math.PI * 2) / 3;
-                UiIcons.drawStar(g, sx + Math.cos(a) * 22, sy - 34 + Math.sin(a) * 7, 6.5, true, COMIC_INK, LAMP_BRIGHT);
+                UiIcons.drawStar(g, sx + Math.cos(a) * orbitR, starY + Math.sin(a) * (isQueen ? 10 : 7), starR, true, COMIC_INK, LAMP_BRIGHT);
             }
-        } else if (isArmor && m.hp > 1) {
-            UiIcons.drawShield(g, sx + 32, sy - 24, 10.5, '#CBD5E1', COMIC_INK);
         }
     }
 
@@ -3080,7 +3901,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const fit = Math.min(maxW / tw, maxH / th);
         const w = tw * fit;
         const h = th * fit;
-        const m = new Laya.Matrix();
+        const m = this._tmpMat;
+        m.identity();
         m.translate(-w * 0.5, -h * 0.5);
         m.scale(scaleX, scaleY);
         if (Math.abs(rotation) > 0.001) m.rotate(rotation);
@@ -3189,6 +4011,12 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const slap = this._evalSlapState(this._slapAnim);
         const clapT = slap.posT;
         const isContact = clapT > 0.52;
+        // Lock slammed weapon & starburst to _slapImpactX/Y during impact hold & hitstop, blending back smoothly on rebound!
+        const impactLock = isContact || this._hitStop > 0 ? 1 : this._slapAnim > 0.001 ? Math.max(0, Math.min(1, clapT / 0.52)) : 0;
+        const targetX = rx + (this._slapImpactX - rx) * impactLock;
+        const targetY = ry + (this._slapImpactY - ry) * impactLock;
+        const burstX = this._slapImpactX;
+        const burstY = this._slapImpactY;
         const blockedShake = this._cactusBlockedFlash > 0 ? Math.sin(this._time * 68) * 14 * this._cactusBlockedFlash : 0;
         const stunWiggle = (this._model.handStunTimer > 0 ? Math.sin(this._time * 42) * 18 : 0) + blockedShake;
 
@@ -3207,21 +4035,29 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const tilt = this._weaponTilt;
 
         if (this._phase === 'play') {
-            this._drawSwipeSmear(g, rx, ry);
+            this._drawSwipeSmear(g, this._slapAnim > 0.48 ? burstX : rx, this._slapAnim > 0.48 ? burstY : ry);
         }
 
         if (this._model.weapon === 'hands') {
             const isClapped = isContact;
-            const key = isClapped ? 'hands_clap' : 'hands_open';
-            const reachT = Math.max(0, clapT);
-            // Smoothly interpolate from idle bottom stance right onto (rx, ry) so palms clap ON top-screen bugs and glide smoothly back down!
+            const isAnticipating =
+                !isClapped &&
+                this._slapBuffer > 0 &&
+                this._slapCooldown > 0 &&
+                this._slapCooldown <= 0.09 &&
+                this._model.handStunTimer <= 0;
+            const isRebounding = !isClapped && clapT > 0.14;
+            const useMid = (isAnticipating || isRebounding) && Boolean(this._atlas.get('hands_mid'));
+            const key = isClapped ? 'hands_clap' : useMid ? 'hands_mid' : 'hands_open';
+            const reachT = Math.max(0, isAnticipating ? Math.max(clapT, 0.34) : clapT);
+            // Smoothly interpolate from idle bottom stance right onto (targetX, targetY) so palms clap cleanly & lock during impact!
             const idleX = W * 0.5 + (rx - W * 0.5) * 0.42;
             const idleY = H - 165 + (ry - H * 0.5) * 0.24 + breathBob - fb * 16;
-            const clapY = Math.max(ry + 62, Math.min(H - 130, ry + 86));
+            const clapY = Math.max(targetY + 62, Math.min(H - 130, targetY + 86));
             const clapHalfH = Math.max(202, Math.min(258, H - clapY - 56));
-            const handH = isClapped ? clapHalfH * 2 : 395 + reachT * 24;
-            const handW = isClapped ? handH * 3.62 : 1260 - reachT * 180 - fb * 78;
-            const drawX = idleX + (rx - idleX) * reachT + stunWiggle + focusTremor;
+            const handH = isClapped ? clapHalfH * 2 : useMid ? 445 + reachT * 46 : 395 + reachT * 24;
+            const handW = isClapped ? handH * 3.62 : useMid ? 920 : 1260 - reachT * 180 - fb * 78;
+            const drawX = idleX + (targetX - idleX) * reachT + stunWiggle + focusTremor;
             const drawY = idleY + (clapY - idleY) * reachT + (clapT < 0 ? -clapT * 26 : 0) + equipY;
             const handRot = tilt * (isClapped ? 0.52 : 0.85) + breathRot + slap.kickRot * 0.45 + equipRot * 0.5;
             const sx = slap.squashX * (isClapped ? 1 : breathScale);
@@ -3234,39 +4070,39 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
             if (isClapped) {
                 if (this._lastSlapHit) {
-                    // Punchy 12-ray comic starburst on hit/counter!
+                    // Punchy 12-ray comic starburst locked to exact impact point!
                     const rays = 12;
                     for (let k = 0; k < rays; k++) {
                         const a = (k * Math.PI * 2) / rays + 0.14;
                         const r0 = k % 2 === 0 ? 40 : 48;
                         const r1 = (k % 2 === 0 ? 114 : 84) * (this._lastSlapCounter ? 1.18 : 1.0);
-                        g.drawLine(rx + Math.cos(a) * r0, ry + Math.sin(a) * r0, rx + Math.cos(a) * r1, ry + Math.sin(a) * r1, COMIC_INK, k % 2 === 0 ? 6.2 : 4.2);
+                        g.drawLine(burstX + Math.cos(a) * r0, burstY + Math.sin(a) * r0, burstX + Math.cos(a) * r1, burstY + Math.sin(a) * r1, COMIC_INK, k % 2 === 0 ? 6.2 : 4.2);
                         g.drawLine(
-                            rx + Math.cos(a) * r0,
-                            ry + Math.sin(a) * r0,
-                            rx + Math.cos(a) * r1,
-                            ry + Math.sin(a) * r1,
+                            burstX + Math.cos(a) * r0,
+                            burstY + Math.sin(a) * r0,
+                            burstX + Math.cos(a) * r1,
+                            burstY + Math.sin(a) * r1,
                             this._lastSlapCounter ? '#FDE047' : k % 2 === 0 ? '#FEF08A' : '#FFFFFF',
                             k % 2 === 0 ? 3.5 : 2.2
                         );
                     }
                 } else {
-                    // Faint wispy air-puff lines on empty-air miss!
+                    // Faint wispy air-puff lines locked to exact clap point on empty-air miss!
                     VfxDraw.withAlpha(g, 0.42, () => {
                         for (let k = 0; k < 6; k++) {
                             const a = (k * Math.PI) / 3 + 0.25;
-                            g.drawLine(rx + Math.cos(a) * 38, ry + Math.sin(a) * 38, rx + Math.cos(a) * 68, ry + Math.sin(a) * 68, PAPER_CREAM, 2.2);
+                            g.drawLine(burstX + Math.cos(a) * 38, burstY + Math.sin(a) * 38, burstX + Math.cos(a) * 68, burstY + Math.sin(a) * 68, PAPER_CREAM, 2.2);
                         }
                     });
                 }
             }
         } else if (this._model.weapon === 'book') {
-            // Ergonomic ready pose + Focus poised pull-back + velocity-tilted swipe lean + 2-stage elastic overshoot rebound!
+            // Ergonomic ready pose + Focus poised pull-back + velocity-tilted swipe lean + impact-locked slam hold!
             const isSlam = isContact;
             const idleX = Math.min(W - 148, Math.max(W * 0.55, rx + 135)) + fb * 18 + focusTremor;
             const idleY = Math.min(H - 132, Math.max(H * 0.52, ry + 112)) + breathBob + fb * 12;
-            const bx = idleX + (rx - idleX) * clapT + blockedShake;
-            const by = idleY + (ry - idleY) * clapT + equipY;
+            const bx = idleX + (targetX - idleX) * clapT + blockedShake;
+            const by = idleY + (targetY - idleY) * clapT + equipY;
             const bSize = isSlam ? 310 : 255;
             const bRot = (isSlam ? -0.06 : 0.14 + fb * 0.14) + tilt + breathRot + slap.kickRot + equipRot;
             this._drawWeaponTransformed(
@@ -3281,12 +4117,12 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 slap.squashY * (isSlam ? 1 : breathScale)
             );
         } else {
-            // Ergonomic Electric Zapper + Focus poised pull-back + velocity-tilted swipe lean + sizzling micro-sparks!
+            // Ergonomic Electric Zapper + Focus poised pull-back + velocity-tilted swipe lean + impact-locked zap lightning!
             const isSlam = isContact;
             const idleX = Math.min(W - 144, Math.max(W * 0.55, rx + 132)) + fb * 18 + focusTremor;
             const idleY = Math.min(H - 134, Math.max(H * 0.52, ry + 108)) + breathBob + fb * 10;
-            const zx = idleX + (rx - idleX) * clapT + blockedShake;
-            const zy = idleY + (ry - idleY) * clapT + equipY;
+            const zx = idleX + (targetX - idleX) * clapT + blockedShake;
+            const zy = idleY + (targetY - idleY) * clapT + equipY;
             const zSize = isSlam ? 320 : 265;
             const zRot = (isSlam ? -0.08 : 0.16 + fb * 0.13) + tilt + breathRot + slap.kickRot + equipRot;
             this._drawWeaponTransformed(
@@ -3301,7 +4137,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 slap.squashY * (isSlam ? 1 : breathScale)
             );
             if (isSlam) {
-                VfxDraw.drawLightning(g, rx - 56, ry - 28, rx + 56, ry + 20, '#38BDF8', '#FFFFFF', 6, 16, Math.floor(this._time * 36), 4.2);
+                VfxDraw.drawLightning(g, burstX - 56, burstY - 28, burstX + 56, burstY + 20, '#38BDF8', '#FFFFFF', 6, 16, Math.floor(this._time * 36), 4.2);
             } else if (Math.sin(this._time * 18) > 0.65) {
                 VfxDraw.withAlpha(g, 0.72, () => {
                     VfxDraw.drawLightning(g, zx - 26, zy - 44, zx + 22, zy - 12, '#38BDF8', '#ECFEFF', 4, 9, Math.floor(this._time * 24), 2.2);
@@ -3310,7 +4146,120 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
     }
 
-    /** Reactive Lock-On Reticle: color-coded contracting ticks for Silent-Kill, Counter Dive, Zapper Chain & Cactus Stun! */
+    /** Clap Fever subtle animated golden sparkle rim at top/bottom screen corners (all alphas strictly <= 0.20). */
+    private _drawFeverCornerShimmer(g: Laya.Graphics): void {
+        const feverFade = Math.min(1, this._model.feverTimer / 0.5);
+        const rimAlpha = (0.09 + Math.sin(this._time * 8) * 0.03) * feverFade;
+        VfxDraw.withAlpha(g, rimAlpha, () => {
+            g.drawRect(0, 0, W, 5, LAMP_BRIGHT);
+            g.drawRect(0, H - 5, W, 5, LAMP_BRIGHT);
+            g.drawRect(0, 0, 5, H, LAMP_BRIGHT);
+            g.drawRect(W - 5, 0, 5, H, LAMP_BRIGHT);
+        });
+
+        const corners: ReadonlyArray<[number, number, number, number]> = [
+            [0, 0, 1, 1],
+            [W, 0, -1, 1],
+            [0, H, 1, -1],
+            [W, H, -1, -1],
+        ];
+        const sparkleOffsets: ReadonlyArray<[number, number]> = [
+            [24, 18],
+            [62, 14],
+            [18, 52],
+            [96, 28],
+        ];
+        for (let ci = 0; ci < corners.length; ci++) {
+            const [cx, cy, sx, sy] = corners[ci];
+            const pulse = 0.72 + 0.28 * Math.sin(this._time * 5.2 + ci * 1.57);
+            // Soft outer & inner golden corner sheen wedges
+            VfxDraw.withAlpha(g, 0.068 * pulse * feverFade, () => {
+                g.drawPoly(0, 0, [cx, cy, cx + sx * 168, cy, cx, cy + sy * 98], '#F59E0B');
+            });
+            VfxDraw.withAlpha(g, 0.105 * pulse * feverFade, () => {
+                g.drawPoly(0, 0, [cx, cy, cx + sx * 102, cy, cx, cy + sy * 58], '#FEF08A');
+            });
+            // Crisp golden corner shimmer rim accent bracket
+            VfxDraw.withAlpha(g, (0.12 + 0.06 * pulse) * feverFade, () => {
+                const bx = cx + sx * 7;
+                const by = cy + sy * 7;
+                g.drawLines(0, 0, [bx, by + sy * 30, bx, by, bx + sx * 48, by], '#FDE047', 2.4);
+            });
+            // Animated twinkling 4-point golden corner sparkles (alpha <= 0.19)
+            for (let si = 0; si < sparkleOffsets.length; si++) {
+                const [oxOff, oyOff] = sparkleOffsets[si];
+                const ph = this._time * (4.4 + si * 1.15) + ci * 1.9 + si * 2.3;
+                const tw = 0.5 + 0.5 * Math.sin(ph);
+                const driftX = Math.sin(ph * 0.55) * 4;
+                const driftY = Math.cos(ph * 0.48) * 3;
+                const px = cx + sx * (oxOff + driftX);
+                const py = cy + sy * (oyOff + driftY);
+                const rOut = 3.2 + tw * 4.4;
+                const rIn = rOut * 0.26;
+                const spAlpha = (0.05 + tw * 0.14) * feverFade;
+                VfxDraw.withAlpha(g, spAlpha, () => {
+                    g.drawPoly(
+                        0,
+                        0,
+                        [
+                            px, py - rOut,
+                            px + rIn, py - rIn,
+                            px + rOut, py,
+                            px + rIn, py + rIn,
+                            px, py + rOut,
+                            px - rIn, py + rIn,
+                            px - rOut, py,
+                            px - rIn, py - rIn,
+                        ],
+                        si % 2 === 0 ? '#FEF08A' : LAMP_BRIGHT
+                    );
+                    g.drawCircle(px, py, Math.max(1.0, rIn * 0.72), '#FFFBEB');
+                });
+            }
+        }
+    }
+
+    /** Crisp golden trailing shimmer dots behind the moving reticle & swatting hands during Clap Fever! */
+    private _drawFeverTrailDots(g: Laya.Graphics, layer: 'hand' | 'reticle'): void {
+        for (let i = 0; i < this._feverTrailDots.length; i++) {
+            const fd = this._feverTrailDots[i];
+            if (!fd.active || fd.layer !== layer) continue;
+            const p = Math.max(0, Math.min(1, fd.life / fd.maxLife));
+            const ease = Math.sqrt(p);
+            const sz = fd.size * (0.38 + 0.62 * ease);
+            VfxDraw.withAlpha(g, 0.3 * p, () => {
+                g.drawCircle(fd.x, fd.y, sz * 1.85, '#F59E0B');
+            });
+            if (fd.isStar) {
+                const rOut = sz * 1.9;
+                const rIn = sz * 0.44;
+                VfxDraw.withAlpha(g, 0.94 * ease, () => {
+                    g.save();
+                    g.translate(fd.x, fd.y);
+                    g.rotate(fd.rot);
+                    g.drawPoly(
+                        0,
+                        0,
+                        [0, -rOut, rIn, -rIn, rOut, 0, rIn, rIn, 0, rOut, -rIn, rIn, -rOut, 0, -rIn, -rIn],
+                        '#FDE047',
+                        '#B45309',
+                        0.9
+                    );
+                    g.drawCircle(0, 0, Math.max(1.1, sz * 0.44), '#FFFBEB');
+                    g.restore();
+                });
+            } else {
+                VfxDraw.withAlpha(g, 0.92 * ease, () => {
+                    g.drawCircle(fd.x, fd.y, sz, '#FDE047', '#B45309', 0.85);
+                });
+                VfxDraw.withAlpha(g, 0.96 * ease, () => {
+                    g.drawCircle(fd.x, fd.y, Math.max(1.1, sz * 0.46), '#FFFBEB');
+                });
+            }
+        }
+    }
+
+    /** Reactive Lock-On Reticle: color-coded contracting ticks for Cactus Hazard, Silent-Kill, Counter Dive, Zapper Chain & Stun! */
     private _drawReticle(g: Laya.Graphics): void {
         const stunned = this._model.handStunTimer > 0;
         const stunShakeX = stunned ? Math.sin(this._time * 52) * (4.5 + this._cactusBlockedFlash * 5) : 0;
@@ -3318,51 +4267,55 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const ry = this._reticleY;
         const wSpec = SLAP_WEAPONS[this._model.weapon];
 
-        // Evaluate live bugs inside active weapon hit reach (exact match with MosquitoModel.performSlap)
-        let lockState: 'none' | 'stun' | 'counter' | 'silent' | 'chain' | 'hit' = stunned ? 'stun' : 'none';
+        // Evaluate cactus hazard FIRST (matching performSlap priority) so bare-hand reticle NEVER falsely flashes green over cactus!
+        let lockState: 'none' | 'stun' | 'cactus' | 'counter' | 'silent' | 'chain' | 'hit' = stunned ? 'stun' : 'none';
         if (!stunned) {
             const aimW = this._screenToWorld(this._reticleX, this._reticleY);
-            const feverBoost = this._model.feverTimer > 0 ? 1.25 : 1.0;
-            const silentStacks = this._model.getPerkStacks('silent_palm');
-            const weaponRadiusMult = this._model.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0;
-            let primaryInReach: MosquitoEntity | null = null;
-            for (const m of this._model.mosquitoes) {
-                if (!m.alive) continue;
-                const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
-                const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
-                const reach = (wSpec.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult;
-                if (Math.hypot(m.x - aimW.x, m.y - aimW.y) <= reach) {
-                    if (m.state === 'dive' && m.diveProgress >= COUNTER_WINDOW_PROGRESS) {
-                        lockState = 'counter';
-                        primaryInReach = m;
-                        break;
+            if (this._model.weapon === 'hands' && isPointOnCactus(aimW.x, aimW.y)) {
+                lockState = 'cactus';
+            } else {
+                const feverBoost = this._model.feverTimer > 0 ? 1.25 : 1.0;
+                const silentStacks = this._model.getPerkStacks('silent_palm');
+                const weaponRadiusMult = this._model.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0;
+                let primaryInReach: MosquitoEntity | null = null;
+                for (const m of this._model.mosquitoes) {
+                    if (!m.alive) continue;
+                    const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
+                    const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
+                    const reach = (wSpec.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult;
+                    if (Math.hypot(m.x - aimW.x, m.y - aimW.y) <= reach) {
+                        if (m.state === 'dive' && m.diveProgress >= COUNTER_WINDOW_PROGRESS) {
+                            lockState = 'counter';
+                            primaryInReach = m;
+                            break;
+                        }
+                        if (!primaryInReach) primaryInReach = m;
                     }
-                    if (!primaryInReach) primaryInReach = m;
                 }
-            }
-            if (lockState === 'none' && primaryInReach) {
-                if (this._model.weapon === 'hands' && primaryInReach.state === 'perch' && primaryInReach.hp <= 1) {
-                    lockState = 'silent';
-                } else if (this._model.weapon === 'zapper') {
-                    const isStorm = this._model.hasMutator('thunderstorm');
-                    const chainRadius = ZAPPER_CHAIN_RADIUS + 70 * this._model.getPerkStacks('chain_surge') + (isStorm ? 60 : 0);
-                    const hasChain =
-                        ZAPPER_CHAIN_MAX > 0 &&
-                        this._model.mosquitoes.some(
-                            (o) => o.alive && o !== primaryInReach && Math.hypot(o.x - primaryInReach!.x, o.y - primaryInReach!.y) <= chainRadius
-                        );
-                    lockState = hasChain ? 'chain' : 'hit';
-                } else {
-                    lockState = 'hit';
+                if (lockState === 'none' && primaryInReach) {
+                    if (this._model.weapon === 'hands' && primaryInReach.state === 'perch' && primaryInReach.hp <= 1) {
+                        lockState = 'silent';
+                    } else if (this._model.weapon === 'zapper') {
+                        const isStorm = this._model.hasMutator('thunderstorm');
+                        const chainRadius = ZAPPER_CHAIN_RADIUS + 70 * this._model.getPerkStacks('chain_surge') + (isStorm ? 60 : 0);
+                        const hasChain =
+                            ZAPPER_CHAIN_MAX > 0 &&
+                            this._model.mosquitoes.some(
+                                (o) => o.alive && o !== primaryInReach && Math.hypot(o.x - primaryInReach!.x, o.y - primaryInReach!.y) <= chainRadius
+                            );
+                        lockState = hasChain ? 'chain' : 'hit';
+                    } else {
+                        lockState = 'hit';
+                    }
                 }
             }
         }
 
-        const wantLock = lockState !== 'none' && lockState !== 'stun' ? 1 : 0;
+        const wantLock = lockState !== 'none' && lockState !== 'stun' && lockState !== 'cactus' ? 1 : 0;
         this._reticleLockLerp += (wantLock - this._reticleLockLerp) * 0.28;
 
         const retCol =
-            lockState === 'stun'
+            lockState === 'stun' || lockState === 'cactus'
                 ? LED_RED
                 : lockState === 'counter'
                   ? '#FDE047'
@@ -3385,12 +4338,18 @@ export class MosquitoGameEntry extends BaseGameEntry {
                   : 2.2;
         const retR = baseR - this._reticleLockLerp * contract;
         const tickLen = lockState === 'counter' ? 10 : 8;
-        const lineW = lockState === 'counter' || lockState === 'silent' || lockState === 'chain' ? 2.4 : 1.8;
+        const lineW =
+            lockState === 'counter' || lockState === 'silent' || lockState === 'chain' || lockState === 'cactus' ? 2.4 : 1.8;
 
         VfxDraw.withAlpha(g, 0.94, () => {
             if (lockState === 'counter') {
                 VfxDraw.withAlpha(g, 0.32, () => {
                     g.drawCircle(rx, ry, retR + 5, undefined, '#FDE047', 3.0);
+                });
+            }
+            if (lockState === 'cactus') {
+                VfxDraw.withAlpha(g, 0.24 + Math.sin(this._time * 18) * 0.08, () => {
+                    g.drawCircle(rx, ry, retR + 4, '#DC2626');
                 });
             }
             g.drawCircle(rx, ry, retR, undefined, retCol, lineW);
@@ -3414,6 +4373,12 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 const j = Math.sin(this._time * 38) * 3.5;
                 g.drawLines(0, 0, [rx - retR - 3, ry - retR - 2, rx - retR + 2 + j, ry - retR + 3, rx - retR + 5, ry - retR - 1], '#ECFEFF', 1.8);
                 g.drawLines(0, 0, [rx + retR + 3, ry + retR + 2, rx + retR - 2 - j, ry + retR - 3, rx + retR - 5, ry + retR + 1], '#ECFEFF', 1.8);
+            }
+            // Red thorn X + crimson/amber warning icon when bare hands aim over the cactus!
+            if (lockState === 'cactus') {
+                g.drawLine(rx - 7, ry - 7, rx + 7, ry + 7, LED_RED, 2.6);
+                g.drawLine(rx + 7, ry - 7, rx - 7, ry + 7, LED_RED, 2.6);
+                UiIcons.drawWarningTri(g, rx + 21, ry - 20, 10, '#F59E0B');
             }
             // Red blocked X + cartoon band-aid icon when hand is cactus-stunned!
             if (lockState === 'stun') {
@@ -3673,24 +4638,24 @@ export class MosquitoGameEntry extends BaseGameEntry {
             VfxDraw.drawText(g, ':', lx + 112, ly + 17, 'bold 19px PingFang SC', ledCol, 'transparent', 0);
         });
 
-        // Pure-icon Endless mutator pip(s): renders BOTH side-by-side on N12+ dual-mutator nights!
-        const mutList =
-            this._model.activeMutators.length > 0
-                ? this._model.activeMutators
-                : this._model.activeMutator !== 'none'
-                  ? [this._model.activeMutator]
-                  : [];
+        // Pure-icon Endless mutator pip(s): renders BOTH side-by-side on N12+ dual-mutator nights (hoverable for tooltips!)
+        const mutList = this._getActiveMutatorList();
         for (let mi = 0; mi < mutList.length; mi++) {
             const mut = mutList[mi];
             const mx = lx + 16 + mi * 24;
             const my = ly + h - 2;
-            g.drawCircle(mx, my, 10, PLUM_WOOD, COMIC_INK, 2.0);
-            if (mut === 'blackout') UiIcons.drawBulb(g, mx, my, 6.2, false);
-            else if (mut === 'gale_wind') UiIcons.drawWind(g, mx, my, 6.2, '#67E8F9');
-            else if (mut === 'thunderstorm') UiIcons.drawBolt(g, mx, my, 6.2, '#FBBF24');
-            else UiIcons.drawMoon(g, mx, my, 6.2, LED_RED, PLUM_WOOD);
+            const isHov = this._ui.hoverId === `mut_pip_${mi}`;
+            g.drawCircle(mx, my, isHov ? 11.2 : 10, PLUM_WOOD, isHov ? NIGHT_MUTATORS[mut].color : COMIC_INK, isHov ? 2.4 : 2.0);
+            this._drawMutatorIcon(g, mut, mx, my, isHov ? 6.8 : 6.2);
         }
         g.restore();
+    }
+
+    private _drawMutatorIcon(g: Laya.Graphics, mut: NightMutatorId, cx: number, cy: number, r: number): void {
+        if (mut === 'blackout') UiIcons.drawBulb(g, cx, cy, r, false);
+        else if (mut === 'gale_wind') UiIcons.drawWind(g, cx, cy, r, '#67E8F9');
+        else if (mut === 'thunderstorm') UiIcons.drawBolt(g, cx, cy, r, '#FBBF24');
+        else UiIcons.drawMoon(g, cx, cy, r, LED_RED, PLUM_WOOD);
     }
 
     private _drawHud(g: Laya.Graphics, diveAlertLeft = false, diveAlertRight = false): void {
@@ -3732,13 +4697,22 @@ export class MosquitoGameEntry extends BaseGameEntry {
             'transparent',
             0
         );
-        // Row 2: Decibel Meter (WaveBars PNG + capsule bar — rattles on neighbor bang!)
+        // Row 2: Decibel Meter (WaveBars PNG + capsule bar + 18% fan floor tick + pulsing "SHH!" urgency glow >= 75%!)
+        const noiseBarX = 216 + itchOffX + noiseOffX;
+        const noiseBarY = 51 + itchOffY;
+        const noiseBarW = 106;
+        const shhPulse = 0.5 + 0.5 * Math.sin(this._time * 12);
+        if (noiseHigh) {
+            VfxDraw.withAlpha(g, 0.2 + shhPulse * 0.28, () => {
+                g.drawPath(noiseBarX - 3, noiseBarY - 3, roundRectPath(noiseBarW + 6, 16, 8), { fillStyle: LED_RED });
+            });
+        }
         UiIcons.drawWaveBars(g, 202 + itchOffX + noiseOffX, 56 + itchOffY, 8.5, Math.max(0.22, this._model.noisePercent / 100), noiseHigh ? LED_RED : '#D97706');
         UiKit.drawCapsuleGauge(
             g,
-            216 + itchOffX + noiseOffX,
-            51 + itchOffY,
-            106,
+            noiseBarX,
+            noiseBarY,
+            noiseBarW,
             10,
             this._model.noisePercent / 100,
             this._noiseTrail,
@@ -3746,8 +4720,42 @@ export class MosquitoGameEntry extends BaseGameEntry {
             '#FDE68A',
             PLUM_WOOD,
             COMIC_INK,
-            this._noiseBarRattle > 0.05 ? 0.6 : 0
+            Math.max(this._noiseBarRattle > 0.05 ? 0.6 : 0, noiseHigh ? 0.35 + shhPulse * 0.48 : 0)
         );
+        // Crisp 18% noise-floor notch tick whenever Ceiling Fan is ON without silentFan perk/mutator
+        const silentFan = this._model.getPerkStacks('gale_master') > 0 || this._model.hasMutator('gale_wind');
+        if (this._model.fanOn && !silentFan) {
+            const tickX = noiseBarX + noiseBarW * 0.18;
+            g.drawLine(tickX, noiseBarY - 2, tickX, noiseBarY + 12, COMIC_INK, 3.2);
+            g.drawLine(tickX, noiseBarY - 1.5, tickX, noiseBarY + 11.5, '#7DD3FC', 1.6);
+        }
+        // Pulsing "SHH!" comic urgency sticker badge when Noise >= 75%!
+        if (noiseHigh) {
+            const shhScale = 0.96 + shhPulse * 0.09;
+            g.save();
+            g.translate(362 + itchOffX + noiseOffX, 55 + itchOffY);
+            g.rotate(-0.07 + Math.sin(this._time * 22) * 0.04);
+            g.scale(shhScale, shhScale);
+            this._drawStickerBox(g, -22, -12, 44, 24, 9, LED_RED, 2.5, COMIC_INK, 2.0);
+            VfxDraw.drawText(g, 'SHH!', 0, -6.5, 'bold 12px PingFang SC', PAPER_CREAM, 'transparent', 0);
+            g.restore();
+        }
+
+        // Mini 18px active-perk medallions tucked cleanly beneath the Top-Left gauge card!
+        const hudPerks = this._model.getActivePerks();
+        for (let pi = 0; pi < hudPerks.length; pi++) {
+            const { spec, stacks } = hudPerks[pi];
+            const px = 193 + pi * 21;
+            const py = 84;
+            const isHov = this._ui.hoverId === `hud_perk_${pi}`;
+            g.drawCircle(px, py + 1.5, 9, COMIC_INK);
+            g.drawCircle(px, py, isHov ? 10 : 9, PLUM_WOOD, isHov ? LAMP_BRIGHT : spec.color, isHov ? 2.1 : 1.7);
+            this._drawPerkIcon(g, spec.icon, px, py, 5.6, spec.color);
+            if (stacks > 1) {
+                g.drawCircle(px + 6.5, py + 6.5, 4.8, LAMP_BRIGHT, COMIC_INK, 1.2);
+                VfxDraw.drawText(g, `${stacks}`, px + 6.5, py + 2, 'bold 8px PingFang SC', COMIC_INK, 'transparent', 0);
+            }
+        }
 
         // ===== 2. Top-Center: Clean Boss HP Sticker Bar with Smoothed Damage-Chunk Lag + White Flash! =====
         const aliveQueens = this._model.getActiveQueens();
@@ -3812,7 +4820,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
             UiIcons.drawBulb(g, ix, iy, 11.5 * sc, this._model.lampWarmOn);
         });
         this._drawWallSwitch(g, FAN_CX, FAN_CY, 'fan_btn', this._model.fanOn, 'F', (ix, iy, sc) => {
-            UiIcons.drawFan(g, ix, iy, 11.5 * sc, this._model.fanOn ? this._time * 11 : 0.4, this._model.fanOn);
+            UiIcons.drawFan(g, ix, iy, 11.5 * sc, this._fanAngle * 0.85 + 0.4, this._model.fanOn);
         });
 
         // Round Cream Sticker Pause & Sound Buttons
@@ -3840,8 +4848,9 @@ export class MosquitoGameEntry extends BaseGameEntry {
         });
         UiIcons.drawSound(g, soundRes.cx, soundRes.cy, 10.5 * soundRes.scale, this._model.muted, PLUM_WOOD);
 
-        // Transient Combo Sticker ONLY while combo streak >= 2 is active
-        if (this._model.comboCount >= 2 && this._model.comboTimer > 0) {
+        // Transient Combo Sticker (streak >= 2) + Compact Golden FEVER Countdown Pill right beside it!
+        const showCombo = this._model.comboCount >= 2 && this._model.comboTimer > 0;
+        if (showCombo) {
             const hot = this._model.feverTimer > 0;
             const cw = 82;
             const ch = 34;
@@ -3853,6 +4862,59 @@ export class MosquitoGameEntry extends BaseGameEntry {
             const barW = Math.max(4, (cw - 16) * (this._model.comboTimer / COMBO_WINDOW_SEC));
             g.drawPath(cx + 8, cy + ch - 6, roundRectPath(cw - 16, 3.5, 1.8), { fillStyle: '#D6CBB8' });
             g.drawPath(cx + 8, cy + ch - 6, roundRectPath(barW, 3.5, 1.8), { fillStyle: hot ? LED_RED : LAMP_GOLD });
+        }
+        if (this._model.feverTimer > 0 && this._phase === 'play') {
+            const fw = 112;
+            const fh = 34;
+            const fx = showCombo ? W - 18 - 82 - 8 - fw : W - 18 - fw;
+            const fy = 76;
+            const pulse = 0.5 + 0.5 * Math.sin(this._time * 10);
+            const feverDenom = Math.max(FEVER_DURATION_SEC, this._feverMaxDuration);
+            const ratio = Math.max(0, Math.min(1, this._model.feverTimer / feverDenom));
+            VfxDraw.withAlpha(g, 0.22 + pulse * 0.2, () => {
+                g.drawPath(fx - 3, fy - 3, roundRectPath(fw + 6, fh + 6, 15), { fillStyle: '#FDE047' });
+            });
+            this._drawStickerBox(g, fx, fy, fw, fh, 12, '#FDE047', 3, COMIC_INK, 2.4);
+            UiIcons.drawBolt(g, fx + 17, fy + 15, 8.5, '#DC2626');
+            VfxDraw.drawText(g, `FEVER ${this._model.feverTimer.toFixed(1)}s`, fx + 64, fy + 7.5, 'bold 13px PingFang SC', PLUM_WOOD, 'transparent', 0);
+            const barW = Math.max(4, (fw - 16) * ratio);
+            g.drawPath(fx + 8, fy + fh - 6, roundRectPath(fw - 16, 3.5, 1.8), { fillStyle: '#CA8A04' });
+            g.drawPath(fx + 8, fy + fh - 6, roundRectPath(barW, 3.5, 1.8), { fillStyle: '#DC2626' });
+        }
+
+        // Brief 2.2s Non-Blocking Night / Mutator Banner at Night Start!
+        if (this._phase === 'play' && this._nightBannerTimer > 0) {
+            const elapsed = 2.2 - this._nightBannerTimer;
+            const enterT = Math.min(1, elapsed / 0.24);
+            const exitT = Math.min(1, this._nightBannerTimer / 0.36);
+            const alpha = Math.min(enterT, exitT);
+            const slideY = (1 - easeOutBack(enterT)) * -18 - (1 - exitT) * 10;
+            const bannerY = (activeQueen ? 62 : 18) + slideY;
+            const muts = this._getActiveMutatorList();
+            const primaryMut: NightMutatorId = muts[0] ?? 'none';
+            const mutSpec = NIGHT_MUTATORS[primaryMut];
+            const titleText =
+                muts.length > 0
+                    ? `∞N${this._model.endlessNight} · ${muts.map((id) => NIGHT_MUTATORS[id].label).join(' + ')}`
+                    : `${this._model.spec.title} · ${mutSpec.label}`;
+            const hintText =
+                muts.length >= 2
+                    ? `${NIGHT_MUTATORS[muts[0]].hint}  |  ${NIGHT_MUTATORS[muts[1]].shortTag}`
+                    : mutSpec.hint;
+            const bw = Math.min(500, Math.max(280, Math.max(titleText.length * 14, hintText.length * 12) + 84));
+            const bh = 46;
+            const bx = W * 0.5 - bw * 0.5;
+            VfxDraw.withAlpha(g, alpha, () => {
+                this._drawStickerBox(g, bx, bannerY, bw, bh, 14, PLUM_WOOD, 4, mutSpec.color, 2.4);
+                g.drawPath(bx + 6, bannerY + 7, roundRectPath(5, bh - 14, 2.5), { fillStyle: mutSpec.color });
+                if (muts.length > 0) {
+                    this._drawMutatorIcon(g, muts[0], bx + 26, bannerY + bh * 0.5, 9);
+                } else {
+                    UiIcons.drawMoon(g, bx + 26, bannerY + bh * 0.5, 9, LAMP_BRIGHT, PLUM_WOOD);
+                }
+                VfxDraw.drawText(g, titleText, W * 0.5 + 8, bannerY + 6.5, 'bold 15px PingFang SC', muts.length > 0 ? mutSpec.color : LAMP_BRIGHT, 'transparent', 0);
+                VfxDraw.drawText(g, hintText, W * 0.5 + 8, bannerY + 25.5, 'bold 11.5px PingFang SC', PAPER_CREAM, 'transparent', 0);
+            });
         }
 
         // Off-Screen Pure-Icon Buzz Sticker Radar (yields to dive alert if active on that side)
@@ -4011,7 +5073,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
         });
         UiIcons.drawClapBurst(g, clapRes.cx, clapRes.cy, 16 * clapRes.scale, ready ? PAPER_CREAM : '#94A3B8');
 
-        // Short hover-only comic sticker tooltips for Top-Right wall-switches & buttons
+        // Short hover-only comic sticker tooltips for Top-Right wall-switches, Mutator pips & Mini Active Perks
         if (this._phase === 'play') {
             if (this._ui.hoverId === 'lamp_btn') {
                 this._drawStickerTooltip(g, LAMP_CX, LAMP_CY + 24, this._model.lampWarmOn ? '暖灯' : '吊灯', true);
@@ -4024,6 +5086,28 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
             if (this._ui.hoverId === 'sound_btn') {
                 this._drawStickerTooltip(g, SOUND_CX, SOUND_CY + 24, this._model.muted ? '开音' : '静音', true);
+            }
+            if (this._ui.hoverId && this._ui.hoverId.startsWith('mut_pip_')) {
+                const mi = parseInt(this._ui.hoverId.slice(8), 10);
+                const muts = this._getActiveMutatorList();
+                const mut = muts[mi];
+                if (mut) {
+                    const spec = NIGHT_MUTATORS[mut];
+                    this._drawStickerTooltip(g, 34 + mi * 24, 84, `${spec.label} · ${spec.hint}`, true);
+                }
+            }
+            if (this._ui.hoverId && this._ui.hoverId.startsWith('hud_perk_')) {
+                const pi = parseInt(this._ui.hoverId.slice(9), 10);
+                const item = hudPerks[pi];
+                if (item) {
+                    this._drawStickerTooltip(
+                        g,
+                        193 + pi * 21,
+                        95,
+                        `${item.spec.name} Lv.${item.stacks} · ${item.spec.shortStat}`,
+                        true
+                    );
+                }
             }
         }
     }
@@ -4371,90 +5455,200 @@ export class MosquitoGameEntry extends BaseGameEntry {
 
     private _drawPerkDraftOverlay(g: Laya.Graphics): void {
         const s = easeOutBack(this._modalAnim);
-        VfxDraw.withAlpha(g, 0.72 * Math.min(1, this._modalAnim * 2), () => g.drawRect(0, 0, W, H, '#120A1C'));
+        VfxDraw.withAlpha(g, 0.74 * Math.min(1, this._modalAnim * 2), () => g.drawRect(0, 0, W, H, '#120A1C'));
 
+        // Draft Header Pill + Upcoming Night Mutator Badge(s)
         g.save();
-        g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
+        g.translate(W * 0.5 * (1 - s), 124 * (1 - s));
         g.scale(s, s);
 
-        // Compact Comic Sticker Header Pill (Star PNG + N2 / ∞N7)
         const nextTag = this._pendingNextMode === 'endless' ? `∞N${this._pendingNextNight}` : `N${this._pendingNextNight + 1}`;
-        this._drawStickerBox(g, W * 0.5 - 88, 122, 176, 48, 24, PAPER_CREAM, 4, COMIC_INK, 2.8);
-        UiIcons.drawStar(g, W * 0.5 - 48, 146, 13, true, COMIC_INK, LAMP_GOLD);
-        VfxDraw.drawText(g, nextTag, W * 0.5 + 16, 132, 'bold 24px PingFang SC', PLUM_WOOD, 'transparent', 0);
+        this._drawStickerBox(g, W * 0.5 - 102, 74, 204, 46, 23, PAPER_CREAM, 4, COMIC_INK, 2.8);
+        UiIcons.drawStar(g, W * 0.5 - 66, 97, 12.5, true, COMIC_INK, LAMP_GOLD);
+        VfxDraw.drawText(g, `下一夜 ${nextTag}`, W * 0.5 + 14, 84, 'bold 21px PingFang SC', PLUM_WOOD, 'transparent', 0);
 
+        if (this._pendingNextMode === 'endless') {
+            const nextThreat = computeEndlessThreat(this._pendingNextNight);
+            const muts = nextThreat.mutators;
+            const badgeH = 30;
+            const badgeY = 132;
+            const badgeGap = 12;
+            const badgeWidths = muts.map((id) => {
+                const sp = NIGHT_MUTATORS[id];
+                const txt = muts.length === 1 ? `${sp.label} · ${sp.hint}` : `${sp.label} · ${sp.shortTag || sp.hint}`;
+                return Math.max(138, Math.round(txt.length * 11.5 + 48));
+            });
+            const totalW = badgeWidths.reduce((a, b) => a + b, 0) + Math.max(0, muts.length - 1) * badgeGap;
+            let curX = W * 0.5 - totalW * 0.5;
+            for (let mi = 0; mi < muts.length; mi++) {
+                const mut = muts[mi];
+                const mSpec = NIGHT_MUTATORS[mut];
+                const bw = badgeWidths[mi];
+                const txt = muts.length === 1 ? `${mSpec.label} · ${mSpec.hint}` : `${mSpec.label} · ${mSpec.shortTag || mSpec.hint}`;
+                this._drawStickerBox(g, curX, badgeY, bw, badgeH, 15, PLUM_WOOD, 3, mSpec.color, 2.2);
+                this._drawMutatorIcon(g, mut, curX + 18, badgeY + badgeH * 0.5, 7.5);
+                VfxDraw.drawText(g, txt, curX + bw * 0.5 + 10, badgeY + 7.5, 'bold 12px PingFang SC', mSpec.color, 'transparent', 0);
+                curX += bw + badgeGap;
+            }
+        } else {
+            const nextSpec = NIGHT_SPECS[Math.min(NIGHT_SPECS.length - 1, Math.max(0, this._pendingNextNight))];
+            if (nextSpec) {
+                const bw = Math.max(196, Math.round(nextSpec.title.length * 14 + 44));
+                const bx = W * 0.5 - bw * 0.5;
+                this._drawStickerBox(g, bx, 132, bw, 30, 15, PLUM_WOOD, 3, LAMP_GOLD, 2.0);
+                UiIcons.drawMoon(g, bx + 18, 147, 7.2, LAMP_BRIGHT, PLUM_WOOD);
+                VfxDraw.drawText(g, nextSpec.title, W * 0.5 + 8, 139.5, 'bold 12.5px PingFang SC', PAPER_CREAM, 'transparent', 0);
+            }
+        }
+        g.restore();
+
+        // 3 Staggered Deal-In Perk Cards (i * 0.08s), smooth continuous sp.hoverT glow & lift (ZERO 4px active snap!)
         const picks = this._model.pendingPerkDraft ?? [];
         for (let i = 0; i < picks.length; i++) {
             const p = picks[i];
-            const meta = PERK_UI_META[p.id];
+            const cardDelay = i * 0.08;
+            const rawCardT = Math.max(0, Math.min(1, (this._modalElapsed - cardDelay) / 0.26));
+            if (rawCardT <= 0.001) continue;
+            const dealScale = 0.84 + 0.16 * easeOutBack(rawCardT);
+            const dealSlideY = (1 - Math.min(1, rawCardT)) * 28;
+            const dealAlpha = Math.min(1, rawCardT * 2.6);
+
             const cardX = PERK_ROW_X0 + i * (PERK_CARD_W + PERK_CARD_GAP);
+            const cardCenterX = cardX + PERK_CARD_W * 0.5;
+            const cardCenterY = PERK_ROW_Y + PERK_CARD_H * 0.5;
             const sp = this._ui.getSpring(`perk_${i}`);
-            const hovered = sp.hoverT > 0.08;
+            const hoverT = sp.hoverT;
+            const smoothLiftY = -hoverT * 5.0;
             const curStacks = this._model.getPerkStacks(p.id);
+            const nextStacks = Math.min(p.maxStacks, curStacks + 1);
 
-            const btn = UiKit.drawSquircleButton(g, {
-                x: cardX,
-                y: PERK_ROW_Y,
-                w: PERK_CARD_W,
-                h: PERK_CARD_H,
-                r: 20,
-                fill: PAPER_CREAM,
-                lipColor: hovered ? LAMP_GOLD : PLUM_WOOD,
-                border: COMIC_INK,
-                borderW: 2.8,
-                activeGlow: hovered ? LAMP_GOLD : null,
-                active: hovered,
-                glossAlpha: 0.25,
-                spring: sp,
-            });
+            VfxDraw.withAlpha(g, dealAlpha, () => {
+                g.save();
+                g.translate(cardCenterX, cardCenterY + dealSlideY);
+                g.scale(dealScale, dealScale);
+                g.translate(-cardCenterX, -cardCenterY);
 
-            // Large Crisp PNG Icon inside Dark Plum Medallion
-            const crestY = btn.cy - 62 * btn.scale;
-            g.drawCircle(btn.cx, crestY + 3, 37 * btn.scale, COMIC_INK);
-            g.drawCircle(btn.cx, crestY, 37 * btn.scale, PLUM_WOOD, COMIC_INK, 2.6);
-            this._drawPerkIcon(g, p.icon, btn.cx, crestY, 21 * btn.scale, p.color);
+                // Smooth continuous hover halo tinted by p.color (driven purely by hoverT!)
+                if (hoverT > 0.005) {
+                    VfxDraw.withAlpha(g, hoverT * 0.44, () => {
+                        g.drawPath(
+                            cardX - 6,
+                            PERK_ROW_Y + smoothLiftY - 6,
+                            roundRectPath(PERK_CARD_W + 12, PERK_CARD_H + 12, 24),
+                            { fillStyle: p.color }
+                        );
+                    });
+                }
 
-            // Short 2-char Name
-            VfxDraw.drawText(g, meta.shortName, btn.cx, btn.cy - 10, 'bold 22px PingFang SC', PLUM_WOOD, 'transparent', 0);
+                const btn = UiKit.drawSquircleButton(g, {
+                    x: cardX,
+                    y: PERK_ROW_Y + smoothLiftY,
+                    w: PERK_CARD_W,
+                    h: PERK_CARD_H,
+                    r: 20,
+                    fill: PAPER_CREAM,
+                    lipColor: PLUM_WOOD,
+                    border: COMIC_INK,
+                    borderW: 2.8,
+                    activeGlow: null,
+                    active: false,
+                    glossAlpha: 0.24,
+                    spring: sp,
+                });
 
-            // Tiny Punchy Numeric Badge Pill (e.g. "-25%", "+3s", "+2")
-            const bw = 78 * btn.scale;
-            const bh = 26;
-            g.drawPath(
-                btn.cx - bw * 0.5,
-                btn.cy + 19,
-                roundRectPath(bw, bh, 13),
-                { fillStyle: PLUM_WOOD },
-                { strokeStyle: COMIC_INK, lineWidth: 2.0 }
-            );
-            VfxDraw.drawText(g, meta.badge, btn.cx, btn.cy + 24, 'bold 14px PingFang SC', LAMP_BRIGHT, 'transparent', 0);
+                const cardW = PERK_CARD_W * btn.scale;
+                const cardH = PERK_CARD_H * btn.scale;
+                const cardLeft = btn.cx - cardW * 0.5;
+                const cardTop = btn.cy - cardH * 0.5;
 
-            // Self-explanatory concise micro-cue right under the numeric pill!
-            VfxDraw.drawText(g, meta.cue, btn.cx, btn.cy + 53, 'bold 12px PingFang SC', '#5B4A6E', 'transparent', 0);
+                // Continuous hover border glow over card rim (ZERO threshold snap!)
+                if (hoverT > 0.005) {
+                    VfxDraw.withAlpha(g, hoverT * 0.92, () => {
+                        g.drawPath(
+                            cardLeft,
+                            cardTop,
+                            roundRectPath(cardW, cardH, 20),
+                            undefined,
+                            { strokeStyle: p.color, lineWidth: 3.4 }
+                        );
+                    });
+                }
 
-            // Minimal Stack Pips
-            const pipGap = 14;
-            const px0 = btn.cx - ((p.maxStacks - 1) * pipGap) * 0.5;
-            for (let k = 0; k < p.maxStacks; k++) {
-                const owned = k < curStacks;
-                const nextPip = k === curStacks;
-                g.drawCircle(
-                    px0 + k * pipGap,
-                    btn.cy + 80,
-                    4.2,
-                    owned ? LAMP_GOLD : nextPip ? '#22C55E' : '#D6CBB8',
-                    COMIC_INK,
-                    1.5
+                // Color-Coded Card Top Header Accent Ribbon using p.color
+                g.drawPath(
+                    cardLeft + 10 * btn.scale,
+                    cardTop + 9 * btn.scale,
+                    roundRectPath(cardW - 20 * btn.scale, 10 * btn.scale, 5),
+                    { fillStyle: p.color },
+                    { strokeStyle: COMIC_INK, lineWidth: 1.5 }
                 );
-            }
 
-            // Cute Round Keycap [1] [2] [3]
-            this._drawRoundKeyBadge(g, btn.cx, btn.cy + 104, `${i + 1}`, hovered ? LAMP_BRIGHT : PAPER_WARM, COMIC_INK);
+                // Large Crisp Icon inside Dark Plum Medallion ringed with p.color
+                const crestY = btn.cy - 64 * btn.scale;
+                g.drawCircle(btn.cx, crestY + 3, 35 * btn.scale, COMIC_INK);
+                g.drawCircle(btn.cx, crestY, 35 * btn.scale, PLUM_WOOD, p.color, 2.8);
+                this._drawPerkIcon(g, p.icon, btn.cx, crestY, 20 * btn.scale, p.color);
+
+                // Full Evocative Perk Name (e.g. "无声如来掌", "花露水护体")
+                const nameSize = p.name.length > 6 ? 16 : 19;
+                VfxDraw.drawText(g, p.name, btn.cx, btn.cy - 18 * btn.scale, `bold ${nameSize}px PingFang SC`, PLUM_WOOD, 'transparent', 0);
+
+                // Level Upgrade Pill ("Lv.0 → 1" or "满级补给" for bonus supply cards)
+                const lvText = p.isBonusSupply ? '满级补给' : `Lv.${curStacks} → ${nextStacks}`;
+                const bw = 96 * btn.scale;
+                const bh = 25;
+                g.drawPath(
+                    btn.cx - bw * 0.5,
+                    btn.cy + 10 * btn.scale,
+                    roundRectPath(bw, bh, 12.5),
+                    { fillStyle: PLUM_WOOD },
+                    { strokeStyle: p.color, lineWidth: 1.8 }
+                );
+                VfxDraw.drawText(g, lvText, btn.cx, btn.cy + 10 * btn.scale + 5.5, 'bold 12.5px PingFang SC', p.color, 'transparent', 0);
+
+                // Full Readable Stat Line inside Subtle Warm Plaque (p.shortStat)
+                const statW = (PERK_CARD_W - 22) * btn.scale;
+                const statH = 32;
+                const statY = btn.cy + 43 * btn.scale;
+                g.drawPath(
+                    btn.cx - statW * 0.5,
+                    statY,
+                    roundRectPath(statW, statH, 10),
+                    { fillStyle: PAPER_WARM },
+                    { strokeStyle: '#D6CBB8', lineWidth: 1.4 }
+                );
+                VfxDraw.drawText(g, p.shortStat, btn.cx, statY + 8.5, 'bold 11.5px PingFang SC', PLUM_WOOD, 'transparent', 0);
+
+                // Stack Pips (or Golden Star emblem for Bonus Supply cards)
+                if (p.isBonusSupply) {
+                    UiIcons.drawStar(g, btn.cx, btn.cy + 88 * btn.scale, 7.5, true, COMIC_INK, p.color);
+                } else {
+                    const pipGap = 14;
+                    const px0 = btn.cx - ((p.maxStacks - 1) * pipGap) * 0.5;
+                    for (let k = 0; k < p.maxStacks; k++) {
+                        const owned = k < curStacks;
+                        const nextPip = k === curStacks;
+                        g.drawCircle(
+                            px0 + k * pipGap,
+                            btn.cy + 88 * btn.scale,
+                            4.2,
+                            owned ? p.color : nextPip ? '#22C55E' : '#D6CBB8',
+                            COMIC_INK,
+                            1.5
+                        );
+                    }
+                }
+
+                // Cute Round Keycap [1] [2] [3]
+                this._drawRoundKeyBadge(g, btn.cx, btn.cy + 111 * btn.scale, `${i + 1}`, hoverT > 0.4 ? p.color : PAPER_WARM, COMIC_INK);
+
+                g.restore();
+            });
         }
 
         // Compact Active Perks mini-medallion strip below the 3 draft cards!
-        this._drawActivePerksStrip(g, W * 0.5, PERK_ROW_Y + PERK_CARD_H + 38);
-
-        g.restore();
+        VfxDraw.withAlpha(g, Math.min(1, this._modalAnim * 1.8), () => {
+            this._drawActivePerksStrip(g, W * 0.5, PERK_ROW_Y + PERK_CARD_H + 40);
+        });
     }
 }

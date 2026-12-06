@@ -14,6 +14,10 @@ export class SfxBank<K extends string> {
     private readonly _rawCache = new Map<K, ArrayBuffer>();
     private _fetchStarted = false;
     private _decodeStarted = false;
+    private _activeLoopSrc: AudioBufferSourceNode | null = null;
+    private _activeLoopGain: GainNode | null = null;
+    private _activeLoopKey: K | null = null;
+    private _pendingLoop: { ctx: AudioContext; dest: AudioNode; key: K; gain: number; fadeSec: number } | null = null;
 
     constructor(manifest: Record<K, string>) {
         this._manifest = manifest;
@@ -76,6 +80,11 @@ export class SfxBank<K extends string> {
         ctx.decodeAudioData(raw.slice(0))
             .then((decoded) => {
                 this._buffers.set(key, decoded);
+                if (this._pendingLoop && this._pendingLoop.key === key) {
+                    const p = this._pendingLoop;
+                    this._pendingLoop = null;
+                    this.playLoop(p.ctx, p.dest, p.key, p.gain, p.fadeSec);
+                }
             })
             .catch(() => {
                 // Keep synth fallback cleanly if browser codec rejects
@@ -110,5 +119,82 @@ export class SfxBank<K extends string> {
         g.connect(dest);
         src.start(ctx.currentTime);
         return true;
+    }
+
+    /** Start (or smoothly cross-level) a seamless looping BGM track through `dest`. Auto-starts once decoded! */
+    public playLoop(
+        ctx: AudioContext,
+        dest: AudioNode,
+        key: K,
+        gainValue = 0.24,
+        fadeSec = 0.45
+    ): boolean {
+        if (this._activeLoopSrc && this._activeLoopKey === key) {
+            this.setLoopGain(ctx, gainValue, fadeSec);
+            return true;
+        }
+        const buf = this._buffers.get(key);
+        if (!buf) {
+            this._pendingLoop = { ctx, dest, key, gain: gainValue, fadeSec };
+            this._decodePending(ctx);
+            return false;
+        }
+        this.stopLoop(ctx, 0.15);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const g = ctx.createGain();
+        const now = ctx.currentTime;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(Math.max(0.0001, gainValue), now + Math.max(0.02, fadeSec));
+        src.connect(g);
+        g.connect(dest);
+        src.start(now);
+        this._activeLoopSrc = src;
+        this._activeLoopGain = g;
+        this._activeLoopKey = key;
+        this._pendingLoop = null;
+        return true;
+    }
+
+    /** Smoothly adjust active BGM loop gain (e.g., ducking on menu/pause/mute/combat). */
+    public setLoopGain(ctx: AudioContext, gainValue: number, rampSec = 0.25): void {
+        if (this._pendingLoop) {
+            this._pendingLoop.gain = gainValue;
+        }
+        if (!this._activeLoopGain) return;
+        const now = ctx.currentTime;
+        const g = this._activeLoopGain.gain;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(Math.max(0.0001, g.value), now);
+        g.linearRampToValueAtTime(Math.max(0.0001, gainValue), now + Math.max(0.02, rampSec));
+    }
+
+    /** Stop the active BGM loop cleanly with a short fade-out to avoid clicks. */
+    public stopLoop(ctx?: AudioContext | null, fadeSec = 0.18): void {
+        this._pendingLoop = null;
+        const src = this._activeLoopSrc;
+        const g = this._activeLoopGain;
+        this._activeLoopSrc = null;
+        this._activeLoopGain = null;
+        this._activeLoopKey = null;
+        if (!src) return;
+        try {
+            if (ctx && g && fadeSec > 0.01) {
+                const now = ctx.currentTime;
+                g.gain.cancelScheduledValues(now);
+                g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+                g.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+                src.stop(now + fadeSec + 0.02);
+            } else {
+                src.stop();
+            }
+        } catch {
+            // already stopped
+        }
+    }
+
+    public isLoopPlaying(): boolean {
+        return this._activeLoopSrc !== null;
     }
 }

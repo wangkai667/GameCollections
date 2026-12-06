@@ -262,13 +262,91 @@ async function loadTsModule(relPath, outName) {
     RainbowOrbitModel,
     ORBIT_FIXED_DT,
     ORBIT_LEVELS,
+    ORBIT_CHAPTERS,
+    getOrbitChapterForLevel,
     getCrystalPos,
   } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit');
-  assert.equal(ORBIT_LEVELS.length, 10, 'Must provide 10 handcrafted levels');
-  for (const lv of ORBIT_LEVELS) {
+  assert.equal(ORBIT_LEVELS.length, 60, 'Must provide 60 story campaign levels (5 chapters x 12 stages)');
+  assert.equal(ORBIT_CHAPTERS.length, 5, 'Must define 5 illustrated story chapters');
+  let mirroredCount = 0;
+  for (let i = 0; i < ORBIT_LEVELS.length; i++) {
+    const lv = ORBIT_LEVELS[i];
+    assert.equal(lv.id, i + 1, `Level index ${i} must have sequential id ${i + 1}`);
     assert.ok(lv.planets.some((p) => p.isGoal), `Level ${lv.id} must have a goal planet`);
     assert.equal(lv.stars.length, 3, `Level ${lv.id} must have 3 collectible stars`);
-    assert.ok(lv.inkBudget >= 900, `Level ${lv.id} must have generous ink budget`);
+    assert.ok(lv.inkBudget >= (i < 10 ? 900 : 600), `Level ${lv.id} must have valid ink budget (got ${lv.inkBudget})`);
+    if ((lv.launchVx ?? 32) < 0) mirroredCount++;
+  }
+  assert.ok(mirroredCount >= 15, `60-level campaign should include varied mirrored right-to-left stages (got ${mirroredCount})`);
+  for (let c = 0; c < ORBIT_CHAPTERS.length - 1; c++) {
+    assert.ok(
+      ORBIT_CHAPTERS[c].previewSteps > ORBIT_CHAPTERS[c + 1].previewSteps,
+      `Chapter ${c + 1} preview sightline must tighten for Chapter ${c + 2}`
+    );
+  }
+  const sightCheck = new RainbowOrbitModel({ persistProgress: false });
+  assert.equal(sightCheck.playMode, 'endless', 'Endless Journey must be default main playMode');
+  // Endless guide-line fade-out: Stages 1..3 full (320), Stage 4 half (140), Stage 5 short (85), Stage 6+ OFF (0)!
+  sightCheck.endlessStage = 1;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
+  sightCheck.endlessStage = 3;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
+  sightCheck.endlessStage = 4;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 140);
+  sightCheck.endlessStage = 5;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 85);
+  sightCheck.endlessStage = 6;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Stage 6+ in Endless must disable guide line (0 steps)');
+  assert.equal(sightCheck.getGuideLineStatus().mode, 'off');
+  assert.equal(sightCheck.computePreviewData(0).points.length, 0, '0-step preview must emit zero guide-line points');
+  // Story Atlas guide-line fade-out: Lv 1..4 full (320), Lv 5..6 short, Lv 7..60 OFF (0)!
+  sightCheck.loadLevel(0);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
+  sightCheck.loadLevel(4);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 140);
+  sightCheck.loadLevel(5);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 85);
+  sightCheck.loadLevel(6);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Story Stage 7+ must disable guide line (0 steps)');
+  assert.equal(getOrbitChapterForLevel(ORBIT_CHAPTERS[4].endIdx).id, 4);
+  // Sequential unlock & 10->60 legacy save migration verification
+  const progOrb = new RainbowOrbitModel({ persistProgress: false });
+  assert.equal(progOrb.isLevelUnlocked(0), true);
+  assert.equal(progOrb.isLevelUnlocked(1), false);
+  progOrb.loadLevel(0);
+  progOrb.togglePlay();
+  for (let s = 0; s < 360; s++) {
+    if (progOrb.stepPhysics(ORBIT_FIXED_DT).won) break;
+  }
+  assert.equal(progOrb.highestUnlockedLevel, 1, 'Clearing Lv 1 must unlock Lv 2');
+  assert.equal(progOrb.isLevelUnlocked(1), true);
+  const prevLS = globalThis.localStorage;
+  try {
+    const store = new Map();
+    store.set(
+      'sb_rainbow_orbit_v2',
+      JSON.stringify({
+        bestStars: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
+        bestParMastery: [true, true, false, false, false, false, false, false, false, false],
+        bestEndlessStage: 5,
+      })
+    );
+    globalThis.localStorage = {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v),
+    };
+    const migrated = new RainbowOrbitModel({ persistProgress: true });
+    assert.equal(migrated.bestStars.length, 60, 'Legacy 10-slot save must migrate to 60 slots');
+    assert.equal(migrated.bestStars[9], 3, 'Migrated Lv 10 stars preserved');
+    assert.equal(migrated.bestStars[10], 0, 'New Lv 11 starts unplayed');
+    assert.equal(migrated.highestUnlockedLevel, 10, 'Legacy 10-level clear must immediately unlock Lv 11');
+    assert.equal(migrated.currentEndlessStage, 6, 'Legacy bestEndlessStage=5 must auto-resume at Stage 6');
+    const seedRun0 = migrated.getEndlessStageSeed(1);
+    migrated.resetEndlessJourney(true);
+    assert.equal(migrated.currentEndlessStage, 1, 'Fresh endless restart must reset resume checkpoint to #1');
+    assert.notEqual(migrated.getEndlessStageSeed(1), seedRun0, 'Fresh endless restart must rotate seed offset for new stages');
+  } finally {
+    globalThis.localStorage = prevLS;
   }
 
   const orb = new RainbowOrbitModel();
@@ -480,7 +558,7 @@ async function loadTsModule(relPath, outName) {
   assert.equal(hintModel.toggleHint(), true);
   assert.equal(hintModel.toggleHint(), false);
 
-  console.log(`[test-sandbox-3] PASS 2: sb-rainbow-orbit (10 levels + 25/25 5-Tier Solver-Verified Proofs, ${seenArchetypes.size} archetypes, max ${maxSolveMs}ms, Daily & Hint)`);
+  console.log(`[test-sandbox-3] PASS 2: sb-rainbow-orbit (60 story levels + 5 chapters + 25/25 5-Tier Solver-Verified Proofs, ${seenArchetypes.size} archetypes, max ${maxSolveMs}ms, Daily & Hint)`);
 }
 
 // 3. Test sb-zombie-rescue (3D Midnight Twin-Stick Shooter)
@@ -2946,7 +3024,7 @@ async function loadTsModule(relPath, outName) {
       dailyArchetypes.add(genOrbitPolish(20261201 + d, 99, undefined, 11).archetype);
     }
     assert.ok(dailyArchetypes.size >= 4, `Daily Challenge must span varied archetypes across dates (got ${dailyArchetypes.size})`);
-    for (let lvl = 0; lvl < 10; lvl++) {
+    for (let lvl = 0; lvl < 60; lvl++) {
       const hs = getCampaignHintStroke(lvl);
       assert.ok(hs && hs.points.length >= 2, `Campaign level ${lvl + 1} must provide a valid [H] hint stroke`);
     }
@@ -2978,7 +3056,323 @@ async function loadTsModule(relPath, outName) {
     assert.equal(outEv.crashed, true);
     assert.equal(outEv.crashReason, 'bounds', 'Out-of-bounds drop must report crashReason=bounds');
 
-    console.log('[test-sandbox-3] PASS 7: Deep Polish Regression Suite (Arena FPS, Midnight Rescue, Mosquito Slap, Rainbow Orbit)');
+    // F. Rainbow Orbit Physics Feel & 60/60 Campaign Solvability Regression: ALL 60/60 [H] hints win + Lv 11..60 Anti-Freebie + silky rolling telemetry
+    for (let lvl = 0; lvl < 60; lvl++) {
+      if (lvl >= 10) {
+        // Anti-freebie check on all 50 baked campaign levels (Lv 11..60)
+        const emptyM = new OrbitPolish({ persistProgress: false });
+        emptyM.loadLevel(lvl);
+        emptyM.launch();
+        let emptyWon = false;
+        for (let f = 0; f < 360; f++) {
+          const ev = emptyM.stepPhysics(1 / 60);
+          if (ev.won) {
+            emptyWon = true;
+            break;
+          }
+          if (ev.crashed) break;
+        }
+        assert.equal(emptyWon, false, `Campaign level ${lvl + 1} failed Anti-Freebie check (auto-won with 0 strokes!)`);
+      }
+      const hm = new OrbitPolish({ persistProgress: false });
+      hm.loadLevel(lvl);
+      const hintStroke = getCampaignHintStroke(lvl);
+      assert.ok(hintStroke, `Campaign level ${lvl + 1} must return a [H] hint stroke`);
+      assert.ok(
+        hintStroke.cost <= hm.spec.inkBudget + 0.5,
+        `Campaign level ${lvl + 1} [H] hint exceeds inkBudget (${hintStroke.cost} > ${hm.spec.inkBudget})`
+      );
+      if (hintStroke && lvl > 0) hm.strokes.push({ ...hintStroke, points: hintStroke.points.map((p) => ({ ...p })) });
+      hm.launch();
+      let won = false;
+      let rollFrames = 0;
+      let bounceFrames = 0;
+      let sawPlatformRoll = false;
+      let sawNormalInkRoll = false;
+      for (let f = 0; f < 420; f++) {
+        const ev = hm.stepPhysics(1 / 60);
+        if (ev.rolling) {
+          rollFrames++;
+          if (ev.rollingKind === 'platform') sawPlatformRoll = true;
+          if (ev.rollingKind === 'normal') sawNormalInkRoll = true;
+        }
+        if (ev.bounced) bounceFrames++;
+        if (ev.won) {
+          won = true;
+          break;
+        }
+        if (ev.crashed) break;
+      }
+      assert.equal(won, true, `Campaign level ${lvl + 1} [H] hint must win under refined rolling physics`);
+      if (lvl === 0) {
+        assert.equal(sawPlatformRoll, true, 'Level 1 launch ramp must report platform rolling telemetry');
+        assert.ok(rollFrames >= 40 && bounceFrames <= 2, `Level 1 ramp roll must be chatter-free (rollF=${rollFrames}, bounceF=${bounceFrames})`);
+      }
+      if (lvl === 1) {
+        assert.equal(sawNormalInkRoll, true, 'Level 2 rainbow bridge must report normal-ink rolling telemetry');
+        assert.ok(rollFrames >= 80 && bounceFrames <= 2, `Level 2 bridge glide must be silky and chatter-free (rollF=${rollFrames}, bounceF=${bounceFrames})`);
+      }
+    }
+
+    // G. Multi-Round ComfyUI Audio Studio & 100x Fun Gameplay Regression Checks (All 4 Horizontal Games)
+    const { ZombieRescueModel: ZrR3, ZombieRescueAudio: ZrAudR3 } = await loadTsModule(
+      'projects/sb-zombie-rescue/src/game/ZombieRescueModel.ts',
+      'test_zr_r3'
+    );
+    const zrR3 = new ZrR3();
+    zrR3.startRun();
+    zrR3.step(1 / 60, { moveX: 1, moveZ: 0, aimX: 5, aimZ: 0, fireHeld: false, firePressed: false, novaPressed: false, dashPressed: true });
+    assert.equal(zrR3.invulnKind, 'dash', 'Phase Dash must register invulnKind=dash (never fake crimson hurt flash)');
+    assert.equal(zrR3.hurtInvulnTimer, 0, 'Phase Dash must not raise hurtInvulnTimer');
+    assert.ok(zrR3.dashIframeTimer > 0.2, 'Phase Dash must arm dashIframeTimer');
+    const zrAud = new ZrAudR3();
+    for (const fn of ['setBgmState', 'playBossRoar', 'playOverdriveIgnite', 'playPhaseDodge']) {
+      assert.equal(typeof zrAud[fn], 'function', `ZombieRescueAudio.${fn} must exist`);
+    }
+    zrAud.setBgmState('overdrive');
+    zrAud.dispose();
+
+    const { ArenaFpsModel: AfpsR3, ArenaFpsAudio: AfpsAudR3 } = await loadTsModule(
+      'projects/sb-arena-fps/src/game/ArenaFpsModel.ts',
+      'test_afps_r3'
+    );
+    const afR3 = new AfpsR3();
+    afR3.startRogueliteStage(0);
+    const baseReach = afR3.getParryReach();
+    assert.ok(baseReach >= 4.4 && baseReach <= 5.0, `Default getParryReach must match 4.6m (got ${baseReach})`);
+    const afAud = new AfpsAudR3();
+    for (const fn of ['setBgmState', 'updateSpeedWind', 'playWallKick', 'playSlide', 'playJumpPad', 'playAirKillChime']) {
+      assert.equal(typeof afAud[fn], 'function', `ArenaFpsAudio.${fn} must exist`);
+    }
+    afAud.setBgmState('play');
+
+    const { MosquitoNightModel: MosqR3, MosquitoAudio: MosqAudR3, isPointOnCactus, CACTUS_WORLD_X: C_X3, CACTUS_WORLD_Y: C_Y3 } = await loadTsModule(
+      'projects/sb-mosquito-slap/src/game/MosquitoModel.ts',
+      'test_mosq_r3'
+    );
+    assert.equal(isPointOnCactus(C_X3, C_Y3), true, 'Cactus base hit check must remain true');
+    assert.equal(isPointOnCactus(C_X3, C_Y3 - 80), true, 'Cactus upper stem hit check must be honest');
+    const mR3 = new MosqR3();
+    mR3.lampWarmOn = false;
+    mR3.startNight(0, () => 0.5, false);
+    assert.equal(mR3.lampWarmOn, true, 'New night must always reset lampWarmOn=true');
+    const mAud = new MosqAudR3();
+    for (const fn of ['setBgmState', 'playThunder', 'playCoilNova', 'playGutsSave', 'playFeverFanfare']) {
+      assert.equal(typeof mAud[fn], 'function', `MosquitoAudio.${fn} must exist`);
+    }
+    mAud.setBgmState('play');
+    mAud.dispose();
+
+    const { RainbowOrbitAudio: OrbAudR3 } = await loadTsModule(
+      'projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts',
+      'test_orb_aud_r3'
+    );
+    const { getOrbitArchetypeLabel } = await loadTsModule(
+      'projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts',
+      'test_orb_lbl_r3'
+    );
+    assert.ok(getOrbitArchetypeLabel('bridge_gap').length > 0, 'getOrbitArchetypeLabel must return localized archetype title');
+    const oAud = new OrbAudR3();
+    for (const fn of [
+      'setBgmState',
+      'setSlowMoFilter',
+      'playSnapLock',
+      'playNearMiss',
+      'playParDip',
+      'playParCrown',
+      'playFullStarHarpChord',
+      'playSoftReject',
+      'playCloudBoing',
+      'playGatePing',
+      'playWinLockShimmer',
+      'playUndoPop',
+      'playFloraPlink',
+      'playAeroWhisper',
+    ]) {
+      assert.equal(typeof oAud[fn], 'function', `RainbowOrbitAudio.${fn} must exist`);
+    }
+    oAud.playFloraPlink(2, 0.25);
+    oAud.playAeroWhisper(0.8, -0.2);
+    oAud.setBgmState('edit');
+    oAud.setSlowMoFilter(true);
+    oAud.setSlowMoFilter(false);
+    oAud.dispose();
+
+    // H. Rainbow Orbit Masterpiece Round: Unified Undoable Erase/Clear + Redo + Bounce Material Telemetry
+    const omHist = new OrbitPolish({ persistProgress: false });
+    omHist.loadLevel(1);
+    const sA = omHist.startStroke(380, 380, 'normal');
+    assert.ok(sA);
+    omHist.extendStroke(sA, 500, 380);
+    const sB = omHist.startStroke(520, 400, 'bounce');
+    assert.ok(sB);
+    omHist.extendStroke(sB, 640, 400);
+    assert.equal(omHist.strokes.length, 2);
+    // Erase stroke A -> undo must restore BOTH strokes cleanly!
+    assert.equal(omHist.eraseNear(440, 380, 28), true);
+    assert.equal(omHist.strokes.length, 1);
+    assert.equal(omHist.undoStroke(), true);
+    assert.equal(omHist.strokes.length, 2, 'Undoing an erase must restore the erased stroke');
+    assert.equal(omHist.redoStroke(), true);
+    assert.equal(omHist.strokes.length, 1, 'Redoing an erase must re-remove the stroke');
+    // Undoable clearStrokes(true)
+    omHist.clearStrokes(true);
+    assert.equal(omHist.strokes.length, 0);
+    assert.equal(omHist.undoStroke(), true);
+    assert.equal(omHist.strokes.length, 1, 'Undoing clearStrokes(true) must restore cleared strokes');
+    // Bounce material telemetry: Pink Cloud ('cloud') & Locked Gate ('gate')
+    const omMat = new OrbitPolish({ persistProgress: false });
+    omMat.loadLevel(5); // Level 6 has bouncy pink cloud
+    const cloud = omMat.spec.platforms.find((p) => p.bouncy);
+    assert.ok(cloud);
+    omMat.simulating = true;
+    omMat.ball.x = cloud.x;
+    omMat.ball.y = cloud.y - cloud.h * 0.5 - 18;
+    omMat.ball.vx = 0;
+    omMat.ball.vy = 260;
+    let sawCloudKind = false;
+    for (let f = 0; f < 10; f++) {
+      const ev = omMat.stepPhysics(1 / 60);
+      if (ev.bouncedKind === 'cloud') sawCloudKind = true;
+    }
+    assert.equal(sawCloudKind, true, 'Bouncing off Pink Cloud must report bouncedKind=cloud');
+    omMat.loadLevel(6); // Level 7 has locked prismatic gate
+    const g7 = omMat.spec.gates?.[0];
+    assert.ok(g7);
+    omMat.simulating = true;
+    omMat.ball.x = g7.gateA.x - 24;
+    omMat.ball.y = (g7.gateA.y + g7.gateB.y) * 0.5;
+    omMat.ball.vx = 280;
+    omMat.ball.vy = 0;
+    let sawGateKind = false;
+    for (let f = 0; f < 10; f++) {
+      const ev = omMat.stepPhysics(1 / 60);
+      if (ev.bouncedKind === 'gate') sawGateKind = true;
+    }
+    assert.equal(sawGateKind, true, 'Deflecting off locked Prismatic Gate must report bouncedKind=gate');
+
+    // I. Star-Cloud Wizard Sprite Soft-Body, Billowing Cape & Wizard Hat Physics Rig (BuddyRig.ts) Unit Verification
+    const { BuddyRig, BUDDY_RIM_COUNT, BUDDY_SCARF_NODES, BUDDY_HAT_NODES } = await loadTsModule(
+      'projects/sb-rainbow-orbit/src/game/BuddyRig.ts',
+      'test_buddy_rig'
+    );
+    const rig = new BuddyRig();
+    rig.reset(260, 260);
+    assert.equal(rig.rimCount, BUDDY_RIM_COUNT);
+    assert.equal(BUDDY_SCARF_NODES, 11, 'Proposal A streamlined silk rainbow cape must use 11 Verlet spine nodes');
+    assert.equal(rig.scarfInitialized, true);
+    assert.equal(rig.hatInitialized, true);
+
+    const makeInput = (overrides = {}) => ({
+      x: 260,
+      y: 260,
+      vx: 0,
+      vy: 0,
+      rot: 0,
+      simulating: false,
+      launchWindup: false,
+      launchWindupRatio: 0,
+      rolling: false,
+      rollingSpeed: 0,
+      contactNx: 0,
+      contactNy: -1,
+      inWind: false,
+      windFx: 0,
+      windFy: 0,
+      inGravityWell: undefined,
+      gravityIntensity: 0,
+      boostTint: 0,
+      bounceTint: 0,
+      crystalPanic: 0,
+      previewExcited: false,
+      stalled: false,
+      levelWon: false,
+      levelFailed: false,
+      fullStars: false,
+      lookTargetX: 600,
+      lookTargetY: 300,
+      cursorNear: false,
+      time: 0,
+      ...overrides,
+    });
+
+    // 1. Soft-body impact must deform bottom contact rim inward (normal=(0,-1) => bottom node i=4 flattens) & converge cleanly back to rest!
+    rig.applyImpact(0, -1, 1.2, 0.18);
+    assert.ok(rig.rimDisp[4] < -1.0, `Bottom contact node must compress inward on downward impact (got ${rig.rimDisp[4]})`);
+    assert.ok(rig.rimDisp[0] > 0.2 && rig.rimDisp[8] > 0.2, 'Volume-preserving impact must bulge side rim nodes outward');
+    for (let f = 0; f < 120; f++) {
+      rig.step(1 / 60, makeInput({ time: f / 60 }));
+    }
+    let maxResid = 0;
+    for (let i = 0; i < BUDDY_RIM_COUNT; i++) {
+      assert.ok(Number.isFinite(rig.localContourX[i]) && Number.isFinite(rig.localContourY[i]), 'Contour coordinates must never NaN');
+      maxResid = Math.max(maxResid, Math.abs(rig.rimDisp[i]));
+    }
+    assert.ok(maxResid < 0.8, `Soft-body jelly rim must damp smoothly back to rest within 2s (got maxResid=${maxResid})`);
+
+    // 2. Verlet 5-node cloth scarf must stay bounded under extreme high-speed wind + teleport safely on onPortalWarp!
+    let px = 260;
+    let py = 260;
+    for (let f = 0; f < 60; f++) {
+      px += 840 / 60;
+      py -= 240 / 60;
+      rig.step(
+        1 / 60,
+        makeInput({
+          x: px,
+          y: py,
+          vx: 840,
+          vy: -240,
+          simulating: true,
+          inWind: true,
+          windFx: 480,
+          windFy: -360,
+          boostTint: 0.9,
+          time: 2 + f / 60,
+        })
+      );
+    }
+    assert.ok(Math.abs(rig.sproutAngle) <= 1.06, `Bell charm angle must remain bounded (got ${rig.sproutAngle})`);
+    assert.ok(rig.capeBillow > 0.72, `Rainbow cape must billow strongly during high-speed wind flight (got ${rig.capeBillow})`);
+    for (let i = 0; i < BUDDY_SCARF_NODES - 1; i++) {
+      const seg = Math.hypot(rig.scarfX[i + 1] - rig.scarfX[i], rig.scarfY[i + 1] - rig.scarfY[i]);
+      assert.ok(Number.isFinite(seg) && seg <= 14.5, `Verlet cape segment ${i} must never explode (got ${seg})`);
+    }
+    for (let i = 0; i < BUDDY_HAT_NODES - 1; i++) {
+      const hseg = Math.hypot(rig.hatX[i + 1] - rig.hatX[i], rig.hatY[i + 1] - rig.hatY[i]);
+      assert.ok(Number.isFinite(hseg) && hseg <= 14.5, `Flexible wizard hat segment ${i} must stay bounded (got ${hseg})`);
+    }
+    // Teleport 700px via Wormhole Portal -> cape & wizard hat must snap cleanly behind exit with zero stretching!
+    rig.onPortalWarp(980, 180, 460, -120);
+    rig.step(1 / 60, makeInput({ x: 980, y: 180, vx: 460, vy: -120, simulating: true, time: 3.1 }));
+    for (let i = 0; i < BUDDY_SCARF_NODES - 1; i++) {
+      const seg = Math.hypot(rig.scarfX[i + 1] - rig.scarfX[i], rig.scarfY[i + 1] - rig.scarfY[i]);
+      assert.ok(seg <= 13.5, `Post-warp Verlet cape segment ${i} must stay tight without stretching across map (got ${seg})`);
+    }
+    for (let i = 0; i < BUDDY_HAT_NODES - 1; i++) {
+      const hseg = Math.hypot(rig.hatX[i + 1] - rig.hatX[i], rig.hatY[i + 1] - rig.hatY[i]);
+      assert.ok(hseg <= 13.5, `Post-warp wizard hat segment ${i} must snap cleanly without stretching (got ${hseg})`);
+    }
+
+    // 3. Verify key Emotion State Machine transitions!
+    const expectEm = (overrides, expected) => {
+      rig.step(1 / 60, makeInput(overrides));
+      assert.equal(rig.emotion, expected, `Expected BuddyRig emotion=${expected}, got ${rig.emotion}`);
+    };
+    rig.reset(260, 260);
+    expectEm({}, 'idle');
+    expectEm({ cursorNear: true }, 'curious');
+    expectEm({ previewExcited: true }, 'excited_preview');
+    expectEm({ launchWindup: true, launchWindupRatio: 0.6 }, 'crouch');
+    expectEm({ simulating: true, rolling: true, rollingSpeed: 220, vx: 220 }, 'roll');
+    expectEm({ simulating: true, vx: 620, boostTint: 0.8 }, 'boost');
+    expectEm({ simulating: true, inGravityWell: 'goal', gravityIntensity: 0.7 }, 'gravity_awe');
+    expectEm({ simulating: true, crystalPanic: 0.7 }, 'panic');
+    expectEm({ simulating: true, stalled: true }, 'stalled');
+    expectEm({ levelWon: true }, 'victory');
+    expectEm({ levelFailed: true }, 'dizzy');
+
+    console.log('[test-sandbox-3] PASS 7: Deep Polish Regression Suite (Arena FPS, Midnight Rescue, Mosquito Slap, Rainbow Orbit + BuddyRig)');
   }
 }
 

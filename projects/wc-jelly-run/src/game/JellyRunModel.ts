@@ -1,4 +1,17 @@
+import { SfxBank } from '../framework/mvp/SfxBank';
+
 export type JellySkinId = 'classic' | 'watermelon' | 'rainbow' | 'gold';
+export type JellySfxKey = 'jelly_bgm' | 'jelly_merge' | 'jelly_split' | 'jelly_slice' | 'jelly_bounce' | 'jelly_win';
+export type JellyBgmState = 'ready' | 'run' | 'fever' | 'win' | 'muted';
+
+const JELLY_SFX_MANIFEST: Record<JellySfxKey, string> = {
+    jelly_bgm: './assets/audio/jelly_bgm.m4a',
+    jelly_merge: './assets/audio/jelly_merge.m4a',
+    jelly_split: './assets/audio/jelly_split.m4a',
+    jelly_slice: './assets/audio/jelly_slice.m4a',
+    jelly_bounce: './assets/audio/jelly_bounce.m4a',
+    jelly_win: './assets/audio/jelly_win.m4a',
+};
 
 export interface JellySkinDef {
     id: JellySkinId;
@@ -25,14 +38,19 @@ export const JELLY_SKINS: JellySkinDef[] = [
     { id: 'gold', name: '皇家金砖', price: 1200, desc: '鎏金闪耀 · +30% 金币', trailColor: '#FACC15' },
 ];
 
-export function format2048(val: number): string {
+export function format2048(val: number, compactAt = 2048): string {
     const v = Math.max(2, Math.round(val));
     if (v >= 1024 * 1024) return `${Math.round(v / (1024 * 1024))}M`;
-    if (v >= 2048) {
+    if (v >= compactAt) {
         const k = v / 1024;
         return Number.isInteger(k) ? `${k}K` : `${k.toFixed(1)}K`;
     }
     return `${v}`;
+}
+
+/** In-game display formatter: keeps iconic 2048 / 4096 / 8192 digits exact and compacts only at 16384+. */
+export function format2048Display(val: number): string {
+    return format2048(val, 16384);
 }
 
 export interface JellyTierPalette {
@@ -42,24 +60,27 @@ export interface JellyTierPalette {
     text: string;
     glow: string;
     rim: string;
+    isBright?: boolean;
+    isCrown?: boolean;
 }
 
 export function getTierColors(val: number): JellyTierPalette {
     const exp = Math.max(1, Math.round(Math.log2(Math.max(2, val))));
     const palette: JellyTierPalette[] = [
-        { top: '#FEF08A', front: '#FACC15', side: '#CA8A04', text: '#FFFFFF', glow: '#FFFBEB', rim: '#854D0E' }, // 2 Lemon
-        { top: '#FDBA74', front: '#FF8A2B', side: '#C2410C', text: '#FFFFFF', glow: '#FFF7ED', rim: '#7C2D12' }, // 4 Tangerine
-        { top: '#6EE7B7', front: '#22D3A6', side: '#0F766E', text: '#FFFFFF', glow: '#ECFDF5', rim: '#115E59' }, // 8 Mint
-        { top: '#7DD3FC', front: '#38BDF8', side: '#0369A1', text: '#FFFFFF', glow: '#F0F9FF', rim: '#0C4A6E' }, // 16 Sky
-        { top: '#A5B4FC', front: '#6366F1', side: '#3730A3', text: '#FFFFFF', glow: '#EEF2FF', rim: '#312E81' }, // 32 Blueberry
-        { top: '#F0ABFC', front: '#D946EF', side: '#86198F', text: '#FFFFFF', glow: '#FDF4FF', rim: '#701A75' }, // 64 Grape
-        { top: '#FDA4AF', front: '#FF4D8D', side: '#BE123C', text: '#FFFFFF', glow: '#FFF1F2', rim: '#881337' }, // 128 Strawberry
-        { top: '#5EEAD4', front: '#14B8A6', side: '#115E59', text: '#FFFFFF', glow: '#F0FDFA', rim: '#134E4A' }, // 256 Lagoon
-        { top: '#FDE047', front: '#F59E0B', side: '#B45309', text: '#FFFFFF', glow: '#FEFCE8', rim: '#78350F' }, // 512 Mango
-        { top: '#FF7885', front: '#F43F5E', side: '#9F1239', text: '#FFFFFF', glow: '#FFF1F2', rim: '#881337' }, // 1024 Cherry
-        { top: '#F9A8D4', front: '#EC4899', side: '#9D174D', text: '#FFFFFF', glow: '#FDF2F8', rim: '#831843' }, // 2048+ Rose Gold
+        // 11 vivid, distinct candy/jelly hues avoiding hazard crimson #F43F5E and duplicate pinks/yellows
+        { top: '#FEF9C3', front: '#FACC15', side: '#CA8A04', text: '#FFFFFF', glow: '#FFFBEB', rim: '#854D0E', isBright: true }, // 2 Honey Lemon
+        { top: '#FED7AA', front: '#FF7B24', side: '#C2410C', text: '#FFFFFF', glow: '#FFF7ED', rim: '#7C2D12' }, // 4 Tangerine
+        { top: '#D9F99D', front: '#6ED62A', side: '#3B8A14', text: '#FFFFFF', glow: '#F7FEE7', rim: '#1F5C0A', isBright: true }, // 8 Green Apple
+        { top: '#6EE7B7', front: '#10C481', side: '#047857', text: '#FFFFFF', glow: '#ECFDF5', rim: '#065F46' }, // 16 Jade Mint
+        { top: '#A5F3FC', front: '#06B6D4', side: '#0E7490', text: '#FFFFFF', glow: '#ECFEFF', rim: '#155E75', isBright: true }, // 32 Tropical Cyan
+        { top: '#93C5FD', front: '#2B7FFF', side: '#1D4ED8', text: '#FFFFFF', glow: '#EFF6FF', rim: '#1E3A8A' }, // 64 Soda Cobalt
+        { top: '#C7D2FE', front: '#635BFF', side: '#3730A3', text: '#FFFFFF', glow: '#EEF2FF', rim: '#2E267A' }, // 128 Royal Indigo
+        { top: '#E9D5FF', front: '#A347FF', side: '#6B21A8', text: '#FFFFFF', glow: '#FAF5FF', rim: '#4C1D95' }, // 256 Amethyst Grape
+        { top: '#F5C2FF', front: '#E03CE8', side: '#9D17A8', text: '#FFFFFF', glow: '#FDF4FF', rim: '#701A75' }, // 512 Orchid Fuchsia
+        { top: '#FBCFE8', front: '#FF559F', side: '#BE185D', text: '#FFFFFF', glow: '#FDF2F8', rim: '#831843' }, // 1024 Bubblegum Berry
+        { top: '#FFFBEB', front: '#FFB800', side: '#B45309', text: '#FFFFFF', glow: '#FEF08A', rim: '#78350F', isBright: true, isCrown: true }, // 2048+ Prismatic Gold-Crown
     ];
-    return palette[(exp - 1) % palette.length];
+    return palette[Math.min(exp - 1, palette.length - 1)];
 }
 
 const SAVE_KEY = 'wc_jelly_run_2048_v1';
@@ -195,13 +216,142 @@ export class JellyRunModel {
 }
 
 /**
- * Harmonic Candy-Toy WebAudio Synthesizer:
- * Rubbery dual-oscillator jelly bloops, climbing pentatonic bell shimmers,
- * metallic blade slices, gem chimes, Fever chord bursts & multiplier marimba strikes.
+ * ComfyUI Studio Tropical Audio Engine + Harmonic Candy-Toy WebAudio Synth Fallback:
+ * - Preloads & decodes ComfyUI tropical marimba-pop BGM loop + juicy gummy SFX via SfxBank
+ * - Dynamic BGM gain staging (ready/shop/result 0.15, run 0.25, Sugar Fever 0.32, muted stop)
+ * - Pentatonic pitch-climbing merge chimes & 100% WebAudio synth fallback for headless Node tests
  */
 export class JellyAudio {
     private _ctx: AudioContext | null = null;
-    public muted = false;
+    private _noiseBuf: AudioBuffer | null = null;
+    private _muted = false;
+    private _bgmState: JellyBgmState = 'ready';
+    private _appliedBgmState: JellyBgmState | null = null;
+    private _pendingBgmState: Exclude<JellyBgmState, 'muted'> | null = null;
+    private _iosPrimed = false;
+    private readonly _bank = new SfxBank<JellySfxKey>(JELLY_SFX_MANIFEST);
+
+    constructor() {
+        this._bank.prefetch();
+    }
+
+    public get muted(): boolean {
+        return this._muted;
+    }
+
+    public set muted(val: boolean) {
+        this._muted = val;
+        if (val) {
+            this._bank.stopLoop(this._ctx, 0.12);
+            this._appliedBgmState = 'muted';
+            this._pendingBgmState = null;
+        } else if (this._appliedBgmState === 'muted') {
+            this._appliedBgmState = null;
+            this._pendingBgmState = null;
+        }
+    }
+
+    public unlock(): AudioContext | null {
+        const ctx = this._ensure();
+        if (!ctx) return null;
+        this._primeSilentPulse(ctx);
+        this._bank.decodeAll(ctx);
+        if (!this._muted && this._bgmState !== 'muted') {
+            this._applyBgm(ctx, this._bgmState, !this._bank.isLoopPlaying());
+        }
+        return ctx;
+    }
+
+    public setBgmState(state: JellyBgmState): void {
+        this._bgmState = state;
+        const eff: JellyBgmState = this._muted ? 'muted' : state;
+        if (eff === 'muted') {
+            if (this._appliedBgmState !== 'muted' || this._bank.isLoopPlaying()) {
+                this._bank.stopLoop(this._ctx, 0.18);
+            }
+            this._appliedBgmState = 'muted';
+            this._pendingBgmState = null;
+            return;
+        }
+        if (!this._ctx || this._ctx.state === 'closed') return;
+        this._applyBgm(this._ctx, eff, false);
+    }
+
+    private _applyBgm(ctx: AudioContext, eff: Exclude<JellyBgmState, 'muted'>, force = false): void {
+        const playing = this._bank.isLoopPlaying();
+        if (!force && this._appliedBgmState === eff && playing) return;
+        const gain = eff === 'fever' ? 0.32 : eff === 'run' ? 0.25 : 0.15;
+        const fade = eff === 'fever' ? 0.22 : 0.35;
+        if (playing) {
+            if (this._pendingBgmState === eff && !force) {
+                // Pending decode auto-started at the exact target state; preserve its smooth fade-in
+                this._appliedBgmState = eff;
+                this._pendingBgmState = null;
+                return;
+            }
+            this._bank.setLoopGain(ctx, gain, fade);
+            this._appliedBgmState = eff;
+            this._pendingBgmState = null;
+            return;
+        }
+        if (!force && this._pendingBgmState === eff) return;
+        const started = this._bank.playLoop(ctx, ctx.destination, 'jelly_bgm', gain, fade);
+        if (started) {
+            this._appliedBgmState = eff;
+            this._pendingBgmState = null;
+        } else {
+            this._appliedBgmState = null;
+            this._pendingBgmState = eff;
+        }
+    }
+
+    private readonly _onCtxStateChange = (): void => {
+        if (this._ctx && this._ctx.state === 'running' && !this._muted) {
+            this._onContextRunning(this._ctx);
+        }
+    };
+
+    private _onContextRunning(ctx: AudioContext): void {
+        this._bank.decodeAll(ctx);
+        if (!this._muted && this._bgmState !== 'muted') {
+            this._applyBgm(ctx, this._bgmState, !this._bank.isLoopPlaying());
+        }
+    }
+
+    private _primeSilentPulse(ctx: AudioContext): void {
+        if (this._iosPrimed || typeof ctx.createBuffer !== 'function') return;
+        try {
+            const buf = ctx.createBuffer(1, 1, 22050);
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.connect(ctx.destination);
+            src.start(0);
+            this._iosPrimed = true;
+        } catch {
+            // Safe ignore on restricted WebAudio runtimes
+        }
+    }
+
+    public dispose(): void {
+        this._bank.stopLoop(this._ctx, 0.05);
+        this._appliedBgmState = null;
+        this._pendingBgmState = null;
+        this._iosPrimed = false;
+        if (this._ctx) {
+            try {
+                if (typeof this._ctx.removeEventListener === 'function') {
+                    this._ctx.removeEventListener('statechange', this._onCtxStateChange);
+                }
+                if (this._ctx.state !== 'closed') {
+                    void this._ctx.close().catch(() => {});
+                }
+            } catch {
+                // Ignore
+            }
+            this._ctx = null;
+            this._noiseBuf = null;
+        }
+    }
 
     public vibrate(type: 'light' | 'medium' | 'heavy'): void {
         const g = globalThis as { wx?: { vibrateShort?: (opts: { type: 'light' | 'medium' | 'heavy' }) => void } };
@@ -219,7 +369,14 @@ export class JellyAudio {
     }
 
     private _ensure(): AudioContext | null {
-        if (this.muted || typeof window === 'undefined') return null;
+        if (this._muted || typeof window === 'undefined') return null;
+        if (this._ctx && this._ctx.state === 'closed') {
+            this._ctx = null;
+            this._noiseBuf = null;
+            this._appliedBgmState = null;
+            this._pendingBgmState = null;
+            this._iosPrimed = false;
+        }
         if (!this._ctx) {
             const g = window as unknown as {
                 AudioContext?: new () => AudioContext;
@@ -232,8 +389,29 @@ export class JellyAudio {
             } catch {
                 return null;
             }
+            const createdCtx = this._ctx;
+            if (typeof createdCtx.addEventListener === 'function') {
+                createdCtx.addEventListener('statechange', this._onCtxStateChange);
+            }
+            this._bank.decodeAll(createdCtx);
         }
-        if (this._ctx.state === 'suspended') void this._ctx.resume().catch(() => {});
+        if (this._ctx.state !== 'running') {
+            const resumeCtx = this._ctx;
+            try {
+                const p = resumeCtx.resume();
+                if (p && typeof p.then === 'function') {
+                    void p
+                        .then(() => {
+                            if (this._ctx === resumeCtx && !this._muted) {
+                                this._onContextRunning(resumeCtx);
+                            }
+                        })
+                        .catch(() => {});
+                }
+            } catch {
+                // Ignore resume failure prior to user gesture
+            }
+        }
         return this._ctx;
     }
 
@@ -261,7 +439,7 @@ export class JellyAudio {
         osc.stop(startTime + dur + 0.015);
     }
 
-    /** Dual-oscillator rubbery jelly bloop + climbing pentatonic bell shimmer! */
+    /** ComfyUI gummy bubble pop + marimba chime climbing pentatonically with chain combo (with synth fallback)! */
     public playMerge(chain: number, isFever = false): void {
         this.vibrate(isFever ? 'medium' : 'light');
         const ctx = this._ensure();
@@ -271,6 +449,16 @@ export class JellyAudio {
         const semis = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
         const semi = semis[Math.min(semis.length - 1, Math.max(0, chain))];
         const root = 330 * Math.pow(2, semi / 12);
+        const clipRate = Math.min(2.0, 0.89 * Math.pow(2, Math.min(semi, 14) / 12));
+
+        if (this._bank.play(ctx, ctx.destination, 'jelly_merge', isFever ? 0.66 : 0.56, clipRate, 0.02)) {
+            // Subtle climbing pentatonic candy-bell sparkle layered over the ComfyUI clip
+            this._tone(ctx, 'sine', root * 2.0, root * 2.04, now + 0.02, 0.19, isFever ? 0.085 : 0.055);
+            if (isFever) {
+                this._tone(ctx, 'triangle', root * 2.5, root * 2.54, now + 0.045, 0.22, 0.065);
+            }
+            return;
+        }
 
         // 1. Rubbery jelly body bloop (pitch-bending sine)
         this._tone(ctx, 'sine', root * 0.72, root * 1.32, now, 0.11, 0.17);
@@ -284,11 +472,20 @@ export class JellyAudio {
         }
     }
 
-    public playSplit(splitting: boolean): void {
+    public playSplit(splitting = true): void {
         this.vibrate('light');
         const ctx = this._ensure();
         if (!ctx) return;
         const now = ctx.currentTime;
+        if (this._bank.play(ctx, ctx.destination, 'jelly_split', 0.56, splitting ? 0.96 : 1.18, 0.04)) {
+            // Light directional micro-glide so split vs snap-merge stays immediately distinguishable
+            if (splitting) {
+                this._tone(ctx, 'sine', 640, 340, now, 0.065, 0.045);
+            } else {
+                this._tone(ctx, 'sine', 340, 680, now, 0.065, 0.045);
+            }
+            return;
+        }
         if (splitting) {
             this._tone(ctx, 'triangle', 540, 240, now, 0.095, 0.13);
             this._tone(ctx, 'sine', 760, 420, now + 0.015, 0.07, 0.07);
@@ -298,15 +495,86 @@ export class JellyAudio {
         }
     }
 
-    /** Crisp metallic blade razor slice when splitting through a wedge! */
+    /** ComfyUI crisp fruit-blade jelly slice layered with bright crystalline shimmer (synth fallback preserved)! */
     public playSlice(): void {
         this.vibrate('medium');
         const ctx = this._ensure();
         if (!ctx) return;
         const now = ctx.currentTime;
-        this._tone(ctx, 'sawtooth', 1850, 620, now, 0.075, 0.075);
-        this._tone(ctx, 'triangle', 2600, 1480, now + 0.01, 0.13, 0.085);
-        this._tone(ctx, 'sine', 480, 210, now, 0.09, 0.11);
+        if (this._bank.play(ctx, ctx.destination, 'jelly_slice', 0.64, 1.0, 0.05)) {
+            this._tone(ctx, 'sine', 2093, 2140, now + 0.015, 0.14, 0.04);
+            return;
+        }
+        // Metallic blade sweep
+        this._tone(ctx, 'sawtooth', 1850, 620, now, 0.075, 0.07);
+        this._tone(ctx, 'triangle', 2600, 1480, now + 0.01, 0.13, 0.08);
+        this._tone(ctx, 'sine', 480, 210, now, 0.09, 0.1);
+        // Bandpass-filtered white-noise razor air slice
+        this._playFilteredNoise(ctx, now, 0.085, 3400, 1.8, 0.12);
+        // Bright crystal slice chime
+        this._tone(ctx, 'sine', 2093, 2140, now + 0.018, 0.17, 0.065);
+        this._tone(ctx, 'sine', 3136, 3180, now + 0.028, 0.14, 0.04);
+    }
+
+    /** ComfyUI elastic rubbery jelly bounce bump (synth fallback preserved)! */
+    public playBounce(): void {
+        this.vibrate('light');
+        const ctx = this._ensure();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        if (this._bank.play(ctx, ctx.destination, 'jelly_bounce', 0.6, 1.0, 0.06)) {
+            return;
+        }
+        this._tone(ctx, 'sine', 165, 330, now, 0.085, 0.16);
+        this._tone(ctx, 'sine', 320, 205, now + 0.075, 0.11, 0.11);
+        this._tone(ctx, 'triangle', 330, 520, now + 0.015, 0.09, 0.075);
+    }
+
+    /** Crisp candy-clock tick when finish timing cursor crosses center sweet spot! */
+    public playTick(): void {
+        const ctx = this._ensure();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        this._tone(ctx, 'sine', 1320, 960, now, 0.032, 0.075);
+        this._tone(ctx, 'triangle', 2640, 2200, now, 0.02, 0.035);
+    }
+
+    private _playFilteredNoise(
+        ctx: AudioContext,
+        startTime: number,
+        dur: number,
+        freq: number,
+        q: number,
+        peakGain: number
+    ): void {
+        if (typeof ctx.createBuffer !== 'function' || typeof ctx.createBiquadFilter !== 'function') return;
+        try {
+            if (!this._noiseBuf) {
+                const len = Math.max(256, Math.floor(ctx.sampleRate * 0.12));
+                const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                const ch = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) {
+                    ch[i] = Math.random() * 2 - 1;
+                }
+                this._noiseBuf = buf;
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = this._noiseBuf;
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(freq, startTime);
+            filter.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 0.45), startTime + dur);
+            filter.Q.setValueAtTime(q, startTime);
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(0.0008, startTime);
+            gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.008);
+            gain.gain.exponentialRampToValueAtTime(0.0008, startTime + dur);
+            src.connect(filter).connect(gain).connect(ctx.destination);
+            src.start(startTime);
+            src.stop(startTime + dur + 0.015);
+        } catch {
+            // Safe fallback on limited WebAudio environments
+        }
     }
 
     /** Electric airy shimmer on a close-call near-miss! */
@@ -407,11 +675,43 @@ export class JellyAudio {
         this._tone(ctx, 'sine', 150, 52, now, 0.16, 0.15);
     }
 
+    /** Ascending harmonic fanfare chord scaling up the 2048 milestone ladder (128 → 4096)! */
+    public playMilestone(milestoneVal: number): void {
+        const isLegend = milestoneVal >= 2048;
+        this.vibrate(milestoneVal >= 1024 ? 'heavy' : 'medium');
+        const ctx = this._ensure();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const tier = Math.max(0, Math.min(5, Math.round(Math.log2(Math.max(128, milestoneVal))) - 7));
+        const semitoneSteps = [0, 2, 4, 5, 7, 12];
+        const root = 523.25 * Math.pow(2, semitoneSteps[tier] / 12);
+        const ratios = isLegend
+            ? [1.0, 1.25, 1.5, 1.875, 2.0, 2.5, 3.0]
+            : milestoneVal >= 1024
+            ? [1.0, 1.25, 1.5, 1.875, 2.0]
+            : [1.0, 1.25, 1.5, 2.0];
+
+        if (isLegend) {
+            // Warm octave bass foundation for 2048 / 4096 legendary fanfare
+            this._tone(ctx, 'triangle', root * 0.5, root * 0.504, now, 0.55, 0.14);
+        }
+        for (let i = 0; i < ratios.length; i++) {
+            const f = root * ratios[i];
+            const t = now + i * 0.046;
+            const dur = isLegend ? 0.44 : 0.34;
+            this._tone(ctx, 'triangle', f, f * 1.012, t, dur, isLegend ? 0.13 : 0.115);
+            this._tone(ctx, 'sine', f * 2.0, f * 2.018, t + 0.014, dur * 0.82, isLegend ? 0.072 : 0.056);
+        }
+    }
+
     public playWin(): void {
         this.vibrate('heavy');
         const ctx = this._ensure();
         if (!ctx) return;
         const now = ctx.currentTime;
+        if (this._bank.play(ctx, ctx.destination, 'jelly_win', 0.68, 1.0, 0.02)) {
+            return;
+        }
         const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
         for (let i = 0; i < notes.length; i++) {
             const t = now + i * 0.065;

@@ -1,4 +1,7 @@
 import { VfxDraw } from './VfxDraw';
+import { SfxBank } from './SfxBank';
+
+const _roundRectCache = new Map<string, unknown[][]>();
 
 /**
  * Commercial-Grade Tactile UI Engine & Vector Icon Library for LayaAir 3.4 2D.
@@ -23,19 +26,27 @@ export function easeOutCubic(t: number): number {
 }
 
 export function roundRectPath(w: number, h: number, radius: number): unknown[][] {
-    const r = Math.max(0, Math.min(radius, w * 0.5, h * 0.5));
-    return [
+    const rw = Math.round(w * 2) * 0.5;
+    const rh = Math.round(h * 2) * 0.5;
+    const r = Math.round(Math.max(0, Math.min(radius, rw * 0.5, rh * 0.5)) * 2) * 0.5;
+    const key = `${rw}|${rh}|${r}`;
+    const cached = _roundRectCache.get(key);
+    if (cached) return cached;
+    const cmds: unknown[][] = [
         ['moveTo', r, 0],
-        ['lineTo', w - r, 0],
-        ['arcTo', w, 0, w, r, r],
-        ['lineTo', w, h - r],
-        ['arcTo', w, h, w - r, h, r],
-        ['lineTo', r, h],
-        ['arcTo', 0, h, 0, h - r, r],
+        ['lineTo', rw - r, 0],
+        ['arcTo', rw, 0, rw, r, r],
+        ['lineTo', rw, rh - r],
+        ['arcTo', rw, rh, rw - r, rh, r],
+        ['lineTo', r, rh],
+        ['arcTo', 0, rh, 0, rh - r, r],
         ['lineTo', 0, r],
         ['arcTo', 0, 0, r, 0, r],
         ['closePath'],
     ];
+    if (_roundRectCache.size > 512) _roundRectCache.clear();
+    _roundRectCache.set(key, cmds);
+    return cmds;
 }
 
 /** Sharp 45-degree beveled AAA tactical plate path (Apex Legends / Titanfall 2 / Cyberpunk 2077). */
@@ -226,11 +237,23 @@ export class UiFeedbackState {
     }
 }
 
+type UiSfxKey = 'ui_hover' | 'ui_click' | 'ui_reject' | 'ui_star';
+
 export class UiMicroAudio {
     public muted = false;
     private _ctx: AudioContext | null = null;
     private _ownsCtx = true;
     private _lastHoverMs = 0;
+    private readonly _bank = new SfxBank<UiSfxKey>({
+        ui_hover: './assets/audio/ui_hover.m4a',
+        ui_click: './assets/audio/ui_click.m4a',
+        ui_reject: './assets/audio/ui_reject.m4a',
+        ui_star: './assets/audio/ui_star.m4a',
+    });
+
+    constructor() {
+        this._bank.prefetch();
+    }
 
     /** Optionally share an existing AudioContext so we never spawn duplicate hardware contexts. */
     public attachContext(ctx: AudioContext | null): void {
@@ -240,6 +263,7 @@ export class UiMicroAudio {
         }
         this._ctx = ctx;
         this._ownsCtx = false;
+        this._bank.decodeAll(ctx);
     }
 
     public unlock(): void {
@@ -252,6 +276,7 @@ export class UiMicroAudio {
             this._ownsCtx = true;
         }
         if (this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
+        this._bank.decodeAll(this._ctx);
     }
 
     public dispose(): void {
@@ -266,6 +291,7 @@ export class UiMicroAudio {
         const nowMs = Date.now();
         if (nowMs - this._lastHoverMs < 55) return;
         this._lastHoverMs = nowMs;
+        if (this._bank.play(this._ctx, this._ctx.destination, 'ui_hover', 0.22, 1.0, 0.05)) return;
         const t = this._ctx.currentTime;
         const osc = this._ctx.createOscillator();
         const g = this._ctx.createGain();
@@ -282,6 +308,7 @@ export class UiMicroAudio {
 
     public playClickPop(pitch = 1.0): void {
         if (this.muted || !this._ctx) return;
+        if (this._bank.play(this._ctx, this._ctx.destination, 'ui_click', 0.34, pitch, 0.04)) return;
         const t = this._ctx.currentTime;
         const osc = this._ctx.createOscillator();
         const g = this._ctx.createGain();
@@ -298,13 +325,14 @@ export class UiMicroAudio {
 
     public playReject(): void {
         if (this.muted || !this._ctx) return;
+        if (this._bank.play(this._ctx, this._ctx.destination, 'ui_reject', 0.32, 1.0, 0.03)) return;
         const t = this._ctx.currentTime;
         const osc = this._ctx.createOscillator();
         const g = this._ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(175, t);
-        osc.frequency.exponentialRampToValueAtTime(110, t + 0.09);
-        g.gain.setValueAtTime(0.07, t);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(190, t);
+        osc.frequency.exponentialRampToValueAtTime(120, t + 0.09);
+        g.gain.setValueAtTime(0.075, t);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
         osc.connect(g);
         g.connect(this._ctx.destination);
@@ -314,6 +342,9 @@ export class UiMicroAudio {
 
     public playStarPop(index: number): void {
         if (this.muted || !this._ctx) return;
+        const rates = [0.88, 1.0, 1.16, 1.32];
+        const rate = rates[Math.min(rates.length - 1, Math.max(0, index))];
+        if (this._bank.play(this._ctx, this._ctx.destination, 'ui_star', 0.42, rate, 0.02)) return;
         const freqs = [659.25, 880, 1174.66, 1318.5];
         const f = freqs[Math.min(freqs.length - 1, Math.max(0, index))];
         const t = this._ctx.currentTime;

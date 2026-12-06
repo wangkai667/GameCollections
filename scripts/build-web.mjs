@@ -27,6 +27,17 @@ for (const lib of REQUIRED_LIBS) {
 const wechatRes = await buildWechat8();
 const sandboxRes = await buildSandbox3();
 
+// Copy crisp ASCII real-gameplay portal cover thumbnails into dist/covers/
+const COVERS_SRC = path.join(ROOT, 'assets', 'portal');
+const COVERS_DST = path.join(DIST, 'covers');
+if (fs.existsSync(COVERS_SRC)) {
+  fs.mkdirSync(COVERS_DST, { recursive: true });
+  for (const f of fs.readdirSync(COVERS_SRC)) {
+    const full = path.join(COVERS_SRC, f);
+    if (fs.statSync(full).isFile()) fs.copyFileSync(full, path.join(COVERS_DST, f));
+  }
+}
+
 const ALL_CARDS = [
   ...sandboxRes.games.map((g, i) => ({
     id: g.id,
@@ -41,7 +52,7 @@ const ALL_CARDS = [
     sizeKb: sandboxRes.sizes[i],
     href: `./sandbox/${g.id}/index.html`,
     btnText: '▶ 立即 16:9 试玩',
-    previewImg: null,
+    previewImg: g.coverImg && fs.existsSync(path.join(COVERS_DST, g.coverImg)) ? `./covers/${g.coverImg}` : null,
   })),
   ...wechatRes.games.map((g, i) => ({
     id: g.id,
@@ -56,7 +67,10 @@ const ALL_CARDS = [
     sizeKb: wechatRes.report[i].kb,
     href: `./wechat/${g.id}/index.html`,
     btnText: '▶ 立即 9:16 竖屏试玩',
-    previewImg: `./wechat/concepts/${g.previewImg}`,
+    previewImg:
+      g.coverImg && fs.existsSync(path.join(COVERS_DST, g.coverImg))
+        ? `./covers/${g.coverImg}`
+        : `./wechat/concepts/${g.previewImg}`,
   })),
 ];
 
@@ -65,13 +79,13 @@ const SECTIONS = [
     key: 'action',
     pill: '横屏动作 & 创意 · 4 款',
     pillBg: '#FACC15',
-    sub: '真 3D 射击（暗夜街区双枪 / 灰盒钩索 FPS）+ 2D 精品（深夜拍蚊子 / 彩虹引力画线）',
+    sub: '真 3D 射击（暗夜街区双枪 / 灰盒钩索 FPS）+ 2D 精品（深夜拍蚊子 / 彩虹引力画线）· 全套 ComfyUI AI 原创 BGM 与音效',
   },
   {
     key: 'runway2048',
     pill: '竖屏跑道 2048 · 1 款',
     pillBg: '#4ADE80',
-    sub: '《果冻分裂跑道 2048》原版弹性物理复刻',
+    sub: '《果冻分裂跑道 2048》弹性果冻物理 × 选择倍增门 × 旋转电锯 · ComfyUI AI 热带原声',
   },
 ];
 

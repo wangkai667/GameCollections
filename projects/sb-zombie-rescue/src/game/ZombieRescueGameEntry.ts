@@ -131,9 +131,11 @@ import {
     ZombieKind,
     ZombieRescueAudio,
     ZombieRescueModel,
+    ZrBgmMode,
     ZR_ACID_ARM_SEC,
     ZR_BLINK_TELEGRAPH_SEC,
     ZR_BOMBER_FUSE_SEC,
+    ZR_BOSS_SPIT_WINDUP_SEC,
     ZR_COMBO_WINDOW_SEC,
     ZR_EXTRACT_RADIUS,
     ZR_EXTRACT_X,
@@ -141,8 +143,24 @@ import {
     ZR_FIXED_DT,
     ZR_FLASH_DRAW_SEC,
     ZR_MAX_FRAME_DT,
+    ZR_MELEE_WINDUP_STD_SEC,
     ZR_WORLD_HALF_X,
 } from './ZombieRescueModel';
+
+const ZR_BOON_DESC_EN: Record<ZrBoonId, string> = {
+    zero_coll_crit: '<15% collateral: +35% crit chance & crit dmg',
+    pierce_round: 'Shots pierce +1 extra zombie in a line',
+    rubber_ricochet: '0 car collateral; bounces to nearest foe (9m)',
+    nova_chain: '[E] Nova +35% radius, refunds +2 Soul/kill',
+    soul_magnet: '+55% Soul rescue speed & +1 Soul per kill',
+    frost_nova: '[E] Nova chills all zombies -45% spd (3.5s)',
+    fire_rate_up: '+22% dual-gun fire rate & rapid combo ramp',
+    dash_barrage: '[F] Dash fires 6 homing bolts (0 collateral)',
+    crit_boom: 'Crits detonate a 2.8m fiery splash burst',
+    reckless_fury: 'Per 10% collateral: +12% dmg & +6% move spd',
+    vamp_combo: 'Every 10 combo hits restores +9 HP',
+    vital_shield: '+30 Max HP & immediately heal +35 HP',
+};
 
 const W = StageViewport.WIDTH;
 const H = StageViewport.HEIGHT;
@@ -200,7 +218,7 @@ interface HeroVisual {
     flashL: Laya.Sprite3D;
     flashR: Laya.Sprite3D;
     muzzleLight: Laya.PointLightCom;
-    hurtFlashState: 0 | 1 | 2;
+    hurtFlashState: 0 | 1 | 2 | 3; // 0=normal, 1=hurt white, 2=hurt crimson/gold, 3=dash phase cloak
     aimLaser: Laya.Sprite3D;
     aimDot: Laya.Sprite3D;
     laserMat: Laya.UnlitMaterial;
@@ -208,6 +226,7 @@ interface HeroVisual {
 }
 
 interface ZombieVisual {
+    kind: ZombieKind;
     root: Laya.Sprite3D;
     fallbackRoot: Laya.Sprite3D;
     fallbackMat: Laya.BlinnPhongMaterial;
@@ -218,10 +237,11 @@ interface ZombieVisual {
     shadowNode: Laya.Sprite3D;
     shieldNode: Laya.Sprite3D | null;
     barrelNode: Laya.Sprite3D | null;
-    barrelMat: Laya.UnlitMaterial | null;
+    barrelRenderer: Laya.MeshRenderer | null;
+    barrelFlashState: 0 | 1 | 2;
     fuseRing: Laya.Sprite3D | null;
     scale: number;
-    flashPhase: 0 | 1 | 2 | 3; // 0=normal, 1=hot white, 2=warm gold, 3=icy cyan chilled
+    flashPhase: 0 | 1 | 2 | 3 | 4 | 5; // 0=normal, 1=white, 2=gold, 3=chilled, 4=amber melee windup, 5=crimson melee strike
 }
 
 interface HitFlashPoolItem {
@@ -258,6 +278,8 @@ interface DyingZombieVisual {
 
 interface ShellPoolItem {
     node: Laya.Sprite3D;
+    renderer: Laya.MeshRenderer | null;
+    scaleMult: number;
     active: boolean;
     bounced: boolean;
     x: number;
@@ -339,6 +361,9 @@ interface StreetLampSlot {
     flickers: boolean;
     phase: number;
     baseIntensity: number;
+    baseR: number;
+    baseG: number;
+    baseB: number;
 }
 
 interface DynamicLightSlot {
@@ -556,6 +581,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
     private readonly _chakramBulletNodes: Laya.Sprite3D[] = [];
 
     private _heroVis!: HeroVisual;
+    private _heroOverdriveHalo!: Laya.Sprite3D;
     private _streetPropRoot!: Laya.Sprite3D;
     private _suburbanDecorRoot!: Laya.Sprite3D;
     private _novaRingNode!: Laya.Sprite3D;
@@ -569,10 +595,16 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
     private readonly _soulNodes = new Map<number, Laya.Sprite3D>();
     private readonly _barrelNodes = new Map<number, Laya.Sprite3D>();
     private readonly _empNodes = new Map<number, { root: Laya.Sprite3D; beacon: Laya.Sprite3D }>();
-    private readonly _genNodes = new Map<number, { root: Laya.Sprite3D; ring: Laya.Sprite3D; capMat: Laya.UnlitMaterial }>();
+    private readonly _genNodes = new Map<
+        number,
+        { root: Laya.Sprite3D; ring: Laya.Sprite3D; capRenderer: Laya.MeshRenderer | null; wasHacked: boolean }
+    >();
     private readonly _gadgetNodes = new Map<number, { root: Laya.Sprite3D; head: Laya.Sprite3D }>();
     private readonly _acidNodes = new Map<number, AcidPoolVisual>();
-    private readonly _hiveNodes = new Map<number, { root: Laya.Sprite3D; coreMat: Laya.UnlitMaterial }>();
+    private readonly _hiveNodes = new Map<
+        number,
+        { root: Laya.Sprite3D; coreRenderer: Laya.MeshRenderer | null; flashing: boolean }
+    >();
     private _crateNode!: Laya.Sprite3D;
     private _wingmanNode!: { root: Laya.Sprite3D; ring: Laya.Sprite3D };
     private _convoyNode!: { root: Laya.Sprite3D; halo: Laya.Sprite3D; lightL: Laya.Sprite3D; lightR: Laya.Sprite3D };
@@ -584,6 +616,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         activeVariant: ZrBossVariant | null;
         flashState: 0 | 1 | 2;
         armorMat: Laya.BlinnPhongMaterial;
+        lastArmorHex: string;
         chargeLane: Laya.Sprite3D;
         chargeLaneMat: Laya.UnlitMaterial;
         chargeRailMat: Laya.UnlitMaterial;
@@ -593,7 +626,17 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         slamOuterRing: Laya.Sprite3D;
         slamOuterMat: Laya.UnlitMaterial;
         slamInnerMat: Laya.UnlitMaterial;
+        phase2AuraRing: Laya.Sprite3D;
+        phase2AuraMat: Laya.UnlitMaterial;
+        phase2CoreGlow: Laya.Sprite3D;
+        phase2CoreMat: Laya.UnlitMaterial;
+        phase2EmissiveActive: boolean;
     };
+    private readonly _spitTelegraphs: Array<{
+        root: Laya.Sprite3D;
+        outer: Laya.Sprite3D;
+        inner: Laya.Sprite3D;
+    }> = [];
 
     // Zero-GC 3D & 2D VFX pools
     private readonly _bulletPool: Laya.Sprite3D[] = [];
@@ -635,13 +678,20 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
 
     // Shared materials (procedural alpha/additive decals + unlit VFX)
     private _matShadow!: Laya.UnlitMaterial;
+    private _matCharShadow!: Laya.UnlitMaterial;
     private _matLightPool!: Laya.UnlitMaterial;
     private _matHitWhite!: Laya.UnlitMaterial;
     private _matHitYellow!: Laya.UnlitMaterial;
     private _matHitEmber!: Laya.UnlitMaterial;
     private _matHitCrimson!: Laya.UnlitMaterial;
+    private _matPhaseCloak!: Laya.UnlitMaterial;
+    private _matMeleeAmber!: Laya.UnlitMaterial;
     private _matBullet!: Laya.UnlitMaterial;
     private _matBulletCrit!: Laya.UnlitMaterial;
+    private _matBulletOverdrive!: Laya.UnlitMaterial;
+    private _matOverdriveHalo!: Laya.UnlitMaterial;
+    private _matRingOverdrive!: Laya.UnlitMaterial;
+    private _matShellRed!: Laya.UnlitMaterial;
     private _matSoul!: Laya.UnlitMaterial;
     private _matSoulVip!: Laya.UnlitMaterial;
     private _matSoulBeacon!: Laya.UnlitMaterial;
@@ -694,6 +744,47 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
     private _matTire!: Laya.BlinnPhongMaterial;
     private _matGlass!: Laya.BlinnPhongMaterial;
     private _texHollowRing!: Laya.Texture2D | null;
+    // Hoisted static materials & per-archetype PBR caches (ZERO per-wave/restart GPU material leaks!)
+    private readonly _zombieKindGlbMats: Partial<Record<ZombieKind, Laya.Material>> = {};
+    private readonly _litMatCache = new Map<string, Laya.BlinnPhongMaterial>();
+    private readonly _unlitMatCache = new Map<string, Laya.UnlitMaterial>();
+    private readonly _carHeadlightMats: Laya.UnlitMaterial[] = [];
+    private readonly _colorCache = new Map<string, Laya.Color>();
+    private _colSpitLime!: Laya.Color;
+    private _colBossCrimson!: Laya.Color;
+    private _matFuelBarrelRed!: Laya.BlinnPhongMaterial;
+    private _matFuelBarrelWarn!: Laya.UnlitMaterial;
+    private _matEmpBox!: Laya.BlinnPhongMaterial;
+    private _matEmpCoil!: Laya.UnlitMaterial;
+    private _matGenBody!: Laya.BlinnPhongMaterial;
+    private _matGenCapIdle!: Laya.UnlitMaterial;
+    private _matGenCapHacked!: Laya.UnlitMaterial;
+    private _matGenRing!: Laya.UnlitMaterial;
+    private _matHiveShell!: Laya.BlinnPhongMaterial;
+    private _matHiveCore!: Laya.UnlitMaterial;
+    private _matGadgetBase!: Laya.BlinnPhongMaterial;
+    private _matGadgetCyan!: Laya.UnlitMaterial;
+    private _matGadgetIce!: Laya.UnlitMaterial;
+    private _matGadgetIceRing!: Laya.UnlitMaterial;
+    private _matZombieSkin!: Laya.BlinnPhongMaterial;
+    private _matSpitterSac!: Laya.UnlitMaterial;
+    private _matHowlerCrest!: Laya.UnlitMaterial;
+    private _matStalkerBlade!: Laya.UnlitMaterial;
+    private _matPropRedCross!: Laya.UnlitMaterial;
+    private _matPropNeonCyan!: Laya.UnlitMaterial;
+    private _matPropReactorCore!: Laya.UnlitMaterial;
+    private _matPropReactorViolet!: Laya.UnlitMaterial;
+    private _matPropSubwayWin!: Laya.UnlitMaterial;
+    private _matPropDarkSteel!: Laya.BlinnPhongMaterial;
+    private _matPropBunkerArmor!: Laya.BlinnPhongMaterial;
+    private _matPropHazard!: Laya.UnlitMaterial;
+    private _matPropTail!: Laya.UnlitMaterial;
+    private _matPropHead!: Laya.UnlitMaterial;
+    private _matPropAcUnit!: Laya.BlinnPhongMaterial;
+    private _lastMuzzleLightHex = '';
+    private _lastLaserHex = '';
+    private _lastBulletHex = '';
+    private _lastBossState = '';
 
     // Reusable scratch vectors, sets & projection containers (zero 60Hz GC churn!)
     private readonly _tmpV1 = new Laya.Vector3();
@@ -784,6 +875,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
     private _streakStampTimer = 0;
     private _streakStampTier = 0;
     private _lastComboMilestone = 0;
+    private _lastStreakBannerTier = 0;
     private _hpTrail = 1;
     private _bannerText = '';
     private _bannerColor = '#38BDF8';
@@ -1728,6 +1820,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         Laya.stage.on(Laya.Event.MOUSE_UP, this, this._onUp);
 
         this._onKeyDown = (e: KeyboardEvent) => {
+            this._unlockAudio();
             const kb = KEYBIND_PRESETS[this._commercialPrefs.keybindPreset] ?? KEYBIND_PRESETS.standard;
             if (e.code === kb.up || e.code === 'ArrowUp') this._keys.w = true;
             if (e.code === kb.down || e.code === 'ArrowDown') this._keys.s = true;
@@ -1833,6 +1926,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (e.code === kb.right || e.code === 'ArrowRight') this._keys.d = false;
         };
         this._onWinMouseDown = (e: MouseEvent) => {
+            this._unlockAudio();
             if (e.button === 2 && this._phase === 'play') this._novaQueued = true;
         };
         this._onWinMouseUp = () => {
@@ -1857,6 +1951,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._onTouchStart = (e: TouchEvent) => {
             this._touchMode = true;
             this._lastTouchMs = Date.now();
+            this._unlockAudio();
             if (this._phase !== 'play') return;
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
@@ -1951,6 +2046,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
     }
 
     protected override onDispose(): void {
+        this._sfx.dispose();
         this._syncCanvasCursor(true);
         Laya.stage.off(Laya.Event.MOUSE_MOVE, this, this._onMove);
         Laya.stage.off(Laya.Event.MOUSE_DOWN, this, this._onDown);
@@ -2169,6 +2265,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._triggerBriefing(5);
         this._sync3D(0);
         this._setPhase('play');
+        if (this._model.boss && this._model.boss.alive) {
+            this._sfx.playBossRoar(false, this._panFromWorldX(this._model.boss.x));
+        }
     }
 
     private _pickEncounterChoice(idx: number): void {
@@ -2476,6 +2575,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._bossVis.glb = inst;
         this._bossVis.activeVariant = variant;
         this._bossVis.flashState = 0;
+        this._bossVis.phase2EmissiveActive = false;
         this._bossVis.body.active = false;
         this._bossDrillNode = null;
         if (variant === 'driller') {
@@ -2492,10 +2592,76 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         }
     }
 
+    private _cachedHexColor(hex: string): Laya.Color {
+        let c = this._colorCache.get(hex);
+        if (!c) {
+            c = Scene3DHelper.hexColor(hex, 1);
+            this._colorCache.set(hex, c);
+        }
+        return c;
+    }
+
+    private _getCachedLitMat(hex: string, shininess = 0.08, specIntensity = 0.15): Laya.BlinnPhongMaterial {
+        const key = `${hex}_${shininess}_${specIntensity}`;
+        let m = this._litMatCache.get(key);
+        if (!m) {
+            m = Scene3DHelper.makeLitMat(hex, null, 1, 1, shininess, specIntensity);
+            this._litMatCache.set(key, m);
+        }
+        return m;
+    }
+
+    private _getCachedUnlitMat(hex: string): Laya.UnlitMaterial {
+        let m = this._unlitMatCache.get(hex);
+        if (!m) {
+            m = Scene3DHelper.makeUnlitMat(hex);
+            this._unlitMatCache.set(hex, m);
+        }
+        return m;
+    }
+
+    private _getOrCreateZombieKindMat(kind: ZombieKind, sourceMat: Laya.Material | null | undefined): Laya.Material | null {
+        if (kind === 'shambler' || !sourceMat) return null;
+        const cached = this._zombieKindGlbMats[kind];
+        if (cached) return cached;
+        const tintHex =
+            kind === 'brute'
+                ? '#C0398F' // crimson-violet Brute
+                : kind === 'runner'
+                  ? '#93E5FF' // pale electric Runner
+                  : kind === 'spitter'
+                    ? '#A3E635' // toxic lime Spitter
+                    : kind === 'stalker'
+                      ? '#6366F1' // shadow-indigo Stalker
+                      : kind === 'shield'
+                        ? '#7C93B0' // armored slate Shielder
+                        : kind === 'bomber'
+                          ? '#FB923C' // fiery amber Bomber
+                          : '#FB7185'; // crimson-rose Howler
+        const cloned = sourceMat.clone() as Laya.Material;
+        const pbr = cloned as Laya.PBRStandardMaterial | Laya.BlinnPhongMaterial;
+        if (pbr && 'albedoColor' in pbr) {
+            const c = this._cachedHexColor(tintHex);
+            pbr.albedoColor = new Laya.Color(0.24 + c.r * 0.76, 0.24 + c.g * 0.76, 0.24 + c.b * 0.76, 1);
+        }
+        this._zombieKindGlbMats[kind] = cloned;
+        return cloned;
+    }
+
     private _attachZombieGlb(rig: ZombieVisual): void {
         if (!this._zombiePrefab || rig.glb) return;
         const inst = Scene3DHelper.instantiateGlb(this._zombiePrefab, rig.root, rig.scale * 1.9, -90, 0);
         Scene3DHelper.playGlbAnim(inst, 'walk', 1.15, true);
+        if (rig.kind !== 'shambler' && inst.renderers.length > 0) {
+            const kindMat = this._getOrCreateZombieKindMat(rig.kind, inst.renderers[0].orig[0]);
+            if (kindMat) {
+                for (let i = 0; i < inst.renderers.length; i++) {
+                    const slot = inst.renderers[i];
+                    slot.orig = slot.orig.map(() => kindMat);
+                    slot.r.sharedMaterial = kindMat;
+                }
+            }
+        }
         rig.glb = inst;
         rig.fallbackRoot.active = false;
         if (rig.flashPhase === 1) {
@@ -2504,22 +2670,93 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             Scene3DHelper.setGlbOverrideMat(inst, this._matHitYellow);
         } else if (rig.flashPhase === 3) {
             Scene3DHelper.setGlbOverrideMat(inst, this._matChilled);
+        } else if (rig.flashPhase === 4) {
+            Scene3DHelper.setGlbOverrideMat(inst, this._matMeleeAmber);
+        } else if (rig.flashPhase === 5) {
+            Scene3DHelper.setGlbOverrideMat(inst, this._matHitCrimson);
         }
     }
 
     private _applyDistrictLighting(): void {
+        // Fog tightness on thick_fog mutator & toxic acid-lime rain tint on acid_rain mutator!
+        if (this._model.activeMutator === 'thick_fog') {
+            this._scene.fogStart = 16;
+            this._scene.fogEnd = 44;
+        } else {
+            this._scene.fogStart = 28;
+            this._scene.fogEnd = 68;
+        }
+        if (this._matRainStreak) {
+            const rainCol = this._matRainStreak.albedoColor;
+            if (this._model.activeMutator === 'acid_rain') {
+                // #A3E635 acid rain tint
+                rainCol.r = 0.639;
+                rainCol.g = 0.902;
+                rainCol.b = 0.208;
+                rainCol.a = 0.34;
+            } else {
+                // #93C5FD cyber-noir rain tint
+                rainCol.r = 0.576;
+                rainCol.g = 0.773;
+                rainCol.b = 0.992;
+                rainCol.a = 0.15;
+            }
+            this._matRainStreak.albedoColor = rainCol;
+        }
+
+        // Adapt streetlamp light color per activeBiome (zero_reactor cyan, subway_yard emerald, neon_plaza magenta-cyan)!
+        const biome = this._model.activeBiome;
+        for (let li = 0; li < this._streetLamps.length; li++) {
+            const lp = this._streetLamps[li];
+            const lampHex =
+                biome === 'zero_reactor'
+                    ? '#22D3EE'
+                    : biome === 'subway_yard'
+                      ? '#34D399'
+                      : biome === 'neon_plaza'
+                        ? li % 2 === 0
+                            ? '#F472B6'
+                            : '#22D3EE'
+                        : biome === 'cargo_docks'
+                          ? '#FBBF24'
+                          : biome === 'hospital_lot'
+                            ? '#FDE68A'
+                            : '#FFE28A';
+            const c = this._cachedHexColor(lampHex);
+            lp.baseR = c.r;
+            lp.baseG = c.g;
+            lp.baseB = c.b;
+            if (lp.light) {
+                const lc = lp.light.color;
+                lc.r = c.r;
+                lc.g = c.g;
+                lc.b = c.b;
+                lp.light.color = lc;
+            }
+            const bc = lp.bulbMat.albedoColor;
+            bc.r = c.r;
+            bc.g = c.g;
+            bc.b = c.b;
+            lp.bulbMat.albedoColor = bc;
+            const pc = lp.poolMat.albedoColor;
+            pc.r = c.r;
+            pc.g = c.g;
+            pc.b = c.b;
+            lp.poolMat.albedoColor = pc;
+        }
+
         if (this._model.overtimeActive) {
-            this._scene.ambientColor = Scene3DHelper.hexColor('#6E2C4E');
-            this._scene.fogColor = Scene3DHelper.hexColor('#3B122C');
-            this._camera.clearColor = Scene3DHelper.hexColor('#240B1F');
-            this._moonLight.color = Scene3DHelper.hexColor('#FCA5A5');
+            this._scene.ambientColor = this._cachedHexColor('#6E2C4E');
+            this._scene.fogColor = this._cachedHexColor('#3B122C');
+            this._camera.clearColor = this._cachedHexColor('#240B1F');
+            this._moonLight.color = this._cachedHexColor('#FCA5A5');
             return;
         }
         const d = this._model.district;
-        this._scene.ambientColor = Scene3DHelper.hexColor(d.ambientHex);
-        this._scene.fogColor = Scene3DHelper.hexColor(d.fogHex);
-        this._camera.clearColor = Scene3DHelper.hexColor(d.clearHex);
-        this._moonLight.color = Scene3DHelper.hexColor(d.moonHex);
+        this._scene.ambientColor = this._cachedHexColor(d.ambientHex);
+        this._scene.fogColor = this._cachedHexColor(d.fogHex);
+        this._camera.clearColor = this._cachedHexColor(d.clearHex);
+        this._moonLight.color = this._cachedHexColor(d.moonHex);
     }
 
     // ==================== 1:1 Twilight Purple-Indigo 3D Street Scene ====================
@@ -2626,6 +2863,16 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             const gr = ctx.createRadialGradient(c, c, s * 0.04, c, c, s * 0.48);
             gr.addColorStop(0, 'rgba(6, 5, 18, 0.72)');
             gr.addColorStop(0.55, 'rgba(6, 5, 18, 0.42)');
+            gr.addColorStop(1, 'rgba(6, 5, 18, 0)');
+            ctx.fillStyle = gr;
+            ctx.fillRect(0, 0, s, s);
+        });
+        const texCharShadow = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
+            const c = s * 0.5;
+            const gr = ctx.createRadialGradient(c, c, s * 0.06, c, c, s * 0.49);
+            gr.addColorStop(0, 'rgba(3, 2, 12, 0.88)');
+            gr.addColorStop(0.38, 'rgba(4, 3, 15, 0.72)');
+            gr.addColorStop(0.68, 'rgba(6, 5, 18, 0.38)');
             gr.addColorStop(1, 'rgba(6, 5, 18, 0)');
             ctx.fillStyle = gr;
             ctx.fillRect(0, 0, s, s);
@@ -2786,13 +3033,20 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._texSoftDisc = texSoftDisc;
 
         this._matShadow = Scene3DHelper.makeDecalMat(texShadow, '#FFFFFF', 1.0, false);
+        this._matCharShadow = Scene3DHelper.makeDecalMat(texCharShadow, '#FFFFFF', 1.0, false);
         this._matLightPool = Scene3DHelper.makeDecalMat(texLightPool, '#FFE599', 1.0, true);
         this._matHitWhite = Scene3DHelper.makeUnlitMat('#FFFFFF');
         this._matHitYellow = Scene3DHelper.makeUnlitMat('#FEF08A');
         this._matHitEmber = Scene3DHelper.makeUnlitMat('#FB923C');
         this._matHitCrimson = Scene3DHelper.makeUnlitMat('#FF1E56');
+        this._matPhaseCloak = Scene3DHelper.makeUnlitMat('#38BDF8', 0.65);
+        this._matMeleeAmber = Scene3DHelper.makeUnlitMat('#FFB800');
         this._matBullet = Scene3DHelper.makeUnlitMat('#E0F2FE');
         this._matBulletCrit = Scene3DHelper.makeUnlitMat('#FDE047');
+        this._matBulletOverdrive = Scene3DHelper.makeUnlitMat('#67E8F9');
+        this._matOverdriveHalo = Scene3DHelper.makeDecalMat(texHollowRing, '#FACC15', 0.72, true);
+        this._matRingOverdrive = Scene3DHelper.makeDecalMat(texHollowRing, '#FACC15', 0.84, true);
+        this._matShellRed = Scene3DHelper.makeUnlitMat('#DC2626');
         this._matSoul = Scene3DHelper.makeUnlitMat('#38BDF8');
         this._matSoulVip = Scene3DHelper.makeUnlitMat('#FACC15');
         this._matSoulBeacon = Scene3DHelper.makeDecalMat(null, '#38BDF8', 0.11, true);
@@ -2837,23 +3091,56 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._matNeonSpillAmber = Scene3DHelper.makeDecalMat(texSoftDisc, '#F59E0B', 0.22, true);
         this._matRainStreak = Scene3DHelper.makeDecalMat(null, '#93C5FD', 0.15, true);
 
+        // Hoisted static materials for barrels, EMPs, generators, hives, gadgets, zombie attachments & props (ZERO GPU leaks!)
+        this._colSpitLime = this._cachedHexColor('#84CC16');
+        this._colBossCrimson = this._cachedHexColor('#FF1E56');
+        this._matFuelBarrelRed = Scene3DHelper.makeLitMat('#DC2626', null, 1, 1, 0.4, 0.5);
+        this._matFuelBarrelWarn = Scene3DHelper.makeUnlitMat('#FACC15');
+        this._matEmpBox = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.35, 0.4);
+        this._matEmpCoil = Scene3DHelper.makeUnlitMat('#22D3EE');
+        this._matGenBody = Scene3DHelper.makeLitMat('#334155', null, 1, 1, 0.3, 0.4);
+        this._matGenCapIdle = Scene3DHelper.makeUnlitMat('#FFB800');
+        this._matGenCapHacked = Scene3DHelper.makeUnlitMat('#4ADE80');
+        this._matGenRing = Scene3DHelper.makeDecalMat(texHollowRing, '#FFB800', 0.38, true);
+        this._matHiveShell = Scene3DHelper.makeLitMat('#4C0519', null, 1, 1, 0.35, 0.45);
+        this._matHiveCore = Scene3DHelper.makeUnlitMat('#F43F5E');
+        this._matGadgetBase = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.35, 0.45);
+        this._matGadgetCyan = Scene3DHelper.makeUnlitMat('#22D3EE');
+        this._matGadgetIce = Scene3DHelper.makeUnlitMat('#67E8F9');
+        this._matGadgetIceRing = Scene3DHelper.makeDecalMat(texHollowRing, '#67E8F9', 0.32, true);
+        this._matZombieSkin = Scene3DHelper.makeLitMat('#94A39B');
+        this._matSpitterSac = Scene3DHelper.makeUnlitMat('#84CC16');
+        this._matHowlerCrest = Scene3DHelper.makeUnlitMat('#F43F5E');
+        this._matStalkerBlade = Scene3DHelper.makeUnlitMat('#E879F9');
+        this._matPropRedCross = Scene3DHelper.makeUnlitMat('#EF4444');
+        this._matPropNeonCyan = Scene3DHelper.makeUnlitMat('#22D3EE');
+        this._matPropReactorCore = Scene3DHelper.makeUnlitMat('#A5F3FC');
+        this._matPropReactorViolet = Scene3DHelper.makeUnlitMat('#A855F7');
+        this._matPropSubwayWin = Scene3DHelper.makeUnlitMat('#A7F3D0');
+        this._matPropDarkSteel = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.3, 0.35);
+        this._matPropBunkerArmor = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.38, 0.42);
+        this._matPropHazard = Scene3DHelper.makeUnlitMat('#FACC15');
+        this._matPropTail = Scene3DHelper.makeUnlitMat('#EF4444');
+        this._matPropHead = Scene3DHelper.makeUnlitMat('#FEF3C7');
+        this._matPropAcUnit = Scene3DHelper.makeLitMat('#32304C');
+
         Scene3DHelper.addBox(this._scene, 96, 0.6, 11.2, matRoad, 0, -0.3, 0);
         Scene3DHelper.addBox(this._scene, 96, 0.78, 2.2, matSidewalk, 0, -0.22, -6.7);
         Scene3DHelper.addBox(this._scene, 96, 0.78, 2.2, matSidewalk, 0, -0.22, 6.7);
         Scene3DHelper.addBox(this._scene, 96, 0.6, 22, matLawn, 0, -0.3, -18.5);
         Scene3DHelper.addBox(this._scene, 96, 0.6, 22, matLawn, 0, -0.3, 18.5);
 
-        for (let wx = -24; wx <= 24; wx += 3.2) {
-            Scene3DHelper.addBox(this._scene, 3.0, 1.35, 0.62, matStoneWall, wx, 0.68, 8.2);
-            Scene3DHelper.addBox(this._scene, 3.16, 0.22, 0.78, matStoneCap, wx, 1.42, 8.2);
-            if (Math.abs(wx) % 6.4 < 0.5) {
-                Scene3DHelper.addBox(this._scene, 0.78, 1.85, 0.85, matStoneCap, wx - 1.5, 0.92, 8.2);
-            }
-        }
-
-        // Suburban outdoor decor (wooden fences & trees) isolated so underground biomes hide them cleanly!
+        // Suburban outdoor decor (south stone garden wall, wooden fences & trees) isolated so underground biomes hide them cleanly!
         this._suburbanDecorRoot = new Laya.Sprite3D();
         this._scene.addChild(this._suburbanDecorRoot);
+
+        for (let wx = -24; wx <= 24; wx += 3.2) {
+            Scene3DHelper.addBox(this._suburbanDecorRoot, 3.0, 1.35, 0.62, matStoneWall, wx, 0.68, 8.2);
+            Scene3DHelper.addBox(this._suburbanDecorRoot, 3.16, 0.22, 0.78, matStoneCap, wx, 1.42, 8.2);
+            if (Math.abs(wx) % 6.4 < 0.5) {
+                Scene3DHelper.addBox(this._suburbanDecorRoot, 0.78, 1.85, 0.85, matStoneCap, wx - 1.5, 0.92, 8.2);
+            }
+        }
 
         for (let fx = -22; fx <= 22; fx += 2.6) {
             if (Math.abs(fx - 0.8) < 4.5 || Math.abs(fx + 15.5) < 4.2 || Math.abs(fx - 16) < 4.2) continue;
@@ -2914,6 +3201,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     flickers: lampIdx === 2 || lampIdx === 5,
                     phase: lampIdx * 2.17,
                     baseIntensity: 2.4,
+                    baseR: 1.0,
+                    baseG: 0.89,
+                    baseB: 0.54,
                 });
                 lampIdx++;
             }
@@ -3000,7 +3290,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         if (this._suburbanDecorRoot) {
             this._suburbanDecorRoot.active = biome !== 'subway_yard' && biome !== 'zero_reactor';
         }
-        const matStripe = Scene3DHelper.makeUnlitMat(
+        const matStripe = this._getCachedUnlitMat(
             biome === 'cargo_docks'
                 ? '#FACC15'
                 : biome === 'neon_plaza'
@@ -3009,13 +3299,14 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     ? '#10B981'
                     : '#22D3EE'
         );
-        const matRedCross = Scene3DHelper.makeUnlitMat('#EF4444');
-        const matNeonCyan = Scene3DHelper.makeUnlitMat('#22D3EE');
-        const matReactorCore = Scene3DHelper.makeUnlitMat('#A5F3FC');
-        const matReactorViolet = Scene3DHelper.makeUnlitMat('#A855F7');
-        const matSubwayWin = Scene3DHelper.makeUnlitMat('#A7F3D0');
-        const matDarkSteel = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.3, 0.35);
-        const matBunkerArmor = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.38, 0.42);
+        const matRedCross = this._matPropRedCross;
+        const matNeonCyan = this._matPropNeonCyan;
+        const matReactorCore = this._matPropReactorCore;
+        const matReactorViolet = this._matPropReactorViolet;
+        const matSubwayWin = this._matPropSubwayWin;
+        const matDarkSteel = this._matPropDarkSteel;
+        const matBunkerArmor = this._matPropBunkerArmor;
+        let carHeadlightIdx = 0;
 
         for (const pr of this._model.streetProps) {
             const group = new Laya.Sprite3D();
@@ -3025,10 +3316,10 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (pr.kind === 'car') {
                 Scene3DHelper.addGroundDecal(group, pr.sx * 1.18, pr.sz * 1.24, this._matShadow, 0, 0.03, 0);
                 const fallback = new Laya.Sprite3D();
-                const matBody = Scene3DHelper.makeLitMat(pr.color, null, 1, 1, 0.3, 0.35);
+                const matBody = this._getCachedLitMat(pr.color, 0.3, 0.35);
                 const lightsNode = new Laya.Sprite3D();
                 const hazardNode = new Laya.Sprite3D();
-                const matHazard = Scene3DHelper.makeUnlitMat('#FACC15');
+                const matHazard = this._matPropHazard;
                 let headlightNode: Laya.Sprite3D | null = null;
                 let headlightMat: Laya.UnlitMaterial | null = null;
 
@@ -3094,8 +3385,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     } else if (biome === 'neon_plaza') {
                         Scene3DHelper.addBox(lightsNode, 0.65, 0.18, 0.32, matNeonCyan, 0, pr.sy * 1.08, 0);
                     }
-                    const matTail = Scene3DHelper.makeUnlitMat('#EF4444');
-                    const matHead = Scene3DHelper.makeUnlitMat('#FEF3C7');
+                    const matTail = this._matPropTail;
+                    const matHead = this._matPropHead;
                     Scene3DHelper.addBox(lightsNode, 0.14, 0.2, 0.34, matHead, pr.sx * 0.48, 0.72, -pr.sz * 0.32);
                     Scene3DHelper.addBox(lightsNode, 0.14, 0.2, 0.34, matHead, pr.sx * 0.48, 0.72, pr.sz * 0.32);
                     Scene3DHelper.addBox(lightsNode, 0.14, 0.2, 0.32, matTail, -pr.sx * 0.48, 0.74, -pr.sz * 0.32);
@@ -3104,8 +3395,21 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     Scene3DHelper.addSphere(hazardNode, 0.46, matHazard, pr.sx * 0.5, 0.74, pr.sz * 0.35);
                     Scene3DHelper.addSphere(hazardNode, 0.46, matHazard, -pr.sx * 0.5, 0.74, -pr.sz * 0.35);
                     Scene3DHelper.addSphere(hazardNode, 0.46, matHazard, -pr.sx * 0.5, 0.74, pr.sz * 0.35);
-                    // Angled translucent ground headlight cones cast across the rain-slicked asphalt (dim/flicker on collateral damage!)
-                    headlightMat = Scene3DHelper.makeDecalMat(this._texHeadlightCone, '#FEF3C7', 0.54, true);
+                    // Reuse pooled headlight cone materials across biome rebuilds (zero GPU leaks!)
+                    let hlMat = this._carHeadlightMats[carHeadlightIdx];
+                    if (!hlMat) {
+                        hlMat = Scene3DHelper.makeDecalMat(this._texHeadlightCone, '#FEF3C7', 0.54, true);
+                        this._carHeadlightMats[carHeadlightIdx] = hlMat;
+                    } else {
+                        const hc = hlMat.albedoColor;
+                        hc.r = 0.996;
+                        hc.g = 0.953;
+                        hc.b = 0.78;
+                        hc.a = 0.54;
+                        hlMat.albedoColor = hc;
+                    }
+                    carHeadlightIdx++;
+                    headlightMat = hlMat;
                     headlightNode = new Laya.Sprite3D();
                     Scene3DHelper.addGroundDecal(headlightNode, 4.6, 1.55, headlightMat, pr.sx * 0.5 + 2.25, 0.036, -pr.sz * 0.31, -4);
                     Scene3DHelper.addGroundDecal(headlightNode, 4.6, 1.55, headlightMat, pr.sx * 0.5 + 2.25, 0.036, pr.sz * 0.31, 4);
@@ -3143,7 +3447,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 });
             } else if (biome === 'zero_reactor') {
                 // Dark Industrial Cryo-Reactor Bunker Walls (Zero suburban roofs / porches!)
-                const matWall = Scene3DHelper.makeLitMat(pr.color, null, 1, 1, 0.32, 0.38);
+                const matWall = this._getCachedLitMat(pr.color, 0.32, 0.38);
                 Scene3DHelper.addBox(group, pr.sx, pr.sy * 0.88, pr.sz, matWall, 0, pr.sy * 0.44, 0);
                 Scene3DHelper.addBox(group, pr.sx + 0.45, 0.42, pr.sz + 0.45, matBunkerArmor, 0, pr.sy * 0.91, 0);
                 Scene3DHelper.addBox(group, pr.sx * 0.64, 0.65, pr.sz * 0.56, matDarkSteel, 0, pr.sy * 1.0, 0);
@@ -3157,9 +3461,11 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 Scene3DHelper.addBox(group, 3.8, 2.5, 0.22, matBunkerArmor, 0, 1.28, faceZ + sign * 0.1);
                 Scene3DHelper.addBox(group, 2.8, 0.16, 0.26, matReactorCore, 0, 2.58, faceZ + sign * 0.12);
             } else {
-                const matWall = Scene3DHelper.makeLitMat(pr.color);
-                const matWindowWarm = Scene3DHelper.makeUnlitMat(biome === 'neon_plaza' ? '#F0ABFC' : biome === 'cargo_docks' ? '#38BDF8' : '#FDE68A');
-                const matAcUnit = Scene3DHelper.makeLitMat('#32304C');
+                const matWall = this._getCachedLitMat(pr.color);
+                const matWindowWarm = this._getCachedUnlitMat(
+                    biome === 'neon_plaza' ? '#F0ABFC' : biome === 'cargo_docks' ? '#38BDF8' : '#FDE68A'
+                );
+                const matAcUnit = this._matPropAcUnit;
                 Scene3DHelper.addBox(group, pr.sx, pr.sy * 0.68, pr.sz, matWall, 0, pr.sy * 0.34, 0);
                 Scene3DHelper.addBox(group, pr.sx + 0.7, pr.sy * 0.24, pr.sz + 0.7, this._matRoof, 0, pr.sy * 0.78, 0);
                 Scene3DHelper.addBox(group, pr.sx * 0.72, pr.sy * 0.22, pr.sz * 0.68, this._matRoof, 0, pr.sy * 0.98, 0);
@@ -3285,8 +3591,11 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < MAX_SHELL_POOL; i++) {
             const node = Scene3DHelper.addBox(this._scene, 0.06, 0.06, 0.17, this._matShellBrass, 0, -10, 0);
             node.active = false;
+            const mr = node.getComponent(Laya.MeshRenderer);
             this._shellPool.push({
                 node,
+                renderer: mr,
+                scaleMult: 1.0,
                 active: false,
                 bounced: false,
                 x: 0,
@@ -3519,6 +3828,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         const slamInnerMat = Scene3DHelper.makeDecalMat(this._texSoftDisc, '#FF1E56', 0.44, true);
         const slamRing = Scene3DHelper.addGroundDecal(bossRoot, 9.2, 9.2, slamInnerMat, 0, 0.125, 0);
         slamRing.active = false;
+        // GLB-compatible Phase-2 Crimson Enrage Ground Aura Ring + Soft Emissive Floor Glow
+        const phase2AuraMat = Scene3DHelper.makeDecalMat(this._texHollowRing, '#FF1E56', 0.85, true);
+        const phase2AuraRing = Scene3DHelper.addGroundDecal(bossRoot, 5.4, 5.4, phase2AuraMat, 0, 0.105, 0);
+        phase2AuraRing.active = false;
+        const phase2CoreMat = Scene3DHelper.makeDecalMat(this._texSoftDisc, '#FF1E56', 0.38, true);
+        const phase2CoreGlow = Scene3DHelper.addGroundDecal(bossRoot, 4.6, 4.6, phase2CoreMat, 0, 0.095, 0);
+        phase2CoreGlow.active = false;
         bossRoot.active = false;
         const bossGlbHolder = new Laya.Sprite3D();
         bossRoot.addChild(bossGlbHolder);
@@ -3531,6 +3847,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             activeVariant: null,
             flashState: 0,
             armorMat: bossArmorMat,
+            lastArmorHex: '#7F1D1D',
             chargeLane,
             chargeLaneMat,
             chargeRailMat,
@@ -3540,7 +3857,21 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             slamOuterRing,
             slamOuterMat,
             slamInnerMat,
+            phase2AuraRing,
+            phase2AuraMat,
+            phase2CoreGlow,
+            phase2CoreMat,
+            phase2EmissiveActive: false,
         };
+        // 3 pooled ground reticles for Plague Queen's 0.55s Acid Spit windup telegraph!
+        for (let si = 0; si < 3; si++) {
+            const sRoot = new Laya.Sprite3D();
+            const outer = Scene3DHelper.addGroundDecal(sRoot, 4.8, 4.8, this._matRingSpitter, 0, 0.088, 0);
+            const inner = Scene3DHelper.addGroundDecal(sRoot, 4.8, 4.8, this._matRingSpitter, 0, 0.092, 0);
+            sRoot.active = false;
+            this._scene.addChild(sRoot);
+            this._spitTelegraphs.push({ root: sRoot, outer, inner });
+        }
     }
 
     private _createMuzzleStarGroup(parent: Laya.Node, x: number, y: number, z: number): Laya.Sprite3D {
@@ -3577,11 +3908,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         Scene3DHelper.addBox(fallbackRoot, 0.12, 0.14, 0.42, matGun, -0.44, 1.18, 0.62);
         Scene3DHelper.addBox(fallbackRoot, 0.12, 0.14, 0.42, matGun, 0.44, 1.18, 0.62);
 
-        const flashL = this._createMuzzleStarGroup(root, -0.32, 1.44, 1.06);
-        const flashR = this._createMuzzleStarGroup(root, 0.32, 1.44, 1.06);
+        const flashL = this._createMuzzleStarGroup(root, -0.34, 1.44, 1.06);
+        const flashR = this._createMuzzleStarGroup(root, 0.34, 1.44, 1.06);
 
-        // Grounded soft dark contact shadow ONLY (zero circular halo/bubble VFX over Hero!)
-        Scene3DHelper.addGroundDecal(root, 1.5, 1.5, this._matShadow, 0, 0.048, 0);
+        // Enriched grounded soft dark contact shadow + pulsing Neon Overdrive ground halo (ONLY active during Overdrive!)
+        Scene3DHelper.addGroundDecal(root, 1.82, 1.82, this._matCharShadow, 0, 0.052, 0);
+        this._heroOverdriveHalo = Scene3DHelper.addGroundDecal(root, 2.3, 2.3, this._matOverdriveHalo, 0, 0.085, 0);
+        this._heroOverdriveHalo.active = false;
 
         // Crisp 3D Tactical Laser Sight extending from hero barrels at bullet plane y=1.32!
         const laserMat = Scene3DHelper.makeUnlitMat('#38BDF8');
@@ -3686,40 +4019,38 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                             ? '#475569'
                             : '#CBD5E1';
         const fallbackMat = Scene3DHelper.makeLitMat(baseHex);
-        const matSkin = Scene3DHelper.makeLitMat('#94A39B');
+        const matSkin = this._matZombieSkin;
 
         const legL = Scene3DHelper.addBox(fallbackRoot, 0.24 * scale, 0.64 * scale, 0.24 * scale, fallbackMat, -0.16 * scale, 0.32 * scale, 0);
         const legR = Scene3DHelper.addBox(fallbackRoot, 0.24 * scale, 0.64 * scale, 0.24 * scale, fallbackMat, 0.16 * scale, 0.32 * scale, 0);
         Scene3DHelper.addBox(fallbackRoot, 0.58 * scale, 0.72 * scale, 0.38 * scale, fallbackMat, 0, 1.0 * scale, 0);
         Scene3DHelper.addBox(fallbackRoot, 0.42 * scale, 0.42 * scale, 0.42 * scale, matSkin, 0, 1.56 * scale, 0.04 * scale);
 
-        // Soft grounded contact shadow ONLY (distinct 3D props differentiate elites — zero ground neon rings!)
-        const shadowNode = Scene3DHelper.addGroundDecal(root, 1.32 * scale, 1.32 * scale, this._matShadow, 0, 0.046, 0);
+        // Enriched soft grounded contact shadow ONLY (distinct 3D props differentiate elites — zero ground neon rings!)
+        const shadowNode = Scene3DHelper.addGroundDecal(root, 1.58 * scale, 1.58 * scale, this._matCharShadow, 0, 0.048, 0);
         let barrelNode: Laya.Sprite3D | null = null;
-        let barrelMat: Laya.UnlitMaterial | null = null;
+        let barrelRenderer: Laya.MeshRenderer | null = null;
         let fuseRing: Laya.Sprite3D | null = null;
         let shieldNode: Laya.Sprite3D | null = null;
         if (z.kind === 'bomber') {
-            barrelMat = Scene3DHelper.makeUnlitMat('#EA580C');
-            barrelNode = Scene3DHelper.addCylinder(root, 0.68, 0.92, barrelMat, 0, 1.25, -0.42);
+            barrelNode = Scene3DHelper.addCylinder(root, 0.68, 0.92, this._matBarrel, 0, 1.25, -0.42);
+            barrelRenderer = barrelNode.getComponent(Laya.MeshRenderer);
             fuseRing = Scene3DHelper.addGroundDecal(root, 7.8, 7.8, this._matRingBomber, 0, 0.115, 0);
             fuseRing.active = false;
         } else if (z.kind === 'shield') {
             shieldNode = Scene3DHelper.addBox(root, 1.15, 1.48, 0.14, this._matRiotShield, 0, 1.08, 0.66);
         } else if (z.kind === 'spitter') {
-            const matSac = Scene3DHelper.makeUnlitMat('#84CC16');
-            Scene3DHelper.addSphere(root, 0.56, matSac, 0, 1.26, -0.34);
+            Scene3DHelper.addSphere(root, 0.56, this._matSpitterSac, 0, 1.26, -0.34);
         } else if (z.kind === 'howler') {
-            const matCrest = Scene3DHelper.makeUnlitMat('#F43F5E');
-            Scene3DHelper.addBox(root, 0.26, 0.85, 0.62, matCrest, 0, 1.72, -0.08);
+            Scene3DHelper.addBox(root, 0.26, 0.85, 0.62, this._matHowlerCrest, 0, 1.72, -0.08);
         } else if (z.kind === 'stalker') {
-            const matBlade = Scene3DHelper.makeUnlitMat('#E879F9');
-            Scene3DHelper.addBox(root, 0.14, 0.14, 0.88, matBlade, -0.44, 1.05, 0.48);
-            Scene3DHelper.addBox(root, 0.14, 0.14, 0.88, matBlade, 0.44, 1.05, 0.48);
+            Scene3DHelper.addBox(root, 0.14, 0.14, 0.88, this._matStalkerBlade, -0.44, 1.05, 0.48);
+            Scene3DHelper.addBox(root, 0.14, 0.14, 0.88, this._matStalkerBlade, 0.44, 1.05, 0.48);
         }
 
         this._scene.addChild(root);
         const vis: ZombieVisual = {
+            kind: z.kind,
             root,
             fallbackRoot,
             fallbackMat,
@@ -3730,7 +4061,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             shadowNode,
             shieldNode,
             barrelNode,
-            barrelMat,
+            barrelRenderer,
+            barrelFlashState: 0,
             fuseRing,
             scale,
             flashPhase: 0,
@@ -3830,16 +4162,21 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         muzzleSide: -1 | 1,
         speedScale = 1.0,
         spreadScale = 1.0,
-        yVelScale = 1.0
+        yVelScale = 1.0,
+        mat: Laya.UnlitMaterial = this._matShellBrass,
+        scaleMult = 1.0
     ): void {
         const s = this._shellPool[this._shellCursor];
         this._shellCursor = (this._shellCursor + 1) % MAX_SHELL_POOL;
         const fwdX = Math.sin(yaw);
         const fwdZ = Math.cos(yaw);
-        const rightX = -fwdZ;
-        const rightZ = fwdX;
+        // Laya right-handed coords: local +X maps to world (+fwdZ, 0, -fwdX)
+        const rightX = fwdZ;
+        const rightZ = -fwdX;
         s.active = true;
         s.bounced = false;
+        s.scaleMult = scaleMult;
+        if (s.renderer) s.renderer.sharedMaterial = mat;
         s.x = px + fwdX * 0.55 + rightX * (0.34 * muzzleSide);
         s.y = 1.44;
         s.z = pz + fwdZ * 0.55 + rightZ * (0.34 * muzzleSide);
@@ -3955,7 +4292,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         slot.range = range;
         this._tmpV1.setValue(wx, wy, wz);
         slot.node.transform.localPosition = this._tmpV1;
-        slot.light.color = Scene3DHelper.hexColor(colorHex);
+        slot.light.color = this._cachedHexColor(colorHex);
         slot.light.intensity = peakIntensity;
         slot.light.range = range;
     }
@@ -4015,11 +4352,16 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         slot.active = true;
         slot.maxLife = 0.24;
         slot.life = 0.24;
-        const col = Scene3DHelper.hexColor(hexColor, 0.56);
+        const col = this._cachedHexColor(hexColor);
         slot.r = col.r;
         slot.g = col.g;
         slot.b = col.b;
-        slot.mat.albedoColor = col;
+        const mc = slot.mat.albedoColor;
+        mc.r = col.r;
+        mc.g = col.g;
+        mc.b = col.b;
+        mc.a = 0.56;
+        slot.mat.albedoColor = mc;
         slot.root.active = true;
         this._tmpV1.setValue(wx, 0, wz);
         slot.root.transform.localPosition = this._tmpV1;
@@ -4109,7 +4451,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             Scene3DHelper.setGlbOverrideMat(rig.glb, this._matHitWhite);
             Scene3DHelper.playGlbAnim(rig.glb, 'walk', 0.05);
         } else {
-            rig.fallbackMat.albedoColor = Scene3DHelper.hexColor('#FFFFFF');
+            rig.fallbackMat.albedoColor = this._cachedHexColor('#FFFFFF');
         }
         const dirLen = Math.hypot(knockX, knockZ);
         const nx = dirLen > 0.01 ? knockX / dirLen : Math.sin(this._model.yaw);
@@ -4200,8 +4542,33 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
 
     // ==================== Campaign & Phase Transitions ====================
 
+    private _desiredBgmMode(): ZrBgmMode {
+        if (this._sfx.muted) return 'muted';
+        if (this._phase !== 'play') return 'menu';
+        const m = this._model;
+        if ((m.boss && m.boss.alive) || m.overtimeActive) return 'boss';
+        if (m.overdriveTimer > 0) return 'overdrive';
+        return 'play';
+    }
+
+    private _panFromWorldX(wx: number): number {
+        return Math.max(-0.75, Math.min(0.75, (wx - this._camX) / 14));
+    }
+
+    private _kickCameraRecoil(dirX: number, dirZ: number, strength: number): void {
+        const kickScale = this._settings.shakeScale > 0 ? Math.max(0.45, this._settings.shakeScale) : 0;
+        if (kickScale <= 0 || strength <= 0) return;
+        const len = Math.hypot(dirX, dirZ);
+        const nx = len > 0.001 ? dirX / len : -Math.sin(this._model.yaw);
+        const nz = len > 0.001 ? dirZ / len : -Math.cos(this._model.yaw);
+        this._camRecoilX = Math.max(-0.85, Math.min(0.85, this._camRecoilX + nx * strength * kickScale));
+        this._camRecoilZ = Math.max(-0.85, Math.min(0.85, this._camRecoilZ + nz * strength * kickScale));
+    }
+
     private _unlockAudio(): void {
-        this._sfx.unlock();
+        const mode = this._desiredBgmMode();
+        this._sfx.unlock(mode);
+        this._sfx.setBgmState(mode);
         const ctx = this._sfx.getAudioContext();
         if (ctx) this._uiSfx.attachContext(ctx);
         this._uiSfx.unlock();
@@ -4214,6 +4581,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._firePressedQueued = false;
         this._ui.setPressed(null);
         this._syncCanvasCursor();
+        this._sfx.setBgmState(this._desiredBgmMode());
     }
 
     private _clearSceneEntities(): void {
@@ -4257,6 +4625,14 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (const bs of this._blinkSigils) {
             bs.root.active = false;
         }
+        for (const st of this._spitTelegraphs) {
+            st.root.active = false;
+        }
+        if (this._bossVis) {
+            this._bossVis.phase2AuraRing.active = false;
+            this._bossVis.phase2CoreGlow.active = false;
+            this._bossVis.phase2EmissiveActive = false;
+        }
         for (const hf of this._hitFlashPool) {
             hf.active = false;
             hf.node.active = false;
@@ -4266,6 +4642,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (const ab of this._arcBolts) ab.active = false;
         for (const bt of this._beamTracers) bt.active = false;
         this._lastComboMilestone = 0;
+        this._lastStreakBannerTier = 0;
         this._heroBankRoll = 0;
         this._heroKickBack = 0;
         this._heroPitchKick = 0;
@@ -4289,6 +4666,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._camBossBiasZ = 0;
         this._camRecoilX = 0;
         this._camRecoilZ = 0;
+        this._lastBossState = '';
         for (const b of this._starbursts) b.active = false;
         for (const r of this._zombieVis.values()) r.root.destroy(true);
         this._zombieVis.clear();
@@ -4353,6 +4731,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._applyDistrictLighting();
         this._sync3D(0);
         this._setPhase('play');
+        if (this._model.boss && this._model.boss.alive) {
+            this._sfx.playBossRoar(false, this._panFromWorldX(this._model.boss.x));
+        }
     }
 
     private _startFiringRange(): void {
@@ -4371,6 +4752,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._applyDistrictLighting();
         this._sync3D(0);
         this._setPhase('play');
+        if (this._model.boss && this._model.boss.alive) {
+            this._sfx.playBossRoar(false, this._panFromWorldX(this._model.boss.x));
+        }
     }
 
     private _handleRangeAction(action: string): void {
@@ -4397,6 +4781,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         } else if (action === 'rng_reset') {
             this._model.resetRangeTelemetry();
             this._streakStampTimer = 0;
+            this._lastComboMilestone = 0;
+            this._lastStreakBannerTier = 0;
             this._showBanner(tLoc(loc, 'DPS 遥测与靶阵已重置', 'TELEMETRY & DUMMIES RESET'), '#38BDF8');
             this._uiSfx.playClickPop(1.05);
         }
@@ -4430,6 +4816,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._applyDistrictLighting();
         this._sync3D(0);
         this._setPhase('play');
+        if (this._model.boss && this._model.boss.alive) {
+            this._sfx.playBossRoar(false, this._panFromWorldX(this._model.boss.x));
+        }
     }
 
     private _startCampaign(districtIndex: number, keepBoons?: Partial<Record<ZrBoonId, number>>, carryHp?: number, carrySoul?: number): void {
@@ -4486,6 +4875,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._applyDistrictLighting();
         this._sync3D(0);
         this._setPhase('play');
+        if (this._model.boss && this._model.boss.alive) {
+            this._sfx.playBossRoar(false, this._panFromWorldX(this._model.boss.x));
+        }
     }
 
     private _startCustomRun(districtNum: number, keepBoons?: Partial<Record<ZrBoonId, number>>, carryHp?: number, carrySoul?: number): void {
@@ -4513,6 +4905,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._applyDistrictLighting();
         this._sync3D(0);
         this._setPhase('play');
+        if (this._model.boss && this._model.boss.alive) {
+            this._sfx.playBossRoar(false, this._panFromWorldX(this._model.boss.x));
+        }
     }
 
     private _toggleOrBuyRelic(id: ZrRelicId, cx: number, cy: number): void {
@@ -5018,6 +5413,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._uiSfx.muted = this._sfx.muted;
                 this._profile.audioMuted = this._sfx.muted;
                 this._saveProfile();
+                if (!this._sfx.muted) this._unlockAudio();
+                this._sfx.setBgmState(this._desiredBgmMode());
                 this._ui.triggerPop('title_sound_btn', TITLE_SOUND_CX, TITLE_SOUND_CY, NOIR_CRIMSON, 36);
                 if (!this._sfx.muted) this._uiSfx.playClickPop(1.2);
             } else if (hit === 'mode_campaign') {
@@ -5133,6 +5530,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             this._uiSfx.muted = this._sfx.muted;
             this._profile.audioMuted = this._sfx.muted;
             this._saveProfile();
+            if (!this._sfx.muted) this._unlockAudio();
+            this._sfx.setBgmState(this._desiredBgmMode());
             this._ui.triggerPop('sound_btn', SOUND_CX, SOUND_CY, '#38BDF8', 36);
             if (!this._sfx.muted) this._uiSfx.playClickPop(1.2);
             return;
@@ -5238,6 +5637,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             this._uiSfx.muted = this._sfx.muted;
             this._profile.audioMuted = this._sfx.muted;
             this._saveProfile();
+            if (!this._sfx.muted) this._unlockAudio();
+            this._sfx.setBgmState(this._desiredBgmMode());
         }
         SettingsStore.save(this.platform, s);
         this._ui.triggerPop(`set_${key}`, cx, cy, '#22D3EE', 42);
@@ -5258,6 +5659,65 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         }
         if (steps === 4 && this._accum > ZR_FIXED_DT) this._accum = 0;
         this._renderHud();
+    }
+
+    private _isLineOccludedByCar(ax: number, az: number, bx: number, bz: number): boolean {
+        const props = this._model.streetProps;
+        for (let pi = 0; pi < props.length; pi++) {
+            const pr = props[pi];
+            if (pr.kind !== 'car') continue;
+            const t = ZombieRescueModel.segmentIntersectsProp(ax, az, bx, bz, pr);
+            if (t >= 0 && t < 0.98) return true;
+        }
+        return false;
+    }
+
+    private static _wrapTextLines(text: string, maxUnits: number, maxLines = 2): string[] {
+        const clean = text.trim();
+        if (!clean) return [];
+        const unitOf = (ch: string): number => (ch.charCodeAt(0) > 0x2e7f ? 1.85 : 1.0);
+        const totalUnits = (s: string): number => {
+            let u = 0;
+            for (let i = 0; i < s.length; i++) u += unitOf(s[i]);
+            return u;
+        };
+        if (totalUnits(clean) <= maxUnits || maxLines <= 1) return [clean];
+        // Prefer natural clause split on Chinese/English comma or middle dot if both halves fit cleanly
+        const commaMatch = clean.match(/^(.+?)[，,]\s*(.+)$/);
+        if (commaMatch && maxLines === 2) {
+            const a = commaMatch[1].trim();
+            const b = commaMatch[2].trim();
+            if (totalUnits(a) <= maxUnits * 1.06 && totalUnits(b) <= maxUnits * 1.06) {
+                return [a, b];
+            }
+        }
+        const lines: string[] = [];
+        let cur = '';
+        let curUnits = 0;
+        let lastBreakIdx = -1;
+        for (let i = 0; i < clean.length; i++) {
+            const ch = clean[i];
+            const u = unitOf(ch);
+            if (curUnits + u > maxUnits && cur.length > 0 && lines.length < maxLines - 1) {
+                if (lastBreakIdx > 0 && cur.length - lastBreakIdx <= 10) {
+                    lines.push(cur.slice(0, lastBreakIdx).trim());
+                    cur = cur.slice(lastBreakIdx).trimStart() + ch;
+                } else {
+                    lines.push(cur.trim());
+                    cur = ch === ' ' ? '' : ch;
+                }
+                curUnits = totalUnits(cur);
+                lastBreakIdx = -1;
+            } else {
+                cur += ch;
+                curUnits += u;
+                if (ch === ' ' || ch === '·' || ch === '，' || ch === ',' || ch === '、') {
+                    lastBreakIdx = cur.length;
+                }
+            }
+        }
+        if (cur.trim().length > 0) lines.push(cur.trim());
+        return lines.slice(0, maxLines);
     }
 
     private _stepFixed(dt: number): void {
@@ -5348,10 +5808,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         if (Math.abs(this._camRecoilX) < 0.001) this._camRecoilX = 0;
         if (Math.abs(this._camRecoilZ) < 0.001) this._camRecoilZ = 0;
 
+        // Scale non-camera VFX & ragdoll simulation dt to 0.15x during Hitstop for heavy bone-crunching punch!
+        const vfxDt = this._phase === 'play' && this._model.hitstopTimer > 0 ? dt * 0.15 : dt;
+
         for (let i = 0; i < MAX_SPLAT_POOL; i++) {
             const sp = this._splatPool[i];
             if (!sp.active) continue;
-            sp.life -= dt;
+            sp.life -= vfxDt;
             if (sp.life <= 0) {
                 sp.active = false;
                 sp.node.active = false;
@@ -5364,15 +5827,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < MAX_SPARK_POOL; i++) {
             const sp = this._sparkPool[i];
             if (!sp.active) continue;
-            sp.life -= dt;
+            sp.life -= vfxDt;
             if (sp.life <= 0) {
                 sp.active = false;
                 sp.node.active = false;
             } else {
-                sp.vy -= 19 * dt;
-                sp.x += sp.vx * dt;
-                sp.y = Math.max(0.08, sp.y + sp.vy * dt);
-                sp.z += sp.vz * dt;
+                sp.vy -= 19 * vfxDt;
+                sp.x += sp.vx * vfxDt;
+                sp.y = Math.max(0.08, sp.y + sp.vy * vfxDt);
+                sp.z += sp.vz * vfxDt;
                 this._tmpV1.setValue(sp.x, sp.y, sp.z);
                 sp.node.transform.localPosition = this._tmpV1;
                 const sc = (sp.life / sp.maxLife) * 0.24;
@@ -5385,15 +5848,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < MAX_SHELL_POOL; i++) {
             const sh = this._shellPool[i];
             if (!sh.active) continue;
-            sh.life -= dt;
+            sh.life -= vfxDt;
             if (sh.life <= 0) {
                 sh.active = false;
                 sh.node.active = false;
             } else {
-                sh.vy -= 19.5 * dt;
-                sh.x += sh.vx * dt;
-                sh.y += sh.vy * dt;
-                sh.z += sh.vz * dt;
+                sh.vy -= 19.5 * vfxDt;
+                sh.x += sh.vx * vfxDt;
+                sh.y += sh.vy * vfxDt;
+                sh.z += sh.vz * vfxDt;
                 if (sh.y < 0.06) {
                     sh.y = 0.06;
                     if (!sh.bounced) {
@@ -5406,13 +5869,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     sh.vrx *= 0.55;
                     sh.vry *= 0.55;
                 }
-                sh.rx += sh.vrx * dt;
-                sh.ry += sh.vry * dt;
+                sh.rx += sh.vrx * vfxDt;
+                sh.ry += sh.vry * vfxDt;
                 this._tmpV1.setValue(sh.x, sh.y, sh.z);
                 sh.node.transform.localPosition = this._tmpV1;
                 this._tmpV1.setValue(sh.rx, sh.ry, 0);
                 sh.node.transform.localRotationEuler = this._tmpV1;
-                const fade = Math.min(1, sh.life / 0.35);
+                const fade = Math.min(1, sh.life / 0.35) * sh.scaleMult;
                 this._tmpV1.setValue(0.06 * fade, 0.06 * fade, 0.17 * fade);
                 sh.node.transform.localScale = this._tmpV1;
             }
@@ -5420,7 +5883,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < this._ringPool.length; i++) {
             const r = this._ringPool[i];
             if (!r.active) continue;
-            r.life -= dt;
+            r.life -= vfxDt;
             if (r.life <= 0) {
                 r.active = false;
                 r.node.active = false;
@@ -5435,7 +5898,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < this._hitFlashPool.length; i++) {
             const hf = this._hitFlashPool[i];
             if (!hf.active) continue;
-            hf.life -= dt;
+            hf.life -= vfxDt;
             if (hf.life <= 0) {
                 hf.active = false;
                 hf.node.active = false;
@@ -5449,7 +5912,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < MAX_WISP_POOL; i++) {
             const w = this._wispPool[i];
             if (!w.active) continue;
-            w.t += dt;
+            w.t += vfxDt;
             const u = w.t / w.dur;
             if (u >= 1) {
                 w.active = false;
@@ -5472,7 +5935,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < MAX_BLAST_POOL; i++) {
             const b = this._blastPool[i];
             if (!b.active) continue;
-            b.life -= dt;
+            b.life -= vfxDt;
             if (b.life <= 0) {
                 b.active = false;
                 b.node.active = false;
@@ -5497,7 +5960,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < this._dashSilhouettes.length; i++) {
             const ds = this._dashSilhouettes[i];
             if (!ds.active) continue;
-            ds.life -= dt;
+            ds.life -= vfxDt;
             if (ds.life <= 0) {
                 ds.active = false;
                 ds.root.active = false;
@@ -5514,19 +5977,19 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < MAX_BEAM_TRACERS; i++) {
             const bt = this._beamTracers[i];
             if (!bt.active) continue;
-            bt.life -= dt;
+            bt.life -= vfxDt;
             if (bt.life <= 0) bt.active = false;
         }
         for (let i = 0; i < this._ghostPool.length; i++) {
             const gh = this._ghostPool[i];
             if (!gh.active) continue;
-            gh.life -= dt;
+            gh.life -= vfxDt;
             if (gh.life <= 0) {
                 gh.active = false;
                 gh.node.active = false;
             } else {
                 const p = 1 - gh.life / gh.maxLife;
-                gh.y += gh.vy * dt;
+                gh.y += gh.vy * vfxDt;
                 const sc = (gh.baseS + (gh.endS - gh.baseS) * p) * (1 - p * 0.45);
                 this._tmpV1.setValue(gh.x, gh.y, gh.z);
                 gh.node.transform.localPosition = this._tmpV1;
@@ -5536,20 +5999,20 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         }
         for (let i = this._dyingZombies.length - 1; i >= 0; i--) {
             const dz = this._dyingZombies[i];
-            dz.life -= dt;
+            dz.life -= vfxDt;
             if (dz.life <= 0) {
                 dz.rig.root.destroy(true);
                 this._dyingZombies.splice(i, 1);
                 continue;
             }
             const p = 1 - dz.life / dz.maxLife;
-            const damp = Math.exp((dz.overkill ? -5.4 : -8.5) * dt);
+            const damp = Math.exp((dz.overkill ? -5.4 : -8.5) * vfxDt);
             dz.vx *= damp;
             dz.vz *= damp;
-            dz.vy -= 18 * dt;
-            dz.x += dz.vx * dt;
-            dz.z += dz.vz * dt;
-            dz.y = Math.max(0, dz.y + dz.vy * dt);
+            dz.vy -= 18 * vfxDt;
+            dz.x += dz.vx * vfxDt;
+            dz.z += dz.vz * vfxDt;
+            dz.y = Math.max(0, dz.y + dz.vy * vfxDt);
 
             // Physical overkill ragdoll bowling: flying corpses plow into live zombies (14 dmg + shove + stagger + sparks) & rock parked SUVs!
             if (dz.overkill && this._phase === 'play') {
@@ -5572,7 +6035,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                             const bowledKill = lz.hp <= 0;
                             this._spawnSparks(lz.x, 1.15, lz.z, bnx, bnz, bowledKill ? 7 : 4, this._matSparkEmber);
                             this._spawnStarburst(lz.x, 1.75, lz.z, '14', false, false, bowledKill ? '#FB923C' : '#FDE047', bowledKill, bnx, bnz);
-                            this._sfx.playHit(this._model.combo, bowledKill, false, false);
+                            this._sfx.playHit(this._model.combo, bowledKill, false, false, this._panFromWorldX(lz.x));
                             if (bowledKill) {
                                 lz.alive = false;
                                 this._model.kills++;
@@ -5608,7 +6071,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                                 car.tiltDirZ = Math.abs(bnz) > 0.1 ? Math.sign(bnz) : 0.7;
                                 car.hazardTimer = Math.max(car.hazardTimer, 0.9);
                                 this._spawnSparks(dz.x, 1.0, dz.z, -bnx, -bnz, 6, this._matSparkCyan);
-                                this._sfx.playClank();
+                                this._sfx.playClank(this._panFromWorldX(car.x));
                                 break;
                             }
                         }
@@ -5617,7 +6080,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
 
             if (dz.splatDropsLeft > 0) {
-                dz.splatTimer -= dt;
+                dz.splatTimer -= vfxDt;
                 if (dz.splatTimer <= 0) {
                     dz.splatDropsLeft--;
                     dz.splatTimer = 0.09;
@@ -5647,22 +6110,22 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 Scene3DHelper.setGlbOverrideMat(dz.rig.glb, dz.crit ? this._matHitYellow : this._matHitEmber);
             }
         }
-        const sbDamp = Math.exp(-5.5 * dt);
+        const sbDamp = Math.exp(-5.5 * vfxDt);
         for (let i = 0; i < MAX_STARBURST_POOL; i++) {
             const sb = this._starbursts[i];
             if (!sb.active) continue;
-            sb.wx += sb.vx * dt;
-            sb.wz += sb.vz * dt;
+            sb.wx += sb.vx * vfxDt;
+            sb.wz += sb.vz * vfxDt;
             sb.vx *= sbDamp;
             sb.vz *= sbDamp;
-            sb.wy += dt * (sb.isTextTag ? 1.55 : sb.crit || sb.kill ? 1.65 : 1.25);
-            sb.life -= dt;
+            sb.wy += vfxDt * (sb.isTextTag ? 1.55 : sb.crit || sb.kill ? 1.65 : 1.25);
+            sb.life -= vfxDt;
             if (sb.life <= 0) sb.active = false;
         }
         for (let i = 0; i < MAX_ARC_BOLTS; i++) {
             const ab = this._arcBolts[i];
             if (!ab.active) continue;
-            ab.life -= dt;
+            ab.life -= vfxDt;
             if (ab.life <= 0) ab.active = false;
         }
 
@@ -5675,8 +6138,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 continue;
             }
             rs.node.active = true;
-            rs.y -= rs.spd * dt;
-            rs.ox -= rs.spd * 0.16 * dt;
+            rs.y -= rs.spd * vfxDt;
+            rs.ox -= rs.spd * 0.16 * vfxDt;
             if (rs.y < 0.1) {
                 rs.y = 11.2 + Math.random() * 2.2;
                 rs.ox = (Math.random() - 0.5) * 32;
@@ -5699,7 +6162,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         for (let i = 0; i < this._carSlots.length; i++) {
             const c = this._carSlots[i];
             if (c.carBounceTimer > 0.005) {
-                c.carBounceTimer = Math.max(0, c.carBounceTimer - dt);
+                c.carBounceTimer = Math.max(0, c.carBounceTimer - vfxDt);
                 const decay = Math.min(1, c.carBounceTimer / 0.72);
                 const osc = Math.sin(c.carBounceTimer * Math.PI * 6.5) * decay * c.bounceAmp;
                 const pitchRock = osc * 5.6 * c.tiltDirZ;
@@ -5723,7 +6186,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 c.group.transform.localScale = this._tmpV1;
             }
             if (c.hazardTimer > 0) {
-                c.hazardTimer = Math.max(0, c.hazardTimer - dt);
+                c.hazardTimer = Math.max(0, c.hazardTimer - vfxDt);
                 c.hazardNode.active = c.hazardTimer > 0 && Math.floor(this._time * 12) % 2 === 0;
             } else if (c.hazardNode.active) {
                 c.hazardNode.active = false;
@@ -5745,8 +6208,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
 
-        // Adaptive 4-Layer Midnight Synthwave Dynamic BGM Sequencer routed through SFX master filter for genuine sidechain ducking!
+        // ComfyUI Studio Seamless Synthwave BGM Loop + Procedural Fallback (muted cleanly when studio loop is active!)
         const mBgm = this._model;
+        this._sfx.setBgmState(this._desiredBgmMode());
         this._bgm.tick(
             dt,
             {
@@ -5756,7 +6220,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 frenzyTrigger: mBgm.overtimeActive || mBgm.overdriveTimer > 0 || mBgm.combo >= 20,
                 inCombat: mBgm.getAliveZombieCount() > 0 && (mBgm.combo >= 1 || this._firedOnce),
             },
-            this._sfx.muted,
+            this._sfx.muted || this._sfx.isStudioBgmActive(),
             false,
             this._sfx.getAudioContext(),
             this._sfx.getMasterInputNode()
@@ -5768,65 +6232,128 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._hintAlpha = Math.max(0, this._hintAlpha - dt * 1.4);
             }
 
-            // Re-project cursor aim onto world plane EVERY fixed step (or Twin-Stick Gamepad / Mobile Right-Stick / Auto-Assist!)
+            // Re-project cursor aim onto world plane EVERY fixed step (or Twin-Stick Gamepad / Mobile Right-Stick / Smart Auto-Assist!)
             let autoFire = false;
             const stickAimX = gp.connected && Math.hypot(gp.rx, gp.ry) > 0.2 ? gp.rx : this._aimJoyActive ? this._aimJoyX : 0;
             const stickAimY = gp.connected && Math.hypot(gp.rx, gp.ry) > 0.2 ? gp.ry : this._aimJoyActive ? this._aimJoyY : 0;
             const hasManualStickAim = Math.hypot(stickAimX, stickAimY) > 0.22;
             if (hasManualStickAim) {
-                const aimWorldDx = stickAimX * CAM_COS + stickAimY * CAM_SIN;
-                const aimWorldDz = -stickAimX * CAM_SIN + stickAimY * CAM_COS;
-                this._aimWorldX = this._model.px + aimWorldDx * 8.0;
-                this._aimWorldZ = this._model.pz + aimWorldDz * 8.0;
-                autoFire = true;
-            } else if (this._touchMode && !this._mouseDown) {
-                let bestD = 13.5;
-                let tx = this._model.px + Math.sin(this._model.yaw) * 6;
-                let tz = this._model.pz + Math.cos(this._model.yaw) * 6;
+                let aimWorldDx = stickAimX * CAM_COS + stickAimY * CAM_SIN;
+                let aimWorldDz = -stickAimX * CAM_SIN + stickAimY * CAM_COS;
+                const sLen = Math.hypot(aimWorldDx, aimWorldDz) || 1;
+                aimWorldDx /= sLen;
+                aimWorldDz /= sLen;
+                const stickYaw = Math.atan2(aimWorldDx, aimWorldDz);
+                // Subtle soft angular magnetism (~7° cone) toward nearest car-unoccluded live threat on right-stick/gamepad!
+                const MAGNET_CONE_RAD = (7 * Math.PI) / 180;
+                let bestScore = Infinity;
+                let bestMagX = 0;
+                let bestMagZ = 0;
+                let foundMag = false;
+                const tryMagnet = (tx: number, tz: number, maxRange: number, prioBias: number): void => {
+                    const dx = tx - this._model.px;
+                    const dz = tz - this._model.pz;
+                    const d = Math.hypot(dx, dz);
+                    if (d < 0.8 || d > maxRange) return;
+                    const tyaw = Math.atan2(dx, dz);
+                    const angDiff = Math.abs(Math.atan2(Math.sin(tyaw - stickYaw), Math.cos(tyaw - stickYaw)));
+                    if (angDiff > MAGNET_CONE_RAD) return;
+                    if (this._isLineOccludedByCar(this._model.px, this._model.pz, tx, tz)) return;
+                    const score = (angDiff / MAGNET_CONE_RAD) * 0.72 + (d / maxRange) * 0.28 - prioBias;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestMagX = tx;
+                        bestMagZ = tz;
+                        foundMag = true;
+                    }
+                };
                 for (let i = 0; i < this._model.zombies.length; i++) {
                     const z = this._model.zombies[i];
-                    if (!z.alive) continue;
-                    const d = Math.hypot(z.x - this._model.px, z.z - this._model.pz);
-                    if (d < bestD) {
-                        bestD = d;
-                        tx = z.x;
-                        tz = z.z;
-                        autoFire = true;
-                    }
+                    if (z.alive) tryMagnet(z.x, z.z, 15.5, 0);
                 }
                 if (this._model.boss && this._model.boss.alive) {
-                    const d = Math.hypot(this._model.boss.x - this._model.px, this._model.boss.z - this._model.pz);
-                    if (d <= 15.5 && d < bestD + 2.0) {
-                        bestD = Math.min(bestD, d);
-                        tx = this._model.boss.x;
-                        tz = this._model.boss.z;
-                        autoFire = true;
-                    }
+                    tryMagnet(this._model.boss.x, this._model.boss.z, 17.5, 0.12);
                 }
                 for (let hi = 0; hi < this._model.hives.length; hi++) {
                     const hv = this._model.hives[hi];
-                    if (!hv.alive) continue;
-                    const d = Math.hypot(hv.x - this._model.px, hv.z - this._model.pz);
-                    if (d < bestD) {
-                        bestD = d;
-                        tx = hv.x;
-                        tz = hv.z;
-                        autoFire = true;
-                    }
+                    if (hv.alive) tryMagnet(hv.x, hv.z, 16.0, 0.06);
                 }
                 for (let bi = 0; bi < this._model.barrels.length; bi++) {
                     const br = this._model.barrels[bi];
-                    if (!br.alive) continue;
-                    const d = Math.hypot(br.x - this._model.px, br.z - this._model.pz);
-                    if (d < bestD) {
-                        bestD = d;
-                        tx = br.x;
-                        tz = br.z;
-                        autoFire = true;
-                    }
+                    if (br.alive) tryMagnet(br.x, br.z, 14.5, 0);
                 }
-                this._aimWorldX = tx;
-                this._aimWorldZ = tz;
+                if (foundMag) {
+                    const mdx = bestMagX - this._model.px;
+                    const mdz = bestMagZ - this._model.pz;
+                    const mDist = Math.hypot(mdx, mdz) || 1;
+                    const mYaw = Math.atan2(mdx, mdz);
+                    const delta = Math.atan2(Math.sin(mYaw - stickYaw), Math.cos(mYaw - stickYaw));
+                    const blendedYaw = stickYaw + delta * 0.78;
+                    const aimDist = Math.max(2.0, Math.min(12.0, mDist));
+                    this._aimWorldX = this._model.px + Math.sin(blendedYaw) * aimDist;
+                    this._aimWorldZ = this._model.pz + Math.cos(blendedYaw) * aimDist;
+                } else {
+                    this._aimWorldX = this._model.px + aimWorldDx * 8.0;
+                    this._aimWorldZ = this._model.pz + aimWorldDz * 8.0;
+                }
+                autoFire = true;
+            } else if (this._touchMode && !this._mouseDown) {
+                // Smart touch auto-aim: prioritize car-unoccluded targets & skip auto-firing through parked SUVs!
+                let bestClearD = 13.5;
+                let clearTx = this._model.px + Math.sin(this._model.yaw) * 6;
+                let clearTz = this._model.pz + Math.cos(this._model.yaw) * 6;
+                let foundClear = false;
+                let bestOccD = 13.5;
+                let occTx = clearTx;
+                let occTz = clearTz;
+                let foundOcc = false;
+                const considerTouchTarget = (tx: number, tz: number, maxD: number, bonus = 0): void => {
+                    const d = Math.hypot(tx - this._model.px, tz - this._model.pz);
+                    if (d > maxD) return;
+                    const effD = d - bonus;
+                    const occluded = this._isLineOccludedByCar(this._model.px, this._model.pz, tx, tz);
+                    if (!occluded) {
+                        if (effD < bestClearD) {
+                            bestClearD = effD;
+                            clearTx = tx;
+                            clearTz = tz;
+                            foundClear = true;
+                        }
+                    } else if (effD < bestOccD) {
+                        bestOccD = effD;
+                        occTx = tx;
+                        occTz = tz;
+                        foundOcc = true;
+                    }
+                };
+                for (let i = 0; i < this._model.zombies.length; i++) {
+                    const z = this._model.zombies[i];
+                    if (z.alive) considerTouchTarget(z.x, z.z, 13.5, 0);
+                }
+                if (this._model.boss && this._model.boss.alive) {
+                    considerTouchTarget(this._model.boss.x, this._model.boss.z, 15.5, 2.0);
+                }
+                for (let hi = 0; hi < this._model.hives.length; hi++) {
+                    const hv = this._model.hives[hi];
+                    if (hv.alive) considerTouchTarget(hv.x, hv.z, 13.5, 0.5);
+                }
+                for (let bi = 0; bi < this._model.barrels.length; bi++) {
+                    const br = this._model.barrels[bi];
+                    if (br.alive) considerTouchTarget(br.x, br.z, 13.5, 0);
+                }
+                if (foundClear) {
+                    this._aimWorldX = clearTx;
+                    this._aimWorldZ = clearTz;
+                    autoFire = true;
+                } else if (foundOcc) {
+                    // Turn to face occluded threat without firing blindly into a parked SUV!
+                    this._aimWorldX = occTx;
+                    this._aimWorldZ = occTz;
+                    autoFire = false;
+                } else {
+                    this._aimWorldX = clearTx;
+                    this._aimWorldZ = clearTz;
+                }
             } else if (this._pointerSeen) {
                 this._updateAimGround();
             } else {
@@ -5894,10 +6421,10 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
 
             let playedExplosionThisTick = false;
-            const tryPlayExplosion = (chainDepth = 0): void => {
+            const tryPlayExplosion = (chainDepth = 0, wx = this._model.px): void => {
                 if (playedExplosionThisTick) return;
                 playedExplosionThisTick = true;
-                this._sfx.playExplosion(chainDepth);
+                this._sfx.playExplosion(chainDepth, this._panFromWorldX(wx));
             };
             let sparksThisTick = 0;
             const spawnSparksCapped = (
@@ -5932,12 +6459,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
 
             if (ev.fired) {
                 this._firedOnce = true;
-                this._sfx.playPistol(ev.muzzleSide, this._model.weaponId);
+                this._sfx.playPistol(ev.muzzleSide, this._model.weaponId, ev.muzzleSide * 0.18);
                 const wid = this._model.weaponId;
                 const aimFwdX = Math.sin(this._model.yaw);
                 const aimFwdZ = Math.cos(this._model.yaw);
-                const aimRightX = -aimFwdZ;
-                const aimRightZ = aimFwdX;
+                // Laya right-handed coords: local +X maps to world (+fwdZ, 0, -fwdX)
+                const aimRightX = aimFwdZ;
+                const aimRightZ = -aimFwdX;
                 const muzzleX = this._model.px + aimFwdX * 0.92 + aimRightX * (0.34 * ev.muzzleSide);
                 const muzzleZ = this._model.pz + aimFwdZ * 0.92 + aimRightZ * (0.34 * ev.muzzleSide);
                 const kickScale = this._settings.shakeScale > 0 ? Math.max(0.45, this._settings.shakeScale) : 0;
@@ -6049,12 +6577,10 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     spawnSparksCapped(muzzleX, 1.42, muzzleZ, aimFwdX, aimFwdZ, 4, this._matSparkCyan);
                 }
 
-                // Per-weapon brass shell-eject spread & weighted Trauma² recoil kick!
+                // Per-weapon brass shell-eject spread (2 crimson hulls for Sawed Shotgun!) & weighted Trauma² recoil kick!
                 if (wid === 'sawed_shotgun') {
-                    this._spawnShell(this._model.px, this._model.pz, this._model.yaw, -1, 1.15, 1.85, 1.25);
-                    this._spawnShell(this._model.px, this._model.pz, this._model.yaw, -1, 0.92, 1.95, 1.05);
-                    this._spawnShell(this._model.px, this._model.pz, this._model.yaw, 1, 1.15, 1.85, 1.25);
-                    this._spawnShell(this._model.px, this._model.pz, this._model.yaw, 1, 0.92, 1.95, 1.05);
+                    this._spawnShell(this._model.px, this._model.pz, this._model.yaw, -1, 1.12, 1.85, 1.25, this._matShellRed, 1.45);
+                    this._spawnShell(this._model.px, this._model.pz, this._model.yaw, 1, 1.12, 1.85, 1.25, this._matShellRed, 1.45);
                     this._addTrauma(TRAUMA_SHOT_SHOTGUN);
                 } else if (wid === 'soul_revolver') {
                     this._spawnShell(this._model.px, this._model.pz, this._model.yaw, ev.muzzleSide, 1.08, 0.9, 1.4);
@@ -6092,7 +6618,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             // Fair 0.45s blink arrival warnings (Stalker & Voltaic Warden zip warning SFX + arc line!)
             for (let i = 0; i < ev.blinkWarnings.length; i++) {
                 const bw = ev.blinkWarnings[i];
-                this._sfx.playBlinkWarn(bw.kind === 'voltaic');
+                this._sfx.playBlinkWarn(bw.kind === 'voltaic', this._panFromWorldX(bw.x));
                 this._spawnArcBolt(bw.srcX, bw.srcZ, bw.x, bw.z, 0.28);
             }
             // Rising bomber fuse beep while any bomber is arming its explosive charge!
@@ -6111,15 +6637,17 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             // Rising extraction hum while hero is tethered to rescuing a survivor soul!
             let bestRescueProg = 0;
             let bestRescueVip = false;
+            let bestRescueX = this._model.px;
             for (let si = 0; si < this._model.souls.length; si++) {
                 const st = this._model.souls[si];
                 if (!st.saved && st.rescueProgress > bestRescueProg) {
                     bestRescueProg = st.rescueProgress;
                     bestRescueVip = st.isVip;
+                    bestRescueX = st.x;
                 }
             }
             if (bestRescueProg > 0.01) {
-                this._sfx.playRescueHumTick(bestRescueProg, bestRescueVip);
+                this._sfx.playRescueHumTick(bestRescueProg, bestRescueVip, this._panFromWorldX(bestRescueX));
             }
             if (ev.soulRescuePulse) {
                 const rp = ev.soulRescuePulse;
@@ -6129,7 +6657,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
             if (ev.dashTriggered) {
                 this._markOnboarding('dash');
-                this._sfx.playDash();
+                this._sfx.playDash(this._panFromWorldX(this._model.px));
                 this._fovPunch = 1.25;
                 this._dashGhostTimer = 0;
                 // Dash immediately interrupts weapon fire recovery animation cleanly!
@@ -6137,6 +6665,31 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._heroKickBack = 0;
                 this._heroPitchKick = 0;
                 this._heroDoubleKickTimer = 0;
+            }
+            if (ev.overdriveTriggered) {
+                this._sfx.playOverdriveIgnite();
+                this._sfx.setBgmState('overdrive');
+                this._spawnRing(this._model.px, this._model.pz, 0.65, 7.8, 0.42, this._matRingOverdrive);
+                this._spawnRing(this._model.px, this._model.pz, 0.4, 5.9, 0.34, this._matRingShield);
+                spawnSparksCapped(this._model.px, 1.35, this._model.pz, 0, 0, 14, this._matSparkCyan);
+                spawnSparksCapped(this._model.px, 1.35, this._model.pz, 0, 0, 10, this._matSparkBlue);
+                this._spawnDynamicLight(this._model.px, 2.3, this._model.pz, '#FACC15', 11.0, 20, 0.46);
+                this._addTrauma(0.32);
+                this._fovPunch = Math.max(this._fovPunch, 1.9);
+                this._spawnStarburst(this._model.px, 2.55, this._model.pz, '⚡ OVERDRIVE!!', true, true, '#FACC15', true);
+                const firstOverdriveStreak = this._model.combo >= 10 && this._lastStreakBannerTier < 10;
+                if (firstOverdriveStreak) this._lastStreakBannerTier = 10;
+                this._showBanner(firstOverdriveStreak ? '10× ⚡ OVERDRIVE!!' : '⚡ OVERDRIVE!!', '#FACC15');
+            }
+            if (ev.perfectPhaseDodge) {
+                const pd = ev.perfectPhaseDodge;
+                this._sfx.playPhaseDodge();
+                this._soulOrbPop = 1.0;
+                this._fovPunch = Math.max(this._fovPunch, 1.5);
+                spawnRingCapped(pd.x, pd.z, 0.55, 3.6, 0.32, this._matRingShield, true);
+                spawnSparksCapped(pd.x, 1.25, pd.z, 0, 0, 12, this._matSparkBlue);
+                this._spawnDynamicLight(pd.x, 2.0, pd.z, '#38BDF8', 8.5, 14, 0.32);
+                this._spawnStarburst(pd.x, 2.35, pd.z, 'PHASE!', true, true, '#38BDF8', true);
             }
             if (this._model.dashTimer > 0) {
                 this._dashGhostTimer -= dt;
@@ -6224,7 +6777,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
             if (ev.hiveDestroyed) {
                 const hv = ev.hiveDestroyed;
-                tryPlayExplosion();
+                tryPlayExplosion(0, hv.x);
                 spawnRingCapped(hv.x, hv.z, 1.0, 4.8, 0.3, this._matRingKill, true);
                 this._spawnStarburst(hv.x, 2.5, hv.z, 'HIVE DOWN', true, true, '#FF1E56', true);
                 this._showBanner(`${this._model.getRemainingHives()} LEFT`, '#FF1E56');
@@ -6238,11 +6791,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 }
             }
             if (ev.bossSpawned) {
-                tryPlayExplosion(0);
+                const b = this._model.boss;
+                const bx = b?.x ?? this._model.px;
+                this._sfx.playBossRoar(false, this._panFromWorldX(bx));
+                tryPlayExplosion(0, bx);
                 this._addTrauma(0.55);
                 this._triggerDramaticZoom(-3.5, 0.45);
                 if (this._settings.rumbleEnabled) this._gamepad.rumble(150, 0.5, 0.85);
-                const b = this._model.boss;
                 const bCol =
                     b?.variant === 'driller'
                         ? '#FACC15'
@@ -6254,7 +6809,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._showBanner(`BOSS · ${b?.name ?? '暴君畸变巨兽'}!`, bCol);
             }
             if (ev.bossPhase2) {
-                tryPlayExplosion(2);
+                const bx = this._model.boss?.x ?? this._model.px;
+                this._sfx.playBossRoar(true, this._panFromWorldX(bx));
+                tryPlayExplosion(2, bx);
                 this._bossPhase2AlertTimer = 3.2;
                 this._addTrauma(TRAUMA_BOSS_MAJOR);
                 this._fovPunch = -2.2;
@@ -6265,22 +6822,33 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 }
                 this._showBanner('⚠ 暴君二阶段狂暴 · 二连冲锋!', '#F97316');
             }
+            const curBossState = this._model.boss && this._model.boss.alive ? this._model.boss.state : '';
+            if (curBossState !== this._lastBossState) {
+                if (curBossState === 'charge_telegraph' && this._model.boss) {
+                    this._sfx.playBossTelegraph('charge', this._panFromWorldX(this._model.boss.x));
+                } else if (curBossState === 'slam_telegraph' && this._model.boss) {
+                    this._sfx.playBossTelegraph('slam', this._panFromWorldX(this._model.boss.x));
+                }
+                this._lastBossState = curBossState;
+            }
             if (ev.bossSlam) {
                 const bs = ev.bossSlam;
-                tryPlayExplosion(1);
+                tryPlayExplosion(1, bs.x);
                 this._addTrauma(TRAUMA_BOSS_SLAM);
+                this._kickCameraRecoil(this._model.px - bs.x, this._model.pz - bs.z, 0.58);
                 this._spawnDynamicLight(bs.x, 2.2, bs.z, '#FF1E56', 9.5, 18, 0.36);
                 if (this._settings.rumbleEnabled) this._gamepad.rumble(110, 0.45, 0.75);
                 spawnRingCapped(bs.x, bs.z, 1.2, 9.6, 0.42, this._matRingKill, true);
             }
             if (ev.bossStunned) {
-                this._sfx.playClank();
+                this._sfx.playClank(this._panFromWorldX(this._model.boss?.x ?? this._model.px));
                 if (this._settings.rumbleEnabled) this._gamepad.rumble(90, 0.4, 0.65);
                 this._showBanner('BOSS STUNNED · ×1.55!', '#FACC15');
             }
             if (ev.bossDefeated) {
-                tryPlayExplosion(3);
-                this._sfx.playSoulSaved();
+                const bx = this._model.boss?.x ?? this._model.px;
+                tryPlayExplosion(3, bx);
+                this._sfx.playSoulSaved(this._panFromWorldX(bx));
                 this._addTrauma(TRAUMA_BOSS_MAJOR);
                 this._triggerDramaticZoom(-3.5, 0.45);
                 if (this._model.boss) {
@@ -6296,8 +6864,12 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 const ex = ev.explosions[i];
                 const kind = ex.kind ?? 'fire';
                 const depth = ex.chainDepth ?? 0;
-                tryPlayExplosion(depth);
+                tryPlayExplosion(depth, ex.x);
                 this._addTrauma(Math.min(1.0, TRAUMA_EXPLOSION + depth * 0.14));
+                const exDx = this._model.px - ex.x;
+                const exDz = this._model.pz - ex.z;
+                const exFalloff = Math.max(0.25, 1 - Math.hypot(exDx, exDz) / 18);
+                this._kickCameraRecoil(exDx, exDz, (0.34 + depth * 0.08) * exFalloff);
                 this._fovPunch = Math.min(this._fovPunch, kind === 'fire' ? -1.45 - depth * 0.25 : -1.1);
                 this._spawnBlast(ex.x, ex.z, ex.radius, 0.28, kind);
                 if (kind === 'cryo') {
@@ -6318,7 +6890,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._rockNearbyCars(ex.x, ex.z, 8.5, Math.min(1.3, Math.max(0.75, ex.radius / 3.4)), kind === 'cryo');
             }
             if (ev.collateralHit) {
-                this._sfx.playCarHit();
+                this._sfx.playCarHit(this._panFromWorldX(ev.collateralHit.x));
                 this._spawnSparks(ev.collateralHit.x, 1.0, ev.collateralHit.z, 0, 0, 7, this._matSparkCyan);
                 this._spawnStarburst(ev.collateralHit.x, 1.85, ev.collateralHit.z, '-$', false, true, '#FFB800');
                 // Physically rock the struck parked SUV, flash its amber hazard lights & damage its headlights!
@@ -6338,7 +6910,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (ev.soulSaved) {
                 this._markOnboarding('soul');
                 this._advanceSeasonBounty('parry_or_rescue', 1);
-                this._sfx.playSoulSaved();
+                this._sfx.playSoulSaved(this._panFromWorldX(ev.soulSaved.x));
                 this._soulOrbPop = 1.0;
                 this._spawnSparks(ev.soulSaved.x, 1.2, ev.soulSaved.z, 0, 0, 10, this._matSparkBlue);
                 this._spawnStarburst(
@@ -6359,6 +6931,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._hurtFlash = 1.0;
                 if (ev.playerHurtAngle !== null) {
                     this._dmgArcs.push(ev.playerHurtAngle, 1.0);
+                    this._kickCameraRecoil(-Math.sin(ev.playerHurtAngle), -Math.cos(ev.playerHurtAngle), ev.gutsTriggered ? 0.62 : 0.44);
                 }
                 this._addTrauma(ev.gutsTriggered ? 0.72 : TRAUMA_HURT);
                 if (ev.gutsTriggered) {
@@ -6402,7 +6975,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 if (h.blocked) {
                     if (!playedClankThisTick) {
                         playedClankThisTick = true;
-                        this._sfx.playClank();
+                        this._sfx.playClank(this._panFromWorldX(h.x));
                     }
                     this._shieldMarkerTimer = 0.14;
                     this._spawnHitFlash(h.x, 1.25, h.z, 1.25, this._matHitStarBlue);
@@ -6530,11 +7103,17 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
             if (hitVoiceIdx1 >= 0) {
                 const h1 = ev.hits[hitVoiceIdx1];
-                this._sfx.playHit(h1.combo, h1.kill, h1.crit, Boolean(h1.overkill || isHeavyWep || frameKills >= 3));
+                this._sfx.playHit(
+                    h1.combo,
+                    h1.kill,
+                    h1.crit,
+                    Boolean(h1.overkill || isHeavyWep || frameKills >= 3),
+                    this._panFromWorldX(h1.x)
+                );
             }
             if (hitVoiceIdx2 >= 0) {
                 const h2 = ev.hits[hitVoiceIdx2];
-                this._sfx.playHit(h2.combo, h2.kill, h2.crit, Boolean(h2.overkill || isHeavyWep));
+                this._sfx.playHit(h2.combo, h2.kill, h2.crit, Boolean(h2.overkill || isHeavyWep), this._panFromWorldX(h2.x));
             }
             if (ev.streakEscalated) {
                 const st = ev.streakEscalated;
@@ -6559,6 +7138,37 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._advanceSeasonBounty('aerial_or_crit', frameCrits);
             }
             if (this._model.combo === 0) this._lastComboMilestone = 0;
+            const comboNow = this._model.combo;
+            if (comboNow < 5) {
+                this._lastStreakBannerTier = 0;
+            } else {
+                const nextStreakTier = comboNow >= 25 ? 25 : comboNow >= 15 ? 15 : comboNow >= 10 ? 10 : 5;
+                if (nextStreakTier > this._lastStreakBannerTier) {
+                    this._lastStreakBannerTier = nextStreakTier;
+                    const hasPriorityBanner = Boolean(
+                        ev.bossSpawned ||
+                            ev.bossPhase2 ||
+                            ev.bossDefeated ||
+                            ev.bossStunned ||
+                            ev.extractionOpened ||
+                            ev.gutsTriggered ||
+                            ev.convoyArrived
+                    );
+                    if (!hasPriorityBanner) {
+                        if (nextStreakTier === 25) {
+                            this._showBanner('25× GODLIKE!!', '#E879F9');
+                            this._sfx.playMilestone(25);
+                        } else if (nextStreakTier === 15) {
+                            this._showBanner('15× UNSTOPPABLE!!', '#22D3EE');
+                            this._sfx.playMilestone(15);
+                        } else if (nextStreakTier === 10) {
+                            this._showBanner('10× ⚡ OVERDRIVE!!', '#FACC15');
+                        } else {
+                            this._showBanner('5× RAMPAGE!', NOIR_AMBER);
+                        }
+                    }
+                }
+            }
 
             if (ev.districtCleared) {
                 this._bankCurrentPayout();
@@ -6581,8 +7191,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         const m = this._model;
         const fwdX = Math.sin(m.yaw);
         const fwdZ = Math.cos(m.yaw);
-        const rightX = -fwdZ;
-        const rightZ = fwdX;
+        // Laya right-handed coords: local +X maps to world (+fwdZ, 0, -fwdX)
+        const rightX = fwdZ;
+        const rightZ = -fwdX;
 
         // Physical weight: elastic recoil kickback, dual-arm muzzle recoil bounce & smooth lateral strafe banking!
         this._heroKickBack *= dt > 0 ? Math.exp(-26 * dt) : 0;
@@ -6597,20 +7208,70 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._tmpV1.setValue(-this._heroPitchKick, (m.yaw * 180) / Math.PI + this._heroYawTwist, this._heroBankRoll);
         this._heroVis.root.transform.localRotationEuler = this._tmpV1;
 
-        // Active skin coat/GLB tint + crisp Hero-Body White/Crimson Hurt Flash Flicker (ZERO pink bubble sphere!)
+        // Pulsing electric gold-cyan ground overdrive halo beneath the hero during Neon Overdrive!
+        const overdriveOn = this._phase === 'play' && m.overdriveTimer > 0;
+        if (this._heroOverdriveHalo) {
+            this._heroOverdriveHalo.active = overdriveOn;
+            if (overdriveOn) {
+                const odPulse = 0.5 + 0.5 * Math.sin(this._time * 14);
+                const odSc = 2.18 + odPulse * 0.34;
+                this._tmpV1.setValue(odSc, 1, odSc);
+                this._heroOverdriveHalo.transform.localScale = this._tmpV1;
+                this._tmpV1.setValue(0, (this._time * 165) % 360, 0);
+                this._heroOverdriveHalo.transform.localRotationEuler = this._tmpV1;
+                const hc = this._matOverdriveHalo.albedoColor;
+                hc.r = 0.13 + (1.0 - 0.13) * odPulse;
+                hc.g = 0.83 + (0.8 - 0.83) * odPulse;
+                hc.b = 0.93 + (0.08 - 0.93) * odPulse;
+                hc.a = 0.72 + odPulse * 0.24;
+                this._matOverdriveHalo.albedoColor = hc;
+            }
+        }
+
+        // Active skin coat/GLB tint + Real Hurt Strobe (ONLY on hurtInvulnTimer!) vs Smooth Cyan Phase-Cloak (on dashIframeTimer!)
         this._applyHeroSkinTint();
         const activeSkin = ZR_SKINS.find((s) => s.id === this._profile.equippedSkin) ?? ZR_SKINS[0];
 
-        const invulnOn = this._phase === 'play' && m.invulnTimer > 0 && m.dashTimer <= 0;
+        const hurtInvulnOn = this._phase === 'play' && m.hurtInvulnTimer > 0;
+        const dashCloakOn = this._phase === 'play' && !hurtInvulnOn && m.dashIframeTimer > 0;
         if (this._heroVis.glb) {
             this._heroVis.glb.root.active = true;
             this._heroVis.fallbackRoot.active = false;
         } else {
             this._heroVis.fallbackRoot.active = true;
         }
-        const nextHurtState: 0 | 1 | 2 = invulnOn
+        const nextHurtState: 0 | 1 | 2 | 3 = hurtInvulnOn
             ? ((Math.floor(this._time * 22) % 3) === 0 ? 1 : (Math.floor(this._time * 22) % 3) === 1 ? 2 : 0)
-            : 0;
+            : dashCloakOn
+              ? 3
+              : 0;
+        if (dashCloakOn) {
+            // Smoothly fade sleek cyan/accent phase-cloak over the trailing 0.13s of dash i-frames (zero per-frame Color alloc)!
+            const cloakFade = Math.max(0, Math.min(1, m.dashIframeTimer / 0.13));
+            const cloakCol = this._cachedHexColor(activeSkin.id === 'cobalt_ops' ? '#38BDF8' : activeSkin.laserHex);
+            const baseCol = this._cachedHexColor(activeSkin.coatHex);
+            const pc = this._matPhaseCloak.albedoColor;
+            pc.r = baseCol.r + (cloakCol.r - baseCol.r) * cloakFade;
+            pc.g = baseCol.g + (cloakCol.g - baseCol.g) * cloakFade;
+            pc.b = baseCol.b + (cloakCol.b - baseCol.b) * cloakFade;
+            pc.a = 0.62 + (1 - cloakFade) * 0.34;
+            this._matPhaseCloak.albedoColor = pc;
+            if (!this._heroVis.glb) {
+                const mc = this._heroVis.matCoat.albedoColor;
+                mc.r = pc.r;
+                mc.g = pc.g;
+                mc.b = pc.b;
+                mc.a = 1;
+                this._heroVis.matCoat.albedoColor = mc;
+                const hoodBase = this._cachedHexColor(activeSkin.id === 'cobalt_ops' ? '#1D4ED8' : activeSkin.laserHex);
+                const mh = this._heroVis.matHood.albedoColor;
+                mh.r = hoodBase.r + (cloakCol.r - hoodBase.r) * cloakFade;
+                mh.g = hoodBase.g + (cloakCol.g - hoodBase.g) * cloakFade;
+                mh.b = hoodBase.b + (cloakCol.b - hoodBase.b) * cloakFade;
+                mh.a = 1;
+                this._heroVis.matHood.albedoColor = mh;
+            }
+        }
         if (nextHurtState !== this._heroVis.hurtFlashState) {
             this._heroVis.hurtFlashState = nextHurtState;
             const accentFlashMat = m.hp <= 1 ? this._matHitYellow : this._matHitCrimson;
@@ -6618,13 +7279,25 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (this._heroVis.glb) {
                 Scene3DHelper.setGlbOverrideMat(
                     this._heroVis.glb,
-                    nextHurtState === 1 ? this._matHitWhite : nextHurtState === 2 ? accentFlashMat : null
+                    nextHurtState === 1
+                        ? this._matHitWhite
+                        : nextHurtState === 2
+                          ? accentFlashMat
+                          : nextHurtState === 3
+                            ? this._matPhaseCloak
+                            : null
                 );
-            } else {
-                this._heroVis.matCoat.albedoColor = Scene3DHelper.hexColor(
+            } else if (nextHurtState !== 3) {
+                const coatSrc = this._cachedHexColor(
                     nextHurtState === 1 ? '#FFFFFF' : nextHurtState === 2 ? accentFlashHex : activeSkin.coatHex
                 );
-                this._heroVis.matHood.albedoColor = Scene3DHelper.hexColor(
+                const mc = this._heroVis.matCoat.albedoColor;
+                mc.r = coatSrc.r;
+                mc.g = coatSrc.g;
+                mc.b = coatSrc.b;
+                mc.a = 1;
+                this._heroVis.matCoat.albedoColor = mc;
+                const hoodSrc = this._cachedHexColor(
                     nextHurtState === 1
                         ? '#FFFFFF'
                         : nextHurtState === 2
@@ -6633,6 +7306,12 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                             ? '#1D4ED8'
                             : activeSkin.laserHex
                 );
+                const mh = this._heroVis.matHood.albedoColor;
+                mh.r = hoodSrc.r;
+                mh.g = hoodSrc.g;
+                mh.b = hoodSrc.b;
+                mh.a = 1;
+                this._heroVis.matHood.albedoColor = mh;
             }
         }
 
@@ -6698,15 +7377,17 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
         const branchFlashOn = this._branchFlashTimer > 0;
-        this._heroVis.muzzleLight.color = Scene3DHelper.hexColor(
-            flashDrawActive
-                ? Math.floor(this._time * 36) % 2 === 0
-                    ? '#38BDF8'
-                    : '#FDE047'
-                : branchFlashOn && !flashOn
-                  ? this._branchFlashColor
-                  : ZR_WEAPONS[m.weaponId].accentColor
-        );
+        const muzzleHex = flashDrawActive || (overdriveOn && flashOn)
+            ? Math.floor(this._time * 36) % 2 === 0
+                ? '#38BDF8'
+                : '#FDE047'
+            : branchFlashOn && !flashOn
+              ? this._branchFlashColor
+              : ZR_WEAPONS[m.weaponId].accentColor;
+        if (muzzleHex !== this._lastMuzzleLightHex) {
+            this._lastMuzzleLightHex = muzzleHex;
+            this._heroVis.muzzleLight.color = this._cachedHexColor(muzzleHex);
+        }
         // Idle hero muzzleLight drops strictly to 0; spikes to 7.5 on shot so wet street stays moody cyber-noir!
         this._heroVis.muzzleLight.intensity = flashOn
             ? 7.5 * wepFlashMult * (0.45 + 0.55 * flashP)
@@ -6741,9 +7422,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     empTint = stutter > 0.15;
                 }
             }
-            const r = empTint ? 0.22 : overtimeCrimson ? 1.0 : 1.0;
-            const g = empTint ? 0.85 : overtimeCrimson ? 0.24 : 0.89;
-            const b = empTint ? 0.98 : overtimeCrimson ? 0.36 : 0.54;
+            const r = empTint ? 0.22 : overtimeCrimson ? 1.0 : lp.baseR;
+            const g = empTint ? 0.85 : overtimeCrimson ? 0.24 : lp.baseG;
+            const b = empTint ? 0.98 : overtimeCrimson ? 0.36 : lp.baseB;
             if (lp.light) {
                 const lc = lp.light.color;
                 lc.r = r;
@@ -6877,12 +7558,22 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._heroVis.aimDot.transform.localScale = this._tmpV1;
             }
             this._aimLockKind = lockKind;
-            this._heroVis.laserMat.albedoColor =
+            const laserHex =
                 lockKind === 'car'
-                    ? Scene3DHelper.hexColor('#F59E0B')
+                    ? '#F59E0B'
                     : lockKind === 'enemy'
-                      ? Scene3DHelper.hexColor('#FB7185')
-                      : Scene3DHelper.hexColor(activeSkin.id !== 'cobalt_ops' ? activeSkin.laserHex : ZR_WEAPONS[m.weaponId].accentColor);
+                      ? '#FB7185'
+                      : overdriveOn
+                        ? Math.floor(this._time * 12) % 2 === 0
+                            ? '#FACC15'
+                            : '#22D3EE'
+                        : activeSkin.id !== 'cobalt_ops'
+                          ? activeSkin.laserHex
+                          : ZR_WEAPONS[m.weaponId].accentColor;
+            if (laserHex !== this._lastLaserHex) {
+                this._lastLaserHex = laserHex;
+                this._heroVis.laserMat.albedoColor = this._cachedHexColor(laserHex);
+            }
         } else {
             this._aimLockKind = 'none';
             this._heroVis.aimLaser.active = false;
@@ -7140,7 +7831,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (this._blinkSigils[i].root.active) this._blinkSigils[i].root.active = false;
         }
 
-        // Sync Blood Hives (pulsing crimson bio-monoliths for Hive Purge missions!)
+        // Sync Blood Hives (pulsing crimson bio-monoliths for Hive Purge missions — hoisted static materials!)
         aliveIds.clear();
         for (let i = 0; i < m.hives.length; i++) {
             const hv = m.hives[i];
@@ -7149,14 +7840,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             let vis = this._hiveNodes.get(hv.id);
             if (!vis) {
                 const root = new Laya.Sprite3D();
-                const matShell = Scene3DHelper.makeLitMat('#4C0519', null, 1, 1, 0.35, 0.45);
-                const coreMat = Scene3DHelper.makeUnlitMat('#F43F5E');
-                Scene3DHelper.addCylinder(root, 1.5, 0.45, matShell, 0, 0.22, 0);
-                Scene3DHelper.addBox(root, 1.25, 2.35, 1.25, matShell, 0, 1.22, 0, 18);
-                Scene3DHelper.addSphere(root, 0.95, coreMat, 0, 2.55, 0);
+                Scene3DHelper.addCylinder(root, 1.5, 0.45, this._matHiveShell, 0, 0.22, 0);
+                Scene3DHelper.addBox(root, 1.25, 2.35, 1.25, this._matHiveShell, 0, 1.22, 0, 18);
+                const coreNode = Scene3DHelper.addSphere(root, 0.95, this._matHiveCore, 0, 2.55, 0);
+                const coreRenderer = coreNode.getComponent(Laya.MeshRenderer);
                 Scene3DHelper.addGroundDecal(root, 2.6, 2.6, this._matShadow, 0, 0.046, 0);
                 this._scene.addChild(root);
-                vis = { root, coreMat };
+                vis = { root, coreRenderer, flashing: false };
                 this._hiveNodes.set(hv.id, vis);
             }
             this._tmpV1.setValue(hv.x, 0, hv.z);
@@ -7164,7 +7854,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             const beat = 1 + Math.sin(this._time * 6 + hv.id) * 0.06;
             this._tmpV1.setValue(beat, beat, beat);
             vis.root.transform.localScale = this._tmpV1;
-            vis.coreMat.albedoColor = Scene3DHelper.hexColor(hv.flashTimer > 0.02 ? '#FFFFFF' : '#F43F5E');
+            const wantFlash = hv.flashTimer > 0.02;
+            if (wantFlash !== vis.flashing) {
+                vis.flashing = wantFlash;
+                if (vis.coreRenderer) {
+                    vis.coreRenderer.sharedMaterial = wantFlash ? this._matHitWhite : this._matHiveCore;
+                }
+            }
         }
         for (const [id, vis] of this._hiveNodes) {
             if (!aliveIds.has(id)) {
@@ -7184,30 +7880,41 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 rig = this._createZombieVisual(z);
                 this._zombieVis.set(z.id, rig);
             }
-            this._tmpV1.setValue(z.x, 0, z.z);
-            rig.root.transform.localPosition = this._tmpV1;
             const recoilF = z.hitRecoilTimer > 0 ? Math.min(1, z.hitRecoilTimer / 0.14) : 0;
+            const windupOn = Boolean(z.meleeWindupActive && (z.meleeWindupTimer ?? 0) > 0 && z.hitRecoilTimer <= 0.06);
+            const windProg = windupOn
+                ? 1 - Math.max(0, Math.min(1, (z.meleeWindupTimer ?? 0) / Math.max(0.05, z.meleeWindupMax ?? ZR_MELEE_WINDUP_STD_SEC)))
+                : 0;
+            this._tmpV1.setValue(z.x, windupOn ? windProg * 0.16 : 0, z.z);
+            rig.root.transform.localPosition = this._tmpV1;
             const zFwdX = Math.sin(z.yaw);
             const zFwdZ = Math.cos(z.yaw);
-            const latKnock = z.vx * -zFwdZ + z.vz * zFwdX;
+            const latKnock = z.vx * zFwdZ - z.vz * zFwdX;
             const leanRoll = recoilF > 0 ? Math.max(-18, Math.min(18, -latKnock * 1.45 * recoilF)) : 0;
-            this._tmpV1.setValue(-28 * recoilF, (z.yaw * 180) / Math.PI, leanRoll);
+            const windPitch = windupOn ? -18 * windProg : 0;
+            this._tmpV1.setValue(-28 * recoilF + windPitch, (z.yaw * 180) / Math.PI, leanRoll);
             rig.root.transform.localRotationEuler = this._tmpV1;
-            // Tactile hit squash-and-stretch deformation (ZERO camera shake needed!)
-            const sqXZ = 1 + recoilF * 0.21;
-            const sqY = 1 - recoilF * 0.16;
+            // Tactile hit squash-and-stretch + melee windup torso/head raise cue!
+            const sqXZ = (1 + recoilF * 0.21) * (windupOn ? 1 - windProg * 0.08 : 1);
+            const sqY = (1 - recoilF * 0.16) * (windupOn ? 1 + windProg * 0.2 : 1);
             this._tmpV1.setValue(sqXZ, sqY, sqXZ);
             rig.root.transform.localScale = this._tmpV1;
 
             if (rig.shieldNode) rig.shieldNode.active = !z.shieldBroken;
-            // Bomber pulsing fuse telegraph: rapidly flashing swelling explosive tank + 3.9m ground blast ring!
-            if (z.kind === 'bomber' && rig.barrelNode && rig.barrelMat && rig.fuseRing) {
+            // Bomber pulsing fuse telegraph: rapidly flashing swelling explosive tank + 3.9m ground blast ring (zero per-frame Color alloc)!
+            if (z.kind === 'bomber' && rig.barrelNode && rig.fuseRing) {
                 const ft = z.fuseTimer ?? 0;
                 if (ft > 0) {
                     const maxF = z.fuseMaxTimer ?? ZR_BOMBER_FUSE_SEC;
                     const prog = Math.max(0, Math.min(1, 1 - ft / Math.max(0.05, maxF)));
                     const flashFast = Math.sin(this._time * (18 + prog * 36)) > 0;
-                    rig.barrelMat.albedoColor = Scene3DHelper.hexColor(flashFast ? '#FFFFFF' : '#FF1E56');
+                    const nextBarrelState: 0 | 1 | 2 = flashFast ? 1 : 2;
+                    if (nextBarrelState !== rig.barrelFlashState) {
+                        rig.barrelFlashState = nextBarrelState;
+                        if (rig.barrelRenderer) {
+                            rig.barrelRenderer.sharedMaterial = flashFast ? this._matHitWhite : this._matHitCrimson;
+                        }
+                    }
                     const swell = 1 + prog * 0.34 + (flashFast ? 0.1 : 0);
                     this._tmpV1.setValue(swell, swell, swell);
                     rig.barrelNode.transform.localScale = this._tmpV1;
@@ -7216,18 +7923,30 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     this._tmpV1.setValue(ringSc, 1, ringSc);
                     rig.fuseRing.transform.localScale = this._tmpV1;
                 } else {
-                    if (rig.fuseRing.active) {
+                    if (rig.fuseRing.active || rig.barrelFlashState !== 0) {
                         rig.fuseRing.active = false;
-                        rig.barrelMat.albedoColor = Scene3DHelper.hexColor('#EA580C');
+                        rig.barrelFlashState = 0;
+                        if (rig.barrelRenderer) rig.barrelRenderer.sharedMaterial = this._matBarrel;
                         this._tmpV1.setValue(1, 1, 1);
                         rig.barrelNode.transform.localScale = this._tmpV1;
                     }
                 }
             }
 
-            // Two-stage hit flash + icy cyan chilled state: pure white (#FFFFFF) -> warm gold (#FEF08A) -> icy cyan (#67E8F9) -> normal PBR!
+            // Two-stage hit flash + amber/crimson melee windup telegraph + icy cyan chilled state!
             const isChilled = (z.slowTimer ?? 0) > 0 || m.frostWaveTimer > 0;
-            const nextPhase: 0 | 1 | 2 | 3 = z.flashTimer > 0.03 ? 1 : z.flashTimer > 0 ? 2 : isChilled ? 3 : 0;
+            const nextPhase: 0 | 1 | 2 | 3 | 4 | 5 =
+                z.flashTimer > 0.03
+                    ? 1
+                    : z.flashTimer > 0
+                      ? 2
+                      : windupOn
+                        ? windProg >= 0.55
+                            ? 5
+                            : 4
+                        : isChilled
+                          ? 3
+                          : 0;
             if (rig.glb) {
                 const animSpd = (z.kind === 'runner' ? 1.8 : z.kind === 'brute' ? 0.85 : 1.15) * (isChilled ? 0.52 : 1);
                 Scene3DHelper.playGlbAnim(rig.glb, 'walk', animSpd);
@@ -7235,6 +7954,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     if (nextPhase === 1) Scene3DHelper.setGlbOverrideMat(rig.glb, this._matHitWhite);
                     else if (nextPhase === 2) Scene3DHelper.setGlbOverrideMat(rig.glb, this._matHitYellow);
                     else if (nextPhase === 3) Scene3DHelper.setGlbOverrideMat(rig.glb, this._matChilled);
+                    else if (nextPhase === 4) Scene3DHelper.setGlbOverrideMat(rig.glb, this._matMeleeAmber);
+                    else if (nextPhase === 5) Scene3DHelper.setGlbOverrideMat(rig.glb, this._matHitCrimson);
                     else Scene3DHelper.setGlbOverrideMat(rig.glb, null);
                     rig.flashPhase = nextPhase;
                 }
@@ -7245,8 +7966,18 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 this._tmpV1.setValue(-sw, 0, 0);
                 rig.legR.transform.localRotationEuler = this._tmpV1;
                 if (nextPhase !== rig.flashPhase) {
-                    rig.fallbackMat.albedoColor = Scene3DHelper.hexColor(
-                        nextPhase === 1 ? '#FFFFFF' : nextPhase === 2 ? '#FEF08A' : nextPhase === 3 ? '#67E8F9' : rig.baseHex
+                    rig.fallbackMat.albedoColor = this._cachedHexColor(
+                        nextPhase === 1
+                            ? '#FFFFFF'
+                            : nextPhase === 2
+                              ? '#FEF08A'
+                              : nextPhase === 3
+                                ? '#67E8F9'
+                                : nextPhase === 4
+                                  ? '#FFB800'
+                                  : nextPhase === 5
+                                    ? '#FF1E56'
+                                    : rig.baseHex
                     );
                     rig.flashPhase = nextPhase;
                 }
@@ -7305,7 +8036,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
 
-        // Sync Interactive Explosive Street Fuel Drums (jitter & swell rapidly when ignited in domino chain!)
+        // Sync Interactive Explosive Street Fuel Drums (hoisted static materials — zero per-wave material leaks!)
         aliveIds.clear();
         for (let i = 0; i < m.barrels.length; i++) {
             const br = m.barrels[i];
@@ -7314,10 +8045,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             let node = this._barrelNodes.get(br.id);
             if (!node) {
                 node = new Laya.Sprite3D();
-                const matRed = Scene3DHelper.makeLitMat('#DC2626', null, 1, 1, 0.4, 0.5);
-                const matWarn = Scene3DHelper.makeUnlitMat('#FACC15');
-                Scene3DHelper.addCylinder(node, 0.88, 1.25, matRed, 0, 0.62, 0);
-                Scene3DHelper.addCylinder(node, 0.92, 0.16, matWarn, 0, 0.82, 0);
+                Scene3DHelper.addCylinder(node, 0.88, 1.25, this._matFuelBarrelRed, 0, 0.62, 0);
+                Scene3DHelper.addCylinder(node, 0.92, 0.16, this._matFuelBarrelWarn, 0, 0.82, 0);
                 Scene3DHelper.addGroundDecal(node, 1.45, 1.45, this._matShadow, 0, 0.044, 0);
                 this._scene.addChild(node);
                 this._barrelNodes.set(br.id, node);
@@ -7337,7 +8066,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
 
-        // Sync High-Voltage Streetlight EMP Pylons!
+        // Sync High-Voltage Streetlight EMP Pylons (hoisted static materials)!
         aliveIds.clear();
         for (let i = 0; i < m.empPylons.length; i++) {
             const emp = m.empPylons[i];
@@ -7345,10 +8074,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             let vis = this._empNodes.get(emp.id);
             if (!vis) {
                 const root = new Laya.Sprite3D();
-                const matBox = Scene3DHelper.makeLitMat('#0F172A', null, 1, 1, 0.35, 0.4);
-                const matCoil = Scene3DHelper.makeUnlitMat('#22D3EE');
-                Scene3DHelper.addBox(root, 0.9, 1.3, 0.9, matBox, 0, 0.65, 0);
-                const beacon = Scene3DHelper.addCylinder(root, 0.28, 2.4, matCoil, 0, 1.5, 0);
+                Scene3DHelper.addBox(root, 0.9, 1.3, 0.9, this._matEmpBox, 0, 0.65, 0);
+                const beacon = Scene3DHelper.addCylinder(root, 0.28, 2.4, this._matEmpCoil, 0, 1.5, 0);
                 Scene3DHelper.addGroundDecal(root, 1.65, 1.65, this._matShadow, 0, 0.044, 0);
                 this._scene.addChild(root);
                 vis = { root, beacon };
@@ -7366,7 +8093,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
 
-        // Sync Street Fuse Generators!
+        // Sync Street Fuse Generators (hoisted static materials + dirty-checked cap material swap)!
         aliveIds.clear();
         for (let i = 0; i < m.generators.length; i++) {
             const gen = m.generators[i];
@@ -7374,22 +8101,24 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             let vis = this._genNodes.get(gen.id);
             if (!vis) {
                 const root = new Laya.Sprite3D();
-                const matBody = Scene3DHelper.makeLitMat('#334155', null, 1, 1, 0.3, 0.4);
-                const capMat = Scene3DHelper.makeUnlitMat('#FFB800');
-                const ringMat = Scene3DHelper.makeDecalMat(this._texHollowRing, '#FFB800', 0.38, true);
                 Scene3DHelper.addGroundDecal(root, 2.0, 1.6, this._matShadow, 0, 0.044, 0);
-                Scene3DHelper.addBox(root, 1.35, 1.15, 0.95, matBody, 0, 0.58, 0);
-                Scene3DHelper.addBox(root, 1.1, 0.22, 0.72, capMat, 0, 1.24, 0);
-                const ring = Scene3DHelper.addGroundDecal(root, 3.6, 3.6, ringMat, 0, 0.07, 0);
+                Scene3DHelper.addBox(root, 1.35, 1.15, 0.95, this._matGenBody, 0, 0.58, 0);
+                const capNode = Scene3DHelper.addBox(root, 1.1, 0.22, 0.72, gen.hacked ? this._matGenCapHacked : this._matGenCapIdle, 0, 1.24, 0);
+                const capRenderer = capNode.getComponent(Laya.MeshRenderer);
+                const ring = Scene3DHelper.addGroundDecal(root, 3.6, 3.6, this._matGenRing, 0, 0.07, 0);
                 ring.active = false;
                 this._scene.addChild(root);
-                vis = { root, ring, capMat };
+                vis = { root, ring, capRenderer, wasHacked: gen.hacked };
                 this._genNodes.set(gen.id, vis);
             }
             this._tmpV1.setValue(gen.x, 0, gen.z);
             vis.root.transform.localPosition = this._tmpV1;
-            const colHex = gen.hacked ? '#4ADE80' : '#FFB800';
-            vis.capMat.albedoColor = Scene3DHelper.hexColor(colHex);
+            if (gen.hacked !== vis.wasHacked) {
+                vis.wasHacked = gen.hacked;
+                if (vis.capRenderer) {
+                    vis.capRenderer.sharedMaterial = gen.hacked ? this._matGenCapHacked : this._matGenCapIdle;
+                }
+            }
             vis.ring.active = !gen.hacked && gen.progress > 0.01;
         }
         for (const [id, vis] of this._genNodes) {
@@ -7399,7 +8128,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
 
-        // Sync Deployed [Q] Auto-Sentry Turrets & [R] Cryo-Heal Beacons!
+        // Sync Deployed [Q] Auto-Sentry Turrets & [R] Cryo-Heal Beacons (hoisted static materials)!
         aliveIds.clear();
         for (let i = 0; i < m.gadgets.length; i++) {
             const gd = m.gadgets[i];
@@ -7408,24 +8137,20 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (!vis) {
                 const root = new Laya.Sprite3D();
                 const head = new Laya.Sprite3D();
-                const matBase = Scene3DHelper.makeLitMat('#1E293B', null, 1, 1, 0.35, 0.45);
                 if (gd.kind === 'sentry') {
-                    const matCyan = Scene3DHelper.makeUnlitMat('#22D3EE');
-                    Scene3DHelper.addCylinder(root, 0.95, 0.35, matBase, 0, 0.18, 0);
-                    Scene3DHelper.addCylinder(root, 0.32, 0.95, matBase, 0, 0.65, 0);
+                    Scene3DHelper.addCylinder(root, 0.95, 0.35, this._matGadgetBase, 0, 0.18, 0);
+                    Scene3DHelper.addCylinder(root, 0.32, 0.95, this._matGadgetBase, 0, 0.65, 0);
                     head.transform.localPosition = new Laya.Vector3(0, 1.18, 0);
-                    Scene3DHelper.addBox(head, 0.72, 0.44, 0.82, matBase, 0, 0, 0);
-                    Scene3DHelper.addBox(head, 0.16, 0.16, 0.95, matCyan, -0.2, 0, 0.52);
-                    Scene3DHelper.addBox(head, 0.16, 0.16, 0.95, matCyan, 0.2, 0, 0.52);
+                    Scene3DHelper.addBox(head, 0.72, 0.44, 0.82, this._matGadgetBase, 0, 0, 0);
+                    Scene3DHelper.addBox(head, 0.16, 0.16, 0.95, this._matGadgetCyan, -0.2, 0, 0.52);
+                    Scene3DHelper.addBox(head, 0.16, 0.16, 0.95, this._matGadgetCyan, 0.2, 0, 0.52);
                     Scene3DHelper.addGroundDecal(root, 1.5, 1.5, this._matShadow, 0, 0.045, 0);
                 } else {
-                    const matIce = Scene3DHelper.makeUnlitMat('#67E8F9');
-                    const matIceRing = Scene3DHelper.makeDecalMat(this._texHollowRing, '#67E8F9', 0.32, true);
                     Scene3DHelper.addGroundDecal(root, 1.4, 1.4, this._matShadow, 0, 0.045, 0);
-                    Scene3DHelper.addCylinder(root, 0.9, 0.32, matBase, 0, 0.16, 0);
+                    Scene3DHelper.addCylinder(root, 0.9, 0.32, this._matGadgetBase, 0, 0.16, 0);
                     head.transform.localPosition = new Laya.Vector3(0, 1.28, 0);
-                    Scene3DHelper.addBox(head, 0.62, 1.15, 0.62, matIce, 0, 0, 0);
-                    Scene3DHelper.addGroundDecal(root, gd.radius * 2.0, gd.radius * 2.0, matIceRing, 0, 0.075, 0);
+                    Scene3DHelper.addBox(head, 0.62, 1.15, 0.62, this._matGadgetIce, 0, 0, 0);
+                    Scene3DHelper.addGroundDecal(root, gd.radius * 2.0, gd.radius * 2.0, this._matGadgetIceRing, 0, 0.075, 0);
                 }
                 root.addChild(head);
                 this._scene.addChild(root);
@@ -7548,19 +8273,59 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             this._convoyNode.halo.transform.localScale = this._tmpV1;
         }
 
-        // Sync District 5 / Endless / Boss Rush Street Boss — Sculpted Blender 4.2 GLBs (Juggernaut / Plague Queen / Voltaic Warden)!
+        // Sync District 5 / Endless / Boss Rush Street Boss — Sculpted Blender 4.2 GLBs (Juggernaut / Plague Queen / Voltaic Warden / Driller)!
         const boss = m.boss;
-        this._bossVis.root.active = Boolean(boss && boss.alive);
+        const bossAlive = Boolean(boss && boss.alive);
+        this._bossVis.root.active = bossAlive;
+        if (!bossAlive) {
+            this._bossVis.phase2AuraRing.active = false;
+            this._bossVis.phase2CoreGlow.active = false;
+            for (let si = 0; si < this._spitTelegraphs.length; si++) {
+                if (this._spitTelegraphs[si].root.active) this._spitTelegraphs[si].root.active = false;
+            }
+        }
         if (boss && boss.alive) {
             this._syncBossGlbVariant(boss.variant);
             this._tmpV1.setValue(boss.x, 0, boss.z);
             this._bossVis.root.transform.localPosition = this._tmpV1;
             this._tmpV1.setValue(0, (boss.yaw * 180) / Math.PI, 0);
             this._bossVis.root.transform.localRotationEuler = this._tmpV1;
+            const spitActive = Boolean(boss.variant === 'plague_queen' && boss.spitTelegraphActive && boss.spitTargets);
+            const spitProg = spitActive
+                ? 1 - Math.max(0, Math.min(1, (boss.spitTelegraphTimer ?? 0) / Math.max(0.05, boss.spitTelegraphMax ?? ZR_BOSS_SPIT_WINDUP_SEC)))
+                : 0;
             const rock = boss.state === 'stunned' ? 18 : boss.state === 'charging' ? 16 : Math.sin(this._time * 6) * 5;
-            this._tmpV1.setValue(boss.state === 'charging' ? 16 : 0, 0, rock);
+            const bodyPitch = boss.state === 'charging' ? 16 : spitActive ? -14 * spitProg : 0;
+            this._tmpV1.setValue(bodyPitch, 0, rock);
             this._bossVis.body.transform.localRotationEuler = this._tmpV1;
+            const p2Active = boss.phase === 2;
+            const p2Pulse = 0.5 + 0.5 * Math.sin(this._time * 10);
+            this._bossVis.phase2AuraRing.active = p2Active;
+            this._bossVis.phase2CoreGlow.active = p2Active;
+            if (p2Active) {
+                const auraSc = 5.2 + p2Pulse * 0.72;
+                this._tmpV1.setValue(auraSc, 1, auraSc);
+                this._bossVis.phase2AuraRing.transform.localScale = this._tmpV1;
+                this._tmpV1.setValue(0, (this._time * 72) % 360, 0);
+                this._bossVis.phase2AuraRing.transform.localRotationEuler = this._tmpV1;
+                const ac = this._bossVis.phase2AuraMat.albedoColor;
+                ac.r = 1.0;
+                ac.g = 0.12 + p2Pulse * 0.32;
+                ac.b = 0.34 * (1 - p2Pulse * 0.5);
+                ac.a = 0.68 + p2Pulse * 0.28;
+                this._bossVis.phase2AuraMat.albedoColor = ac;
+                const coreSc = 4.2 + p2Pulse * 0.65;
+                this._tmpV1.setValue(coreSc, 1, coreSc);
+                this._bossVis.phase2CoreGlow.transform.localScale = this._tmpV1;
+                const cc2 = this._bossVis.phase2CoreMat.albedoColor;
+                cc2.r = 1.0;
+                cc2.g = 0.1 + p2Pulse * 0.14;
+                cc2.b = 0.28;
+                cc2.a = 0.26 + p2Pulse * 0.22;
+                this._bossVis.phase2CoreMat.albedoColor = cc2;
+            }
             if (this._bossVis.glb) {
+                this._tmpV1.setValue(bodyPitch, 0, rock);
                 this._bossVis.glbHolder.transform.localRotationEuler = this._tmpV1;
                 if (boss.variant === 'driller' && this._bossDrillNode && !this._bossDrillNode.destroyed) {
                     const spinRate =
@@ -7577,6 +8342,51 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     const mat = nextFlash === 1 ? this._matHitWhite : nextFlash === 2 ? this._matHitYellow : null;
                     Scene3DHelper.setGlbFilteredMat(this._bossVis.glb, mat, ZombieRescueGameEntry._isBossArmorNode);
                     this._bossVis.flashState = nextFlash;
+                }
+                // GLB-compatible Phase-2 Crimson Emissive Pulse (or Toxic Lime Spit Charge Glow!)
+                const wantEmissive = (p2Active || spitActive) && nextFlash === 0;
+                if (wantEmissive || this._bossVis.phase2EmissiveActive) {
+                    this._bossVis.phase2EmissiveActive = wantEmissive;
+                    const rends = this._bossVis.glb.renderers;
+                    for (let ri = 0; ri < rends.length; ri++) {
+                        const origMats = rends[ri].orig;
+                        for (let mi = 0; mi < origMats.length; mi++) {
+                            const mat = origMats[mi] as Laya.PBRStandardMaterial | null;
+                            if (mat && 'emissionColor' in mat && 'enableEmission' in mat) {
+                                if (wantEmissive) {
+                                    mat.enableEmission = true;
+                                    if (spitActive && spitProg > 0.25) {
+                                        mat.emissionColor = this._colSpitLime;
+                                        mat.emissionIntensity = 0.5 + spitProg * 0.9;
+                                    } else {
+                                        mat.emissionColor = this._colBossCrimson;
+                                        mat.emissionIntensity = 0.42 + p2Pulse * 0.68;
+                                    }
+                                } else {
+                                    mat.emissionIntensity = 0;
+                                    mat.enableEmission = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Sync Plague Queen 0.55s Acid Spit Windup Ground Reticle Telegraphs!
+            for (let si = 0; si < this._spitTelegraphs.length; si++) {
+                const st = this._spitTelegraphs[si];
+                const tgt = spitActive && boss.spitTargets ? boss.spitTargets[si] : undefined;
+                if (tgt) {
+                    st.root.active = true;
+                    this._tmpV1.setValue(tgt.x, 0, tgt.z);
+                    st.root.transform.localPosition = this._tmpV1;
+                    const pulseO = 4.75 + Math.sin(this._time * 26 + si) * 0.2;
+                    this._tmpV1.setValue(pulseO, 1, pulseO);
+                    st.outer.transform.localScale = this._tmpV1;
+                    const innerD = Math.max(0.45, 4.75 * (1 - spitProg));
+                    this._tmpV1.setValue(innerD, 1, innerD);
+                    st.inner.transform.localScale = this._tmpV1;
+                } else if (st.root.active) {
+                    st.root.active = false;
                 }
             }
             const bossBaseHex =
@@ -7595,9 +8405,12 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                         : boss.phase === 2
                           ? '#991B1B'
                           : '#7F1D1D';
-            this._bossVis.armorMat.albedoColor = Scene3DHelper.hexColor(
-                boss.flashTimer > 0.03 ? '#FFFFFF' : boss.state === 'stunned' ? '#F59E0B' : bossBaseHex
-            );
+            const armorHex =
+                boss.flashTimer > 0.03 ? '#FFFFFF' : boss.state === 'stunned' ? '#F59E0B' : spitActive && spitProg > 0.5 ? '#84CC16' : bossBaseHex;
+            if (armorHex !== this._bossVis.lastArmorHex) {
+                this._bossVis.lastArmorHex = armorHex;
+                this._bossVis.armorMat.albedoColor = this._cachedHexColor(armorHex);
+            }
             const showCharge = boss.state === 'charge_telegraph' || boss.state === 'charging';
             this._bossVis.chargeLane.active = showCharge;
             if (showCharge) {
@@ -7634,7 +8447,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             this._bossVis.slamOuterRing.active = showSlam;
             this._bossVis.slamRing.active = showSlam;
             if (showSlam) {
-                const p = Math.max(0, Math.min(1, 1 - Math.max(0, boss.stateTimer) / 0.95));
+                const slamMax = Math.max(0.05, boss.stateMaxTimer || 0.95);
+                const p = Math.max(0, Math.min(1, 1 - Math.max(0, boss.stateTimer) / slamMax));
                 // Static outer crimson boundary ring sits at EXACT 4.6m hit radius (scale=1.0 on 9.2m decal), flashing white-hot on imminent impact!
                 const imminent = boss.stateTimer <= 0.16 && Math.floor(this._time * 32) % 2 === 0;
                 const oc = this._bossVis.slamOuterMat.albedoColor;
@@ -7669,7 +8483,19 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                           : m.weaponId === 'twin_smg'
                             ? '#C084FC'
                             : '#E0F2FE';
-        this._matBullet.albedoColor = Scene3DHelper.hexColor(wepHex);
+        if (wepHex !== this._lastBulletHex) {
+            this._lastBulletHex = wepHex;
+            this._matBullet.albedoColor = this._cachedHexColor(wepHex);
+        }
+        if (overdriveOn) {
+            const odT = 0.5 + 0.5 * Math.sin(this._time * 24);
+            const ob = this._matBulletOverdrive.albedoColor;
+            ob.r = 0.22 + (1.0 - 0.22) * odT;
+            ob.g = 0.92 + (0.85 - 0.92) * odT;
+            ob.b = 1.0 + (0.18 - 1.0) * odT;
+            ob.a = 1;
+            this._matBulletOverdrive.albedoColor = ob;
+        }
         const wepThick =
             m.weaponId === 'plasma_gl'
                 ? 0.42
@@ -7708,7 +8534,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 cNode.transform.localPosition = this._tmpV1;
                 this._tmpV1.setValue(0, this._time * 880 + b.id * 45, 0);
                 cNode.transform.localRotationEuler = this._tmpV1;
-                const sc = b.crit ? 1.32 : 1.05;
+                const sc = (b.crit ? 1.32 : 1.05) * (overdriveOn ? 1.18 : 1);
                 this._tmpV1.setValue(sc, sc, sc);
                 cNode.transform.localScale = this._tmpV1;
             } else if (bIdx < MAX_BULLET_POOL) {
@@ -7719,12 +8545,16 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 node.transform.localPosition = this._tmpV1;
                 this._tmpV1.setValue(0, (Math.atan2(b.vx, b.vz) * 180) / Math.PI, 0);
                 node.transform.localRotationEuler = this._tmpV1;
-                const bw = b.crit ? wepThick * 1.45 : wepThick;
-                const bl = b.crit ? wepLen * 1.32 : wepLen;
+                const bw = (b.crit ? wepThick * 1.45 : wepThick) * (overdriveOn ? 1.24 : 1);
+                const bl = (b.crit ? wepLen * 1.32 : wepLen) * (overdriveOn ? 1.36 : 1);
                 this._tmpV1.setValue(bw, bw, bl);
                 node.transform.localScale = this._tmpV1;
                 if (this._bulletRenderers[slotIdx]) {
-                    this._bulletRenderers[slotIdx].sharedMaterial = b.crit ? this._matBulletCrit : this._matBullet;
+                    this._bulletRenderers[slotIdx].sharedMaterial = b.crit
+                        ? this._matBulletCrit
+                        : overdriveOn
+                          ? this._matBulletOverdrive
+                          : this._matBullet;
                 }
             }
         }
@@ -8034,7 +8864,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         const locHud = this._commercialPrefs.locale;
 
         // 1. World-Space Crisp Borderless Micro-Icons + Tethered Soul Extraction Energy Beams!
-        const hasRightCombo = m.combo >= 2 || this._streakStampTimer > 0;
+        const hasRightCombo = m.combo >= 2 || this._streakStampTimer > 0 || m.overdriveTimer > 0;
         for (let i = 0; i < m.souls.length; i++) {
             const s = m.souls[i];
             if (s.saved) continue;
@@ -8068,7 +8898,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
             const pt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, s.x, 2.35, s.z, this._projScratchA);
             const inTopHud = pt.y < 68 && (pt.x < 244 || pt.x > W - 232 || Math.abs(pt.x - W * 0.5) < 204);
-            const inComboZone = hasRightCombo && pt.x > W - 142 && pt.y > H * 0.5 - 115 && pt.y < H * 0.5 + 72;
+            const inComboZone = hasRightCombo && pt.x > W - 148 && pt.y > H * 0.5 - 115 && pt.y < H * 0.5 + 106;
             if (pt.visible && !inTopHud && !inComboZone && pt.x > 34 && pt.x < W - 34 && pt.y > 34 && pt.y < H - 84) {
                 const bob = Math.sin(this._time * 5 + s.id) * 2.8;
                 const by = pt.y - 14 + bob;
@@ -8086,8 +8916,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 // Off-screen directional soul beacon: cleanly sidesteps the right-side combo/spree stamp & adds a directional chevron arrow!
                 let cx = Math.max(28, Math.min(W - 28, pt.x));
                 let cy = Math.max(70, Math.min(H - 86, pt.y));
-                if (hasRightCombo && cx > W - 142 && cy > H * 0.5 - 122 && cy < H * 0.5 + 78) {
-                    cy = cy < H * 0.5 - 20 ? H * 0.5 - 128 : H * 0.5 + 86;
+                if (hasRightCombo && cx > W - 148 && cy > H * 0.5 - 122 && cy < H * 0.5 + 110) {
+                    cy = cy < H * 0.5 - 20 ? H * 0.5 - 128 : H * 0.5 + 116;
                 }
                 const ang = Math.atan2(pt.y - cy, pt.x - cx);
                 const ax = cx + Math.cos(ang) * 14;
@@ -8371,6 +9201,46 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             });
         }
 
+        // Neon Overdrive Electric Gold-Cyan Corner Pulse Vignette (strictly corners & perimeter — never obscures center!)
+        if (m.overdriveTimer > 0) {
+            const odFade = Math.min(1, m.overdriveTimer * 2.2);
+            const odPulse = 0.5 + 0.5 * Math.sin(this._time * 11.5);
+            const odAltPulse = 0.5 + 0.5 * Math.sin(this._time * 11.5 + Math.PI);
+            const edgeBase = (0.11 + odPulse * 0.08) * odFade;
+            for (let k = 0; k < 3; k++) {
+                const band = 5 + k * 8;
+                const col = k === 0 ? '#FACC15' : k === 1 ? '#22D3EE' : '#38BDF8';
+                const layerAlpha = edgeBase * (0.48 - k * 0.13);
+                VfxDraw.withAlpha(g, layerAlpha, () => {
+                    g.drawRect(0, 0, band, H, col);
+                    g.drawRect(W - band, 0, band, H, col);
+                    g.drawRect(0, 0, W, band * 0.52, col);
+                    g.drawRect(0, H - band * 0.52, W, band * 0.52, col);
+                });
+            }
+            const cornerScale = 1 + odPulse * 0.14;
+            for (let layer = 0; layer < 3; layer++) {
+                const cw = (112 - layer * 30) * cornerScale;
+                const ch = (74 - layer * 20) * cornerScale;
+                const cCol = layer === 2 ? '#FACC15' : layer === 1 ? '#22D3EE' : '#38BDF8';
+                const cAlpha = (0.075 + layer * 0.045 + (layer === 2 ? odPulse : odAltPulse) * 0.05) * odFade;
+                VfxDraw.withAlpha(g, cAlpha, () => {
+                    g.drawPoly(0, 0, [0, 0, cw, 0, 0, ch], cCol);
+                    g.drawPoly(0, 0, [W, 0, W - cw, 0, W, ch], cCol);
+                    g.drawPoly(0, 0, [0, H, cw, H, 0, H - ch], cCol);
+                    g.drawPoly(0, 0, [W, H, W - cw, H, W, H - ch], cCol);
+                });
+            }
+            const bLen = 46 + odPulse * 14;
+            const bCol = odPulse > 0.5 ? '#FACC15' : '#22D3EE';
+            VfxDraw.withAlpha(g, (0.42 + odPulse * 0.34) * odFade, () => {
+                g.drawLines(0, 0, [6, 6 + bLen * 0.65, 6, 6, 6 + bLen, 6], bCol, 2.2);
+                g.drawLines(0, 0, [W - 6 - bLen, 6, W - 6, 6, W - 6, 6 + bLen * 0.65], bCol, 2.2);
+                g.drawLines(0, 0, [6, H - 6 - bLen * 0.65, 6, H - 6, 6 + bLen, H - 6], bCol, 2.2);
+                g.drawLines(0, 0, [W - 6 - bLen, H - 6, W - 6, H - 6, W - 6, H - 6 - bLen * 0.65], bCol, 2.2);
+            });
+        }
+
         // Directional Hurt / Low-HP Crimson Vignette
         const lowHpEdge = m.hp / Math.max(1, m.maxHp) <= ZR_LOW_HP_PULSE_RATIO;
         if (this._hurtFlash > 0.01 || lowHpEdge) {
@@ -8466,15 +9336,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
             bSlot++;
         }
-        if (m.overdriveTimer > 0) {
-            const odX = 20 + bSlot * 30;
-            this._drawNoirPlate(g, odX, 60, 66, 24, { skew: 4, fill: NOIR_AMBER_DARK, border: NOIR_AMBER, borderW: 1.6, shadow: 2 });
-            UiIcons.drawBolt(g, odX + 14, 72, 6.5, NOIR_AMBER);
-            VfxDraw.drawText(g, `${m.overdriveTimer.toFixed(1)}`, odX + 42, 66, 'bold 11.5px PingFang SC', NOIR_WHITE, 'transparent', 0);
-        }
-
         // Firing Range ONLY (or manual [H] DPS toggle): compact telemetry & lab controls
-        const leftPanelY = bSlot > 0 || m.overdriveTimer > 0 ? 94 : 64;
+        const leftPanelY = bSlot > 0 ? 94 : 64;
         this._rangeToolbarBaseY = leftPanelY + 148;
         if (m.rangeMode || this._showDpsHud) {
             this._drawDpsTelemetryPanel(g, leftPanelY);
@@ -8671,15 +9534,70 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             centerBelowY += OVERTIME_BTN_H + 8;
         }
 
-        // Single brief transient toast (never stacked!)
-        if (this._bannerTimer > 0) {
+        // Pulsing Boss Phase-2 Enrage Alert Bar when `_bossPhase2AlertTimer > 0`
+        if (this._bossPhase2AlertTimer > 0) {
+            const p2Alpha = Math.min(1, this._bossPhase2AlertTimer * 2.2);
+            const p2Pulse = 0.5 + 0.5 * Math.sin(this._time * 18);
+            const bossNow = m.boss;
+            const p2Label =
+                bossNow?.variant === 'plague_queen'
+                    ? tLoc(locHud, 'PHASE 2 · 瘟疫母体狂暴 · 剧毒连喷!', 'PHASE 2 · PLAGUE QUEEN ENRAGE!')
+                    : bossNow?.variant === 'voltaic_warden'
+                      ? tLoc(locHud, 'PHASE 2 · 雷霆典狱长过载 · 高频瞬移!', 'PHASE 2 · VOLTAIC OVERLOAD!')
+                      : bossNow?.variant === 'driller'
+                        ? tLoc(locHud, 'PHASE 2 · 钻机王过载 · 震地连冲!', 'PHASE 2 · DRILL-REAPER OVERDRIVE!')
+                        : tLoc(locHud, 'PHASE 2 · 暴君狂暴 · 二连冲锋!', 'PHASE 2 · JUGGERNAUT ENRAGE!');
+            let p2EstW = 0;
+            for (let i = 0; i < p2Label.length; i++) p2EstW += p2Label.charCodeAt(i) > 0x2e7f ? 13.5 : 8.2;
+            const p2W = Math.max(280, Math.min(480, Math.ceil(p2EstW + 84)));
+            const p2H = 30;
+            const p2X = Math.round(W * 0.5 - p2W * 0.5);
+            const p2Y = centerBelowY;
+            VfxDraw.withAlpha(g, p2Alpha, () => {
+                this._drawNoirPlate(g, p2X, p2Y, p2W, p2H, {
+                    skew: 8,
+                    fill: p2Pulse > 0.5 ? NOIR_CRIMSON_DARK : NOIR_INK,
+                    fillAlpha: 0.95,
+                    border: p2Pulse > 0.5 ? NOIR_AMBER : NOIR_CRIMSON,
+                    borderW: 2.2,
+                    accentCol: NOIR_AMBER,
+                    shadow: 4,
+                });
+                this._drawCautionStripes(g, p2X + 6, p2Y + 3, 24, p2H - 6, 0.72, 5);
+                this._drawCautionStripes(g, p2X + p2W - 30, p2Y + 3, 24, p2H - 6, 0.72, 5);
+                UiIcons.drawWarningTri(g, p2X + 42, p2Y + p2H * 0.5, 7.2, p2Pulse > 0.5 ? NOIR_AMBER : NOIR_CRIMSON);
+                UiIcons.drawWarningTri(g, p2X + p2W - 42, p2Y + p2H * 0.5, 7.2, p2Pulse > 0.5 ? NOIR_AMBER : NOIR_CRIMSON);
+                VfxDraw.drawText(
+                    g,
+                    p2Label,
+                    W * 0.5,
+                    p2Y + 7,
+                    'bold 13px PingFang SC',
+                    p2Pulse > 0.5 ? NOIR_AMBER : NOIR_WHITE,
+                    NOIR_SHADOW,
+                    2.4
+                );
+            });
+            centerBelowY += p2H + 6;
+        }
+
+        // Single brief transient toast with dynamic plate width (never clips Evolution / Boss / Streak banners!)
+        if (this._bannerTimer > 0 && this._bannerText.length > 0) {
             const ba = Math.min(1, this._bannerTimer * 2.5);
+            let estWidth = 0;
+            for (let i = 0; i < this._bannerText.length; i++) {
+                const ch = this._bannerText.charCodeAt(i);
+                estWidth += ch > 0x2e7f ? 13.5 : ch >= 0x2500 ? 12.0 : 8.4;
+            }
+            const bw = Math.max(196, Math.min(480, Math.ceil(estWidth + 52)));
+            const bx = Math.round(W * 0.5 - bw * 0.5);
             VfxDraw.withAlpha(g, ba, () => {
-                this._drawNoirPlate(g, W * 0.5 - 94, centerBelowY, 188, 28, {
+                this._drawNoirPlate(g, bx, centerBelowY, bw, 28, {
                     skew: 7,
                     fill: NOIR_INK,
                     border: this._bannerColor,
                     borderW: 1.8,
+                    accentCol: this._bannerColor,
                     shadow: 3,
                 });
                 VfxDraw.drawText(g, this._bannerText, W * 0.5, centerBelowY + 6, 'bold 13px PingFang SC', this._bannerColor, NOIR_SHADOW, 2);
@@ -8752,19 +9670,53 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             const ch = 52 * cScale;
             const cx = W - 18 - cw;
             const cy = H * 0.5 - ch * 0.5;
-            const hotCol = m.combo >= 15 ? NOIR_AMBER : NOIR_CRIMSON;
+            const hotCol = m.overdriveTimer > 0 ? '#FACC15' : m.combo >= 15 ? NOIR_AMBER : NOIR_CRIMSON;
             this._drawNoirPlate(g, cx, cy, cw, ch, {
                 skew: NOIR_SKEW,
                 fill: NOIR_INK,
                 fillAlpha: 0.92,
                 border: hotCol,
                 borderW: 2.2,
-                accentCol: hotCol,
+                accentCol: m.overdriveTimer > 0 ? '#22D3EE' : hotCol,
                 shadow: 4,
             });
-            VfxDraw.drawText(g, `${m.combo}×`, cx + cw * 0.5 + 3, cy + 6, 'bold 23px PingFang SC', hotCol === NOIR_AMBER ? NOIR_AMBER : NOIR_WHITE, NOIR_SHADOW, 3);
+            VfxDraw.drawText(
+                g,
+                `${m.combo}×`,
+                cx + cw * 0.5 + 3,
+                cy + 6,
+                'bold 23px PingFang SC',
+                m.overdriveTimer > 0 || hotCol === NOIR_AMBER ? '#FACC15' : NOIR_WHITE,
+                NOIR_SHADOW,
+                3
+            );
             const decayRatio = Math.max(0, Math.min(1, m.comboTimer / ZR_COMBO_WINDOW_SEC));
             UiKit.drawSegmentedBar(g, cx + 10, cy + ch - 11, cw - 20, 5.5, decayRatio, decayRatio, 4, 4, hotCol, NOIR_WHITE, '#1F152A');
+        }
+
+        // Compact NEON OVERDRIVE surge progress bar directly under the Combo badge!
+        if (m.overdriveTimer > 0) {
+            const odPulse = 0.5 + 0.5 * Math.sin(this._time * 16);
+            const ow = 122;
+            const oh = 36;
+            const ox = W - 18 - ow;
+            const oy = H * 0.5 + 34;
+            const odBorder = odPulse > 0.5 ? '#FACC15' : '#22D3EE';
+            const odAccent = odPulse > 0.5 ? '#22D3EE' : '#FACC15';
+            this._drawNoirPlate(g, ox, oy, ow, oh, {
+                skew: 7,
+                fill: '#141B2D',
+                fillAlpha: 0.94,
+                border: odBorder,
+                borderW: 2.0,
+                accentCol: odAccent,
+                shadow: 4,
+            });
+            UiIcons.drawBolt(g, ox + 17, oy + 12, 6.2, '#FACC15');
+            VfxDraw.drawText(g, 'OVERDRIVE', ox + 59, oy + 5, 'bold 10.5px PingFang SC', '#FACC15', NOIR_SHADOW, 2);
+            VfxDraw.drawText(g, `${m.overdriveTimer.toFixed(1)}s`, ox + ow - 19, oy + 5, 'bold 10.5px PingFang SC', '#67E8F9', NOIR_SHADOW, 2);
+            const odRatio = Math.max(0, Math.min(1, m.overdriveTimer / Math.max(1, m.overdriveMaxDuration)));
+            UiKit.drawSegmentedBar(g, ox + 10, oy + oh - 10, ow - 20, 5.5, odRatio, odRatio, 5, 3, odBorder, NOIR_WHITE, '#0F172A');
         }
 
         // Compact Achievement Toast (top-right below buttons, icon + short title only)
@@ -9385,15 +10337,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
 
-        // Hover-Only Compact Icon+Bar Weapon Stat Strip
+        // Hover-Only Compact Icon+Bar Weapon Stat Strip (positioned cleanly below weapon row — zero overlap with title headline!)
         if (!this._armoryOpen && this._ui.hoverId && this._ui.hoverId.startsWith('wep_')) {
             const hWid = this._ui.hoverId.slice(4) as ZrWeaponId;
             const hIdx = ZR_WEAPON_ORDER.indexOf(hWid);
             const hw = ZR_WEAPONS[hWid];
             if (hIdx >= 0 && hw) {
                 const pw = hw.specialTag ? 196 : 154;
-                const px = Math.max(20, Math.min(W - pw - 20, 46 + hIdx * 62 + 28 - pw * 0.5));
-                const py = H - 180;
+                const px = Math.max(46, Math.min(W - pw - 280, 46 + hIdx * 62 + 28 - pw * 0.5));
+                const py = H - 36;
                 this._drawNoirPlate(g, px, py, pw, 26, { skew: 6, fill: NOIR_INK, border: NOIR_CRIMSON, borderW: 1.8, shadow: 3 });
                 UiIcons.drawTarget(g, px + 18, py + 13, 6, NOIR_CRIMSON);
                 UiKit.drawSegmentedBar(g, px + 28, py + 9.5, 40, 7, hw.dmgRating / 5, hw.dmgRating / 5, 5, 3, NOIR_CRIMSON, NOIR_WHITE, '#1E1529');
@@ -9539,24 +10491,32 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                     active: equipped || this._ui.hoverId === `op_${op.id}`,
                     spring: this._ui.getSpring(`op_${op.id}`),
                 });
-                if (op.id === 'warden') UiIcons.drawShield(g, btn.cx, 310, 15, op.color, NOIR_INK);
-                else if (op.id === 'reaper') UiIcons.drawCrosshair(g, btn.cx, 310, 15, op.color);
+                if (op.id === 'warden') UiIcons.drawShield(g, btn.cx, 298, 14, op.color, NOIR_INK);
+                else if (op.id === 'reaper') UiIcons.drawCrosshair(g, btn.cx, 298, 14, op.color);
                 else if (op.id === 'medic') {
-                    g.drawRect(btn.cx - 4.5, 310 - 12, 9, 24, op.color, NOIR_INK, 1.8);
-                    g.drawRect(btn.cx - 12, 310 - 4.5, 24, 9, op.color, NOIR_INK, 1.8);
+                    g.drawRect(btn.cx - 4.2, 298 - 11, 8.4, 22, op.color, NOIR_INK, 1.8);
+                    g.drawRect(btn.cx - 11, 298 - 4.2, 22, 8.4, op.color, NOIR_INK, 1.8);
                 }
-                else if (op.id === 'zero_k') UiIcons.drawTarget(g, btn.cx, 310, 15, op.color);
-                else UiIcons.drawBolt(g, btn.cx, 310, 15, op.color);
-                VfxDraw.drawText(g, loc === 'en' ? op.nameEn : op.name.split(' · ')[0], btn.cx, 344, 'bold 13.5px PingFang SC', NOIR_WHITE, NOIR_SHADOW, 2);
-                VfxDraw.drawText(g, op.roleTag, btn.cx, 372, 'bold 10.5px PingFang SC', op.color, 'transparent', 0);
-                this._drawNoirPlate(g, btn.cx - 46, 426, 92, 30, { skew: 5, fill: NOIR_INK, border: equipped ? '#4ADE80' : owned ? NOIR_WHITE : canBuy ? NOIR_AMBER : NOIR_DIM, borderW: 1.5, shadow: 2 });
+                else if (op.id === 'zero_k') UiIcons.drawTarget(g, btn.cx, 298, 14, op.color);
+                else UiIcons.drawBolt(g, btn.cx, 298, 14, op.color);
+                VfxDraw.drawText(g, loc === 'en' ? op.nameEn : op.name.split(' · ')[0], btn.cx, 324, 'bold 13px PingFang SC', NOIR_WHITE, NOIR_SHADOW, 2);
+                VfxDraw.drawText(g, op.roleTag, btn.cx, 345, 'bold 10px PingFang SC', op.color, 'transparent', 0);
+                g.drawLine(btn.cx - 46, 365, btn.cx + 46, 365, NOIR_DIM, 1.2);
+                const passiveRaw = loc === 'en' ? op.passiveDescEn : op.passiveDesc;
+                const passiveLines = ZombieRescueGameEntry._wrapTextLines(passiveRaw, 20, 2);
+                for (let li = 0; li < passiveLines.length; li++) {
+                    const line = passiveLines[li];
+                    const font = line.length > 13 ? 'bold 9px PingFang SC' : 'bold 9.5px PingFang SC';
+                    VfxDraw.drawText(g, line, btn.cx, 374 + li * 16, font, '#E2E8F0', 'transparent', 0);
+                }
+                this._drawNoirPlate(g, btn.cx - 46, 434, 92, 28, { skew: 5, fill: NOIR_INK, border: equipped ? '#4ADE80' : owned ? NOIR_WHITE : canBuy ? NOIR_AMBER : NOIR_DIM, borderW: 1.5, shadow: 2 });
                 if (equipped) {
-                    VfxDraw.drawText(g, 'ON', btn.cx, 433, 'bold 12.5px PingFang SC', '#4ADE80', 'transparent', 0);
+                    VfxDraw.drawText(g, 'ON', btn.cx, 440, 'bold 12px PingFang SC', '#4ADE80', 'transparent', 0);
                 } else if (owned) {
-                    VfxDraw.drawText(g, tLoc(loc, '出战', 'USE'), btn.cx, 433, 'bold 12px PingFang SC', NOIR_WHITE, 'transparent', 0);
+                    VfxDraw.drawText(g, tLoc(loc, '出战', 'USE'), btn.cx, 440, 'bold 11.5px PingFang SC', NOIR_WHITE, 'transparent', 0);
                 } else {
-                    UiIcons.drawCoin(g, btn.cx - 20, 441, 6.5, canBuy ? NOIR_AMBER : '#64748B', NOIR_INK);
-                    VfxDraw.drawText(g, `${op.cost}`, btn.cx + 10, 433, 'bold 12.5px PingFang SC', canBuy ? NOIR_AMBER : '#94A3B8', 'transparent', 0);
+                    UiIcons.drawCoin(g, btn.cx - 20, 448, 6.2, canBuy ? NOIR_AMBER : '#64748B', NOIR_INK);
+                    VfxDraw.drawText(g, `${op.cost}`, btn.cx + 10, 440, 'bold 12px PingFang SC', canBuy ? NOIR_AMBER : '#94A3B8', 'transparent', 0);
                 }
             }
         } else if (this._armoryTab === 'relics') {
@@ -9840,31 +10800,43 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 spring: this._ui.getSpring(`boon_${i}`),
             });
             if (evoMatch) {
-                this._drawNoirPlate(g, btn.cx - 64, 180, 128, 24, {
+                const nextEvoStacks = Math.min(evoMatch.minStacks, cur + 1);
+                const willAwaken = nextEvoStacks >= evoMatch.minStacks;
+                const badgeW = 156;
+                this._drawNoirPlate(g, btn.cx - badgeW * 0.5, 180, badgeW, 24, {
                     skew: 7,
-                    fill: NOIR_AMBER,
-                    border: NOIR_WHITE,
+                    fill: willAwaken ? NOIR_AMBER : NOIR_AMBER_DARK,
+                    border: willAwaken ? NOIR_WHITE : NOIR_AMBER,
                     borderW: 1.6,
                     shadow: 3,
                 });
-                VfxDraw.drawText(g, '✦ EVO', btn.cx, 185, 'bold 12.5px PingFang SC', NOIR_INK, 'transparent', 0);
+                const evoBadgeText = willAwaken
+                    ? `✦ EVO READY (${nextEvoStacks}/${evoMatch.minStacks})`
+                    : `✦ EVO ${cur}→${nextEvoStacks}/${evoMatch.minStacks}`;
+                VfxDraw.drawText(g, evoBadgeText, btn.cx, 185, 'bold 11.5px PingFang SC', willAwaken ? NOIR_INK : NOIR_AMBER, 'transparent', 0);
             }
-            this._drawArchetypeIcon(g, b.archetype, btn.cx, 258, 22, cardBorder);
-            VfxDraw.drawText(g, locName(locB, ZR_EN_MAP, b.id, b.name), btn.cx, 308, 'bold 20px PingFang SC', evoMatch ? NOIR_AMBER : NOIR_WHITE, NOIR_SHADOW, 3);
-            UiKit.drawSegmentedBar(g, btn.cx - 48, 346, 96, 8, cur / b.maxStacks, cur / b.maxStacks, b.maxStacks, 4, NOIR_AMBER, NOIR_WHITE, '#1E152B');
-            this._drawNoirPlate(g, btn.cx - 92, 372, 184, 38, { skew: 6, fill: NOIR_INK, border: cardBorder, borderW: 1.8, shadow: 3 });
-            VfxDraw.drawText(g, locShort(locB, ZR_EN_MAP, b.id, b.shortStat), btn.cx, 382, 'bold 15px PingFang SC', cardBorder, 'transparent', 0);
+            this._drawArchetypeIcon(g, b.archetype, btn.cx, 236, 18, cardBorder);
+            VfxDraw.drawText(g, locName(locB, ZR_EN_MAP, b.id, b.name), btn.cx, 264, 'bold 18px PingFang SC', evoMatch ? NOIR_AMBER : NOIR_WHITE, NOIR_SHADOW, 3);
+            UiKit.drawSegmentedBar(g, btn.cx - 64, 294, 82, 7, cur / b.maxStacks, cur / b.maxStacks, b.maxStacks, 4, NOIR_AMBER, NOIR_WHITE, '#1E152B');
+            VfxDraw.drawText(g, `${cur}/${b.maxStacks}`, btn.cx + 44, 289, 'bold 10.5px PingFang SC', '#CBD5E1', 'transparent', 0);
+            this._drawNoirPlate(g, btn.cx - 94, 310, 188, 32, { skew: 6, fill: NOIR_INK, border: cardBorder, borderW: 1.7, shadow: 3 });
+            VfxDraw.drawText(g, locShort(locB, ZR_EN_MAP, b.id, b.shortStat), btn.cx, 318, 'bold 13.5px PingFang SC', cardBorder, 'transparent', 0);
+            const descText = locB === 'en' ? (ZR_BOON_DESC_EN[b.id] ?? b.desc) : b.desc;
+            const descLines = ZombieRescueGameEntry._wrapTextLines(descText, 27, 2);
+            for (let di = 0; di < descLines.length; di++) {
+                VfxDraw.drawText(g, descLines[di], btn.cx, 353 + di * 17, 'bold 10.5px PingFang SC', '#E2E8F0', NOIR_SHADOW, 1.5);
+            }
             if (evoMatch) {
-                VfxDraw.drawText(
-                    g,
-                    `✦ ${locName(locB, ZR_EN_MAP, evoMatch.id, evoMatch.name)}`,
-                    btn.cx,
-                    418,
-                    'bold 11.5px PingFang SC',
-                    NOIR_AMBER,
-                    NOIR_SHADOW,
-                    2
-                );
+                const nextEvoStacks = Math.min(evoMatch.minStacks, cur + 1);
+                const evoLabel = `✦ ${locName(locB, ZR_EN_MAP, evoMatch.id, evoMatch.shortTag)} · ${nextEvoStacks}/${evoMatch.minStacks}`;
+                this._drawNoirPlate(g, btn.cx - 96, 396, 192, 24, {
+                    skew: 5,
+                    fill: NOIR_AMBER_DARK,
+                    border: NOIR_AMBER,
+                    borderW: 1.4,
+                    shadow: 2,
+                });
+                VfxDraw.drawText(g, evoLabel, btn.cx, 401, 'bold 10.5px PingFang SC', NOIR_AMBER, NOIR_SHADOW, 1.5);
             }
             this._drawNoirKeycap(g, btn.cx, 456, `${i + 1}`, cardBorder);
         }
