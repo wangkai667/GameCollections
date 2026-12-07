@@ -44,9 +44,11 @@ export const INK_COLORS: Record<InkKind, string> = {
 export const INK_COST_MULT: Record<InkKind, number> = {
     normal: 1.0,
     bounce: 1.15,
-    boost: 1.15,
-    magnet: 1.42,
+    boost: 1.6,
+    magnet: 1.75,
 };
+/** Max Overdrive energy earnable purely from riding player-drawn Boost/Magnet ink (shatters fragile crystals >=0.42, cannot cheese normal purple crystals >=0.92!) */
+export const ORBIT_INK_OVERDRIVE_CAP = 0.55;
 
 export interface Vec2 {
     x: number;
@@ -1360,18 +1362,19 @@ export class RainbowOrbitModel {
         const dx = x - last.x;
         const dy = y - last.y;
         const totalLen = Math.hypot(dx, dy);
-        if (totalLen < 10) return false;
+        // Ultra-responsive 4px sampling step so short mobile bounce pads & tight curves NEVER drop!
+        if (totalLen < 4) return false;
         const mult = INK_COST_MULT[stroke.kind];
         const remInk = this.getRemainingInk();
         const maxAllowedLen = remInk / mult;
         if (maxAllowedLen < 1) return false;
 
-        // Clamp final segment cleanly to exact remaining ink budget & subdivide fast jumps to <= 18px
+        // Clamp final segment cleanly to exact remaining ink budget & subdivide fast jumps to <= 16px
         const drawLen = Math.min(totalLen, maxAllowedLen);
         const clamped = drawLen < totalLen;
         const targetX = last.x + (dx / totalLen) * drawLen;
         const targetY = last.y + (dy / totalLen) * drawLen;
-        const subSteps = Math.max(1, Math.ceil(drawLen / 18));
+        const subSteps = Math.max(1, Math.ceil(drawLen / 16));
         for (let s = 1; s <= subSteps; s++) {
             const t = s / subSteps;
             stroke.points.push({
@@ -2190,7 +2193,9 @@ export class RainbowOrbitModel {
                                 b.vx += dtx * push;
                                 b.vy += dty * push;
                             }
-                            b.overdrive = Math.min(1, b.overdrive + subDt * 0.42);
+                            if (b.overdrive < ORBIT_INK_OVERDRIVE_CAP) {
+                                b.overdrive = Math.min(ORBIT_INK_OVERDRIVE_CAP, b.overdrive + subDt * 0.34);
+                            }
                             st.bounceFlash = Math.max(st.bounceFlash ?? 0, 0.52);
                             st.wobbleAmp = Math.max(st.wobbleAmp ?? 0, 3.2);
                             st.wobbleNx = -nx;
@@ -2342,9 +2347,12 @@ export class RainbowOrbitModel {
                             }
                         }
                     } else if (st.kind === 'boost') {
-                        // Continuous tangential propulsion while gliding on Mint Boost ink!
-                        b.vx += tx * 1100 * subDt;
-                        b.vy += ty * 1100 * subDt;
+                        // Continuous tangential propulsion while gliding on Mint Boost ink (high-speed exit rewards measured rail length!)
+                        const curBoostVt = b.vx * tx + b.vy * ty;
+                        if (curBoostVt < 780) {
+                            b.vx += tx * 1220 * subDt;
+                            b.vy += ty * 1220 * subDt;
+                        }
                         st.bounceFlash = Math.max(st.bounceFlash ?? 0, 0.35);
                         st.wobbleAmp = Math.max(st.wobbleAmp ?? 0, 3.4);
                         st.wobbleNx = -nx;
@@ -2590,9 +2598,14 @@ export class RainbowOrbitModel {
             }
 
             // 4f. Speed-reactive Rainbow Overdrive charge / smooth decay
+            // Player-drawn Boost ink caps self-charge at ORBIT_INK_OVERDRIVE_CAP (0.55): shatters fragile crystals,
+            // while true Supernova Smash (>=0.92) on normal purple crystals must be earned via world toys/combos!
             const curSpd = Math.hypot(b.vx, b.vy);
-            if (curSpd >= 540 || boosted) {
-                b.overdrive = Math.min(1, b.overdrive + subDt * (boosted ? 0.78 : 0.45));
+            if (boosted || curSpd >= 540) {
+                const cap = ringHit || bumperHit || cannonFired || bombDetonated ? 1.0 : ORBIT_INK_OVERDRIVE_CAP;
+                if (b.overdrive < cap) {
+                    b.overdrive = Math.min(cap, b.overdrive + subDt * (boosted ? 0.62 : 0.38));
+                }
             } else if (curSpd < 420 && !magnetRide) {
                 b.overdrive = Math.max(0, b.overdrive - subDt * 0.24);
             }

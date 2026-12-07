@@ -1155,9 +1155,24 @@
 	  return function (event) {
 	    var touchEvent = new TouchEvent(type);
 
-	    touchEvent.touches = event.touches;
-	    touchEvent.targetTouches = Array.prototype.slice.call(event.touches);
-	    touchEvent.changedTouches = event.changedTouches;
+    var _normTouches = function (list) {
+      if (!list || !list.length) return [];
+      var out = new Array(list.length);
+      for (var ti = 0; ti < list.length; ti++) {
+        var t = list[ti];
+        if (t && typeof t.pageX === 'number' && typeof t.pageY === 'number') {
+          out[ti] = t;
+        } else if (t) {
+          var px = typeof t.pageX === 'number' ? t.pageX : (typeof t.clientX === 'number' ? t.clientX : (t.screenX || 0));
+          var py = typeof t.pageY === 'number' ? t.pageY : (typeof t.clientY === 'number' ? t.clientY : (t.screenY || 0));
+          out[ti] = { identifier: t.identifier, clientX: px, clientY: py, pageX: px, pageY: py, screenX: t.screenX || px, screenY: t.screenY || py };
+        }
+      }
+      return out;
+    };
+    touchEvent.touches = _normTouches(event.touches);
+    touchEvent.targetTouches = touchEvent.touches.slice();
+    touchEvent.changedTouches = _normTouches(event.changedTouches);
 	    touchEvent.timeStamp = event.timeStamp;
 	    _document2.default.dispatchEvent(touchEvent);
 	  };

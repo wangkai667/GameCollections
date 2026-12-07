@@ -365,7 +365,7 @@ function makeHintStroke(
     for (let i = 1; i < points.length; i++) {
         length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
     }
-    const mult = kind === 'magnet' ? 1.42 : kind === 'normal' ? 1.0 : 1.15;
+    const mult = kind === 'magnet' ? 1.75 : kind === 'boost' ? 1.6 : kind === 'bounce' ? 1.15 : 1.0;
     const color =
         kind === 'normal' ? '#6366F1' : kind === 'bounce' ? '#EC4899' : kind === 'boost' ? '#14B8A6' : '#F59E0B';
     return { points, kind, color, length, cost: length * mult };

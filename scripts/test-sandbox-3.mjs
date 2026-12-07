@@ -3459,6 +3459,8 @@ async function loadTsModule(relPath, outName) {
       RainbowOrbitAudio: ToyAudio,
       ORBIT_LEVELS: TOY_LEVELS,
       ORBIT_FIXED_DT: TOY_DT,
+      INK_COST_MULT: TOY_INK_MULT,
+      ORBIT_INK_OVERDRIVE_CAP: TOY_OVER_CAP,
     } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit_toybox_m');
     const {
       getCampaignHintStroke: getToyHint,
@@ -3668,7 +3670,33 @@ async function loadTsModule(relPath, outName) {
     for (const fn of ['playDrawNote', 'playComboTick', 'playPrismSplit', 'playStarBombBlast', 'playStarHop', 'playGutsDeflect']) {
       assert.equal(typeof toyAud[fn], 'function', `RainbowOrbitAudio.${fn} must exist`);
     }
-    console.log(`[test-sandbox-3] PASS 10: sb-rainbow-orbit 100/100 Mega Carnival Suite (12/12 Ch7 3-Star Proofs, ${cvSplitters} Splits, ${cvBombs} Domino Bombs, Max Combo x${cvMaxCombo}, Star-Hop, Clone Relay, Earned Guts Shield & 3 Endless Archetypes)`);
+    // Anti-Cheese Boost/Magnet Balance Proof: Boost (1.6x) & Magnet (1.75x) cost strictly more than Normal (1.0x),
+    // and pure player-drawn Boost rails cap self-charged Overdrive at ORBIT_INK_OVERDRIVE_CAP (0.55 < 0.92 Supernova!)
+    assert.ok(TOY_INK_MULT.boost >= 1.55 && TOY_INK_MULT.magnet >= 1.7 && TOY_INK_MULT.normal === 1.0, 'Brush ink cost ladder must prevent cheap Boost highway cheese');
+    const cheeseM = new ToyModel({ persistProgress: false });
+    cheeseM.enableGutsShield = false;
+    cheeseM.loadLevel(1);
+    const chSt = cheeseM.startStroke(280, 410, 'boost');
+    for (let x = 320; x <= 760; x += 40) cheeseM.extendStroke(chSt, x, 415);
+    cheeseM.launch();
+    let cheesePeak = 0;
+    for (let s = 0; s < 140; s++) {
+      cheeseM.stepPhysics(TOY_DT);
+      if (cheeseM.ball.overdrive > cheesePeak) cheesePeak = cheeseM.ball.overdrive;
+    }
+    assert.ok(cheesePeak <= TOY_OVER_CAP + 0.001, `Pure Boost ink must cap self-Overdrive at ${TOY_OVER_CAP} (got ${cheesePeak.toFixed(3)})`);
+
+    // Touch-Sensitivity Regression Proof: short 5px finger flicks MUST extend immediately (never silently dropped by old 10px cutoff!)
+    const touchM = new ToyModel({ persistProgress: false });
+    touchM.loadLevel(1);
+    const shortSt = touchM.startStroke(500, 520, 'bounce');
+    assert.ok(shortSt, 'startStroke must create bounce stroke cleanly');
+    assert.equal(touchM.extendStroke(shortSt, 505, 520), true, '5px short touch flick must extend stroke immediately');
+    assert.equal(shortSt.points.length >= 2, true, '5px short touch flick must commit >= 2 points');
+    touchM.smoothStroke(shortSt);
+    assert.equal(shortSt.points.length >= 2, true, 'smoothStroke must preserve short trampoline pad cleanly');
+
+    console.log(`[test-sandbox-3] PASS 10: sb-rainbow-orbit 100/100 Mega Carnival Suite (12/12 Ch7 3-Star Proofs, ${cvSplitters} Splits, ${cvBombs} Domino Bombs, Max Combo x${cvMaxCombo}, Star-Hop, Clone Relay, Earned Guts Shield, Boost Anti-Cheese, Short-Flick Touch & 3 Endless Archetypes)`);
   }
 }
 

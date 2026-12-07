@@ -67,7 +67,22 @@ export async function packageWeChatOrbit() {
   if (!fs.existsSync(LAYA_WX_ADAPTER)) {
     throw new Error(`[package-wechat-orbit] Missing Laya laya.adapter-weixin.js at ${LAYA_WX_ADAPTER}`);
   }
-  fs.copyFileSync(LAYA_WX_TPL, path.join(OUT_DIR, 'weapp-adapter.js'));
+  let adapterSrc = fs.readFileSync(LAYA_WX_TPL, 'utf8');
+  const rawTouchBlock = `    touchEvent.touches = event.touches;\n    touchEvent.targetTouches = Array.prototype.slice.call(event.touches);\n    touchEvent.changedTouches = event.changedTouches;`;
+  const normTouchBlock = `    var _normTouches = function (list) {\n      if (!list || !list.length) return [];\n      var out = new Array(list.length);\n      for (var ti = 0; ti < list.length; ti++) {\n        var t = list[ti];\n        if (t && typeof t.pageX === 'number' && typeof t.pageY === 'number') {\n          out[ti] = t;\n        } else if (t) {\n          var px = typeof t.pageX === 'number' ? t.pageX : (typeof t.clientX === 'number' ? t.clientX : (t.screenX || 0));\n          var py = typeof t.pageY === 'number' ? t.pageY : (typeof t.clientY === 'number' ? t.clientY : (t.screenY || 0));\n          out[ti] = { identifier: t.identifier, clientX: px, clientY: py, pageX: px, pageY: py, screenX: t.screenX || px, screenY: t.screenY || py };\n        }\n      }\n      return out;\n    };\n    touchEvent.touches = _normTouches(event.touches);\n    touchEvent.targetTouches = touchEvent.touches.slice();\n    touchEvent.changedTouches = _normTouches(event.changedTouches);`;
+  const rawTouchBlockCrLf = rawTouchBlock.replace(/\n/g, '\r\n');
+  if (adapterSrc.includes(rawTouchBlock)) {
+    adapterSrc = adapterSrc.replace(rawTouchBlock, normTouchBlock);
+  } else if (adapterSrc.includes(rawTouchBlockCrLf)) {
+    adapterSrc = adapterSrc.replace(rawTouchBlockCrLf, normTouchBlock);
+  } else {
+    // Also handle tab-indented weapp-adapter.js
+    const tabRaw = rawTouchBlock.replace(/^    /gm, '\t    ');
+    const tabRawCrLf = tabRaw.replace(/\n/g, '\r\n');
+    if (adapterSrc.includes(tabRaw)) adapterSrc = adapterSrc.replace(tabRaw, normTouchBlock);
+    else if (adapterSrc.includes(tabRawCrLf)) adapterSrc = adapterSrc.replace(tabRawCrLf, normTouchBlock);
+  }
+  fs.writeFileSync(path.join(OUT_DIR, 'weapp-adapter.js'), adapterSrc, 'utf8');
   for (const lib of ['laya.core.js', 'laya.webgl_2D.js']) {
     fs.copyFileSync(path.join(DIST_LIBS, lib), path.join(OUT_DIR, 'libs', lib));
   }
