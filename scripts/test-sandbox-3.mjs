@@ -3686,7 +3686,7 @@ async function loadTsModule(relPath, outName) {
     }
     assert.ok(cheesePeak <= TOY_OVER_CAP + 0.001, `Pure Boost ink must cap self-Overdrive at ${TOY_OVER_CAP} (got ${cheesePeak.toFixed(3)})`);
 
-    // Touch-Sensitivity Regression Proof: short 5px finger flicks MUST extend immediately (never silently dropped by old 10px cutoff!)
+    // Touch-Sensitivity & R19 Short-Pad Stabilizer Regression Proof
     const touchM = new ToyModel({ persistProgress: false });
     touchM.loadLevel(1);
     const shortSt = touchM.startStroke(500, 520, 'bounce');
@@ -3695,6 +3695,13 @@ async function loadTsModule(relPath, outName) {
     assert.equal(shortSt.points.length >= 2, true, '5px short touch flick must commit >= 2 points');
     touchM.smoothStroke(shortSt);
     assert.equal(shortSt.points.length >= 2, true, 'smoothStroke must preserve short trampoline pad cleanly');
+    const padSt = touchM.startStroke(460, 540, 'bounce');
+    touchM.extendStroke(padSt, 472, 542);
+    touchM.extendStroke(padSt, 486, 541);
+    touchM.extendStroke(padSt, 498, 540);
+    const lenBefore = padSt.length;
+    touchM.smoothStroke(padSt);
+    assert.ok(padSt.length >= lenBefore * 0.92, 'R19 short-pad stabilizer must preserve >= 92% of short bounce pad width');
 
     console.log(`[test-sandbox-3] PASS 10: sb-rainbow-orbit 100/100 Mega Carnival Suite (12/12 Ch7 3-Star Proofs, ${cvSplitters} Splits, ${cvBombs} Domino Bombs, Max Combo x${cvMaxCombo}, Star-Hop, Clone Relay, Earned Guts Shield, Boost Anti-Cheese, Short-Flick Touch & 3 Endless Archetypes)`);
   }

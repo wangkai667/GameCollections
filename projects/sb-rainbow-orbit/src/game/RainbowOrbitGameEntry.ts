@@ -228,30 +228,36 @@ const LEVEL_SHORT_TITLES: readonly string[] = [
 ];
 
 const SKY_FAR_WISPS = [
+    { x: -135, y: H - 12, rx: 195, ry: 34, col: '#FFFFFF' },
     { x: 165, y: H - 14, rx: 195, ry: 34, col: '#FFFFFF' },
     { x: 540, y: H - 4, rx: 245, ry: 38, col: '#FCE7F3' },
     { x: 965, y: H - 16, rx: 215, ry: 32, col: '#FFFFFF' },
-    { x: 1210, y: H + 4, rx: 165, ry: 30, col: '#E0E7FF' },
+    { x: 1210, y: H + 4, rx: 185, ry: 30, col: '#E0E7FF' },
+    { x: 1435, y: H - 10, rx: 195, ry: 34, col: '#FFFFFF' },
 ] as const;
 
 const SKY_METEORS = [
-    { period: 4.4, phaseOff: 0.1, x0: 210, y0: 62, dx: 420, dy: 120, col: '#FEF08A' },
-    { period: 6.2, phaseOff: 0.55, x0: 980, y0: 54, dx: -360, dy: 135, col: '#BAE6FD' },
-    { period: 7.8, phaseOff: 0.82, x0: 520, y0: 44, dx: 340, dy: 155, col: '#FBCFE8' },
+    { period: 4.4, phaseOff: 0.1, x0: 140, y0: 62, dx: 460, dy: 120, col: '#FEF08A' },
+    { period: 6.2, phaseOff: 0.55, x0: 1120, y0: 54, dx: -400, dy: 135, col: '#BAE6FD' },
+    { period: 7.8, phaseOff: 0.82, x0: 520, y0: 44, dx: 360, dy: 155, col: '#FBCFE8' },
 ] as const;
 
 const SKY_CLOUDS = [
+    { x: -95, y: 220, s: 0.96 },
     { x: 315, y: 162, s: 0.94 },
     { x: 645, y: 108, s: 0.84 },
     { x: 1085, y: 132, s: 1.12 },
+    { x: 1385, y: 242, s: 0.96 },
+    { x: -70, y: 500, s: 0.88 },
     { x: 175, y: 560, s: 0.88 },
     { x: 960, y: 585, s: 0.92 },
+    { x: 1370, y: 515, s: 0.9 },
 ] as const;
 
 const SKY_MOTE_COLS = ['#FFFFFF', '#FEF08A', '#FBCFE8', '#BAE6FD'] as const;
 
 const STAGE_TOAST_DUR = 2.0;
-const STAGE_TOAST_Y = 78;
+const STAGE_TOAST_Y = 86;
 const FULL_STAR_CELEB_DUR = 1.45;
 const STAGE_TRANSITION_DUR = 0.26;
 const TIER_NAMES: Record<1 | 2 | 3 | 4 | 5, string> = {
@@ -287,128 +293,128 @@ const CERAMIC_MINT = '#34D399';
 const CERAMIC_SKY = '#38BDF8';
 const CERAMIC_GOLD = '#F59E0B';
 
-// Top Bar (Comfortable Mobile-First Ceramic Row: y = 10..66 — +45% larger tap targets!)
-const TOP_CY = 38;
+// Top Bar (Flagship Edge-to-Edge Mobile Ceramic Row: y = 10..78 — bold ~37-44pt touch targets!)
+const TOP_CY = 44;
 const TOP_LEFT_X = 16;
 const TOP_LEFT_Y = 10;
-const TOP_LEFT_W = 304;
-const TOP_LEFT_H = 56;
-const TOP_GRID_HIT_W = 162;
-const TIER_BADGE_X = TOP_LEFT_X + TOP_LEFT_W + 8;
-const TIER_BADGE_Y = 16;
-const TIER_BADGE_H = 44;
+const TOP_LEFT_W = 356;
+const TOP_LEFT_H = 68;
+const TOP_GRID_HIT_W = 190;
+const TIER_BADGE_X = TOP_LEFT_X + TOP_LEFT_W + 10;
+const TIER_BADGE_Y = 17;
+const TIER_BADGE_H = 54;
 
-const INK_PILL_W = 286;
-const INK_PILL_H = 54;
+const INK_PILL_W = 336;
+const INK_PILL_H = 64;
 const INK_PILL_X = W * 0.5 - INK_PILL_W * 0.5;
-const INK_PILL_Y = 11;
+const INK_PILL_Y = 12;
 
-const HINT_BTN_X = W - 300;
+const HINT_BTN_X = W - 344;
 const HINT_BTN_Y = TOP_CY;
-const HINT_BTN_R = 27;
+const HINT_BTN_R = 32;
 
-const MODE_PILL_X = W - 263;
-const MODE_PILL_Y = 11;
-const MODE_PILL_W = 122;
-const MODE_PILL_H = 54;
+const MODE_PILL_X = W - 302;
+const MODE_PILL_Y = 12;
+const MODE_PILL_W = 144;
+const MODE_PILL_H = 64;
 
-const SETTINGS_BTN_X = W - 104;
+const SETTINGS_BTN_X = W - 116;
 const SETTINGS_BTN_Y = TOP_CY;
-const SETTINGS_BTN_R = 27;
+const SETTINGS_BTN_R = 32;
 
-const SOUND_BTN_X = W - 40;
+const SOUND_BTN_X = W - 44;
 const SOUND_BTN_Y = TOP_CY;
-const SOUND_BTN_R = 27;
+const SOUND_BTN_R = 32;
 
-// Bottom-Center: Large Thumb-Friendly 8-Slot Artist Palette Pill + Prominent Circular Play/Stop CTA + Speed Toggle!
-const DOCK_CY = H - 52;
-const DOCK_BTN_R = 29;
-const DOCK_BTN_STEP = 68;
+// Bottom Edge-Spreading Thumb-Zone 8-Slot Artist Palette + Flagship 54pt Play/Stop CTA + 38pt Speed Toggle!
+const DOCK_CY = H - 56;
+const DOCK_BTN_R = 37;
+const DOCK_BTN_STEP = 84;
 const DOCK_SLOT_COUNT = 8;
-const DOCK_PILL_W = 572;
-const DOCK_PILL_H = 84;
-const DOCK_PILL_X = 264;
+const DOCK_PILL_W = 696;
+const DOCK_PILL_H = 98;
+const DOCK_PILL_X = 178;
 const DOCK_PILL_Y = DOCK_CY - DOCK_PILL_H * 0.5;
-const DOCK_BTN_X0 = DOCK_PILL_X + 48;
+const DOCK_BTN_X0 = DOCK_PILL_X + 54;
 
-const PLAY_BTN_X = 896;
+const PLAY_BTN_X = 950;
 const PLAY_BTN_Y = DOCK_CY;
-const PLAY_BTN_R = 42;
-const SPEED_BTN_X = 982;
+const PLAY_BTN_R = 50;
+const SPEED_BTN_X = 1052;
 const SPEED_BTN_Y = DOCK_CY;
-const SPEED_BTN_R = 28;
+const SPEED_BTN_R = 35;
 
 // Compact Stalled Prompt Pill (lifted cleanly above enlarged dock!)
-const STALL_PILL_W = 128;
-const STALL_PILL_H = 42;
+const STALL_PILL_W = 148;
+const STALL_PILL_H = 48;
 const STALL_PILL_X = W * 0.5 - STALL_PILL_W * 0.5;
-const STALL_PILL_Y = DOCK_PILL_Y - 56;
+const STALL_PILL_Y = DOCK_PILL_Y - 62;
 
-// Level Select, Endless Hub & Wardrobe/Achievements Modal
-const MENU_W = 876;
-const MENU_H = 524;
+// Level Select, Endless Hub & Wardrobe/Achievements Modal (Flagship Mobile-Enlarged Proportions!)
+const MENU_W = 1024;
+const MENU_H = 584;
 const MENU_X = W * 0.5 - MENU_W * 0.5;
-const MENU_Y = 98;
+const MENU_Y = 68;
 const MENU_ENDLESS_X = MENU_X + 22;
-const MENU_ENDLESS_Y = MENU_Y + 16;
-const MENU_ENDLESS_W = 112;
-const MENU_ENDLESS_H = 40;
-const MENU_CAMP_TAB_X = MENU_ENDLESS_X + MENU_ENDLESS_W + 8;
+const MENU_ENDLESS_Y = MENU_Y + 14;
+const MENU_ENDLESS_W = 136;
+const MENU_ENDLESS_H = 50;
+const MENU_CAMP_TAB_X = MENU_ENDLESS_X + MENU_ENDLESS_W + 10;
 const MENU_CAMP_TAB_Y = MENU_ENDLESS_Y;
-const MENU_CAMP_TAB_W = 112;
-const MENU_CAMP_TAB_H = 40;
-const MENU_WARD_TAB_X = MENU_CAMP_TAB_X + MENU_CAMP_TAB_W + 8;
+const MENU_CAMP_TAB_W = 136;
+const MENU_CAMP_TAB_H = 50;
+const MENU_WARD_TAB_X = MENU_CAMP_TAB_X + MENU_CAMP_TAB_W + 10;
 const MENU_WARD_TAB_Y = MENU_ENDLESS_Y;
-const MENU_WARD_TAB_W = 132;
-const MENU_WARD_TAB_H = 40;
-const MENU_CLOSE_X = MENU_X + MENU_W - 40;
-const MENU_CLOSE_Y = MENU_Y + 36;
-const MENU_CLOSE_R = 20;
-const MENU_DAILY_W = 116;
-const MENU_DAILY_H = 40;
+const MENU_WARD_TAB_W = 158;
+const MENU_WARD_TAB_H = 50;
+const MENU_CLOSE_X = MENU_X + MENU_W - 44;
+const MENU_CLOSE_Y = MENU_Y + 39;
+const MENU_CLOSE_R = 26;
+const MENU_DAILY_W = 142;
+const MENU_DAILY_H = 50;
 const MENU_DAILY_X = MENU_CLOSE_X - MENU_CLOSE_R - 12 - MENU_DAILY_W;
-const MENU_DAILY_Y = MENU_Y + 16;
+const MENU_DAILY_Y = MENU_Y + 14;
 
 // Wardrobe (4 Theme Cards) & 12 Achievement Medals Grid inside Journey Menu
-const WARD_CARD_Y = MENU_Y + 88;
-const WARD_CARD_H = 166;
-const ACH_GRID_Y0 = MENU_Y + 292;
-const ACH_CARD_H = 62;
-const ACH_GAP_Y = 10;
+const WARD_CARD_Y = MENU_Y + 102;
+const WARD_CARD_H = 186;
+const ACH_GRID_Y0 = MENU_Y + 326;
+const ACH_CARD_H = 74;
+const ACH_GAP_Y = 12;
 
-// Round 39: Commercial Frosted-Ceramic Settings Modal
-const SET_W = 548;
-const SET_H = 454;
+// Round 39 + Mobile Flagship Polish: Commercial Frosted-Ceramic Settings Modal (Chunky 44pt+ Controls + Tap-to-Seek Volume!)
+const SET_W = 680;
+const SET_H = 552;
 const SET_X = W * 0.5 - SET_W * 0.5;
 const SET_Y = H * 0.5 - SET_H * 0.5;
-const SET_CLOSE_X = SET_X + SET_W - 32;
-const SET_CLOSE_Y = SET_Y + 32;
-const SET_CLOSE_R = 18;
-const SET_ROW_X = SET_X + 28;
-const SET_ROW_W = SET_W - 56;
-const SET_ROW_Y0 = SET_Y + 72;
-const SET_ROW_STEP = 50;
-const SET_RESET_W = 216;
-const SET_RESET_H = 38;
+const SET_CLOSE_X = SET_X + SET_W - 40;
+const SET_CLOSE_Y = SET_Y + 40;
+const SET_CLOSE_R = 25;
+const SET_ROW_X = SET_X + 32;
+const SET_ROW_W = SET_W - 64;
+const SET_ROW_Y0 = SET_Y + 80;
+const SET_ROW_STEP = 61;
+const SET_RESET_W = 280;
+const SET_RESET_H = 50;
 const SET_RESET_X = W * 0.5 - SET_RESET_W * 0.5;
-const SET_RESET_Y = SET_Y + SET_H - 56;
+const SET_RESET_Y = SET_Y + SET_H - 68;
 const QUALITY_ORDER: readonly QualitySetting[] = ['auto', 'high', 'medium', 'low'];
 
 // Endless Main Journey Hub Layout (Actions + 4x2 Milestone Checkpoints)
-const HUB_HERO_X = MENU_X + 28;
-const HUB_HERO_Y = MENU_Y + 70;
-const HUB_HERO_W = MENU_W - 56;
-const HUB_HERO_H = 134;
-const HUB_ACT_Y = MENU_Y + 218;
-const HUB_ACT_H = 48;
+const HUB_HERO_X = MENU_X + 32;
+const HUB_HERO_Y = MENU_Y + 80;
+const HUB_HERO_W = MENU_W - 64;
+const HUB_HERO_H = 148;
+const HUB_ACT_Y = MENU_Y + 240;
+const HUB_ACT_H = 56;
 const HUB_RESUME_X = HUB_HERO_X;
-const HUB_RESUME_W = 292;
-const HUB_NEWRUN_X = HUB_RESUME_X + HUB_RESUME_W + 14;
-const HUB_NEWRUN_W = 260;
-const HUB_EXIT_X = HUB_NEWRUN_X + HUB_NEWRUN_W + 14;
+const HUB_RESUME_W = 340;
+const HUB_NEWRUN_X = HUB_RESUME_X + HUB_RESUME_W + 16;
+const HUB_NEWRUN_W = 304;
+const HUB_EXIT_X = HUB_NEWRUN_X + HUB_NEWRUN_W + 16;
 const HUB_EXIT_W = HUB_HERO_X + HUB_HERO_W - HUB_EXIT_X;
-const HUB_MS_Y0 = MENU_Y + 302;
-const HUB_MS_H = 96;
+const HUB_MS_Y0 = MENU_Y + 332;
+const HUB_MS_H = 110;
 const HUB_MILESTONES: readonly { stage: number; title: string; titleEn: string; sub: string; subEn: string }[] = [
     { stage: 1, title: '新手启程', titleEn: 'First Launch', sub: '完整辅助线', subEn: 'Full Sightline' },
     { stage: 5, title: '机关漫游', titleEn: 'Toy Discovery', sub: '弹球·加速环', subEn: 'Toys Unlock' },
@@ -420,51 +426,51 @@ const HUB_MILESTONES: readonly { stage: number; title: string; titleEn: string; 
     { stage: 50, title: '终极星穹', titleEn: 'Star Vault', sub: '传奇无尽', subEn: 'Legend Tier' },
 ];
 
-// 6 Chapter Tabs inside Level Select (Ch 1..5 Story + Ch 6 Always-Unlocked Toy-Box Playground!)
+// 7 Chapter Tabs inside Level Select (Ch 1..5 Story + Ch 6-7 Always-Unlocked Toy-Box Playground & Carnival!)
 const MENU_TAB_COUNT = 7;
-const MENU_TAB_W = 112;
-const MENU_TAB_H = 44;
-const MENU_TAB_GAP = 7;
+const MENU_TAB_W = 130;
+const MENU_TAB_H = 50;
+const MENU_TAB_GAP = 8;
 const MENU_TAB_X0 = W * 0.5 - (MENU_TAB_COUNT * MENU_TAB_W + (MENU_TAB_COUNT - 1) * MENU_TAB_GAP) * 0.5;
-const MENU_TAB_Y = MENU_Y + 68;
-const MENU_STORY_BTN_W = 88;
-const MENU_STORY_BTN_H = 24;
-const MENU_STORY_BTN_X = MENU_X + MENU_W - 30 - MENU_STORY_BTN_W;
-const MENU_STORY_BTN_Y = MENU_Y + 119;
+const MENU_TAB_Y = MENU_Y + 78;
+const MENU_STORY_BTN_W = 120;
+const MENU_STORY_BTN_H = 34;
+const MENU_STORY_BTN_X = MENU_X + MENU_W - 32 - MENU_STORY_BTN_W;
+const MENU_STORY_BTN_Y = MENU_Y + 134;
 
 // 4x3 = 12 Stage Constellation Cards per Chapter
 const MENU_COLS = 4;
-const MENU_CARD_W = 192;
-const MENU_CARD_H = 104;
-const MENU_CARD_GAP_X = 16;
+const MENU_CARD_W = 226;
+const MENU_CARD_H = 116;
+const MENU_CARD_GAP_X = 18;
 const MENU_CARD_GAP_Y = 14;
 const MENU_GRID_X0 = W * 0.5 - (MENU_COLS * MENU_CARD_W + (MENU_COLS - 1) * MENU_CARD_GAP_X) * 0.5;
-const MENU_GRID_Y0 = MENU_Y + 150;
+const MENU_GRID_Y0 = MENU_Y + 174;
 
 // Illustrated Chapter Story Prologue / Epilogue Card
-const STORY_W = 636;
-const STORY_H = 392;
+const STORY_W = 708;
+const STORY_H = 436;
 const STORY_X = W * 0.5 - STORY_W * 0.5;
 const STORY_Y = H * 0.5 - STORY_H * 0.5;
-const STORY_BTN_W = 206;
-const STORY_BTN_H = 46;
+const STORY_BTN_W = 240;
+const STORY_BTN_H = 54;
 const STORY_BTN_X = W * 0.5 - STORY_BTN_W * 0.5;
-const STORY_BTN_Y = STORY_Y + STORY_H - 64;
+const STORY_BTN_Y = STORY_Y + STORY_H - 72;
 
-// Result Modal (Feather-Light Single Frosted Ceramic Card with Generous Mobile Tap Buttons)
-const RES_W = 468;
-const RES_H = 368;
+// Result Modal (Flagship Frosted Ceramic Card with Generous 48pt Primary & 37pt Secondary Tap Targets!)
+const RES_W = 560;
+const RES_H = 436;
 const RES_X = W * 0.5 - RES_W * 0.5;
-const RES_Y = 168;
-const RES_BTN_Y = 452;
-const RES_PRI_X = W * 0.5 - 126;
-const RES_PRI_R = 36;
-const RES_SEC_X = W * 0.5 - 24;
-const RES_SEC_R = 28;
-const RES_TER_X = W * 0.5 + 58;
-const RES_TER_R = 28;
-const RES_GRID_X = W * 0.5 + 140;
-const RES_GRID_R = 28;
+const RES_Y = 140;
+const RES_BTN_Y = 478;
+const RES_PRI_X = W * 0.5 - 154;
+const RES_PRI_R = 44;
+const RES_SEC_X = W * 0.5 - 28;
+const RES_SEC_R = 34;
+const RES_TER_X = W * 0.5 + 72;
+const RES_TER_R = 34;
+const RES_GRID_X = W * 0.5 + 172;
+const RES_GRID_R = 34;
 
 /**
  * Airy Cloud-Puzzle Physics Game 《彩虹引力画线》:
@@ -488,8 +494,87 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private _bufferedAction: 'play' | 'undo' | null = null;
     private _bufferedActionTimer = 0;
     private readonly _isWeChatMiniGame: boolean = typeof (globalThis as { wx?: unknown }).wx !== 'undefined';
-    private _isTouchPointer = typeof (globalThis as { wx?: unknown }).wx !== 'undefined';
+    private _isTouchPointer =
+        typeof (globalThis as { wx?: unknown }).wx !== 'undefined' ||
+        (typeof navigator !== 'undefined' && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 0);
     private _activeTouchId: number | null = null;
+    private _dockSliding = false;
+    private _dockActiveSlideX = DOCK_BTN_X0;
+    private _hudInited = false;
+    /** Zero-GC responsive edge-to-edge HUD geometry synced from StageViewport.virtualBounds & WeChat safe areas! */
+    private readonly _hud = {
+        hudLeft: TOP_LEFT_X,
+        hudRight: W - 16,
+        topScale: 1,
+        topCy: TOP_CY,
+        topY: TOP_LEFT_Y,
+        topLeftX: TOP_LEFT_X,
+        topLeftW: TOP_LEFT_W,
+        topLeftH: TOP_LEFT_H,
+        gridHitW: TOP_GRID_HIT_W,
+        tierX: TIER_BADGE_X,
+        tierY: TIER_BADGE_Y,
+        tierW: 0,
+        tierH: TIER_BADGE_H,
+        inkX: INK_PILL_X,
+        inkY: INK_PILL_Y,
+        inkW: INK_PILL_W,
+        inkH: INK_PILL_H,
+        hintX: HINT_BTN_X,
+        hintY: HINT_BTN_Y,
+        hintR: HINT_BTN_R,
+        modeX: MODE_PILL_X,
+        modeY: MODE_PILL_Y,
+        modeW: MODE_PILL_W,
+        modeH: MODE_PILL_H,
+        settingsX: SETTINGS_BTN_X,
+        settingsY: SETTINGS_BTN_Y,
+        settingsR: SETTINGS_BTN_R,
+        soundX: SOUND_BTN_X,
+        soundY: SOUND_BTN_Y,
+        soundR: SOUND_BTN_R,
+        dockCy: DOCK_CY,
+        dockPillX: DOCK_PILL_X,
+        dockPillY: DOCK_PILL_Y,
+        dockPillW: DOCK_PILL_W,
+        dockPillH: DOCK_PILL_H,
+        dockBtnX0: DOCK_BTN_X0,
+        dockBtnStep: DOCK_BTN_STEP,
+        dockBtnR: DOCK_BTN_R,
+        playX: PLAY_BTN_X,
+        playY: PLAY_BTN_Y,
+        playR: PLAY_BTN_R,
+        speedX: SPEED_BTN_X,
+        speedY: SPEED_BTN_Y,
+        speedR: SPEED_BTN_R,
+        starHopX: SPEED_BTN_X + 124,
+        starHopY: DOCK_CY,
+        starHopW: 142,
+        starHopH: 58,
+    };
+    private _brushIconPop = 0;
+    private _menuTabAnim = 1;
+    private _hintRibbonAlpha = 1;
+    private _lastStrokeGlowTimer = 0;
+    private _lastStrokeGlowRef: InkStroke | null = null;
+    private _inkEmptyToastTimer = 0;
+    private _inkEmptyToastX = 0;
+    private _inkEmptyToastY = 0;
+    private _filteredDrawX = 0;
+    private _filteredDrawY = 0;
+    private _filteredDrawInit = false;
+    private _inkPctPop = 0;
+    private _prevCamX = W * 0.5;
+    private _prevCamY = H * 0.5;
+    private _prevCamZoom = 1.0;
+    private _gutsFlashTimer = 0;
+    private _cloneRelayBeamTimer = 0;
+    private _cloneRelayFromX = 0;
+    private _cloneRelayFromY = 0;
+    private _cloneRelayToX = 0;
+    private _cloneRelayToY = 0;
+    private _redoFlashStroke: InkStroke | null = null;
+    private _redoFlashTimer = 0;
     private _pointerTypeHandler!: (e: PointerEvent) => void;
     private _touchStartHandler!: () => void;
     private _visChangeHandler!: () => void;
@@ -722,13 +807,11 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._vp = new StageViewport(this.root, '#BFE3FF');
         this._skyBgLayer = new Laya.Sprite();
         this._skyBgLayer.size(W, H);
-        this._skyBgLayer.scrollRect = new Laya.Rectangle(0, 0, W, H);
         this._buildStaticSkyCache();
         this._vp.content.addChild(this._skyBgLayer);
 
         this._layer = new Laya.Sprite();
         this._layer.size(W, H);
-        this._layer.scrollRect = new Laya.Rectangle(0, 0, W, H);
         this._vp.content.addChild(this._layer);
 
         for (let i = 0; i < 240; i++) {
@@ -1772,7 +1855,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
     private _dismissFailAndUndo(): void {
         this._dismissFailToEdit();
-        const cx = DOCK_BTN_X0 + 5 * DOCK_BTN_STEP;
+        this._syncHudLayout();
+        const cx = this._hud.dockBtnX0 + 5 * this._hud.dockBtnStep;
         const prevStrokes = this._model.strokes.slice();
         if (this._model.undoStroke()) {
             for (const st of prevStrokes) {
@@ -1782,7 +1866,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
             this._previewDirty = true;
             this._previewThrottleAccum = 1;
-            this._ui.triggerPop('tool_5', cx, DOCK_CY, CERAMIC_SKY, 34);
+            this._ui.triggerPop('tool_5', cx, this._hud.dockCy, CERAMIC_SKY, 38);
             this._sfx.playUndoPop(false);
         } else {
             this._uiSfx.playClickPop(1.05);
@@ -1852,6 +1936,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     stroke.wobbleNx = -dy / len;
                     stroke.wobbleNy = dx / len;
                     stroke.wobbleCenterT = 0.5;
+                    this._lastStrokeGlowRef = stroke;
+                    this._lastStrokeGlowTimer = 0.68;
                     if (snappedEnd) {
                         this._sfx.playSnapLock(pan);
                         this._vibrate('light');
@@ -1869,7 +1955,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._previewThrottleAccum = 1;
         }
         this._erasing = false;
+        this._dockSliding = false;
         this._activeTouchId = null;
+        this._filteredDrawInit = false;
         if (clearRightErase) this._rightErasing = false;
         this._inkEmptyFeedbackFired = false;
     }
@@ -2176,8 +2264,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._stageFailStreak = 0;
             this._ddaHintNudged = false;
         }
-        const trShift = this._topRightShiftX();
-        this._ui.triggerPop('hint_btn', HINT_BTN_X - trShift, HINT_BTN_Y, revealed ? '#FDE047' : CERAMIC_BORDER, 32);
+        this._syncHudLayout();
+        this._ui.triggerPop('hint_btn', this._hud.hintX, this._hud.hintY, revealed ? '#FDE047' : CERAMIC_BORDER, 36);
         this._sfx.playChime(revealed ? 780 : 420, 0.1, 0.1);
     }
 
@@ -2224,7 +2312,11 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
     private _triggerInkEmptyFeedback(x: number, y: number): void {
         this._inkPillWiggle = 1.0;
+        this._inkEmptyToastTimer = 1.15;
+        this._inkEmptyToastX = x;
+        this._inkEmptyToastY = y;
         this._sfx.playDryNib();
+        this._vibrate('light');
         for (let i = 0; i < 6; i++) {
             const p = this._sparks[this._sparkCursor];
             this._sparkCursor = (this._sparkCursor + 1) % this._sparks.length;
@@ -2281,29 +2373,48 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     }
 
     private _selectBrush(kind: InkKind, slotIdx: number, pitch: number): void {
+        const keepSlide = this._dockSliding;
+        const keepTid = this._activeTouchId;
         // Switching brush mid-flight keeps the run alive so players can pick Bounce/Boost/Magnet before a Bullet-Time rescue!
         if (!this._model.simulating) {
             this._cancelActiveDrag();
             this._cancelLaunchWindup();
             this._setBuddyScale(1, 1);
         }
+        if (keepSlide) {
+            this._dockSliding = true;
+            this._activeTouchId = keepTid;
+        }
         this._model.setBrush(kind);
         this._eraseHoverIdx = -1;
-        const cx = DOCK_BTN_X0 + slotIdx * DOCK_BTN_STEP;
-        this._ui.triggerPop(`tool_${slotIdx}`, cx, DOCK_CY, INK_COLORS[kind], 34);
+        this._brushIconPop = 1.0;
+        this._syncHudLayout();
+        const cx = this._hud.dockBtnX0 + slotIdx * this._hud.dockBtnStep;
+        this._ui.triggerPop(`tool_${slotIdx}`, cx, this._hud.dockCy, INK_COLORS[kind], 44);
+        this._spawnSparks(cx, this._hud.dockCy - 10, INK_COLORS[kind], 4);
         this._uiSfx.playClickPop(pitch);
+        this._vibrate('light');
         this._syncCursorStyle();
     }
 
     private _selectEraseAction(): void {
+        const keepSlide = this._dockSliding;
+        const keepTid = this._activeTouchId;
         this._cancelActiveDrag();
         this._cancelLaunchWindup();
+        if (keepSlide) {
+            this._dockSliding = true;
+            this._activeTouchId = keepTid;
+        }
         if (this._model.simulating) this._model.resetBall(true);
         this._setBuddyScale(1, 1);
         this._model.tool = 'erase';
-        const cx = DOCK_BTN_X0 + 4 * DOCK_BTN_STEP;
-        this._ui.triggerPop('tool_4', cx, DOCK_CY, CERAMIC_CORAL, 34);
+        this._brushIconPop = 0.85;
+        this._syncHudLayout();
+        const cx = this._hud.dockBtnX0 + 4 * this._hud.dockBtnStep;
+        this._ui.triggerPop('tool_4', cx, this._hud.dockCy, CERAMIC_CORAL, 44);
         this._uiSfx.playClickPop(0.92);
+        this._vibrate('light');
         this._syncCursorStyle();
     }
 
@@ -2320,7 +2431,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._snapCameraToEdit();
         }
         this._setBuddyScale(1, 1);
-        const cx = DOCK_BTN_X0 + 5 * DOCK_BTN_STEP;
+        this._syncHudLayout();
+        const cx = this._hud.dockBtnX0 + 5 * this._hud.dockBtnStep;
         const prevStrokes = this._model.strokes.slice();
         if (this._model.undoStroke()) {
             for (const st of prevStrokes) {
@@ -2330,11 +2442,15 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
             this._previewDirty = true;
             this._previewThrottleAccum = 1;
-            this._ui.triggerPop('tool_5', cx, DOCK_CY, CERAMIC_SKY, 34);
+            this._inkRefundGlint = 1.0;
+            this._inkPctPop = 1.0;
+            this._ui.triggerPop('tool_5', cx, this._hud.dockCy, CERAMIC_SKY, 44);
             this._sfx.playUndoPop(false);
+            this._vibrate('light');
         } else {
             this._ui.triggerReject('tool_5');
             this._sfx.playSoftReject();
+            this._vibrate('light');
         }
     }
 
@@ -2346,22 +2462,36 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._snapCameraToEdit();
         }
         this._setBuddyScale(1, 1);
-        const cx = DOCK_BTN_X0 + 6 * DOCK_BTN_STEP;
+        this._syncHudLayout();
+        const cx = this._hud.dockBtnX0 + 6 * this._hud.dockBtnStep;
         if (this._model.redoStroke()) {
+            const restored = this._model.strokes[this._model.strokes.length - 1] ?? null;
+            if (restored) {
+                restored.bounceFlash = 0.36;
+                restored.dryTimer = 0.42;
+                this._redoFlashStroke = restored;
+                this._redoFlashTimer = 0.48;
+                const rp0 = restored.points[0];
+                if (rp0) this._ui.spawnRipple(rp0.x, rp0.y, restored.color, 34);
+            }
             this._previewDirty = true;
             this._previewThrottleAccum = 1;
-            this._ui.triggerPop('tool_6', cx, DOCK_CY, CERAMIC_MINT, 34);
+            this._inkPctPop = 1.0;
+            this._ui.triggerPop('tool_6', cx, this._hud.dockCy, CERAMIC_MINT, 44);
             this._sfx.playUndoPop(true);
+            this._vibrate('light');
         } else {
             this._ui.triggerReject('tool_6');
             this._sfx.playSoftReject();
+            this._vibrate('light');
         }
     }
 
     private _resetAction(): void {
         this._cancelActiveDrag();
         this._cancelLaunchWindup();
-        const cx = DOCK_BTN_X0 + 7 * DOCK_BTN_STEP;
+        this._syncHudLayout();
+        const cx = this._hud.dockBtnX0 + 7 * this._hud.dockBtnStep;
         if (this._model.strokes.length > 0 || this._model.simulating || this._model.ghostTrail.length > 0) {
             for (const st of this._model.strokes) {
                 this._spawnStrokeDissolvePuffs(st);
@@ -2372,7 +2502,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._model.lastCrashPos = null;
             this._model.resetBall(false);
             this._resetUiAnimState();
-            this._ui.triggerPop('tool_7', cx, DOCK_CY, CERAMIC_GOLD, 34);
+            this._ui.triggerPop('tool_7', cx, this._hud.dockCy, CERAMIC_GOLD, 42);
             this._uiSfx.playClickPop(0.8);
         } else {
             this._ui.triggerReject('tool_7');
@@ -2497,7 +2627,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._resultBestChimed = false;
         this._eraseHoverIdx = -1;
         this._previewDirty = true;
-        this._ui.triggerPop('play_btn', PLAY_BTN_X, PLAY_BTN_Y, CERAMIC_MINT, 46);
+        this._syncHudLayout();
+        this._ui.triggerPop('play_btn', this._hud.playX, this._hud.playY, CERAMIC_MINT, 54);
         this._sfx.playChime(340, 0.14, 0.14);
         this._syncCursorStyle();
     }
@@ -2506,7 +2637,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const next: 1 | 2 = this._meta.settings.fastForward === 2 ? 1 : 2;
         this._meta.settings.fastForward = next;
         this._meta.save();
-        this._ui.triggerPop('speed_btn', SPEED_BTN_X, SPEED_BTN_Y, next === 2 ? CERAMIC_GOLD : CERAMIC_SKY, 30);
+        this._syncHudLayout();
+        this._ui.triggerPop('speed_btn', this._hud.speedX, this._hud.speedY, next === 2 ? CERAMIC_GOLD : CERAMIC_SKY, 38);
         this._uiSfx.playClickPop(next === 2 ? 1.24 : 0.94);
         this._showStageToast(
             next === 2
@@ -2535,18 +2667,19 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._resetFlightToEdit();
             return;
         }
+        this._syncHudLayout();
         if (this._launchWindupActive) {
             this._cancelLaunchWindup();
             this._setBuddyScale(1, 1);
             this._snapCameraToEdit();
-            this._ui.triggerPop('play_btn', PLAY_BTN_X, PLAY_BTN_Y, CERAMIC_MINT, 38);
+            this._ui.triggerPop('play_btn', this._hud.playX, this._hud.playY, CERAMIC_MINT, 46);
             this._sfx.playChime(340, 0.1, 0.1);
             this._syncCursorStyle();
             return;
         }
         this._starPopAnim = [0, 0, 0];
         this._eraseHoverIdx = -1;
-        this._ui.triggerPop('play_btn', PLAY_BTN_X, PLAY_BTN_Y, CERAMIC_CORAL, 46);
+        this._ui.triggerPop('play_btn', this._hud.playX, this._hud.playY, CERAMIC_CORAL, 54);
         if (this._isShowcaseMode) {
             this._executeImmediateLaunch();
             return;
@@ -2564,18 +2697,25 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private _refreshPreviewIfNeeded(forceImmediate = false): void {
         if (!this._previewDirty) return;
         // Throttle mid-drag 1,280-substep shadow simulation to ~30Hz for silky 60fps sketching; immediate on release/idle!
-        if (!forceImmediate && this._activeStroke && this._previewThrottleAccum < 0.032) return;
+        if (!forceImmediate && this._activeStroke && this._previewThrottleAccum < 0.018) return;
         this._previewDirty = false;
         this._previewThrottleAccum = 0;
         const wasWin = this._prevWillWin;
         const previewSteps = this._model.getCampaignPreviewSteps();
         this._previewData = this._model.computePreviewData(previewSteps, this._activeStroke);
         this._prevWillWin = this._previewData.willWin;
-        // Delightful Win-Lock shimmer the moment the player's sketch locks onto a winning trajectory!
+        // R80: Delightful Win-Lock shimmer + Goal Planet golden pulse + Play CTA emerald burst the instant sketch solves the level!
         if (!wasWin && this._previewData.willWin && !this._isShowcaseMode && this._model.strokes.length > 0) {
             this._winLockPulse = 1.0;
             this._sfx.playWinLockShimmer();
-            this._ui.triggerPop('play_btn', PLAY_BTN_X, PLAY_BTN_Y, '#34D399', 40);
+            this._vibrate('light');
+            this._syncHudLayout();
+            this._ui.triggerPop('play_btn', this._hud.playX, this._hud.playY, '#34D399', 56);
+            const goalPl = this._model.spec.planets.find((p) => p.isGoal);
+            if (goalPl) {
+                this._spawnBurstRing(goalPl.x, goalPl.y, '#34D399', goalPl.radius + 42, 0.34);
+                this._spawnGoldenSparkleBurst(goalPl.x, goalPl.y - goalPl.radius * 0.4, 8, false);
+            }
         }
     }
 
@@ -2588,52 +2728,154 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
     private _getTierBadgeWidth(): number {
         if (this._model.playMode === 'endless' && this._activeDiff) {
-            return this._activeDiff.isMasterTrial ? 116 : 104;
+            return this._activeDiff.isMasterTrial ? 132 : 120;
         }
         if (this._model.playMode === 'daily' && this._activeDiff) {
-            return 116;
+            return 132;
         }
         return 0;
     }
 
-    /** WeChat Mini-Game top-right safe-area shift so HUD buttons never collide with the native WeChat capsule, without wasting space on wide 20:9 phones. */
-    private _topRightShiftX(): number {
-        if (!this._isWeChatMiniGame) return 0;
-        try {
-            const wxGlobal = (
-                globalThis as {
-                    wx?: {
-                        getMenuButtonBoundingClientRect?: () => { left?: number; width?: number };
-                        getWindowInfo?: () => { windowWidth?: number };
-                        getSystemInfoSync?: () => { windowWidth?: number };
-                    };
-                }
-            ).wx;
-            const rect = wxGlobal?.getMenuButtonBoundingClientRect?.();
-            const win = wxGlobal?.getWindowInfo?.() ?? wxGlobal?.getSystemInfoSync?.();
-            const winW = win?.windowWidth ?? 0;
-            const stageW = Laya.stage?.width || 0;
-            if (rect && typeof rect.left === 'number' && rect.left > 0 && winW > 0 && stageW > 0 && this._vp) {
-                const safeCssLeft = Math.max(0, rect.left - 16);
-                const safeStageX = (safeCssLeft / winW) * stageW;
-                const safeVirtualX = this._vp.stageToVirtual(safeStageX, 0).x;
-                const rawShift = Math.round(SOUND_BTN_X + SOUND_BTN_R + 10 - safeVirtualX);
-                return Math.max(0, Math.min(200, rawShift));
-            }
-        } catch {
-            // fallback below
-        }
-        return 145;
-    }
+    /** Zero-GC edge-to-edge HUD layout engine: stretches cleanly to 20:9 physical edges & WeChat safe areas while scaling gracefully on narrow 16:9 screens! */
+    private _syncHudLayout(): void {
+        const vb = this._vp
+            ? this._vp.virtualBounds
+            : { minX: 0, minY: 0, maxX: W, maxY: H, width: W, height: H };
+        let hudLeft = vb.minX + 16;
+        let hudRight = vb.maxX - 16;
+        let dockBottomLift = 0;
 
-    /** Center Ink Pill X — stays perfectly centered normally, nudging slightly left only when WeChat's 16:9 capsule compresses top-right buttons. */
-    private _inkPillX(): number {
-        const trShift = this._topRightShiftX();
-        if (trShift <= 0) return INK_PILL_X;
-        const hintLeft = HINT_BTN_X - trShift - HINT_BTN_R - 14;
-        if (INK_PILL_X + INK_PILL_W <= hintLeft) return INK_PILL_X;
-        const minLeft = TIER_BADGE_X + Math.max(0, this._getTierBadgeWidth()) + 8;
-        return Math.max(minLeft, hintLeft - INK_PILL_W);
+        if (this._isWeChatMiniGame) {
+            let resolvedRight = false;
+            try {
+                const wxGlobal = (
+                    globalThis as {
+                        wx?: {
+                            getMenuButtonBoundingClientRect?: () => { left?: number; width?: number };
+                            getWindowInfo?: () => { windowWidth?: number; windowHeight?: number; safeArea?: { left?: number; right?: number; bottom?: number } };
+                            getSystemInfoSync?: () => { windowWidth?: number; windowHeight?: number; safeArea?: { left?: number; right?: number; bottom?: number } };
+                        };
+                    }
+                ).wx;
+                const rect = wxGlobal?.getMenuButtonBoundingClientRect?.();
+                const win = wxGlobal?.getWindowInfo?.() ?? wxGlobal?.getSystemInfoSync?.();
+                const winW = win?.windowWidth ?? 0;
+                const winH = win?.windowHeight ?? 0;
+                const stageW = Laya.stage?.width || 0;
+                if (winW > 0 && stageW > 0 && this._vp) {
+                    const safeCssLeft = win?.safeArea?.left ?? 0;
+                    if (safeCssLeft > 4) {
+                        const safeStageLeft = (safeCssLeft / winW) * stageW;
+                        const safeLeftV = this._vp.stageToVirtual(safeStageLeft, 0).x;
+                        hudLeft = Math.max(hudLeft, safeLeftV + 10);
+                    }
+                    if (rect && typeof rect.left === 'number' && rect.left > 0) {
+                        // Reserve 50 CSS px left of WeChat capsule to clear BOTH native capsule AND floating WeChat GameClub/Gamepad button!
+                        const safeCssRight = Math.max(0, rect.left - 50);
+                        const safeStageRight = (safeCssRight / winW) * stageW;
+                        const safeRightV = this._vp.stageToVirtual(safeStageRight, 0).x;
+                        hudRight = Math.min(hudRight, safeRightV);
+                        resolvedRight = true;
+                    }
+                    if (winH > 0 && win?.safeArea && typeof win.safeArea.bottom === 'number' && win.safeArea.bottom > 0 && win.safeArea.bottom < winH - 2) {
+                        const insetCss = winH - win.safeArea.bottom;
+                        dockBottomLift = Math.min(18, (insetCss / winH) * H * 0.62);
+                    }
+                }
+            } catch {
+                // fallback below
+            }
+            if (!resolvedRight) {
+                hudRight = Math.min(hudRight, W - 200);
+            }
+        }
+
+        const availW = Math.max(760, hudRight - hudLeft);
+        const s = Math.max(0.76, Math.min(1.0, availW / 1224));
+        const h = this._hud;
+        const topCy = TOP_CY;
+        const gap = 10 * s;
+
+        h.hudLeft = hudLeft;
+        h.hudRight = hudRight;
+        h.topScale = s;
+        h.topCy = topCy;
+
+        h.topLeftW = TOP_LEFT_W * s;
+        h.topLeftH = TOP_LEFT_H * s;
+        h.topY = topCy - h.topLeftH * 0.5;
+        h.topLeftX = hudLeft;
+        h.gridHitW = TOP_GRID_HIT_W * s;
+
+        const rawTierW = this._getTierBadgeWidth();
+        h.tierW = rawTierW * s;
+        h.tierH = TIER_BADGE_H * s;
+        h.tierX = h.topLeftX + h.topLeftW + gap;
+        h.tierY = topCy - h.tierH * 0.5;
+
+        h.soundR = SOUND_BTN_R * s;
+        h.soundX = hudRight - h.soundR;
+        h.soundY = topCy;
+
+        h.settingsR = SETTINGS_BTN_R * s;
+        h.settingsX = h.soundX - h.soundR - gap - h.settingsR;
+        h.settingsY = topCy;
+
+        h.modeW = MODE_PILL_W * s;
+        h.modeH = MODE_PILL_H * s;
+        h.modeX = h.settingsX - h.settingsR - gap - h.modeW;
+        h.modeY = topCy - h.modeH * 0.5;
+
+        h.hintR = HINT_BTN_R * s;
+        h.hintX = h.modeX - gap - h.hintR;
+        h.hintY = topCy;
+
+        h.inkW = INK_PILL_W * s;
+        h.inkH = INK_PILL_H * s;
+        h.inkY = topCy - h.inkH * 0.5;
+        const leftBound = (h.tierW > 0 ? h.tierX + h.tierW : h.topLeftX + h.topLeftW) + 10 * s;
+        const rightBound = (this._model.solutionHint !== null ? h.hintX - h.hintR : h.modeX) - 10 * s;
+        const idealInkX = W * 0.5 - h.inkW * 0.5;
+        if (idealInkX >= leftBound && idealInkX + h.inkW <= rightBound) {
+            h.inkX = idealInkX;
+        } else if (rightBound - leftBound >= h.inkW) {
+            h.inkX = Math.max(leftBound, Math.min(rightBound - h.inkW, idealInkX));
+        } else {
+            h.inkX = (leftBound + rightBound - h.inkW) * 0.5;
+        }
+
+        // Bottom Dock: Centered on 16:9, ergonomic left/right thumb-zone spread across full 20:9 width (lifts cleanly above iOS Home Bar)!
+        const extraWing = Math.max(0, vb.width - W);
+        const dockCy = DOCK_CY - dockBottomLift;
+        h.dockCy = dockCy;
+        h.dockPillW = DOCK_PILL_W;
+        h.dockPillH = DOCK_PILL_H;
+        h.dockPillY = dockCy - DOCK_PILL_H * 0.5;
+        h.dockBtnStep = DOCK_BTN_STEP;
+        h.dockBtnR = DOCK_BTN_R;
+        h.playR = PLAY_BTN_R;
+        h.playY = dockCy;
+        h.speedR = SPEED_BTN_R;
+        h.speedY = dockCy;
+        h.starHopW = 142;
+        h.starHopH = 58;
+        h.starHopY = dockCy;
+
+        const minDockX = Math.max(vb.minX + 20, hudLeft + 6);
+        h.dockPillX = extraWing > 16 ? Math.max(minDockX, DOCK_PILL_X - extraWing * 0.62) : DOCK_PILL_X;
+        h.dockBtnX0 = h.dockPillX + 54;
+
+        const rightPlayCap = vb.maxX - 310;
+        const minPlayX = h.dockPillX + h.dockPillW + 24 + h.playR;
+        const rawPlayX = extraWing > 16 ? Math.min(rightPlayCap, PLAY_BTN_X + extraWing * 0.55) : PLAY_BTN_X;
+        h.playX = Math.max(minPlayX, rawPlayX);
+        h.speedX = h.playX + 102;
+        h.starHopX = h.speedX + 124;
+
+        if (!this._hudInited) {
+            this._dockActiveSlideX = h.dockBtnX0;
+            this._hudInited = true;
+        }
     }
 
     private _getEventVirtual(e?: Laya.Event): Vec2 {
@@ -2648,37 +2890,59 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         return typeof tid === 'number' && Number.isFinite(tid) ? tid : null;
     }
 
-    /** Clamp a raw pointer coordinate into safe playable drawing space (allowing full depth outside the bottom dock lane). */
+    /** Clamp a raw pointer coordinate into safe playable drawing space with smooth adaptive touch lift! */
     private _clampDrawPoint(ptX: number, ptY: number): Vec2 {
+        this._syncHudLayout();
+        const h = this._hud;
         const drawX = Math.max(12, Math.min(W - 12, ptX));
-        const inDockLane = drawX >= DOCK_PILL_X - 10 && drawX <= SPEED_BTN_X + SPEED_BTN_R + 10;
-        const minDrawY = TOP_LEFT_Y + TOP_LEFT_H + 6;
-        const maxDrawY = inDockLane ? DOCK_PILL_Y - 8 : H - 14;
-        const liftedY = this._isTouchPointer ? ptY - TOUCH_DRAW_LIFT_PX : ptY;
-        const drawY = Math.max(minDrawY, Math.min(maxDrawY, liftedY));
+        const inDockLane = drawX >= h.dockPillX - 10 && drawX <= h.speedX + h.speedR + 10;
+        const minDrawY = h.topY + h.topLeftH + 6;
+        const maxDrawY = inDockLane ? h.dockPillY - 8 : H - 14;
+        // R8: Adaptive touch lift — tapers smoothly near top & bottom borders so edge strokes never feel offset!
+        let lift = 0;
+        if (this._isTouchPointer) {
+            const topFade = Math.max(0, Math.min(1, (ptY - minDrawY) / 48));
+            const botFade = Math.max(0.35, Math.min(1, (maxDrawY - ptY) / 54));
+            lift = TOUCH_DRAW_LIFT_PX * topFade * botFade;
+        }
+        const drawY = Math.max(minDrawY, Math.min(maxDrawY, ptY - lift));
         return { x: drawX, y: drawY };
     }
 
+    private _getEraserRadius(): number {
+        return this._isTouchPointer ? 36 : 28;
+    }
+
+    /** Full-bleed modal dim curtain covering 100% of 20:9 phones with a feathered soft ambient glow (R5 + R59). */
+    private _drawFullBleedDim(g: Laya.Graphics, alpha: number, color = '#2E265B'): void {
+        const vb = this._vp.virtualBounds;
+        VfxDraw.withAlpha(g, alpha, () => {
+            g.drawRect(vb.minX - 4, vb.minY - 4, vb.width + 8, vb.height + 8, color);
+        });
+        VfxDraw.withAlpha(g, alpha * 0.07, () => {
+            g.drawCircle(W * 0.5, H * 0.49, 490, '#FFFFFF');
+            g.drawCircle(W * 0.5, H * 0.49, 340, '#FFFFFF');
+        });
+    }
+
     private _isOverAnyHudElement(px: number, py: number): boolean {
-        if (VfxDraw.hitRect(px, py, TOP_LEFT_X - 4, TOP_LEFT_Y - 4, TOP_LEFT_W + 8, TOP_LEFT_H + 8)) return true;
-        const tbw = this._getTierBadgeWidth();
-        if (tbw > 0 && VfxDraw.hitRect(px, py, TIER_BADGE_X - 4, TIER_BADGE_Y - 4, tbw + 8, TIER_BADGE_H + 8)) return true;
-        const inkX = this._inkPillX();
-        if (VfxDraw.hitRect(px, py, inkX - 4, INK_PILL_Y - 4, INK_PILL_W + 8, INK_PILL_H + 8)) return true;
-        const trShift = this._topRightShiftX();
-        const trLeft = HINT_BTN_X - trShift - HINT_BTN_R - 6;
-        const trRight = SOUND_BTN_X - trShift + SOUND_BTN_R + 6;
-        if (VfxDraw.hitRect(px, py, trLeft, TOP_LEFT_Y - 4, trRight - trLeft, TOP_LEFT_H + 8)) {
+        this._syncHudLayout();
+        const h = this._hud;
+        if (VfxDraw.hitRect(px, py, h.topLeftX - 4, h.topY - 4, h.topLeftW + 8, h.topLeftH + 8)) return true;
+        if (h.tierW > 0 && VfxDraw.hitRect(px, py, h.tierX - 4, h.tierY - 4, h.tierW + 8, h.tierH + 8)) return true;
+        if (VfxDraw.hitRect(px, py, h.inkX - 4, h.inkY - 4, h.inkW + 8, h.inkH + 8)) return true;
+        const trLeft = (this._model.solutionHint !== null ? h.hintX - h.hintR : h.modeX) - 6;
+        const trRight = h.soundX + h.soundR + 6;
+        if (VfxDraw.hitRect(px, py, trLeft, h.topY - 4, trRight - trLeft, h.topLeftH + 8)) {
             return true;
         }
-        if (VfxDraw.hitRect(px, py, DOCK_PILL_X - 6, DOCK_PILL_Y - 4, DOCK_PILL_W + 12, DOCK_PILL_H + 10)) return true;
-        if (Math.hypot(px - PLAY_BTN_X, py - PLAY_BTN_Y) <= PLAY_BTN_R + 8) return true;
-        if (Math.hypot(px - SPEED_BTN_X, py - SPEED_BTN_Y) <= SPEED_BTN_R + 8) return true;
+        if (VfxDraw.hitRect(px, py, h.dockPillX - 6, h.dockPillY - 4, h.dockPillW + 12, h.dockPillH + 10)) return true;
+        if (Math.hypot(px - h.playX, py - h.playY) <= h.playR + 10) return true;
+        if (Math.hypot(px - h.speedX, py - h.speedY) <= h.speedR + 10) return true;
         if (this._model.simulating && !this._liveBulletTime && this._model.activeCannonIdx < 0) {
-            const hx = SPEED_BTN_X + SPEED_BTN_R + 68;
-            if (VfxDraw.hitRect(px, py, hx - 60, SPEED_BTN_Y - 28, 120, 56)) return true;
+            if (VfxDraw.hitRect(px, py, h.starHopX - h.starHopW * 0.5 - 4, h.starHopY - h.starHopH * 0.5 - 4, h.starHopW + 8, h.starHopH + 8)) return true;
         }
-        if (this._model.isStalled && VfxDraw.hitRect(px, py, STALL_PILL_X - 4, STALL_PILL_Y - 4, STALL_PILL_W + 8, STALL_PILL_H + 8)) {
+        if (this._model.isStalled && VfxDraw.hitRect(px, py, STALL_PILL_X - 4, h.dockPillY - 62 - 4, STALL_PILL_W + 8, STALL_PILL_H + 8)) {
             return true;
         }
         return false;
@@ -2763,34 +3027,38 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
     private _hitTestUi(px: number, py: number): string | null {
         if (this._settingsOpen) {
-            if (Math.hypot(px - SET_CLOSE_X, py - SET_CLOSE_Y) <= SET_CLOSE_R + 5) return 'set_close';
+            if (Math.hypot(px - SET_CLOSE_X, py - SET_CLOSE_Y) <= SET_CLOSE_R + 8) return 'set_close';
+            const dnX = SET_ROW_X + SET_ROW_W - 236;
+            const upX = SET_ROW_X + SET_ROW_W - 26;
             const r0y = SET_ROW_Y0;
-            if (Math.hypot(px - (SET_ROW_X + SET_ROW_W - 152), py - (r0y + 20)) <= 20) return 'set_bgm_dn';
-            if (Math.hypot(px - (SET_ROW_X + SET_ROW_W - 22), py - (r0y + 20)) <= 20) return 'set_bgm_up';
+            if (Math.hypot(px - dnX, py - (r0y + 26)) <= 26) return 'set_bgm_dn';
+            if (Math.hypot(px - upX, py - (r0y + 26)) <= 26) return 'set_bgm_up';
+            if (VfxDraw.hitRect(px, py, dnX + 24, r0y + 4, upX - dnX - 48, 44)) return 'set_bgm_bar';
             const r1y = SET_ROW_Y0 + SET_ROW_STEP;
-            if (Math.hypot(px - (SET_ROW_X + SET_ROW_W - 152), py - (r1y + 20)) <= 20) return 'set_sfx_dn';
-            if (Math.hypot(px - (SET_ROW_X + SET_ROW_W - 22), py - (r1y + 20)) <= 20) return 'set_sfx_up';
+            if (Math.hypot(px - dnX, py - (r1y + 26)) <= 26) return 'set_sfx_dn';
+            if (Math.hypot(px - upX, py - (r1y + 26)) <= 26) return 'set_sfx_up';
+            if (VfxDraw.hitRect(px, py, dnX + 24, r1y + 4, upX - dnX - 48, 44)) return 'set_sfx_bar';
             const r2y = SET_ROW_Y0 + SET_ROW_STEP * 2;
-            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 118, r2y + 4, 114, 34)) return 'set_shake';
+            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 152, r2y + 4, 148, 44)) return 'set_shake';
             const r3y = SET_ROW_Y0 + SET_ROW_STEP * 3;
-            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 118, r3y + 4, 114, 34)) return 'set_haptics';
+            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 152, r3y + 4, 148, 44)) return 'set_haptics';
             const r4y = SET_ROW_Y0 + SET_ROW_STEP * 4;
             for (let q = 0; q < 4; q++) {
-                const qx = SET_ROW_X + SET_ROW_W - 236 + q * 59;
-                if (VfxDraw.hitRect(px, py, qx, r4y + 4, 54, 34)) return `set_qual_${q}`;
+                const qx = SET_ROW_X + SET_ROW_W - 304 + q * 77;
+                if (VfxDraw.hitRect(px, py, qx, r4y + 4, 72, 44)) return `set_qual_${q}`;
             }
             const r5y = SET_ROW_Y0 + SET_ROW_STEP * 5;
-            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 188, r5y + 4, 88, 34)) return 'set_lang_zh';
-            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 92, r5y + 4, 88, 34)) return 'set_lang_en';
-            if (VfxDraw.hitRect(px, py, SET_RESET_X, SET_RESET_Y, SET_RESET_W, SET_RESET_H)) return 'set_reset';
+            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 236, r5y + 4, 112, 44)) return 'set_lang_zh';
+            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 116, r5y + 4, 112, 44)) return 'set_lang_en';
+            if (VfxDraw.hitRect(px, py, SET_RESET_X - 4, SET_RESET_Y - 4, SET_RESET_W + 8, SET_RESET_H + 8)) return 'set_reset';
             return null;
         }
         if (this._storyModal) {
-            if (VfxDraw.hitRect(px, py, STORY_BTN_X, STORY_BTN_Y, STORY_BTN_W, STORY_BTN_H)) return 'story_continue';
+            if (VfxDraw.hitRect(px, py, STORY_BTN_X - 6, STORY_BTN_Y - 6, STORY_BTN_W + 12, STORY_BTN_H + 12)) return 'story_continue';
             return null;
         }
         if (this._levelMenuOpen) {
-            if (Math.hypot(px - MENU_CLOSE_X, py - MENU_CLOSE_Y) <= MENU_CLOSE_R + 4) return 'menu_close';
+            if (Math.hypot(px - MENU_CLOSE_X, py - MENU_CLOSE_Y) <= MENU_CLOSE_R + 8) return 'menu_close';
             if (VfxDraw.hitRect(px, py, MENU_ENDLESS_X, MENU_ENDLESS_Y, MENU_ENDLESS_W, MENU_ENDLESS_H)) return 'menu_endless';
             if (VfxDraw.hitRect(px, py, MENU_CAMP_TAB_X, MENU_CAMP_TAB_Y, MENU_CAMP_TAB_W, MENU_CAMP_TAB_H)) return 'menu_campaign_tab';
             if (VfxDraw.hitRect(px, py, MENU_WARD_TAB_X, MENU_WARD_TAB_Y, MENU_WARD_TAB_W, MENU_WARD_TAB_H)) return 'menu_wardrobe_tab';
@@ -2837,70 +3105,72 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (this._model.levelWon) {
                 const hasReplay = this._replayLen >= 4;
                 if (hasReplay) {
-                    if (Math.hypot(px - RES_PRI_X, py - RES_BTN_Y) <= RES_PRI_R + 8) return 'res_primary';
-                    if (Math.hypot(px - RES_SEC_X, py - RES_BTN_Y) <= RES_SEC_R + 8) return 'res_replay';
-                    if (Math.hypot(px - RES_TER_X, py - RES_BTN_Y) <= RES_TER_R + 8) return 'res_secondary';
-                    if (Math.hypot(px - RES_GRID_X, py - RES_BTN_Y) <= RES_GRID_R + 8) return 'res_grid';
+                    if (Math.hypot(px - RES_PRI_X, py - RES_BTN_Y) <= RES_PRI_R + 10) return 'res_primary';
+                    if (Math.hypot(px - RES_SEC_X, py - RES_BTN_Y) <= RES_SEC_R + 10) return 'res_replay';
+                    if (Math.hypot(px - RES_TER_X, py - RES_BTN_Y) <= RES_TER_R + 10) return 'res_secondary';
+                    if (Math.hypot(px - RES_GRID_X, py - RES_BTN_Y) <= RES_GRID_R + 10) return 'res_grid';
                 } else {
-                    if (Math.hypot(px - (W * 0.5 - 96), py - RES_BTN_Y) <= RES_PRI_R + 8) return 'res_primary';
-                    if (Math.hypot(px - (W * 0.5 + 12), py - RES_BTN_Y) <= RES_SEC_R + 8) return 'res_secondary';
-                    if (Math.hypot(px - (W * 0.5 + 98), py - RES_BTN_Y) <= RES_GRID_R + 8) return 'res_grid';
+                    if (Math.hypot(px - (W * 0.5 - 116), py - RES_BTN_Y) <= RES_PRI_R + 10) return 'res_primary';
+                    if (Math.hypot(px - (W * 0.5 + 16), py - RES_BTN_Y) <= RES_SEC_R + 10) return 'res_secondary';
+                    if (Math.hypot(px - (W * 0.5 + 122), py - RES_BTN_Y) <= RES_GRID_R + 10) return 'res_grid';
                 }
             } else {
-                if (Math.hypot(px - RES_PRI_X, py - RES_BTN_Y) <= RES_PRI_R + 8) return 'res_primary';
-                if (Math.hypot(px - RES_SEC_X, py - RES_BTN_Y) <= RES_SEC_R + 8) return 'res_undo';
-                if (Math.hypot(px - RES_TER_X, py - RES_BTN_Y) <= RES_TER_R + 8) return 'res_secondary';
-                if (Math.hypot(px - RES_GRID_X, py - RES_BTN_Y) <= RES_GRID_R + 8) return 'res_grid';
+                if (Math.hypot(px - RES_PRI_X, py - RES_BTN_Y) <= RES_PRI_R + 10) return 'res_primary';
+                if (Math.hypot(px - RES_SEC_X, py - RES_BTN_Y) <= RES_SEC_R + 10) return 'res_undo';
+                if (Math.hypot(px - RES_TER_X, py - RES_BTN_Y) <= RES_TER_R + 10) return 'res_secondary';
+                if (Math.hypot(px - RES_GRID_X, py - RES_BTN_Y) <= RES_GRID_R + 10) return 'res_grid';
             }
             return null;
         }
 
         if (this._model.levelWon || (this._model.levelFailed && this._failRevealTimer > 0)) return null;
 
-        // Top Bar Controls (generous thumb-friendly padding, zero dead gaps!)
-        if (VfxDraw.hitRect(px, py, TOP_LEFT_X - 4, TOP_LEFT_Y - 4, TOP_GRID_HIT_W + 8, TOP_LEFT_H + 8)) return 'grid_btn';
-        const tbw = this._getTierBadgeWidth();
-        if (tbw > 0 && VfxDraw.hitRect(px, py, TIER_BADGE_X - 4, TIER_BADGE_Y - 6, tbw + 8, TIER_BADGE_H + 12)) return 'tier_badge';
-        const trShift = this._topRightShiftX();
-        if (this._model.solutionHint !== null && Math.hypot(px - (HINT_BTN_X - trShift), py - HINT_BTN_Y) <= HINT_BTN_R + 8) return 'hint_btn';
-        if (VfxDraw.hitRect(px, py, MODE_PILL_X - trShift - 2, MODE_PILL_Y - 4, MODE_PILL_W * 0.5 + 2, MODE_PILL_H + 8)) return 'mode_endless';
-        if (VfxDraw.hitRect(px, py, MODE_PILL_X - trShift + MODE_PILL_W * 0.5, MODE_PILL_Y - 4, MODE_PILL_W * 0.5 + 2, MODE_PILL_H + 8)) return 'mode_daily';
-        if (Math.hypot(px - (SETTINGS_BTN_X - trShift), py - SETTINGS_BTN_Y) <= SETTINGS_BTN_R + 8) return 'settings_btn';
-        if (Math.hypot(px - (SOUND_BTN_X - trShift), py - SOUND_BTN_Y) <= SOUND_BTN_R + 8) return 'sound_btn';
+        // Top Bar Controls (edge-to-edge thumb-friendly padding, zero dead gaps!)
+        this._syncHudLayout();
+        const h = this._hud;
+        if (VfxDraw.hitRect(px, py, h.topLeftX - 6, h.topY - 6, h.gridHitW + 12, h.topLeftH + 12)) return 'grid_btn';
+        if (h.tierW > 0 && VfxDraw.hitRect(px, py, h.tierX - 4, h.tierY - 6, h.tierW + 8, h.tierH + 12)) return 'tier_badge';
+        if (this._model.solutionHint !== null && Math.hypot(px - h.hintX, py - h.hintY) <= h.hintR + 8) return 'hint_btn';
+        if (VfxDraw.hitRect(px, py, h.modeX - 2, h.modeY - 6, h.modeW * 0.5 + 2, h.modeH + 12)) return 'mode_endless';
+        if (VfxDraw.hitRect(px, py, h.modeX + h.modeW * 0.5, h.modeY - 6, h.modeW * 0.5 + 2, h.modeH + 12)) return 'mode_daily';
+        if (Math.hypot(px - h.settingsX, py - h.settingsY) <= h.settingsR + 8) return 'settings_btn';
+        if (Math.hypot(px - h.soundX, py - h.soundY) <= h.soundR + 8) return 'sound_btn';
 
         // Stalled quick reset pill
-        if (this._model.isStalled && VfxDraw.hitRect(px, py, STALL_PILL_X - 6, STALL_PILL_Y - 6, STALL_PILL_W + 12, STALL_PILL_H + 12)) {
+        if (this._model.isStalled && VfxDraw.hitRect(px, py, STALL_PILL_X - 6, h.dockPillY - 62 - 6, STALL_PILL_W + 12, STALL_PILL_H + 12)) {
             return 'stalled_btn';
         }
 
         // Dedicated Star-Hop pill hit area during flight
         if (this._model.simulating && !this._liveBulletTime && this._model.activeCannonIdx < 0) {
-            const hx = SPEED_BTN_X + SPEED_BTN_R + 68;
-            if (VfxDraw.hitRect(px, py, hx - 60, SPEED_BTN_Y - 28, 120, 56)) return 'star_hop_btn';
+            if (VfxDraw.hitRect(px, py, h.starHopX - h.starHopW * 0.5 - 4, h.starHopY - h.starHopH * 0.5 - 6, h.starHopW + 8, h.starHopH + 12)) return 'star_hop_btn';
         }
 
         // Bottom Floating 8-Slot Artist Palette (zero-gap contiguous columns!) + Play/Stop CTA + 1x/2x Speed
-        if (Math.hypot(px - PLAY_BTN_X, py - PLAY_BTN_Y) <= PLAY_BTN_R + 10) return 'play_btn';
-        if (Math.hypot(px - SPEED_BTN_X, py - SPEED_BTN_Y) <= SPEED_BTN_R + 10) return 'speed_btn';
-        if (py >= DOCK_PILL_Y - 6 && py <= DOCK_PILL_Y + DOCK_PILL_H + 10 && px >= DOCK_PILL_X - 4 && px <= DOCK_PILL_X + DOCK_PILL_W + 4) {
-            const slotIdx = Math.max(0, Math.min(DOCK_SLOT_COUNT - 1, Math.round((px - DOCK_BTN_X0) / DOCK_BTN_STEP)));
+        if (Math.hypot(px - h.playX, py - h.playY) <= h.playR + 10) return 'play_btn';
+        if (Math.hypot(px - h.speedX, py - h.speedY) <= h.speedR + 10) return 'speed_btn';
+        if (py >= h.dockPillY - 8 && py <= h.dockPillY + h.dockPillH + 12 && px >= h.dockPillX - 6 && px <= h.dockPillX + h.dockPillW + 6) {
+            const slotIdx = Math.max(0, Math.min(DOCK_SLOT_COUNT - 1, Math.round((px - h.dockBtnX0) / h.dockBtnStep)));
             return `tool_${slotIdx}`;
         }
         return null;
     }
 
     private _eraseStrokeAtWithJuice(x: number, y: number): boolean {
-        const idx = this._model.findStrokeIndexNear(x, y, 28);
+        const rad = this._getEraserRadius();
+        const idx = this._model.findStrokeIndexNear(x, y, rad);
         if (idx < 0) return false;
         const removed = this._model.strokes[idx];
-        if (!this._model.eraseNear(x, y, 28)) return false;
+        if (!this._model.eraseNear(x, y, rad)) return false;
         if (removed) {
             this._spawnStrokeDissolvePuffs(removed);
             this._inkRefundGlint = 1.0;
+            this._inkPctPop = 1.0;
         }
         this._previewDirty = true;
-        this._eraseHoverIdx = this._model.findStrokeIndexNear(x, y, 28);
+        this._eraseHoverIdx = this._model.findStrokeIndexNear(x, y, rad);
         this._sfx.playEraseSwoosh();
+        this._vibrate('light');
         this._spawnSparks(x, y, '#FDA4AF', 5);
         return true;
     }
@@ -2926,7 +3196,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         if (this._activeStroke) this._cancelActiveDrag(false);
         this._rightErasing = true;
         this._pushEraseRibbonPoint(pt.x, pt.y);
-        this._eraseHoverIdx = this._model.findStrokeIndexNear(pt.x, pt.y, 28);
+        this._eraseHoverIdx = this._model.findStrokeIndexNear(pt.x, pt.y, this._getEraserRadius());
         this._eraseStrokeAtWithJuice(pt.x, pt.y);
         this._syncCursorStyle();
     }
@@ -2936,7 +3206,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._rightErasing = false;
         this._eraseHoverIdx =
             this._model.tool === 'erase' && !this._isAnyModalOpen() && !this._isShowingResult()
-                ? this._model.findStrokeIndexNear(this._pointer.x, this._pointer.y, 28)
+                ? this._model.findStrokeIndexNear(this._pointer.x, this._pointer.y, this._getEraserRadius())
                 : -1;
         this._ui.setHover(this._hitTestUi(this._pointer.x, this._pointer.y));
         this._syncCursorStyle();
@@ -2955,13 +3225,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._unlockAudio();
         if (!this._titleDismissed) this._titleDismissed = true;
         const pt = this._getEventVirtual(e);
-        // Ignore accidental curved-bezel palm touches deep in outer letterbox margins
-        if (pt.x < -36 || pt.x > W + 36 || pt.y < -36 || pt.y > H + 36) {
+        const vb = this._vp.virtualBounds;
+        // Ignore accidental curved-bezel palm touches strictly outside the visible physical viewport
+        if (pt.x < vb.minX - 12 || pt.x > vb.maxX + 12 || pt.y < vb.minY - 12 || pt.y > vb.maxY + 12) {
             return;
         }
         this._pointer.x = pt.x;
         this._pointer.y = pt.y;
-        this._pointerInCanvas = pt.x >= 0 && pt.x <= W && pt.y >= 0 && pt.y <= H;
+        this._pointerInCanvas = pt.x >= vb.minX && pt.x <= vb.maxX && pt.y >= vb.minY && pt.y <= vb.maxY;
 
         // Instantly skip 0.38s Fail-Beat reveal delay on click!
         if (this._model.levelFailed && this._failRevealTimer > 0) {
@@ -2982,22 +3253,38 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._syncCursorStyle();
                 return;
             }
-            if (hit === 'set_bgm_dn' || hit === 'set_bgm_up') {
-                const delta = hit === 'set_bgm_up' ? 0.1 : -0.1;
-                this._meta.settings.bgmVolume = Math.round(Math.max(0, Math.min(1, this._meta.settings.bgmVolume + delta)) * 10) / 10;
+            if (hit === 'set_bgm_dn' || hit === 'set_bgm_up' || hit === 'set_bgm_bar') {
+                if (hit === 'set_bgm_bar') {
+                    const barX = SET_ROW_X + SET_ROW_W - 236 + 28;
+                    const barW = 236 - 26 - 56;
+                    const frac = Math.max(0, Math.min(1, (pt.x - barX) / Math.max(1, barW)));
+                    this._meta.settings.bgmVolume = Math.round(frac * 10) / 10;
+                } else {
+                    const delta = hit === 'set_bgm_up' ? 0.1 : -0.1;
+                    this._meta.settings.bgmVolume = Math.round(Math.max(0, Math.min(1, this._meta.settings.bgmVolume + delta)) * 10) / 10;
+                }
                 this._meta.save();
                 this._sfx.setVolumes(this._meta.settings.bgmVolume, this._meta.settings.sfxVolume);
-                this._ui.triggerPop(hit, pt.x, pt.y, '#818CF8', 24);
-                this._uiSfx.playClickPop(hit === 'set_bgm_up' ? 1.15 : 0.92);
+                this._ui.triggerPop(hit, pt.x, pt.y, '#818CF8', 28);
+                this._uiSfx.playClickPop(hit === 'set_bgm_dn' ? 0.92 : 1.15);
+                this._vibrate('light');
                 return;
             }
-            if (hit === 'set_sfx_dn' || hit === 'set_sfx_up') {
-                const delta = hit === 'set_sfx_up' ? 0.1 : -0.1;
-                this._meta.settings.sfxVolume = Math.round(Math.max(0, Math.min(1, this._meta.settings.sfxVolume + delta)) * 10) / 10;
+            if (hit === 'set_sfx_dn' || hit === 'set_sfx_up' || hit === 'set_sfx_bar') {
+                if (hit === 'set_sfx_bar') {
+                    const barX = SET_ROW_X + SET_ROW_W - 236 + 28;
+                    const barW = 236 - 26 - 56;
+                    const frac = Math.max(0, Math.min(1, (pt.x - barX) / Math.max(1, barW)));
+                    this._meta.settings.sfxVolume = Math.round(frac * 10) / 10;
+                } else {
+                    const delta = hit === 'set_sfx_up' ? 0.1 : -0.1;
+                    this._meta.settings.sfxVolume = Math.round(Math.max(0, Math.min(1, this._meta.settings.sfxVolume + delta)) * 10) / 10;
+                }
                 this._meta.save();
                 this._sfx.setVolumes(this._meta.settings.bgmVolume, this._meta.settings.sfxVolume);
-                this._ui.triggerPop(hit, pt.x, pt.y, CERAMIC_MINT, 24);
-                this._sfx.playChime(hit === 'set_sfx_up' ? 740 : 520, 0.08, 0.11);
+                this._ui.triggerPop(hit, pt.x, pt.y, CERAMIC_MINT, 26);
+                this._sfx.playChime(hit === 'set_sfx_dn' ? 520 : 740, 0.08, 0.11);
+                this._vibrate('light');
                 return;
             }
             if (hit === 'set_shake') {
@@ -3076,18 +3363,21 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (hit === 'menu_endless') {
                 this._ui.triggerPop('menu_endless', pt.x, pt.y, '#A78BFA', 48);
                 this._uiSfx.playClickPop(1.12);
+                if (this._menuView !== 'endless') this._menuTabAnim = 0;
                 this._menuView = 'endless';
                 return;
             }
             if (hit === 'menu_campaign_tab') {
                 this._ui.triggerPop('menu_campaign_tab', pt.x, pt.y, '#F59E0B', 48);
                 this._uiSfx.playClickPop(1.12);
+                if (this._menuView !== 'campaign') this._menuTabAnim = 0;
                 this._menuView = 'campaign';
                 return;
             }
             if (hit === 'menu_wardrobe_tab') {
                 this._ui.triggerPop('menu_wardrobe_tab', pt.x, pt.y, '#EC4899', 48);
                 this._uiSfx.playClickPop(1.16);
+                if (this._menuView !== 'wardrobe') this._menuTabAnim = 0;
                 this._menuView = 'wardrobe';
                 return;
             }
@@ -3178,6 +3468,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (hit && hit.startsWith('tab_')) {
                 const tabIdx = parseInt(hit.slice(4), 10);
                 if (tabIdx >= 0 && tabIdx < ORBIT_CHAPTERS.length) {
+                    if (this._menuChapterTab !== tabIdx) this._menuTabAnim = 0;
                     this._menuChapterTab = tabIdx;
                     this._menuKeyIdx = ORBIT_CHAPTERS[tabIdx].startIdx;
                     this._ui.triggerPop(hit, pt.x, pt.y, ORBIT_CHAPTERS[tabIdx].accent, 44);
@@ -3217,8 +3508,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         if (this._isShowingResult()) {
             if (hit === 'res_primary') {
-                const priX = this._model.levelWon ? (this._replayLen >= 4 ? RES_PRI_X : W * 0.5 - 96) : RES_PRI_X;
-                this._ui.triggerPop('res_primary', priX, RES_BTN_Y, CERAMIC_MINT, 48);
+                const priX = this._model.levelWon ? (this._replayLen >= 4 ? RES_PRI_X : W * 0.5 - 116) : RES_PRI_X;
+                this._ui.triggerPop('res_primary', priX, RES_BTN_Y, CERAMIC_MINT, 54);
                 this._uiSfx.playClickPop(1.2);
                 if (this._model.levelWon) {
                     this._advanceNextStageAction();
@@ -3228,41 +3519,46 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 return;
             }
             if (hit === 'res_replay') {
-                this._ui.triggerPop('res_replay', RES_SEC_X, RES_BTN_Y, '#818CF8', 42);
+                this._ui.triggerPop('res_replay', RES_SEC_X, RES_BTN_Y, '#818CF8', 46);
                 this._startHighlightReplay();
                 return;
             }
             if (hit === 'res_undo') {
-                this._ui.triggerPop('res_undo', RES_SEC_X, RES_BTN_Y, CERAMIC_SKY, 42);
+                this._ui.triggerPop('res_undo', RES_SEC_X, RES_BTN_Y, CERAMIC_SKY, 46);
                 this._dismissFailAndUndo();
                 return;
             }
             if (hit === 'res_secondary') {
-                const secX = this._model.levelWon ? (this._replayLen >= 4 ? RES_TER_X : W * 0.5 + 12) : RES_TER_X;
-                this._ui.triggerPop('res_secondary', secX, RES_BTN_Y, CERAMIC_GOLD, 42);
+                const secX = this._model.levelWon ? (this._replayLen >= 4 ? RES_TER_X : W * 0.5 + 16) : RES_TER_X;
+                this._ui.triggerPop('res_secondary', secX, RES_BTN_Y, CERAMIC_GOLD, 46);
                 this._uiSfx.playClickPop(0.9);
                 this._resetCurrentSpecClean();
                 return;
             }
             if (hit === 'res_grid') {
-                const gX = this._model.levelWon ? (this._replayLen >= 4 ? RES_GRID_X : W * 0.5 + 98) : RES_GRID_X;
-                this._ui.triggerPop('res_grid', gX, RES_BTN_Y, CERAMIC_SKY, 42);
+                const gX = this._model.levelWon ? (this._replayLen >= 4 ? RES_GRID_X : W * 0.5 + 122) : RES_GRID_X;
+                this._ui.triggerPop('res_grid', gX, RES_BTN_Y, CERAMIC_SKY, 46);
                 this._openJourneyMenu();
                 return;
+            }
+            // R15: Tapping outside the Fail Card smoothly returns to Micro-Edit immediately!
+            if (!this._model.levelWon && !VfxDraw.hitRect(pt.x, pt.y, RES_X - 8, RES_Y - 8, RES_W + 16, RES_H + 16)) {
+                this._uiSfx.playClickPop(1.08);
+                this._dismissFailToEdit();
             }
             return;
         }
 
         if (this._model.levelWon) return;
 
+        const h = this._hud;
         if (hit === 'grid_btn') {
-            this._ui.triggerPop('grid_btn', TOP_LEFT_X + 42, TOP_CY, CERAMIC_BORDER, 34);
+            this._ui.triggerPop('grid_btn', h.topLeftX + 48 * h.topScale, h.topCy, CERAMIC_BORDER, 38);
             this._openJourneyMenu();
             return;
         }
         if (hit === 'tier_badge' && this._activeDiff) {
-            const tbw = this._getTierBadgeWidth();
-            this._ui.triggerPop('tier_badge', TIER_BADGE_X + tbw * 0.5, TOP_CY, this._activeDiff.color, 30);
+            this._ui.triggerPop('tier_badge', h.tierX + h.tierW * 0.5, h.topCy, this._activeDiff.color, 34);
             this._uiSfx.playClickPop(1.12);
             const tierName = TIER_NAMES[this._activeDiff.tier];
             const archSuffix = this._activeArchetypeLabel ? ` · ${this._activeArchetypeLabel}` : '';
@@ -3287,10 +3583,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
             return;
         }
-        const trShift = this._topRightShiftX();
         if (hit === 'mode_endless') {
             this._cancelActiveDrag();
-            this._ui.triggerPop('mode_endless', MODE_PILL_X - trShift + MODE_PILL_W * 0.25, TOP_CY, '#818CF8', 34);
+            this._ui.triggerPop('mode_endless', h.modeX + h.modeW * 0.25, h.topCy, '#818CF8', 38);
             this._uiSfx.playClickPop(1.18);
             if (this._model.playMode === 'endless') {
                 this._openJourneyMenu('endless');
@@ -3301,7 +3596,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
         if (hit === 'mode_daily') {
             this._cancelActiveDrag();
-            this._ui.triggerPop('mode_daily', MODE_PILL_X - trShift + MODE_PILL_W * 0.75, TOP_CY, CERAMIC_GOLD, 34);
+            this._ui.triggerPop('mode_daily', h.modeX + h.modeW * 0.75, h.topCy, CERAMIC_GOLD, 38);
             this._uiSfx.playClickPop(1.18);
             if (this._model.playMode === 'daily') {
                 this._loadEndlessClean(Math.max(1, this._model.currentEndlessStage));
@@ -3315,14 +3610,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             return;
         }
         if (hit === 'settings_btn') {
-            this._ui.triggerPop('settings_btn', SETTINGS_BTN_X - trShift, SETTINGS_BTN_Y, '#A78BFA', 32);
+            this._ui.triggerPop('settings_btn', h.settingsX, h.settingsY, '#A78BFA', 36);
             this._openSettingsModal();
             return;
         }
         if (hit === 'sound_btn') {
             this._sfx.muted = !this._sfx.muted;
             this._uiSfx.muted = this._sfx.muted;
-            this._ui.triggerPop('sound_btn', SOUND_BTN_X - trShift, SOUND_BTN_Y, CERAMIC_SKY, 32);
+            this._ui.triggerPop('sound_btn', h.soundX, h.soundY, CERAMIC_SKY, 36);
             if (this._sfx.muted) {
                 this._sfx.setBgmState('muted');
             } else {
@@ -3342,8 +3637,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
         if (hit === 'star_hop_btn') {
             if (this._model.simulating && !this._model.levelWon && !this._model.levelFailed && this._model.starHopCharges > 0) {
-                const hx = SPEED_BTN_X + SPEED_BTN_R + 68;
-                this._ui.triggerPop('star_hop_btn', hx, SPEED_BTN_Y, '#38BDF8', 40);
+                this._ui.triggerPop('star_hop_btn', h.starHopX, h.starHopY, '#38BDF8', 46);
                 this._triggerStarHopAction();
             }
             return;
@@ -3353,22 +3647,32 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             return;
         }
         if (hit === 'tool_0') {
+            this._dockSliding = true;
+            this._activeTouchId = tid;
             this._selectBrush('normal', 0, 1.0);
             return;
         }
         if (hit === 'tool_1') {
+            this._dockSliding = true;
+            this._activeTouchId = tid;
             this._selectBrush('bounce', 1, 1.15);
             return;
         }
         if (hit === 'tool_2') {
+            this._dockSliding = true;
+            this._activeTouchId = tid;
             this._selectBrush('boost', 2, 1.3);
             return;
         }
         if (hit === 'tool_3') {
+            this._dockSliding = true;
+            this._activeTouchId = tid;
             this._selectBrush('magnet', 3, 1.42);
             return;
         }
         if (hit === 'tool_4') {
+            this._dockSliding = true;
+            this._activeTouchId = tid;
             this._selectEraseAction();
             return;
         }
@@ -3521,8 +3825,21 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._unlockAudio();
         }
         const clamped = this._clampDrawPoint(ptX, ptY);
+        // R20: Adaptive 1-Euro-inspired finger smoothing — removes slow micro-tremble while keeping 0-lag raw fast swipes!
         let drawX = clamped.x;
         let drawY = clamped.y;
+        if (!this._filteredDrawInit) {
+            this._filteredDrawX = drawX;
+            this._filteredDrawY = drawY;
+            this._filteredDrawInit = true;
+        } else if (this._isTouchPointer) {
+            const rawStep = Math.hypot(drawX - this._filteredDrawX, drawY - this._filteredDrawY);
+            const smoothAlpha = rawStep >= 22 ? 1.0 : Math.max(0.58, 0.58 + (rawStep / 22) * 0.42);
+            this._filteredDrawX += (drawX - this._filteredDrawX) * smoothAlpha;
+            this._filteredDrawY += (drawY - this._filteredDrawY) * smoothAlpha;
+            drawX = this._filteredDrawX;
+            drawY = this._filteredDrawY;
+        }
 
         // Protect Buddy's live center in Bullet-Time OR ballStart in Edit mode so strokes never clip Buddy's body!
         const bs = this._liveBulletTime ? this._model.ball : this._model.spec.ballStart;
@@ -3636,13 +3953,29 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
     private _onMove(e?: Laya.Event): void {
         const tid = this._getEventTouchId(e);
-        if ((this._activeStroke || this._erasing) && this._activeTouchId !== null && tid !== null && tid !== this._activeTouchId) {
+        if ((this._activeStroke || this._erasing || this._dockSliding) && this._activeTouchId !== null && tid !== null && tid !== this._activeTouchId) {
             return;
         }
         const pt = this._getEventVirtual(e);
+        const vb = this._vp.virtualBounds;
         this._pointer.x = pt.x;
         this._pointer.y = pt.y;
-        this._pointerInCanvas = pt.x >= 0 && pt.x <= W && pt.y >= 0 && pt.y <= H;
+        this._pointerInCanvas = pt.x >= vb.minX && pt.x <= vb.maxX && pt.y >= vb.minY && pt.y <= vb.maxY;
+
+        // R10: Smooth Touch-Slide Brush Selection across the Bottom Artist Dock!
+        if (this._dockSliding) {
+            this._syncHudLayout();
+            const h = this._hud;
+            if (pt.y >= h.dockPillY - 18 && pt.y <= h.dockPillY + h.dockPillH + 16 && pt.x >= h.dockPillX - 8 && pt.x <= h.dockBtnX0 + 4.5 * h.dockBtnStep) {
+                const slotIdx = Math.max(0, Math.min(4, Math.round((pt.x - h.dockBtnX0) / h.dockBtnStep)));
+                if (slotIdx === 0 && (this._model.tool !== 'draw' || this._model.inkKind !== 'normal')) this._selectBrush('normal', 0, 1.0);
+                else if (slotIdx === 1 && (this._model.tool !== 'draw' || this._model.inkKind !== 'bounce')) this._selectBrush('bounce', 1, 1.15);
+                else if (slotIdx === 2 && (this._model.tool !== 'draw' || this._model.inkKind !== 'boost')) this._selectBrush('boost', 2, 1.3);
+                else if (slotIdx === 3 && (this._model.tool !== 'draw' || this._model.inkKind !== 'magnet')) this._selectBrush('magnet', 3, 1.42);
+                else if (slotIdx === 4 && this._model.tool !== 'erase') this._selectEraseAction();
+            }
+            return;
+        }
 
         if (!this._activeStroke && !this._erasing && !this._rightErasing) {
             const hit = this._hitTestUi(pt.x, pt.y);
@@ -3656,7 +3989,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             return;
         }
         if ((this._model.tool === 'erase' || this._rightErasing) && !this._isAnyModalOpen() && !this._isShowingResult()) {
-            this._eraseHoverIdx = this._model.findStrokeIndexNear(pt.x, pt.y, 28);
+            this._eraseHoverIdx = this._model.findStrokeIndexNear(pt.x, pt.y, this._getEraserRadius());
         } else {
             this._eraseHoverIdx = -1;
         }
@@ -3766,8 +4099,48 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     }
 
     private _stepFixed(dt: number): void {
+        this._prevCamX = this._camX;
+        this._prevCamY = this._camY;
+        this._prevCamZoom = this._camZoom;
         this._time += dt;
         this._previewThrottleAccum += dt;
+        if (this._brushIconPop > 0) this._brushIconPop = Math.max(0, this._brushIconPop - dt * 4.5);
+        if (this._inkPctPop > 0) this._inkPctPop = Math.max(0, this._inkPctPop - dt * 4.2);
+        if (this._menuTabAnim < 1) this._menuTabAnim = Math.min(1, this._menuTabAnim + dt * 6.2);
+        if (this._lastStrokeGlowTimer > 0) this._lastStrokeGlowTimer = Math.max(0, this._lastStrokeGlowTimer - dt);
+        if (this._inkEmptyToastTimer > 0) this._inkEmptyToastTimer = Math.max(0, this._inkEmptyToastTimer - dt);
+        if (this._gutsFlashTimer > 0) this._gutsFlashTimer = Math.max(0, this._gutsFlashTimer - dt);
+        if (this._cloneRelayBeamTimer > 0) this._cloneRelayBeamTimer = Math.max(0, this._cloneRelayBeamTimer - dt);
+        if (this._redoFlashTimer > 0) {
+            this._redoFlashTimer = Math.max(0, this._redoFlashTimer - dt);
+            if (this._redoFlashTimer <= 0) this._redoFlashStroke = null;
+        }
+        // R33: Smooth exponential-damped active brush selection slide in bottom dock!
+        const activeSlotIdx =
+            this._model.tool === 'erase'
+                ? 4
+                : this._model.inkKind === 'bounce'
+                  ? 1
+                  : this._model.inkKind === 'boost'
+                    ? 2
+                    : this._model.inkKind === 'magnet'
+                      ? 3
+                      : 0;
+        this._syncHudLayout();
+        const targetSlideX = this._hud.dockBtnX0 + activeSlotIdx * this._hud.dockBtnStep;
+        this._dockActiveSlideX += (targetSlideX - this._dockActiveSlideX) * (1 - Math.exp(-dt / 0.055));
+        // R43: Smooth fade-out on bottom onboarding hint ribbon!
+        const wantRibbon =
+            (this._model.playMode === 'campaign' || (this._model.playMode === 'endless' && this._model.endlessStage <= 10)) &&
+            !this._hintRibbonDismissed &&
+            !this._isShowcaseMode &&
+            !this._model.simulating &&
+            !this._model.levelWon &&
+            !this._model.levelFailed &&
+            !this._isAnyModalOpen() &&
+            this._model.strokes.length === 0 &&
+            Boolean(this._model.spec.hint);
+        this._hintRibbonAlpha += ((wantRibbon ? 1 : 0) - this._hintRibbonAlpha) * Math.min(1, dt * 8.5);
         if (this._stageTransitionTimer > 0) {
             this._stageTransitionTimer = Math.max(0, this._stageTransitionTimer - dt);
         }
@@ -4233,6 +4606,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._setBuddyScale(1.22, 0.82, squashAng);
                 const impNorm = Math.min(1.05, 0.35 + (ev.bounceSpeed ?? 220) / 520);
                 this._buddyRig.applyImpact(bn ? bn.x : 0, bn ? bn.y : -1, impNorm, 0.12);
+                if ((ev.bounceSpeed ?? 0) > 190) this._vibrate('light');
                 if (ev.bouncedKind === 'gate') {
                     this._sfx.playGatePing(panNow);
                     this._spawnSparks(this._model.ball.x, this._model.ball.y, '#FDE047', 10);
@@ -4453,7 +4827,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._hitstop = Math.max(this._hitstop, 0.044);
                 this._vibrate('medium');
                 this._sfx.playPrismSplit(this._panFromX(cr.x));
+                // R87: Rainbow Clone Relay dramatic rescue tether beam from edge toward promoted clone!
+                this._cloneRelayFromX = Math.max(18, Math.min(W - 18, this._model.ball.prevX));
+                this._cloneRelayFromY = Math.max(76, Math.min(H - 96, this._model.ball.prevY));
+                this._cloneRelayToX = cr.x;
+                this._cloneRelayToY = cr.y;
+                this._cloneRelayBeamTimer = 0.42;
                 this._spawnBurstRing(cr.x, cr.y, '#38BDF8', 64, 0.32);
+                this._spawnMiniStarConfetti(cr.x, cr.y, 12, 220, false);
                 this._spawnTrickCallout(isEn ? 'CLONE RELAY!' : '✨ 分身接力!', cr.x, cr.y - 38, '#0EA5E9', '#F0F9FF', '#0369A1');
             }
             if (ev.magnetLoop) {
@@ -4476,6 +4857,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (ev.gutsSaved) {
                 const gs = ev.gutsSaved;
                 this._hitstop = Math.max(this._hitstop, 0.092);
+                this._gutsFlashTimer = 0.55;
                 this._punchCamera(0, -1, 7.2);
                 this._punchCameraZoom(0.042);
                 this._vibrate('heavy');
@@ -4491,6 +4873,11 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._lastTrickFeed = ev.trickLabel;
                 this._lastTrickFeedTimer = 2.8;
                 this._sfx.playComboTick(ev.comboCount, this._panFromX(this._model.ball.x));
+                // R77: Celebratory rainbow micro-burst on Combo milestones (×3, ×5, ×8)!
+                if (ev.comboCount === 3 || ev.comboCount === 5 || ev.comboCount === 8) {
+                    this._spawnMiniStarConfetti(this._model.ball.x, this._model.ball.y, ev.comboCount >= 8 ? 14 : 8, 220, false);
+                    this._spawnBurstRing(this._model.ball.x, this._model.ball.y, ev.comboCount >= 8 ? '#EC4899' : '#F59E0B', 54, 0.28);
+                }
             }
             // Zero-GC Highlight Replay sampler (every 2nd 60Hz physics step = up to 11.3s of crisp flight!)
             this._replayTickSkip++;
@@ -4528,6 +4915,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
             if (ev.starInkRefilled) {
                 this._inkRefillFlash = 1.0;
+                this._inkRefundGlint = 1.0;
+                this._inkPctPop = 1.0;
             }
             if (ev.magnetRide && Math.random() < 0.35) {
                 this._spawnSparks(this._model.ball.x, this._model.ball.y, '#FDE047', 1);
@@ -4709,7 +5098,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 }
                 if (!parBefore && this._isStageParEarned()) {
                     this._parCrownPop = 1.0;
-                    this._spawnMiniStarConfetti(TOP_LEFT_X + 66, TOP_CY, 12, 165, true);
+                    this._spawnMiniStarConfetti(this._hud.topLeftX + 78 * this._hud.topScale, this._hud.topCy, 12, 165, true);
                 }
                 this._checkAndUnlockAchievements();
                 this._syncWeChatShareContext(true);
@@ -5592,11 +5981,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     }
 
     private _drawStarburst4(g: Laya.Graphics, cx: number, cy: number, outerR: number, innerR: number, color: string, rot = 0): void {
-        const pts: number[] = [];
+        const pts = this._allocBuf(16);
         for (let i = 0; i < 8; i++) {
             const a = rot + (i * Math.PI) / 4;
             const rad = i % 2 === 0 ? outerR : innerR;
-            pts.push(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+            pts[i * 2] = cx + Math.cos(a) * rad;
+            pts[i * 2 + 1] = cy + Math.sin(a) * rad;
         }
         g.drawPoly(0, 0, pts, color);
     }
@@ -5609,14 +5999,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             const mx = (arc.fromX + arc.toX) * 0.5;
             const my = (arc.fromY + arc.toY) * 0.5 - 42;
             const segs = 14;
-            const pts: number[] = [];
+            const pts = this._allocBuf((segs + 1) * 2);
             for (let i = 0; i <= segs; i++) {
                 const t = i / segs;
                 const u = 1 - t;
-                pts.push(
-                    u * u * arc.fromX + 2 * u * t * mx + t * t * arc.toX,
-                    u * u * arc.fromY + 2 * u * t * my + t * t * arc.toY
-                );
+                pts[i * 2] = u * u * arc.fromX + 2 * u * t * mx + t * t * arc.toX;
+                pts[i * 2 + 1] = u * u * arc.fromY + 2 * u * t * my + t * t * arc.toY;
             }
             // Luminous 3-band pastel prism ribbon
             VfxDraw.withAlpha(g, ratio * 0.42, () => {
@@ -5663,23 +6051,27 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private _render(alpha: number): void {
         this._matCursor = 0;
         this._polyPoolCursor = 0;
+        this._syncHudLayout();
         const g = this._layer.graphics;
         g.clear();
 
         // 1. Living 3-Layer Parallax Sky (screen space over static _skyBgLayer — edges never expose!)
         this._drawRainbowSkyEffects(g);
 
-        // Clamped World Camera Rig wrapping Steps 2–11 (HUD, cursor & modals stay 100% rock-steady!)
+        // Clamped World Camera Rig with R94 120Hz sub-frame interpolation (HUD, cursor & modals stay 100% rock-steady!)
+        const interpCamX = this._prevCamX + (this._camX - this._prevCamX) * alpha;
+        const interpCamY = this._prevCamY + (this._camY - this._prevCamY) * alpha;
+        const interpCamZoom = this._prevCamZoom + (this._camZoom - this._prevCamZoom) * alpha;
         const shakeMag = Math.hypot(this._camShakeX, this._camShakeY);
         const minZoomForShake =
             shakeMag > 0.05
                 ? Math.max(1 + (Math.abs(this._camShakeX) * 2 + 2) / W, 1 + (Math.abs(this._camShakeY) * 2 + 2) / H)
                 : 1.0;
-        const renderZoom = Math.max(1.0, this._camZoom + this._camZoomPunch, minZoomForShake);
+        const renderZoom = Math.max(1.0, interpCamZoom + this._camZoomPunch, minZoomForShake);
         const halfW = W / (2 * renderZoom);
         const halfH = H / (2 * renderZoom);
-        const renderCamX = Math.max(halfW, Math.min(W - halfW, this._camX + this._camShakeX));
-        const renderCamY = Math.max(halfH, Math.min(H - halfH, this._camY + this._camShakeY));
+        const renderCamX = Math.max(halfW, Math.min(W - halfW, interpCamX + this._camShakeX));
+        const renderCamY = Math.max(halfH, Math.min(H - halfH, interpCamY + this._camShakeY));
 
         g.save();
         if (renderZoom > 1.0001 || Math.abs(renderCamX - W * 0.5) > 0.05 || Math.abs(renderCamY - H * 0.5) > 0.05) {
@@ -5790,6 +6182,34 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
         this._drawStrokeJointBeads(g);
 
+        // R22: Subtle endpoint magnetic-guide shimmer on the most recently drawn stroke for effortless chaining!
+        if (!this._model.simulating && !this._activeStroke && this._lastStrokeGlowTimer > 0 && this._lastStrokeGlowRef) {
+            const st = this._lastStrokeGlowRef;
+            if (this._model.strokes.includes(st) && st.points.length >= 2) {
+                const gt = this._lastStrokeGlowTimer / 0.68;
+                const ends = [st.points[0], st.points[st.points.length - 1]];
+                VfxDraw.withAlpha(g, gt * 0.72, () => {
+                    for (const ep of ends) {
+                        g.drawCircle(ep.x, ep.y, 8 + (1 - gt) * 10, undefined, st.color, 2.0 * gt + 0.6);
+                        g.drawCircle(ep.x, ep.y, 3.2, '#FFFFFF', st.color, 1.2);
+                    }
+                });
+            }
+        }
+
+        // R87: Rainbow Clone Relay dramatic rescue tether beam!
+        if (this._cloneRelayBeamTimer > 0) {
+            const rt = this._cloneRelayBeamTimer / 0.42;
+            const rCol = this._sampleRainbowHex((this._time * 1.2) % 1);
+            VfxDraw.withAlpha(g, rt * 0.45, () => {
+                g.drawLine(this._cloneRelayFromX, this._cloneRelayFromY, this._cloneRelayToX, this._cloneRelayToY, rCol, 12 * rt + 2);
+            });
+            VfxDraw.withAlpha(g, rt * 0.92, () => {
+                g.drawLine(this._cloneRelayFromX, this._cloneRelayFromY, this._cloneRelayToX, this._cloneRelayToY, '#FFFFFF', 4.0 * rt + 1);
+                this._drawStarburst4(g, this._cloneRelayToX, this._cloneRelayToY, 26 * rt, 7 * rt, '#FEF08A', this._time * 6);
+            });
+        }
+
         // 9b. Soft Tapering Coral-Cream Eraser Sweep Ribbon
         if (!this._model.simulating && !this._model.levelWon && this._eraseRibbonCount >= 2) {
             this._drawEraseSweepRibbon(g);
@@ -5880,9 +6300,25 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._drawStorybookTitleCrest(g);
         }
 
-        // 12b. Diegetic Canvas Brush / Eraser Cursor
+        // 12b. Diegetic Canvas Brush / Eraser Cursor + R23 Floating Out-of-Ink Micro-Pill!
         if (this._isCanvasCursorActive()) {
             this._drawCanvasCursor(g);
+        }
+        if (this._inkEmptyToastTimer > 0 && !this._isAnyModalOpen() && !this._isShowingResult()) {
+            const et = Math.min(1, this._inkEmptyToastTimer / 0.35);
+            const isEn = this._meta.settings.language === 'en';
+            const lbl = isEn ? 'NO INK!' : '墨水用尽!';
+            const lx = Math.max(54, Math.min(W - 54, this._inkEmptyToastX));
+            const ly = Math.max(TOP_LEFT_Y + TOP_LEFT_H + 22, this._inkEmptyToastY - 38 - (1.15 - this._inkEmptyToastTimer) * 18);
+            VfxDraw.withAlpha(g, et * 0.95, () => {
+                this._drawCeramicCapsule(g, lx - 42, ly - 12, 84, 24, {
+                    fill: '#FFF1F2',
+                    border: CERAMIC_CORAL,
+                    borderW: 1.6,
+                    shadowY: 2,
+                });
+                VfxDraw.drawText(g, lbl, lx, ly - 6.5, 'bold 12px PingFang SC', '#BE123C', 'transparent', 0);
+            });
         }
 
         if (this._settingsOpen) {
@@ -5907,15 +6343,16 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._drawSparkParticle(g, p);
         }
         if (this._stageTransitionTimer > 0) {
-            // Round 30: Biome-tinted airy pastel stage transition wipe (replaces stark white flash!)
+            // Round 30 + R6 Full-Bleed: Biome-tinted airy pastel stage transition wipe covering 100% of 20:9 viewport!
             const biome = SKY_BIOMES[Math.max(0, Math.min(SKY_BIOMES.length - 1, this._activeBiomeIdx < 0 ? 0 : this._activeBiomeIdx))];
+            const vb = this._vp.virtualBounds;
             const ft = Math.max(0, Math.min(1, this._stageTransitionTimer / STAGE_TRANSITION_DUR));
             const ease = ft * ft;
             VfxDraw.withAlpha(g, ease * 0.64, () => {
-                g.drawRect(0, 0, W, H, biome.horizonTint);
+                g.drawRect(vb.minX - 4, vb.minY - 4, vb.width + 8, vb.height + 8, biome.horizonTint);
             });
             // Expanding airy biome-pastel iris ring
-            const irisR = 140 + (1 - ft) * 680;
+            const irisR = 140 + (1 - ft) * 760;
             VfxDraw.withAlpha(g, ease * 0.52, () => {
                 g.drawCircle(W * 0.5, H * 0.5, irisR, undefined, '#FFFFFF', 26 * ft + 4);
                 g.drawCircle(W * 0.5, H * 0.5, irisR * 0.92, undefined, biome.cloudShadow, 10 * ft + 2);
@@ -5952,77 +6389,72 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._buildStaticSkyCache();
     }
 
-    /** Pre-renders static 40-strip biome aurora sky, rainbow arc & nebula washes once into a bitmap-cached background Sprite! */
+    /** Pre-renders full-bleed 20:9 biome sky gradient on StageViewport root + translucent aurora/rainbow arc on bitmap-cached sky Sprite! */
     private _buildStaticSkyCache(): void {
         const biome = SKY_BIOMES[Math.max(0, Math.min(SKY_BIOMES.length - 1, this._activeBiomeIdx < 0 ? 0 : this._activeBiomeIdx))];
+        // R1–R4: Paint seamless edge-to-edge 40-strip sky gradient across entire physical screen (zero 20:9 letterbox seams!)
+        this._vp?.setSkyGradient(biome.stops);
         this._skyBgLayer.cacheAs = 'none';
         const g = this._skyBgLayer.graphics;
         g.clear();
-        const stops = biome.stops;
-        const strips = 40;
-        const sh = H / strips;
-        for (let i = 0; i < strips; i++) {
-            const u = (i / (strips - 1)) * (stops.length - 1);
-            const idx = Math.min(stops.length - 2, Math.floor(u));
-            const col = this._lerpHex(stops[idx], stops[idx + 1], u - idx);
-            g.drawRect(0, i * sh, W, sh + 1.5, col);
-        }
 
-        // Soft upper-sky Aurora Mint / Celestial Nebula silk bands on higher biomes
+        // Soft upper-sky Aurora Mint / Celestial Nebula silk bands extending edge-to-edge on ultra-wide 20:9 phones
         if (biome.aurora) {
             VfxDraw.withAlpha(g, 0.16, () => {
                 const bandA: number[] = [];
                 const bandB: number[] = [];
-                for (let i = 0; i <= 24; i++) {
-                    const u = i / 24;
-                    const x = u * W;
-                    bandA.push(x, 128 + Math.sin(u * Math.PI * 2.4 + 0.5) * 44);
-                    bandB.push(x, 186 + Math.cos(u * Math.PI * 2.1 - 0.3) * 38);
+                for (let i = 0; i <= 28; i++) {
+                    const u = i / 28;
+                    const x = -320 + u * (W + 640);
+                    bandA.push(x, 128 + Math.sin(u * Math.PI * 2.6 + 0.5) * 44);
+                    bandB.push(x, 186 + Math.cos(u * Math.PI * 2.2 - 0.3) * 38);
                 }
                 g.drawLines(0, 0, bandA, '#5EEAD4', 36);
                 g.drawLines(0, 0, bandB, '#F0ABFC', 26);
             });
         }
 
-        // Whisper-soft pastel rainbow sky arc (plus luminous secondary arc on Starlight Finale biome!)
+        // Whisper-soft panoramic pastel rainbow sky arc reaching smoothly into 20:9 side wings!
         VfxDraw.withAlpha(g, biome.rainbowAlpha, () => {
-            g.drawCircle(W * 0.54, H + 210, 580, undefined, '#FFFFFF', 22);
-            g.drawCircle(W * 0.54, H + 210, 556, undefined, '#FEF08A', 16);
-            g.drawCircle(W * 0.54, H + 210, 536, undefined, '#FBCFE8', 16);
-            g.drawCircle(W * 0.54, H + 210, 518, undefined, '#BAE6FD', 12);
+            g.drawCircle(W * 0.52, H + 365, 760, undefined, '#FFFFFF', 24);
+            g.drawCircle(W * 0.52, H + 365, 732, undefined, '#FEF08A', 18);
+            g.drawCircle(W * 0.52, H + 365, 708, undefined, '#FBCFE8', 18);
+            g.drawCircle(W * 0.52, H + 365, 686, undefined, '#BAE6FD', 14);
         });
         if (biome.doubleRainbow) {
             VfxDraw.withAlpha(g, 0.1, () => {
-                g.drawCircle(W * 0.54, H + 210, 650, undefined, '#FEF08A', 12);
-                g.drawCircle(W * 0.54, H + 210, 636, undefined, '#A5F3FC', 10);
+                g.drawCircle(W * 0.52, H + 365, 834, undefined, '#FEF08A', 13);
+                g.drawCircle(W * 0.52, H + 365, 816, undefined, '#A5F3FC', 11);
             });
         }
-        this._skyBgLayer.cacheAs = 'bitmap';
     }
 
     /** Storybook Cel-Art Background Celestial Vista: Pastel Saturn / Twilight Crescent Moon / Aurora Curtains / Far Cloud Spires! */
     private _drawBackgroundCelestialVista(g: Laya.Graphics, biomeIdx: number, px: number, py: number): void {
+        const vb = this._vp.virtualBounds;
+        const extraWing = Math.max(0, vb.width - W);
         const farX = px * 0.16;
         const farY = py * 0.16;
         const ink = '#4E4760';
 
-        // 1. Biome-distinct Atmospheric Sky Phenomenon (Morning/Sunset sunlit rays OR Aurora live silk curtains!)
+        // 1. Biome-distinct Atmospheric Sky Phenomenon (Morning/Sunset sunlit rays OR Aurora live silk curtains across full 20:9 width!)
         if (biomeIdx === 0 || biomeIdx === 1) {
-            // Whisper-soft warm diagonal sunlit skybeams streaming gently from upper-left
+            // Whisper-soft warm diagonal sunlit skybeams streaming gently edge-to-edge
             const rayCol = biomeIdx === 0 ? '#FFFBEB' : '#FEF08A';
             const rayBaseA = biomeIdx === 0 ? 0.08 : 0.1;
-            for (let i = 0; i < 3; i++) {
+            const rayCount = extraWing > 40 ? 5 : 3;
+            for (let i = 0; i < rayCount; i++) {
                 const sway = Math.sin(this._time * 0.45 + i * 1.6) * 14;
-                const x0 = 60 + i * 155 + farX * 0.6 + sway;
-                const wTop = 44 + i * 16;
-                const wBot = 128 + i * 28;
-                const skew = 220 + i * 35;
+                const x0 = (extraWing > 40 ? -155 : 60) + i * 245 + farX * 0.6 + sway;
+                const wTop = 44 + (i % 3) * 16;
+                const wBot = 128 + (i % 3) * 28;
+                const skew = 220 + (i % 3) * 35;
                 VfxDraw.withAlpha(g, rayBaseA * (0.85 + Math.sin(this._time * 0.8 + i) * 0.15), () => {
                     g.drawPoly(0, 0, [x0, -20, x0 + wTop, -20, x0 + skew + wBot, H + 20, x0 + skew, H + 20], rayCol);
                 });
             }
         } else if (biomeIdx === 3 || biomeIdx === 4) {
-            // Round 42 & 43: Zero-GC, Zero-Aliasing Aurora silk veil curtains!
+            // Round 42 & 43: Zero-GC, Zero-Aliasing Aurora silk veil curtains spanning full physical viewport!
             const ribbonCols = biomeIdx === 3 ? ['#5EEAD4', '#A5F3FC', '#C4B5FD'] : ['#C4B5FD', '#F9A8D4', '#FEF08A'];
             const ribCount = this._effectiveQuality === 'low' ? 1 : 2;
             for (let r = 0; r < ribCount; r++) {
@@ -6030,7 +6462,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 const yBase = 104 + r * 52 + farY * 0.7;
                 for (let k = 0; k <= 20; k++) {
                     const u = k / 20;
-                    pts[k * 2] = -20 + u * (W + 40);
+                    pts[k * 2] = vb.minX - 40 + u * (vb.width + 80);
                     pts[k * 2 + 1] =
                         yBase +
                         Math.sin(u * Math.PI * 2.5 + this._time * (0.55 + r * 0.22) + r * 2.1) * 26 +
@@ -6045,7 +6477,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
         }
 
-        // 2. Round 26: 5 Biome-Distinct Monument-Valley Distant Horizon Silhouettes!
+        // 2. Round 26: 5 Biome-Distinct Monument-Valley Distant Horizon Silhouettes (framed edge-to-edge on 20:9!)
         const spireTint =
             biomeIdx === 0
                 ? '#C7D2FE'
@@ -6057,7 +6489,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                       ? '#99F6E4'
                       : '#DDD6FE';
         const spireBaseY = H - 36 + farY;
-        const spireX = W - 210 + farX;
+        const spireX = Math.min(vb.maxX - 110, W - 210 + extraWing * 0.42) + farX;
         VfxDraw.withAlpha(g, biomeIdx >= 2 ? 0.3 : 0.22, () => {
             if (biomeIdx === 0) {
                 // Morning Rainbow: Classic Domed Sky Observatory + Twin Minarets
@@ -6139,9 +6571,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
         });
 
-        // 3. Upper-Left Hero Celestial Body (replaces flat saturn_bg PNG with crisp Storybook Vector Cel Art!)
-        const cx = biomeIdx === 2 ? 106 + px * 0.22 : 98 + px * 0.24;
-        const cy = (biomeIdx === 2 ? 120 : 128) + py * 0.24 + Math.sin(this._time * 0.7) * 3.2;
+        // 3. Upper-Left Hero Celestial Body (extends gracefully into left 20:9 wing so wide screens feel lush!)
+        const cx = (biomeIdx === 2 ? 106 : 98) - Math.min(96, extraWing * 0.34) + px * 0.24;
+        const cy = (biomeIdx === 2 ? 132 : 138) + py * 0.24 + Math.sin(this._time * 0.7) * 3.2;
         if (biomeIdx === 2) {
             // Round 26 Fix: Mathematically Exact Non-Self-Intersecting Storybook Golden Crescent Moon!
             const mr = 48;
@@ -6264,37 +6696,45 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     ? 0.09
                     : 0;
 
+        const vb = this._vp.virtualBounds;
+        const vx0 = vb.minX;
+        const vy0 = vb.minY;
+        const vw = vb.width;
+        const vh = vb.height;
+        const vx1 = vb.maxX;
+        const vy1 = vb.maxY;
+
         if (goldAlpha > 0.01) {
-            // Soft 2-layer feathered sunlit gold halo along outer frame
+            // Soft 2-layer feathered sunlit gold halo along outer physical frame
             VfxDraw.withAlpha(g, goldAlpha * 0.5, () => {
-                g.drawRect(0, 0, W, 30, '#FEF08A');
-                g.drawRect(0, H - 30, W, 30, '#FEF08A');
-                g.drawRect(0, 0, 32, H, '#FEF08A');
-                g.drawRect(W - 32, 0, 32, H, '#FEF08A');
+                g.drawRect(vx0, vy0, vw, 30, '#FEF08A');
+                g.drawRect(vx0, vy1 - 30, vw, 30, '#FEF08A');
+                g.drawRect(vx0, vy0, 32, vh, '#FEF08A');
+                g.drawRect(vx1 - 32, vy0, 32, vh, '#FEF08A');
             });
             VfxDraw.withAlpha(g, goldAlpha * 0.75, () => {
-                g.drawRect(0, 0, W, 10, '#FDE047');
-                g.drawRect(0, H - 10, W, 10, '#FDE047');
-                g.drawRect(0, 0, 12, H, '#FDE047');
-                g.drawRect(W - 12, 0, 12, H, '#FDE047');
+                g.drawRect(vx0, vy0, vw, 10, '#FDE047');
+                g.drawRect(vx0, vy1 - 10, vw, 10, '#FDE047');
+                g.drawRect(vx0, vy0, 12, vh, '#FDE047');
+                g.drawRect(vx1 - 12, vy0, 12, vh, '#FDE047');
             });
         }
         if (boostAlpha > 0.01) {
             VfxDraw.withAlpha(g, boostAlpha * 0.55, () => {
-                g.drawRect(0, 0, 34, H, '#5EEAD4');
-                g.drawRect(W - 34, 0, 34, H, '#5EEAD4');
+                g.drawRect(vx0, vy0, 34, vh, '#5EEAD4');
+                g.drawRect(vx1 - 34, vy0, 34, vh, '#5EEAD4');
             });
             VfxDraw.withAlpha(g, boostAlpha * 0.78, () => {
-                g.drawRect(0, 0, 11, H, '#A5F3FC');
-                g.drawRect(W - 11, 0, 11, H, '#A5F3FC');
+                g.drawRect(vx0, vy0, 11, vh, '#A5F3FC');
+                g.drawRect(vx1 - 11, vy0, 11, vh, '#A5F3FC');
             });
             // Crisp diagonal corner speed-lines streaming inward during Boost / high-velocity flight!
             const lineA = Math.min(0.42, boostAlpha * 2.2);
             const corners: readonly [number, number, number, number][] = [
-                [0, 0, 1, 0.55],
-                [W, 0, -1, 0.55],
-                [0, H, 1, -0.55],
-                [W, H, -1, -0.55],
+                [vx0, vy0, 1, 0.55],
+                [vx1, vy0, -1, 0.55],
+                [vx0, vy1, 1, -0.55],
+                [vx1, vy1, -1, -0.55],
             ];
             for (let c = 0; c < corners.length; c++) {
                 const [cx0, cy0, dx, dy] = corners[c];
@@ -6337,10 +6777,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 for (let bi = 0; bi < bands.length; bi++) {
                     const [thick, col, ba] = bands[bi];
                     VfxDraw.withAlpha(g, ba, () => {
-                        if (side === 'l') g.drawRect(0, 0, thick, H, col);
-                        else if (side === 'r') g.drawRect(W - thick, 0, thick, H, col);
-                        else if (side === 't') g.drawRect(0, 0, W, thick, col);
-                        else g.drawRect(0, H - thick, W, thick, col);
+                        if (side === 'l') g.drawRect(vx0, vy0, thick, vh, col);
+                        else if (side === 'r') g.drawRect(vx1 - thick, vy0, thick, vh, col);
+                        else if (side === 't') g.drawRect(vx0, vy0, vw, thick, col);
+                        else g.drawRect(vx0, vy1 - thick, vw, thick, col);
                     });
                 }
             };
@@ -6354,10 +6794,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             const feverCol = this._model.comboCount >= 8 ? this._sampleRainbowHex((this._time * 0.45) % 1) : '#F59E0B';
             const fa = Math.min(0.24, 0.1 + (this._model.comboCount - 5) * 0.03) * (0.8 + Math.sin(this._time * 10) * 0.2);
             VfxDraw.withAlpha(g, fa, () => {
-                g.drawRect(0, 0, W, 14, feverCol);
-                g.drawRect(0, H - 14, W, 14, feverCol);
-                g.drawRect(0, 0, 16, H, feverCol);
-                g.drawRect(W - 16, 0, 16, H, feverCol);
+                g.drawRect(vx0, vy0, vw, 14, feverCol);
+                g.drawRect(vx0, vy1 - 14, vw, 14, feverCol);
+                g.drawRect(vx0, vy0, 16, vh, feverCol);
+                g.drawRect(vx1 - 16, vy0, 16, vh, feverCol);
             });
         }
     }
@@ -6391,15 +6831,21 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         // Biome-distinct Storybook Celestial Vista (Sunbeams / Aurora / Observatory Spires / Vector Cel Saturn or Crescent Moon!)
         this._drawBackgroundCelestialVista(g, biomeIdx, px, py);
 
-        // Round 28: Living background sky details — 2 distant pastel hot-air star-balloons / glowing sky lanterns + soft bokeh!
+        const vb = this._vp.virtualBounds;
+        const skySpanW = vb.width + 220;
+        const skyMinX = vb.minX - 110;
+
+        // Round 28: Living background sky details — distant pastel hot-air star-balloons / glowing sky lanterns + soft bokeh across full 20:9 width!
         if (this._effectiveQuality !== 'low') {
             const isLanternBiome = biomeIdx >= 2;
             const airX = px * 0.28;
             const airY = py * 0.28;
-            for (let b = 0; b < 2; b++) {
-                const bx = (((b === 0 ? 430 : 940) + this._time * (b === 0 ? 4.4 : 3.2)) % (W + 120)) - 60 + airX;
-                const by = (b === 0 ? 226 : 186) + Math.sin(this._time * (0.75 + b * 0.28) + b * 2.4) * 8 + airY;
-                const sc = b === 0 ? 0.92 : 0.74;
+            const balloonCount = vb.width > 1360 ? 3 : 2;
+            for (let b = 0; b < balloonCount; b++) {
+                const startX = b === 0 ? 430 : b === 1 ? 940 : -40;
+                const bx = ((((startX - skyMinX + this._time * (b === 0 ? 4.4 : b === 1 ? 3.2 : 3.8)) % skySpanW) + skySpanW) % skySpanW) + skyMinX + airX;
+                const by = (b === 0 ? 226 : b === 1 ? 186 : 310) + Math.sin(this._time * (0.75 + b * 0.28) + b * 2.4) * 8 + airY;
+                const sc = b === 0 ? 0.92 : b === 1 ? 0.74 : 0.82;
                 if (isLanternBiome) {
                     // Warm softly glowing floating sky-lantern!
                     VfxDraw.withAlpha(g, 0.22, () => {
@@ -6412,7 +6858,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     });
                 } else {
                     // Airy pastel storybook hot-air balloon drifting peacefully!
-                    const bCol = b === 0 ? '#F9A8D4' : '#7DD3FC';
+                    const bCol = b === 0 ? '#F9A8D4' : b === 1 ? '#7DD3FC' : '#C4B5FD';
                     VfxDraw.withAlpha(g, 0.44, () => {
                         g.drawCircle(bx, by - 2 * sc, 11 * sc, bCol);
                         g.drawCircle(bx - 3 * sc, by - 5 * sc, 5 * sc, '#FFFBEB');
@@ -6422,9 +6868,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     });
                 }
             }
-            // Subtle sunlit atmospheric bokeh orbs
-            for (let k = 0; k < 5; k++) {
-                const kx = ((k * 247 + 120 + this._time * (2.5 + k * 0.6)) % (W + 80)) - 40 + airX;
+            // Subtle sunlit atmospheric bokeh orbs spanning entire physical viewport
+            const bokehSpan = vb.width + 120;
+            for (let k = 0; k < 6; k++) {
+                const kx = ((((k * 267 + 120 + this._time * (2.5 + k * 0.6)) % bokehSpan) + bokehSpan) % bokehSpan) + (vb.minX - 60) + airX;
                 const ky = 150 + ((k * 103) % 340) + Math.sin(this._time * 0.6 + k) * 10 + airY;
                 VfxDraw.withAlpha(g, 0.08 + Math.sin(this._time * 1.1 + k) * 0.03, () => {
                     g.drawCircle(kx, ky, 14 + (k % 3) * 8, k % 2 === 0 ? '#FFFFFF' : '#FEF08A');
@@ -6432,24 +6879,26 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
         }
 
-        // Round 42: Zero-GC continuous rolling horizon cloud-bank (pooled 62-slot polygon buffer!)
+        // Round 42: Zero-GC continuous rolling horizon cloud-bank spanning edge-to-edge across 20:9 phones!
         const ridgePts = this._allocBuf(62);
-        ridgePts[0] = -48;
-        ridgePts[1] = H + 48;
+        const rMinX = vb.minX - 64;
+        const rMaxX = vb.maxX + 64;
+        ridgePts[0] = rMinX;
+        ridgePts[1] = H + 52;
         const ridgeSteps = 28;
         for (let i = 0; i <= ridgeSteps; i++) {
             const u = i / ridgeSteps;
-            const rx = -48 + u * (W + 96) + farX;
+            const rx = rMinX + u * (rMaxX - rMinX) + farX;
             const wave =
-                Math.sin(u * Math.PI * 2.35 + 0.4 + this._time * 0.08) * 18 +
-                Math.cos(u * Math.PI * 4.7 - 0.8) * 9 +
-                Math.sin(u * Math.PI * 7.1 + 1.9) * 4;
+                Math.sin(u * Math.PI * 2.55 + 0.4 + this._time * 0.08) * 18 +
+                Math.cos(u * Math.PI * 5.1 - 0.8) * 9 +
+                Math.sin(u * Math.PI * 7.6 + 1.9) * 4;
             const ry = H - 22 - Math.max(-10, wave) + farY;
             ridgePts[2 + i * 2] = rx;
             ridgePts[3 + i * 2] = ry;
         }
-        ridgePts[60] = W + 48;
-        ridgePts[61] = H + 48;
+        ridgePts[60] = rMaxX;
+        ridgePts[61] = H + 52;
         VfxDraw.withAlpha(g, 0.16, () => {
             g.drawPoly(0, 0, ridgePts, biome.horizonTint);
         });
@@ -6499,12 +6948,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             });
         }
 
-        // ===== Depth Plane 2 (Mid, 0.48x parallax): Organic rounded-puff clouds with biome-tinted underside shading =====
+        // ===== Depth Plane 2 (Mid, 0.48x parallax): Organic rounded-puff clouds wrapping edge-to-edge on 20:9 =====
         const midX = px * 0.48;
         const midY = py * 0.48;
         for (let i = 0; i < SKY_CLOUDS.length; i++) {
             const c = SKY_CLOUDS[i];
-            const cx = ((c.x + this._time * (6.5 + i * 1.5)) % (W + 200)) - 100 + midX;
+            const cx = ((((c.x - skyMinX + this._time * (6.2 + (i % 5) * 1.4)) % skySpanW) + skySpanW) % skySpanW) + skyMinX + midX;
             const cy = c.y + Math.sin(this._time * 0.85 + i * 1.7) * 3.0 + midY;
             const s = c.s;
             VfxDraw.withAlpha(g, 0.34, () => {
@@ -6526,14 +6975,15 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             });
         }
 
-        // ===== Depth Plane 3 (Near sky, 0.78x parallax): Quality-scaled starlight twinkles & drifting pastel dust motes =====
+        // ===== Depth Plane 3 (Near sky, 0.78x parallax): Quality-scaled starlight twinkles & drifting pastel dust motes across full 20:9 =====
         const nearX = px * 0.78;
         const nearY = py * 0.78;
-        const starCount = this._effectiveQuality === 'low' ? 6 : this._effectiveQuality === 'medium' ? 12 : 18;
-        const moteCount = this._effectiveQuality === 'low' ? 4 : this._effectiveQuality === 'medium' ? 10 : 18;
+        const starCount = this._effectiveQuality === 'low' ? 7 : this._effectiveQuality === 'medium' ? 14 : 22;
+        const moteCount = this._effectiveQuality === 'low' ? 5 : this._effectiveQuality === 'medium' ? 12 : 22;
+        const starSpanW = Math.max(W - 60, vb.width - 40);
         VfxDraw.withAlpha(g, 0.78, () => {
             for (let i = 0; i < starCount; i++) {
-                const sx = ((i * 89 + 46) % (W - 60)) + 30 + nearX * 0.55;
+                const sx = ((i * 113 + 46) % starSpanW) + (vb.minX + 20) + nearX * 0.55;
                 const sy = ((i * 59 + 72) % (H - 160)) + 60 + nearY * 0.55;
                 const tw = 2.8 + Math.sin(this._time * 3.8 + i) * 2.1;
                 g.drawLine(sx - tw, sy, sx + tw, sy, '#FFFFFF', 1.8);
@@ -6541,8 +6991,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g.drawCircle(sx, sy, 1.6, '#FEF08A');
             }
         });
+        const moteSpanW = vb.width + 60;
         for (let i = 0; i < moteCount; i++) {
-            const mx = (((i * 113 + 35 + this._time * (5.5 + (i % 4) * 2.2)) % (W + 40)) - 20) + nearX;
+            const mx = ((((i * 113 + 35 + this._time * (5.5 + (i % 4) * 2.2)) % moteSpanW) + moteSpanW) % moteSpanW) + (vb.minX - 30) + nearX;
             const my = (((i * 73 + 90 - this._time * (3.2 + (i % 3) * 1.4)) % (H + 40) + (H + 40)) % (H + 40) - 20) + nearY;
             const sway = Math.sin(this._time * 1.9 + i * 1.3) * 4.5;
             const ma = 0.28 + (0.5 + Math.sin(this._time * 2.6 + i) * 0.5) * 0.36;
@@ -7273,14 +7724,30 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
         }
 
-        // Subtle animated inward-pull / outward-push harmonic wave ring so players FEEL gravity direction at a glance!
-        const waveCycle = (this._time * (buddyInside ? 0.85 : 0.36) + (pl.x * 0.003)) % 1;
-        const waveFrac = isRepel ? waveCycle : 1 - waveCycle;
-        const waveR = pl.radius + 10 + waveFrac * (pl.gravityRadius - pl.radius - 10);
-        const waveA = Math.sin(waveCycle * Math.PI) * (buddyInside ? 0.34 : winPreview ? 0.24 : 0.16);
-        VfxDraw.withAlpha(g, waveA, () => {
-            g.drawCircle(pl.x, pl.y, waveR, undefined, rimCol, buddyInside ? 2.0 : 1.35);
-        });
+        // R64 & R65: Dual-phase animated inward-pull / outward-push harmonic wave rings + Goal Planet Sanctuary Orbital Sparkles!
+        const waveCount = this._effectiveQuality === 'low' ? 1 : 2;
+        for (let w = 0; w < waveCount; w++) {
+            const waveCycle = (this._time * (buddyInside ? 0.85 : 0.36) + (pl.x * 0.003) + w * 0.5) % 1;
+            const waveFrac = isRepel ? waveCycle : 1 - waveCycle;
+            const waveR = pl.radius + 10 + waveFrac * (pl.gravityRadius - pl.radius - 10);
+            const waveA = Math.sin(waveCycle * Math.PI) * (buddyInside ? 0.34 : winPreview ? 0.24 : 0.14);
+            VfxDraw.withAlpha(g, waveA, () => {
+                g.drawCircle(pl.x, pl.y, waveR, undefined, rimCol, buddyInside ? 2.0 : 1.35);
+            });
+        }
+        if (pl.isGoal && this._effectiveQuality !== 'low') {
+            // R64: Gentle rotating golden orbital sparkles framing Goal Planet's sanctuary halo!
+            for (let sk = 0; sk < 3; sk++) {
+                const ga = this._time * 0.68 + (sk * Math.PI * 2) / 3;
+                const gr = pl.radius + 26 + Math.sin(this._time * 2.4 + sk) * 4;
+                const gsx = pl.x + Math.cos(ga) * gr;
+                const gsy = pl.y + Math.sin(ga) * gr;
+                const gsSize = winPreview ? 5.6 : 4.2;
+                VfxDraw.withAlpha(g, winPreview ? 0.88 : 0.56, () => {
+                    this._drawStarburst4(g, gsx, gsy, gsSize, gsSize * 0.3, winPreview ? '#10B981' : '#FDE047', this._time * 2 + sk);
+                });
+            }
+        }
 
         // Crisp legible dashed gravity boundary ring (always clearly readable even against bright pastel skies!)
         const dashCount = Math.max(26, Math.round(pl.gravityRadius * 0.16));
@@ -8210,18 +8677,19 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         // Star emblem on turret center
         UiIcons.drawStar(g, mx, my, r * 0.34, true, '#4E4760', isLoaded ? '#FB7185' : '#FDE047');
 
-        // Crisp floating "TAP!" / "点击开炮!" prompt right above loaded cannon!
+        // R27: Crisp pulsing golden "TAP TO BLAST!" / "点击即刻开炮!" prompt + radar ring right above loaded cannon!
         if (isLoaded) {
             const isEn = this._meta.settings.language === 'en';
-            const lbl = isEn ? 'TAP TO BLAST!' : '点击即刻开炮!';
-            const pw = isEn ? 108 : 102;
-            const py = cn.y - r - 38;
-            this._drawCeramicCapsule(g, cn.x - pw * 0.5, py, pw, 26, {
+            const lbl = isEn ? '⚡ TAP TO BLAST!' : '⚡ 点击即刻开炮!';
+            const pw = isEn ? 136 : 128;
+            const py = cn.y - r - 46 + Math.sin(this._time * 10) * 2.5;
+            this._drawCeramicCapsule(g, cn.x - pw * 0.5, py, pw, 32, {
                 fill: '#FEF9C3',
                 border: '#F59E0B',
-                borderW: 2.0,
+                borderW: 2.2,
+                shadowY: 3,
             });
-            VfxDraw.drawText(g, lbl, cn.x, py + 6, 'bold 12px PingFang SC', '#B45309', 'transparent', 0);
+            VfxDraw.drawText(g, lbl, cn.x, py + 7.5, 'bold 13.5px PingFang SC', '#B45309', 'transparent', 0);
         }
     }
 
@@ -8423,38 +8891,45 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const isEn = this._meta.settings.language === 'en';
         const prog = Math.min(1, this._replayPlayhead / Math.max(1, this._replayLen - 1));
         const pw = isEn ? 236 : 216;
+        // R89: Subtle pastel cinema top/bottom framing + clean tappable Replay Banner!
+        const vb = this._vp.virtualBounds;
+        VfxDraw.withAlpha(g, 0.22, () => {
+            g.drawRect(vb.minX - 4, vb.minY - 4, vb.width + 8, 12, '#312E81');
+            g.drawRect(vb.minX - 4, vb.maxY - 8, vb.width + 8, 12, '#312E81');
+        });
         const px = W * 0.5 - pw * 0.5;
         const py = TOP_LEFT_Y + TOP_LEFT_H + 12;
-        this._drawCeramicCapsule(g, px, py, pw, 32, {
+        this._drawCeramicCapsule(g, px, py, pw, 36, {
             fill: '#EEF2FF',
             border: '#6366F1',
-            borderW: 1.8,
+            borderW: 2.0,
         });
         VfxDraw.drawText(
             g,
             isEn ? '▶ HIGHLIGHT REPLAY · TAP SKIP' : '▶ 高光神操作回放 · 轻点跳过',
             W * 0.5,
-            py + 5,
-            'bold 11.5px PingFang SC',
+            py + 6,
+            'bold 12.5px PingFang SC',
             '#4338CA',
             'transparent',
             0
         );
         const bw = pw - 36;
-        g.drawPath(W * 0.5 - bw * 0.5, py + 23, roundRectPath(bw, 4, 2), { fillStyle: '#C7D2FE' });
-        g.drawPath(W * 0.5 - bw * 0.5, py + 23, roundRectPath(Math.max(4, bw * prog), 4, 2), { fillStyle: '#6366F1' });
+        g.drawPath(W * 0.5 - bw * 0.5, py + 26, roundRectPath(bw, 4.5, 2.2), { fillStyle: '#C7D2FE' });
+        g.drawPath(W * 0.5 - bw * 0.5, py + 26, roundRectPath(Math.max(4, bw * prog), 4.5, 2.2), { fillStyle: '#6366F1' });
     }
 
     /**
      * Commercial-Grade Live Flight HUD Additions (<= 2% extra screen budget, unified ceramic chrome):
-     * 1) Escalating Trick Combo Pill (×2 Gold -> ×4 Coral -> ×6 Magenta -> ×8+ Rainbow FEVER!)
-     * 2) Compact Star-Hop Charge Orb (⚡1 / ⚡2 — shows players they can quick-tap mid-air!)
+     * 1) Escalating Trick Combo Pill (×2 Indigo -> ×4 Gold -> ×6 Magenta -> ×8+ Rainbow FEVER!)
+     * 2) Thumb-Friendly Star-Hop Charge Pill with Glowing Charge Pips (⚡微跃 ●●)
      */
     private _drawLiveComboAndHopHud(g: Laya.Graphics): void {
         if (!this._model.simulating || this._model.levelWon || this._model.levelFailed || this._isAnyModalOpen()) return;
         const isEn = this._meta.settings.language === 'en';
 
-        // 1. Live Escalating Combo Multiplier Pill (top-left cleanly below Stage Capsule!)
+        const h = this._hud;
+        // R38: Live Escalating Combo Multiplier Pill (anchored cleanly below edge-to-edge Stage Capsule!)
         const combo = this._model.comboCount;
         if (combo >= 2) {
             const popS = 1 + easeOutBack(this._comboPop) * 0.16;
@@ -8469,51 +8944,61 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     ? '#F59E0B'
                     : '#6366F1';
             const fill = isFever ? '#FEFCE8' : isHot ? '#FDF2F8' : isWarm ? '#FFFBEB' : '#EEF2FF';
-            const pw = 166;
-            const ph = 42;
-            const cx = TOP_LEFT_X + pw * 0.5;
-            const cy = TOP_LEFT_Y + TOP_LEFT_H + 10 + ph * 0.5;
+            const pw = 204;
+            const ph = 54;
+            const x0 = h.topLeftX;
+            const y0 = h.topY + h.topLeftH + 10;
+            const cx = x0 + pw * 0.5;
+            const cy = y0 + ph * 0.5;
             g.save();
             g.translate(cx * (1 - popS), cy * (1 - popS));
             g.scale(popS, popS);
-            this._drawCeramicCapsule(g, TOP_LEFT_X, TOP_LEFT_Y + TOP_LEFT_H + 10, pw, ph, {
+            if (isHot || isFever) {
+                VfxDraw.withAlpha(g, 0.24 + Math.sin(this._time * 12) * 0.08, () => {
+                    g.drawPath(x0 - 4, y0 - 3, roundRectPath(pw + 8, ph + 6, (ph + 6) * 0.5), { fillStyle: accent });
+                });
+            }
+            this._drawCeramicCapsule(g, x0, y0, pw, ph, {
                 fill,
                 border: accent,
-                borderW: isFever ? 2.4 : 1.8,
+                borderW: isFever ? 2.6 : 2.0,
             });
+            if (isHot || isFever) {
+                this._drawStarburst4(g, x0 + 20, y0 + 20, 7.6, 2.6, accent, this._time * 3.5);
+            }
             const tag = isFever ? `×${combo} FEVER!` : `×${combo} ${isEn ? 'COMBO' : '连击'}`;
-            VfxDraw.drawText(g, tag, TOP_LEFT_X + 54, TOP_LEFT_Y + TOP_LEFT_H + 15, 'bold 14px PingFang SC', accent, 'transparent', 0);
+            VfxDraw.drawText(g, tag, x0 + (isHot || isFever ? 80 : 68), y0 + 7, 'bold 16.5px PingFang SC', accent, 'transparent', 0);
             VfxDraw.drawText(
                 g,
                 `${this._model.trickScore}`,
-                TOP_LEFT_X + pw - 34,
-                TOP_LEFT_Y + TOP_LEFT_H + 16,
-                'bold 12px PingFang SC',
+                x0 + pw - 36,
+                y0 + 8.5,
+                'bold 14px PingFang SC',
                 CERAMIC_MUTED,
                 'transparent',
                 0
             );
             // Trick label + smooth draining combo timer bar
             const sub = this._lastTrickFeed || (isEn ? 'CHAIN!' : '连击升温');
-            VfxDraw.drawText(g, sub, TOP_LEFT_X + 54, TOP_LEFT_Y + TOP_LEFT_H + 33, 'bold 10px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            VfxDraw.drawText(g, sub, x0 + 66, y0 + 30, 'bold 12px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
             const timerFrac = Math.max(0, Math.min(1, this._model.comboTimer / 3.6));
-            const barW = 58;
-            const barX = TOP_LEFT_X + pw - barW - 14;
-            const barY = TOP_LEFT_Y + TOP_LEFT_H + 37;
-            g.drawPath(barX, barY, roundRectPath(barW, 4, 2), { fillStyle: '#E2E8F0' });
+            const barW = 72;
+            const barX = x0 + pw - barW - 14;
+            const barY = y0 + 34;
+            g.drawPath(barX, barY, roundRectPath(barW, 5.5, 2.75), { fillStyle: '#E2E8F0' });
             if (timerFrac > 0.02) {
-                g.drawPath(barX, barY, roundRectPath(Math.max(4, barW * timerFrac), 4, 2), { fillStyle: accent });
+                g.drawPath(barX, barY, roundRectPath(Math.max(5.5, barW * timerFrac), 5.5, 2.75), { fillStyle: accent });
             }
             g.restore();
         }
 
-        // 2. Thumb-Friendly Star-Hop Charge Pill right beside Speed Button during flight (tappable & crystal-clear!)
+        // R39: Large Thumb-Friendly Star-Hop Charge Pill with Glowing Charge Pips right beside Speed Button during flight!
         if (!this._liveBulletTime && this._model.activeCannonIdx < 0) {
             const charges = this._model.starHopCharges;
-            const hx = SPEED_BTN_X + SPEED_BTN_R + 68;
-            const hy = SPEED_BTN_Y;
-            const pw = 112;
-            const ph = 48;
+            const hx = h.starHopX;
+            const hy = h.starHopY;
+            const pw = h.starHopW;
+            const ph = h.starHopH;
             const ready = charges > 0;
             const pulse = ready ? 0.5 + Math.sin(this._time * 6.5) * 0.5 : 0;
             const hopSp = this._ui.getSpring('star_hop_btn');
@@ -8522,21 +9007,35 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g.save();
                 g.translate(hx * (1 - hs), hy * (1 - hs));
                 g.scale(hs, hs);
+                if (ready) {
+                    VfxDraw.withAlpha(g, 0.18 + pulse * 0.14, () => {
+                        g.drawPath(hx - pw * 0.5 - 3, hy - ph * 0.5 - 3, roundRectPath(pw + 6, ph + 6, (ph + 6) * 0.5), { fillStyle: '#38BDF8' });
+                    });
+                }
                 this._drawCeramicCapsule(g, hx - pw * 0.5, hy - ph * 0.5, pw, ph, {
                     fill: ready ? '#F0F9FF' : '#F8FAFC',
                     border: ready ? '#0EA5E9' : CERAMIC_BORDER,
-                    borderW: ready ? 1.9 + pulse * 0.5 : 1.3,
+                    borderW: ready ? 2.2 + pulse * 0.5 : 1.4,
                 });
                 VfxDraw.drawText(
                     g,
-                    ready ? (isEn ? `⚡ HOP ×${charges}` : `⚡微跃 ×${charges}`) : isEn ? '⚡ 0' : '⚡ 充能',
-                    hx,
-                    hy - 8,
-                    'bold 14px PingFang SC',
+                    ready ? (isEn ? '⚡ HOP' : '⚡ 微跃') : isEn ? '⚡ 0' : '⚡ 充能',
+                    ready ? hx - 16 : hx,
+                    hy - 9.5,
+                    'bold 16.5px PingFang SC',
                     ready ? '#0369A1' : '#94A3B8',
                     'transparent',
                     0
                 );
+                if (ready) {
+                    const maxPips = Math.max(2, charges);
+                    for (let p = 0; p < maxPips; p++) {
+                        const pipX = hx + 32 + p * 14;
+                        const lit = p < charges;
+                        g.drawCircle(pipX, hy, 5.2, lit ? '#0EA5E9' : '#E2E8F0', lit ? '#0369A1' : '#CBD5E1', 1.3);
+                        if (lit) g.drawCircle(pipX - 1.3, hy - 1.3, 1.5, '#FFFFFF');
+                    }
+                }
                 g.restore();
             });
         }
@@ -8563,34 +9062,49 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
     }
 
-    /** Screen-Space Bullet-Time Chrono Aura + Inverted Gravity Sky Indicator! */
+    /** Screen-Space Full-Bleed Bullet-Time Chrono Aura + Radial Sand Ring + Inverted Gravity Sky Indicator! */
     private _drawBulletTimeAndGravityOverlay(g: Laya.Graphics): void {
+        const vb = this._vp.virtualBounds;
         if (this._bulletTimeAlpha > 0.02) {
             const a = this._bulletTimeAlpha;
-            VfxDraw.withAlpha(g, a * 0.14, () => {
-                g.drawRect(0, 0, W, H, '#312E81');
+            VfxDraw.withAlpha(g, a * 0.16, () => {
+                g.drawRect(vb.minX - 4, vb.minY - 4, vb.width + 8, vb.height + 8, '#312E81');
             });
             VfxDraw.withAlpha(g, a * 0.65, () => {
-                g.drawRect(3, 3, W - 6, H - 6, undefined, '#818CF8', 6);
+                g.drawRect(vb.minX + 3, vb.minY + 3, vb.width - 6, vb.height - 6, undefined, '#818CF8', 6);
             });
             const isEn = this._meta.settings.language === 'en';
             const sandRatio = Math.max(0, Math.min(1, this._bulletTimeSand / Math.max(0.1, this._bulletTimeSandMax)));
+            // R24: Glowing circular Chrono Sand Ring around Buddy so players never look away during Bullet-Time rescue!
+            const bx = this._model.ball.x;
+            const by = this._model.ball.y;
+            VfxDraw.withAlpha(g, a * 0.85, () => {
+                g.drawCircle(bx, by, 34, undefined, '#C7D2FE', 2.2);
+                const segs = 16;
+                const litSegs = Math.ceil(segs * sandRatio);
+                const ringCol = sandRatio < 0.28 ? CERAMIC_CORAL : '#F59E0B';
+                for (let k = 0; k < litSegs; k++) {
+                    const a0 = -Math.PI * 0.5 + (k / segs) * Math.PI * 2;
+                    const a1 = -Math.PI * 0.5 + ((k + 0.72) / segs) * Math.PI * 2;
+                    g.drawLine(bx + Math.cos(a0) * 34, by + Math.sin(a0) * 34, bx + Math.cos(a1) * 34, by + Math.sin(a1) * 34, ringCol, 3.4);
+                }
+            });
             const secTxt = this._bulletTimeSand.toFixed(1);
             const pillTxt = isEn ? `⏱ BULLET-TIME ${secTxt}s` : `⏱ 子弹时间补笔 ${secTxt}s`;
-            const pw = isEn ? 236 : 214;
-            const py = DOCK_PILL_Y - 46;
+            const pw = isEn ? 246 : 226;
+            const py = DOCK_PILL_Y - 50;
             VfxDraw.withAlpha(g, a * 0.96, () => {
-                this._drawCeramicCapsule(g, W * 0.5 - pw * 0.5, py, pw, 34, {
+                this._drawCeramicCapsule(g, W * 0.5 - pw * 0.5, py, pw, 38, {
                     fill: '#EEF2FF',
                     border: sandRatio < 0.28 ? CERAMIC_CORAL : '#6366F1',
-                    borderW: 1.8,
+                    borderW: 2.0,
                 });
                 VfxDraw.drawText(
                     g,
                     pillTxt,
                     W * 0.5,
-                    py + 5,
-                    'bold 12px PingFang SC',
+                    py + 6,
+                    'bold 13px PingFang SC',
                     sandRatio < 0.28 ? '#BE123C' : '#4338CA',
                     'transparent',
                     0
@@ -8598,10 +9112,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 // Live Chrono Hourglass Sand Bar
                 const barW = pw - 36;
                 const barX = W * 0.5 - barW * 0.5;
-                const barY = py + 24;
-                g.drawPath(barX, barY, roundRectPath(barW, 4.5, 2.2), { fillStyle: '#C7D2FE' });
+                const barY = py + 26;
+                g.drawPath(barX, barY, roundRectPath(barW, 5.5, 2.7), { fillStyle: '#C7D2FE' });
                 if (sandRatio > 0.01) {
-                    g.drawPath(barX, barY, roundRectPath(Math.max(4, barW * sandRatio), 4.5, 2.2), {
+                    g.drawPath(barX, barY, roundRectPath(Math.max(5, barW * sandRatio), 5.5, 2.7), {
                         fillStyle: sandRatio < 0.28 ? CERAMIC_CORAL : '#F59E0B',
                     });
                 }
@@ -8610,8 +9124,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         if (this._model.simulating && this._model.gravitySign < 0) {
             const pulse = 0.2 + 0.12 * Math.sin(this._time * 6) + this._gravityFlipFlash * 0.3;
             VfxDraw.withAlpha(g, Math.min(0.6, pulse), () => {
-                g.drawRect(0, 0, W, 8, '#06B6D4');
-                g.drawRect(0, H - 6, W, 6, '#67E8F9');
+                g.drawRect(vb.minX, vb.minY, vb.width, 8, '#06B6D4');
+                g.drawRect(vb.minX, vb.maxY - 6, vb.width, 6, '#67E8F9');
             });
         }
     }
@@ -8771,6 +9285,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
 
         if (cr.breakable) {
+            // R66: When Buddy is Overdrive-charged (>= 0.42), telegraph "SMASHABLE!" with a pulsing golden-amber aura around fragile crystals!
+            if (this._model.simulating && !this._model.levelWon && this._model.ball.overdrive >= 0.42) {
+                const sp = 0.5 + Math.sin(this._time * 14 + idx) * 0.5;
+                VfxDraw.withAlpha(g, 0.28 + sp * 0.34, () => {
+                    g.drawCircle(drawX, drawY, cr.radius + 8 + sp * 5, undefined, '#F59E0B', 2.4);
+                });
+            }
             this._drawFragileCrystalCluster(g, drawX, drawY, cr.radius, rot);
         } else {
             this._drawAmethystCrystalCluster(g, drawX, drawY, cr.radius, rot, 1, false, false);
@@ -8801,6 +9322,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         let sx = x;
         let cy = y + bob;
         let scale = predictedHit ? 1.12 + Math.sin(this._time * 8) * 0.08 : 1.0;
+
+        // R67: Soft sunlit golden star halo + subtle ambient rotating glint!
+        if (this._effectiveQuality !== 'low') {
+            const amb = 0.5 + Math.sin(this._time * 4.4 + x * 0.05) * 0.5;
+            VfxDraw.withAlpha(g, 0.16 + amb * 0.12, () => {
+                g.drawCircle(sx, cy, r * (1.26 + amb * 0.14), '#FEF08A');
+            });
+        }
 
         // Rotating golden predicted-capture halo + orbiting sparkle whenever Edit Preview collects this star!
         if (predictedHit && !this._model.simulating) {
@@ -8893,39 +9422,49 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
         }
 
-        // Silky Continuous Starlight Filament Thread beneath the Pearl Preview Beads (effortless arc readability!)
+        // R91 Zero-GC Silky Continuous Starlight Filament Thread beneath the Pearl Preview Beads!
         const prev = this._previewData.points;
         const winReady = this._previewData.willWin;
         const willCrash = this._previewData.willCrash;
         if (prev.length >= 2) {
             const silkCol = winReady ? '#34D399' : willCrash ? '#FB7185' : '#818CF8';
-            let segPts: number[] = [prev[0].x, prev[0].y];
-            const flushSilk = () => {
-                if (segPts.length >= 4) {
-                    VfxDraw.withAlpha(g, winReady ? 0.28 : 0.2, () => {
-                        g.drawLines(0, 0, segPts, silkCol, 4.2);
-                    });
-                    VfxDraw.withAlpha(g, winReady ? 0.52 : 0.36, () => {
-                        g.drawLines(0, 0, segPts, '#FFFFFF', 1.5);
-                    });
+            let segStart = 0;
+            const flushRange = (startIdx: number, endIdx: number) => {
+                const count = endIdx - startIdx + 1;
+                if (count < 2) return;
+                const buf = this._allocBuf(count * 2);
+                for (let k = 0; k < count; k++) {
+                    const p = prev[startIdx + k];
+                    buf[k * 2] = p.x;
+                    buf[k * 2 + 1] = p.y;
                 }
+                VfxDraw.withAlpha(g, winReady ? 0.3 : 0.2, () => {
+                    g.drawLines(0, 0, buf, silkCol, 4.2);
+                });
+                VfxDraw.withAlpha(g, winReady ? 0.56 : 0.36, () => {
+                    g.drawLines(0, 0, buf, '#FFFFFF', 1.5);
+                });
             };
+            const hDock = this._hud;
+            let insideRun = true;
             for (let i = 1; i < prev.length; i++) {
                 const p1 = prev[i - 1];
                 const p2 = prev[i];
                 const inDock =
-                    p2.x >= DOCK_PILL_X - 24 &&
-                    p2.x <= SPEED_BTN_X + SPEED_BTN_R + 24 &&
-                    p2.y > DOCK_PILL_Y - 12;
-                if (inDock || Math.hypot(p2.x - p1.x, p2.y - p1.y) > 120) {
-                    flushSilk();
-                    segPts = inDock ? [] : [p2.x, p2.y];
-                } else {
-                    if (segPts.length === 0) segPts.push(p1.x, p1.y);
-                    segPts.push(p2.x, p2.y);
+                    p2.x >= hDock.dockPillX - 24 &&
+                    p2.x <= hDock.speedX + hDock.speedR + 24 &&
+                    p2.y > hDock.dockPillY - 12;
+                const warped = Math.hypot(p2.x - p1.x, p2.y - p1.y) > 120;
+                if (inDock || warped) {
+                    if (insideRun) flushRange(segStart, i - 1);
+                    insideRun = !inDock;
+                    segStart = i;
+                } else if (!insideRun) {
+                    insideRun = true;
+                    segStart = i - 1;
                 }
             }
-            flushSilk();
+            if (insideRun) flushRange(segStart, prev.length - 1);
         }
 
         // Silky Arc-Length-Uniform Luminous Pearl Preview Beads with Smooth Traveling Light Wave (ZERO barbell glitches!)
@@ -8964,8 +9503,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 drawn++;
                 const fade = Math.max(0.24, 1 - drawn / 72);
                 // Round 29: Softly fade preview beads entering the bottom Artist Palette Dock zone so HUD stays spotless!
-                const inDockLane = px >= DOCK_PILL_X - 24 && px <= SPEED_BTN_X + SPEED_BTN_R + 24;
-                const dockFade = inDockLane && py > DOCK_PILL_Y - 14 ? Math.max(0, 1 - (py - (DOCK_PILL_Y - 14)) / 24) : 1;
+                const inDockLane = px >= this._hud.dockPillX - 24 && px <= this._hud.speedX + this._hud.speedR + 24;
+                const dockFade = inDockLane && py > this._hud.dockPillY - 14 ? Math.max(0, 1 - (py - (this._hud.dockPillY - 14)) / 24) : 1;
                 if (dockFade <= 0.04) {
                     nextMark += pearlStep;
                     continue;
@@ -8997,19 +9536,35 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             segAcc += seg;
         }
 
-        // Crisp Impact Bounce Diamonds along predicted path!
+        // R75: Crisp breathing Impact Bounce Diamonds + sparkling win-ready glints along predicted path!
+        const diaSc = 1 + Math.sin(this._time * 7.5) * 0.14;
+        const dPoly = this._allocBuf(8);
+        dPoly[0] = 0; dPoly[1] = -7 * diaSc; dPoly[2] = 7 * diaSc; dPoly[3] = 0;
+        dPoly[4] = 0; dPoly[5] = 7 * diaSc; dPoly[6] = -7 * diaSc; dPoly[7] = 0;
         for (const bp of this._previewData.bouncePoints) {
             VfxDraw.withAlpha(g, 0.92, () => {
-                g.drawPoly(bp.x, bp.y, [0, -7, 7, 0, 0, 7, -7, 0], '#FDE047', CERAMIC_INK, 1.5);
+                g.drawPoly(bp.x, bp.y, dPoly, '#FDE047', CERAMIC_INK, 1.5);
                 g.drawCircle(bp.x, bp.y, 2.0, '#FFFFFF');
             });
+        }
+        if (winReady && prev.length >= 16 && this._effectiveQuality !== 'low') {
+            for (let k = 0; k < 2; k++) {
+                const u = ((this._time * 0.42 + k * 0.5) % 1);
+                const idxG = Math.min(prev.length - 1, Math.floor(u * (prev.length - 1)));
+                const gp = prev[idxG];
+                if (gp && gp.y < DOCK_PILL_Y - 16) {
+                    VfxDraw.withAlpha(g, 0.88, () => {
+                        this._drawStarburst4(g, gp.x, gp.y, 6.2, 2.0, '#FDE047', this._time * 4 + k);
+                    });
+                }
+            }
         }
 
         // Round 29: Crisp Tactile Coral Starburst + X at predicted crash point, clamped cleanly above the bottom Artist Palette Dock!
         if (willCrash && this._previewData.crashPos) {
             const cx = Math.max(28, Math.min(W - 28, this._previewData.crashPos.x));
-            const maxSafeY = cx >= DOCK_PILL_X - 24 && cx <= SPEED_BTN_X + SPEED_BTN_R + 24 ? DOCK_PILL_Y - 20 : H - 28;
-            const cy = Math.max(66, Math.min(maxSafeY, this._previewData.crashPos.y));
+            const maxSafeY = cx >= this._hud.dockPillX - 24 && cx <= this._hud.speedX + this._hud.speedR + 24 ? this._hud.dockPillY - 20 : H - 28;
+            const cy = Math.max(84, Math.min(maxSafeY, this._previewData.crashPos.y));
             const arm = 8.5 + Math.sin(this._time * 8) * 1.0;
             VfxDraw.withAlpha(g, 0.28, () => {
                 g.drawCircle(cx, cy, 16 + Math.sin(this._time * 8) * 2.2, '#FDA4AF');
@@ -9023,8 +9578,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         } else if (this._previewData.willStall && prev.length >= 2) {
             const endPt = prev[prev.length - 1];
             const sx = Math.max(28, Math.min(W - 28, endPt.x));
-            const maxSafeY = sx >= DOCK_PILL_X - 24 && sx <= SPEED_BTN_X + SPEED_BTN_R + 24 ? DOCK_PILL_Y - 20 : H - 28;
-            const sy = Math.max(66, Math.min(maxSafeY, endPt.y));
+            const maxSafeY = sx >= this._hud.dockPillX - 24 && sx <= this._hud.speedX + this._hud.speedR + 24 ? this._hud.dockPillY - 20 : H - 28;
+            const sy = Math.max(84, Math.min(maxSafeY, endPt.y));
             VfxDraw.withAlpha(g, 0.9, () => {
                 g.drawCircle(sx, sy, 9.5, '#FFFBEB', CERAMIC_GOLD, 1.8);
                 g.drawLine(sx - 2.6, sy - 3.6, sx - 2.6, sy + 3.6, '#D97706', 2.0);
@@ -9320,10 +9875,22 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             });
         }
 
-        // Fresh wet-ink / active impact luminous outer watercolor aura glow!
-        if (!eraseTarget && (flash > 0.03 || amp > 0.25)) {
-            const glowA = Math.min(0.42, flash * 0.45 + Math.min(0.24, amp * 0.03));
-            const glowCol = st.kind === 'bounce' ? '#F9A8D4' : st.kind === 'boost' ? '#5EEAD4' : '#A5B4FC';
+        // R61/R62/R63/R29: Fresh wet-ink / Redo-materialize / active impact luminous outer watercolor aura glow!
+        const isRedoFlash = st === this._redoFlashStroke && this._redoFlashTimer > 0.02;
+        const wetDryT = st.dryTimer ?? 0;
+        if (!eraseTarget && (flash > 0.03 || amp > 0.25 || isRedoFlash || wetDryT > 0.04)) {
+            const redoBoost = isRedoFlash ? (this._redoFlashTimer / 0.48) * 0.36 : 0;
+            const dryBoost = wetDryT > 0.04 ? (wetDryT / 0.48) * 0.24 : 0;
+            const glowA = Math.min(0.46, flash * 0.48 + Math.min(0.24, amp * 0.03) + redoBoost + dryBoost);
+            const glowCol = isRedoFlash
+                ? '#34D399'
+                : st.kind === 'bounce'
+                  ? '#F9A8D4'
+                  : st.kind === 'boost'
+                    ? '#5EEAD4'
+                    : st.kind === 'magnet'
+                      ? '#FDE047'
+                      : '#A5B4FC';
             VfxDraw.withAlpha(g, glowA, () => {
                 g.drawLines(0, 0, flat, glowCol, outerW + 8);
                 g.drawCircle(p0.x, p0.y, (outerW + 8) * 0.5, glowCol);
@@ -10644,6 +11211,36 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             });
         }
 
+        // R25: Subtle pulsing Star-Hop micro-chevron beneath Buddy during descent/peril when Star-Hop is ready!
+        if (
+            isAirborne &&
+            !this._liveBulletTime &&
+            this._model.activeCannonIdx < 0 &&
+            this._model.starHopCharges > 0 &&
+            (this._model.ball.vy * this._model.gravitySign > 95 || this._lastCrystalPanic > 0.25)
+        ) {
+            const hopPulse = 0.5 + Math.sin(this._time * 12) * 0.5;
+            const cyOff = this._model.gravitySign > 0 ? ORBIT_BALL_RADIUS + 14 + hopPulse * 4 : -(ORBIT_BALL_RADIUS + 14 + hopPulse * 4);
+            const dir = -this._model.gravitySign;
+            VfxDraw.withAlpha(g, 0.55 + hopPulse * 0.35, () => {
+                g.drawLines(0, 0, [drawX - 7, drawY + cyOff - dir * 4, drawX, drawY + cyOff + dir * 3, drawX + 7, drawY + cyOff - dir * 4], '#0EA5E9', 2.4);
+                g.drawLines(0, 0, [drawX - 4.5, drawY + cyOff - dir * 9, drawX, drawY + cyOff - dir * 3, drawX + 4.5, drawY + cyOff - dir * 9], '#7DD3FC', 1.7);
+            });
+        }
+
+        // R82: Protective golden Guts Shield dome flash right around Buddy on lethal crystal deflection!
+        if (this._gutsFlashTimer > 0) {
+            const gt = this._gutsFlashTimer / 0.55;
+            const domeR = ORBIT_BALL_RADIUS + 12 + (1 - gt) * 18;
+            VfxDraw.withAlpha(g, gt * 0.36, () => {
+                g.drawCircle(drawX, drawY, domeR, '#FEF08A');
+            });
+            VfxDraw.withAlpha(g, gt * 0.92, () => {
+                g.drawCircle(drawX, drawY, domeR, undefined, '#F59E0B', 3.4 * gt + 1.0);
+                g.drawCircle(drawX, drawY, domeR * 0.78, undefined, '#FFFFFF', 1.8 * gt);
+            });
+        }
+
         // 3/3 Full-Star Mid-Flight Subtle Golden Sparkle Halo + Hovering Mini-Crown around Buddy!
         if (isAirborne && this._model.getCollectedStarCount() >= 3) {
             if (this._fullStarHaloTimer > 0) {
@@ -10786,7 +11383,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
 
         if (this._model.tool === 'erase' || this._rightErasing) {
-            const r = 28;
+            const r = this._getEraserRadius();
             const hitStroke = this._eraseHoverIdx >= 0;
             const rot = this._time * (hitStroke ? 2.6 : 1.1);
             const dashes = 12;
@@ -10900,11 +11497,51 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g.drawLines(0, 0, [cx - 3.2, py - 3.8, cx + 1.8, py, cx - 3.2, py + 3.8], CERAMIC_INK, 3.0);
                 g.drawLines(0, 0, [cx - 3.2, py - 3.8, cx + 1.8, py, cx - 3.2, py + 3.8], '#5EEAD4', 1.7);
             }
+        } else if (kind === 'magnet') {
+            // R21: Golden Magnet Coaster nib with pulsing golden magnetic arc!
+            const mPulse = 0.5 + Math.sin(this._time * 7) * 0.5;
+            VfxDraw.withAlpha(g, 0.32 + mPulse * 0.35, () => {
+                g.drawCircle(px, py, nibR + 5 + mPulse * 2.5, undefined, '#F59E0B', 1.8);
+            });
+            g.drawCircle(px, py, nibR + 0.5, col, nibRim, lowInk ? 2.0 : 1.6);
+            g.drawCircle(px - 1.3, py - 1.3, 1.5, '#FEF9C3');
         } else {
             // Indigo Bridge: glossy ceramic enamel dot with inner lavender sheen ring!
             g.drawCircle(px, py, nibR + 0.5, col, nibRim, lowInk ? 2.0 : 1.6);
             g.drawCircle(px, py, nibR * 0.56, undefined, '#E0E7FF', 1.0);
             g.drawCircle(px - 1.4, py - 1.4, 1.5, CERAMIC_WHITE);
+        }
+
+        // R17: Live Floating Ink-Cost Delta Micro-Pill above active brush tip while dragging!
+        if (this._activeStroke && this._activeStroke.cost > 4 && !this._shiftHeld) {
+            const budget = Math.max(1, this._model.spec.inkBudget);
+            const usedPct = Math.max(1, Math.round((this._activeStroke.cost / budget) * 100));
+            const parOk = this._model.isParInkEarned();
+            const pillW = parOk ? 64 : 52;
+            const pillH = 22;
+            const lx = Math.max(pillW * 0.5 + 12, Math.min(W - pillW * 0.5 - 12, px));
+            const ly = Math.max(TOP_LEFT_Y + TOP_LEFT_H + 14, py - (this._isTouchPointer ? 48 : 34));
+            VfxDraw.withAlpha(g, 0.94, () => {
+                this._drawCeramicCapsule(g, lx - pillW * 0.5, ly - pillH * 0.5, pillW, pillH, {
+                    fill: lowInk ? '#FFF1F2' : '#FFFDF9',
+                    border: lowInk ? CERAMIC_CORAL : parOk ? CERAMIC_GOLD : col,
+                    borderW: 1.4,
+                    shadowY: 1.5,
+                });
+                VfxDraw.drawText(
+                    g,
+                    `-${usedPct}%`,
+                    parOk ? lx - 7 : lx,
+                    ly - 6.5,
+                    'bold 11.5px PingFang SC',
+                    lowInk ? '#BE123C' : parOk ? '#B45309' : CERAMIC_INK,
+                    'transparent',
+                    0
+                );
+                if (parOk) {
+                    this._drawMiniCrownPoly(g, lx + 19, ly, 4.6, 0, '#F59E0B');
+                }
+            });
         }
 
         // Round 8: Live Shift-Ruler straight-line visual protractor (angle & length readout!) while holding Shift + dragging!
@@ -10941,14 +11578,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
         }
 
-        // Round 8: Tiny slim horizontal ink micro-bar + golden PAR notch + live "-XX%" ink-cost badge while actively drawing!
+        // Round 8: Tiny slim horizontal ink micro-bar + golden PAR notch beneath the nib while actively drawing!
         if (this._activeStroke !== null) {
             const barW = 28;
             const barH = 4.0;
             const bx = px - barW * 0.5;
             const by = py + 11;
             const parRatio = this._model.getParInkRatio();
-            const costPct = Math.round((this._activeStroke.cost / Math.max(1, this._model.spec.inkBudget)) * 100);
             VfxDraw.withAlpha(g, 0.9, () => {
                 g.drawPath(bx, by, roundRectPath(barW, barH, 2.0), { fillStyle: '#EDE9FE' }, { strokeStyle: CERAMIC_BORDER, lineWidth: 0.8 });
                 const fw = Math.max(2, barW * Math.max(0, Math.min(1, inkRatio)));
@@ -10962,21 +11598,6 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     }
                 }
             });
-            if (costPct >= 1) {
-                const tagX = Math.min(W - 34, px + 22);
-                const tagY = Math.max(66, py - 14);
-                const abovePar = inkRatio >= parRatio;
-                const tagBorder = inkRatio < 0.18 ? CERAMIC_CORAL : abovePar ? '#F59E0B' : CERAMIC_BORDER;
-                const tagTextCol = inkRatio < 0.18 ? '#BE123C' : abovePar ? '#B45309' : CERAMIC_INK;
-                this._drawCeramicCapsule(g, tagX - 18, tagY - 9, 38, 18, {
-                    fill: '#FFFFFF',
-                    alpha: 0.92,
-                    border: tagBorder,
-                    borderW: 1.2,
-                    shadowY: 1.2,
-                });
-                VfxDraw.drawText(g, `-${costPct}%`, tagX + 1, tagY - 5.5, 'bold 10px PingFang SC', tagTextCol, 'transparent', 0);
-            }
         }
     }
 
@@ -11060,19 +11681,29 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         VfxDraw.withAlpha(g, 0.88, () => {
             g.drawLine(x + r, y + 2.6, x + w - r, y + 2.6, '#FFFFFF', 2.2);
         });
-        // 4 Subtle Celestial Corner Star-Diamond Rivets (game-ui-craft framing detail)
+        // R31 + R92: Zero-GC 4 Subtle Celestial Corner Star-Diamond Rivets (game-ui-craft framing detail)
         const inset = 15;
-        const corners: readonly [number, number][] = [
-            [x + inset, y + inset],
-            [x + w - inset, y + inset],
-            [x + inset, y + h - inset],
-            [x + w - inset, y + h - inset],
-        ];
         VfxDraw.withAlpha(g, 0.56, () => {
-            for (let i = 0; i < corners.length; i++) {
-                const [rx, ry] = corners[i];
-                g.drawPoly(rx, ry, [0, -3.2, 3.2, 0, 0, 3.2, -3.2, 0], border);
-            }
+            const dPts = this._allocBuf(8);
+            dPts[0] = 0; dPts[1] = -3.4; dPts[2] = 3.4; dPts[3] = 0; dPts[4] = 0; dPts[5] = 3.4; dPts[6] = -3.4; dPts[7] = 0;
+            g.drawPoly(x + inset, y + inset, dPts, border);
+            g.drawPoly(x + w - inset, y + inset, dPts, border);
+            g.drawPoly(x + inset, y + h - inset, dPts, border);
+            g.drawPoly(x + w - inset, y + h - inset, dPts, border);
+        });
+    }
+
+    /** R46: Architectural ornamental `━━ ◆ ━━` header divider primitive (game-ui-craft §2). */
+    private _drawHeaderDivider(g: Laya.Graphics, cx: number, y: number, width: number, accent = CERAMIC_BORDER): void {
+        const half = width * 0.5;
+        VfxDraw.withAlpha(g, 0.5, () => {
+            g.drawLine(cx - half, y, cx - 10, y, accent, 1.2);
+            g.drawLine(cx + 10, y, cx + half, y, accent, 1.2);
+        });
+        VfxDraw.withAlpha(g, 0.85, () => {
+            const d = this._allocBuf(8);
+            d[0] = 0; d[1] = -3.5; d[2] = 3.5; d[3] = 0; d[4] = 0; d[5] = 3.5; d[6] = -3.5; d[7] = 0;
+            g.drawPoly(cx, y, d, accent);
         });
     }
 
@@ -11105,18 +11736,30 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         // Twin tiny festive ribbon tails hanging beneath wax seal
         g.drawPoly(0, 0, [-11 * popScale, 14 * popScale, -16 * popScale, 32 * popScale, -7 * popScale, 26 * popScale, -3 * popScale, 31 * popScale, -2 * popScale, 14 * popScale], grade.rim);
         g.drawPoly(0, 0, [2 * popScale, 14 * popScale, 3 * popScale, 31 * popScale, 7 * popScale, 26 * popScale, 16 * popScale, 32 * popScale, 11 * popScale, 14 * popScale], grade.rim);
-        // Scalloped 12-petal wax seal medallion silhouette
-        const pts: number[] = [];
+        // Scalloped 12-petal wax seal medallion silhouette (R92 Zero-GC + R47 Holographic Sheen!)
+        const pts = this._allocBuf(48);
         for (let i = 0; i < 24; i++) {
             const a = (i * Math.PI) / 12;
             const rad = i % 2 === 0 ? r * 1.08 : r * 0.92;
-            pts.push(Math.cos(a) * rad, Math.sin(a) * rad);
+            pts[i * 2] = Math.cos(a) * rad;
+            pts[i * 2 + 1] = Math.sin(a) * rad;
         }
         VfxDraw.withAlpha(g, 0.16, () => {
             g.drawCircle(0, 3 * popScale, r * 1.02, CERAMIC_INK);
         });
         g.drawPoly(0, 0, pts, grade.fill, grade.rim, 2.0 * popScale);
         g.drawCircle(0, 0, r * 0.74, undefined, grade.rim, 1.2 * popScale);
+        // R47: Periodic diagonal holographic sheen on S+ / S wax seal!
+        if (grade.grade === 'S+' || grade.grade === 'S') {
+            const shPh = (this._time * 0.55) % 1;
+            if (shPh < 0.34) {
+                const st = shPh / 0.34;
+                const sx = -r * 0.7 + st * r * 1.4;
+                VfxDraw.withAlpha(g, Math.sin(st * Math.PI) * 0.42, () => {
+                    g.drawLine(sx - 6, r * 0.55, sx + 6, -r * 0.55, '#FFFFFF', 7 * popScale);
+                });
+            }
+        }
         VfxDraw.drawText(
             g,
             grade.grade,
@@ -11130,70 +11773,70 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         g.restore();
     }
 
-    /** Round 35: Elevated Storybook Floating Title Crest with ornamental star dividers, porcelain sheen & bilingual gesture cue! */
+    /** Round 35 + R42: Elevated Storybook Floating Title Crest with crisp 20:9 mobile typography & porcelain sheen! */
     private _drawStorybookTitleCrest(g: Laya.Graphics): void {
         const L = this._L();
         const a = this._titleOverlayAlpha;
         const lift = (1 - a) * 18;
         const bob = Math.sin(this._time * 2.4) * 2.8;
         const cx = W * 0.5;
-        const cy = 114 - lift + bob;
-        const w = 368;
-        const h = 86;
+        const cy = 144 - lift + bob;
+        const w = 468;
+        const h = 110;
         const x = cx - w * 0.5;
         const y = cy - h * 0.5;
 
         VfxDraw.withAlpha(g, a, () => {
             // Soft sunlit pastel rainbow aura behind crest
-            VfxDraw.withAlpha(g, 0.22, () => {
-                g.drawPath(x - 7, y - 5, roundRectPath(w + 14, h + 10, 44), { fillStyle: '#FEF08A' });
+            VfxDraw.withAlpha(g, 0.24, () => {
+                g.drawPath(x - 8, y - 6, roundRectPath(w + 16, h + 12, 56), { fillStyle: '#FEF08A' });
             });
             this._drawCeramicCapsule(g, x, y, w, h, {
                 fill: '#FFFDF9',
-                alpha: 0.94,
+                alpha: 0.95,
                 border: '#C4B5FD',
-                borderW: 2.0,
-                shadowY: 4.5,
+                borderW: 2.4,
+                shadowY: 5,
             });
             // Periodic diagonal porcelain sheen gliding across crest
             const sheenPh = (this._time * 0.36) % 1;
             if (sheenPh < 0.28) {
                 const st = sheenPh / 0.28;
-                const sx = x + 36 + st * (w - 72);
+                const sx = x + 40 + st * (w - 80);
                 VfxDraw.withAlpha(g, Math.sin(st * Math.PI) * 0.36, () => {
-                    g.drawLine(sx - 18, y + h - 8, sx + 16, y + 8, '#FFFFFF', 14);
+                    g.drawLine(sx - 20, y + h - 8, sx + 18, y + 8, '#FFFFFF', 16);
                 });
             }
             // Ornamental `━━ ◆ ━━` golden rainbow divider crowning the crest
             const arcCols = ['#7DD3FC', '#C084FC', '#F9A8D4', '#FDE047'];
             for (let i = 0; i < arcCols.length; i++) {
-                const aw = 92 - i * 14;
-                g.drawLine(cx - aw * 0.5, y + 5 + i * 1.4, cx + aw * 0.5, y + 5 + i * 1.4, arcCols[i], 1.8);
+                const aw = 116 - i * 16;
+                g.drawLine(cx - aw * 0.5, y + 6 + i * 1.6, cx + aw * 0.5, y + 6 + i * 1.6, arcCols[i], 2.0);
             }
             VfxDraw.withAlpha(g, 0.55, () => {
-                g.drawLine(x + 42, y + 10, cx - 58, y + 10, '#C4B5FD', 1.2);
-                g.drawLine(cx + 58, y + 10, x + w - 42, y + 10, '#C4B5FD', 1.2);
+                g.drawLine(x + 48, y + 12, cx - 72, y + 12, '#C4B5FD', 1.3);
+                g.drawLine(cx + 72, y + 12, x + w - 48, y + 12, '#C4B5FD', 1.3);
             });
-            g.drawPoly(cx - 56, y + 10, [0, -3.2, 3.2, 0, 0, 3.2, -3.2, 0], '#FACC15');
-            g.drawPoly(cx + 56, y + 10, [0, -3.2, 3.2, 0, 0, 3.2, -3.2, 0], '#FACC15');
+            g.drawPoly(cx - 70, y + 12, [0, -3.6, 3.6, 0, 0, 3.6, -3.6, 0], '#FACC15');
+            g.drawPoly(cx + 70, y + 12, [0, -3.6, 3.6, 0, 0, 3.6, -3.6, 0], '#FACC15');
 
             // Flanking golden storybook stars
-            const tw = 6.2 + Math.sin(this._time * 5.2) * 1.2;
-            this._drawStarburst4(g, x + 28, cy - 6, tw, tw * 0.34, '#FACC15', this._time * 1.4);
-            this._drawStarburst4(g, x + w - 28, cy - 6, tw, tw * 0.34, '#FACC15', -this._time * 1.4);
-            g.drawCircle(x + 28, cy - 6, 2.0, '#FFFFFF');
-            g.drawCircle(x + w - 28, cy - 6, 2.0, '#FFFFFF');
+            const tw = 8.0 + Math.sin(this._time * 5.2) * 1.5;
+            this._drawStarburst4(g, x + 36, cy - 6, tw, tw * 0.34, '#FACC15', this._time * 1.4);
+            this._drawStarburst4(g, x + w - 36, cy - 6, tw, tw * 0.34, '#FACC15', -this._time * 1.4);
+            g.drawCircle(x + 36, cy - 6, 2.5, '#FFFFFF');
+            g.drawCircle(x + w - 36, cy - 6, 2.5, '#FFFFFF');
 
-            // Title, cozy subtitle & subtle interactive gesture cue
-            VfxDraw.drawText(g, L.gameTitle, cx, cy - 25, 'bold 23px PingFang SC', '#3B2D63', 'transparent', 0);
-            VfxDraw.drawText(g, L.gameSubtitle, cx, cy + 4, '600 12px PingFang SC', '#6D5C9B', 'transparent', 0);
+            // Title, cozy subtitle & crisp mobile interactive gesture cue
+            VfxDraw.drawText(g, L.gameTitle, cx, cy - 33, 'bold 31px PingFang SC', '#3B2D63', 'transparent', 0);
+            VfxDraw.drawText(g, L.gameSubtitle, cx, cy + 5, '600 15px PingFang SC', '#6D5C9B', 'transparent', 0);
             const gestureHint = this._isWeChatMiniGame
                 ? this._meta.settings.language === 'en'
                     ? 'Drag sky to draw · Tap ▶ to launch'
                     : '单指拖动画彩虹桥 · 点击 ▶ 出发'
                 : L.titleGestureHint;
-            VfxDraw.withAlpha(g, 0.78, () => {
-                VfxDraw.drawText(g, gestureHint, cx, cy + 23, 'bold 10.5px PingFang SC', '#8B5CF6', 'transparent', 0);
+            VfxDraw.withAlpha(g, 0.9, () => {
+                VfxDraw.drawText(g, gestureHint, cx, cy + 29, 'bold 13.5px PingFang SC', '#7C3AED', 'transparent', 0);
             });
         });
     }
@@ -11220,7 +11863,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const popBoost = Math.sin(sp.popT * Math.PI) * 0.1;
         const breatheBoost = (o.breathe ?? 0) * 0.032;
         const scale = 1 + sp.hoverT * 0.06 - sp.pressT * 0.07 + popBoost + breatheBoost;
-        const liftY = (o.active ? -1.5 : 0) - sp.hoverT * 2.5 + sp.pressT * 2.2;
+        const liftY = (o.active ? -2.6 : 0) - sp.hoverT * 2.5 + sp.pressT * 2.4;
         const shakeX = Math.sin(sp.shakeT * 36) * 4.0 * sp.shakeT;
         const cx = o.cx + shakeX;
         const cy = o.cy + liftY;
@@ -11228,15 +11871,20 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const fill = o.fill ?? '#FFFDF9';
         const alpha = o.alpha ?? 0.94;
         const border = o.border ?? CERAMIC_BORDER;
-        const borderW = o.borderW ?? (o.active || o.primary ? 2.0 : 1.4);
+        const borderW = o.borderW ?? (o.active || o.primary ? 2.2 : 1.4);
 
         const drawBody = () => {
-            const lipDrop = o.primary ? Math.max(1.2, 3.8 - sp.pressT * 2.2) : 2.8;
+            const lipDrop = o.primary ? Math.max(1.2, 4.0 - sp.pressT * 2.2) : o.active ? Math.max(1.2, 3.2 - sp.pressT * 1.6) : 2.6;
+            if (o.active && !o.primary) {
+                VfxDraw.withAlpha(g, 0.22, () => {
+                    g.drawCircle(cx, cy, r + 4.5, border);
+                });
+            }
             VfxDraw.withAlpha(g, o.primary ? 0.22 : 0.14, () => {
                 g.drawCircle(cx, cy + lipDrop + 1.5, r, CERAMIC_INK);
             });
-            if (o.primary) {
-                g.drawCircle(cx, cy + lipDrop, r, o.lipColor ?? '#047857');
+            if (o.primary || o.active) {
+                g.drawCircle(cx, cy + lipDrop, r, o.lipColor ?? border);
             }
             VfxDraw.withAlpha(g, alpha, () => {
                 g.drawCircle(cx, cy, r, fill, border, borderW);
@@ -11245,6 +11893,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             VfxDraw.withAlpha(g, o.primary ? 0.34 : 0.65, () => {
                 g.drawCircle(cx - r * 0.16, cy - r * 0.34, r * 0.42, '#FFFFFF');
             });
+            // R32: Crisp bottom active indicator pip on selected circular tool buttons!
+            if (o.active && !o.primary && r >= 22) {
+                g.drawCircle(cx, cy + r - 3.5, 2.8, border, '#FFFFFF', 1.0);
+            }
         };
         if (o.disabled) VfxDraw.withAlpha(g, 0.42, drawBody);
         else drawBody();
@@ -11375,20 +12027,31 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         if (val > 0.015) {
             const fw = Math.max(h * 0.75, w * val);
             g.drawPath(x, y, roundRectPath(fw, h, r), { fillStyle: fillCol });
-            VfxDraw.withAlpha(g, 0.36, () => {
-                g.drawPath(x + 3, y + 1.5, roundRectPath(Math.max(4, fw - 6), Math.max(2, h * 0.32), r * 0.45), { fillStyle: CERAMIC_WHITE });
+            // R35: Subtle deeper lower rim band + brighter top porcelain specular strip!
+            VfxDraw.withAlpha(g, 0.16, () => {
+                g.drawPath(x + 2, y + h * 0.56, roundRectPath(Math.max(4, fw - 4), h * 0.38, r * 0.45), { fillStyle: CERAMIC_INK });
             });
-            // Round 15/33: Narrow luminous glint sweep gliding rightward across ink bar upon refund!
+            VfxDraw.withAlpha(g, 0.44, () => {
+                g.drawPath(x + 3, y + 1.6, roundRectPath(Math.max(4, fw - 6), Math.max(2.5, h * 0.32), r * 0.45), { fillStyle: CERAMIC_WHITE });
+            });
+            // Round 15/33/35: Narrow luminous glint sweep gliding rightward across ink bar upon refund or star refill!
             if (this._inkRefundGlint > 0.02) {
                 const gx = x + (1 - this._inkRefundGlint) * fw;
-                const gw = Math.min(28, fw * 0.35);
-                VfxDraw.withAlpha(g, this._inkRefundGlint * 0.72, () => {
+                const gw = Math.min(34, fw * 0.38);
+                VfxDraw.withAlpha(g, this._inkRefundGlint * 0.85, () => {
                     g.drawPath(Math.max(x, gx - gw * 0.5), y + 1, roundRectPath(Math.min(gw, Math.max(2, x + fw - Math.max(x, gx - gw * 0.5))), h - 2, r * 0.5), {
-                        fillStyle: '#A7F3D0',
+                        fillStyle: '#FFFFFF',
                     });
                 });
             }
         }
+        // R35: Architectural 25% / 50% / 75% subtle inner calibration tick notches!
+        VfxDraw.withAlpha(g, 0.24, () => {
+            for (let t = 1; t <= 3; t++) {
+                const tx = x + w * (t * 0.25);
+                g.drawLine(tx, y + 2, tx, y + h - 2, '#FFFFFF', 1.1);
+            }
+        });
         if (lowPulse > 0.02) {
             VfxDraw.withAlpha(g, lowPulse * 0.36, () => {
                 g.drawPath(x, y, roundRectPath(w, h, r), { fillStyle: CERAMIC_CORAL });
@@ -11503,24 +12166,24 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         for (let i = 0; i < toast.text.length; i++) {
             charUnits += toast.text.charCodeAt(i) > 255 ? 1.0 : 0.58;
         }
-        const h = 30;
-        const w = Math.max(152, Math.round(charUnits * 13.5 + 34));
+        const h = 36;
+        const w = Math.max(182, Math.round(charUnits * 15.5 + 42));
         const x = W * 0.5 - w * 0.5;
 
         VfxDraw.withAlpha(g, alpha, () => {
             this._drawCeramicCapsule(g, x, y, w, h, {
                 fill: toast.fill,
-                alpha: 0.94,
+                alpha: 0.95,
                 border: toast.accent,
-                borderW: toast.isMaster ? 1.8 : 1.5,
-                shadowY: 3,
+                borderW: toast.isMaster ? 2.0 : 1.6,
+                shadowY: 3.5,
             });
             VfxDraw.drawText(
                 g,
                 toast.text,
                 W * 0.5,
-                y + 8,
-                'bold 13px PingFang SC',
+                y + 9,
+                'bold 15.5px PingFang SC',
                 toast.isMaster ? '#B45309' : CERAMIC_INK,
                 'transparent',
                 0
@@ -11556,41 +12219,46 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const brushColor = INK_COLORS[this._model.inkKind];
         const lowInkPulse = inkRatio < 0.18 ? 0.5 + Math.sin(this._time * 12) * 0.5 : 0;
 
-        // ===== 1. Top-Left: Single Frosted-White Level + 3 Floating PNG Stars Capsule =====
+        const h = this._hud;
+        const s = h.topScale;
+        const topCy = h.topCy;
+
+        // ===== 1. Top-Left: Edge-Anchored Frosted-White Level + 3 Floating PNG Stars Capsule =====
         const gridSp = this._ui.getSpring('grid_btn');
-        this._drawCeramicCapsule(g, TOP_LEFT_X, TOP_LEFT_Y, TOP_LEFT_W, TOP_LEFT_H, {
+        this._drawCeramicCapsule(g, h.topLeftX, h.topY, h.topLeftW, h.topLeftH, {
             border: gridSp.hoverT > 0.15 ? '#A78BFA' : CERAMIC_BORDER,
+            borderW: 1.8,
         });
         if (gridSp.hoverT > 0.05) {
             VfxDraw.withAlpha(g, 0.35 * gridSp.hoverT, () => {
-                g.drawPath(TOP_LEFT_X + 3, TOP_LEFT_Y + 3, roundRectPath(TOP_GRID_HIT_W - 6, TOP_LEFT_H - 6, (TOP_LEFT_H - 6) * 0.5), {
+                g.drawPath(h.topLeftX + 3, h.topY + 3, roundRectPath(h.gridHitW - 6, h.topLeftH - 6, (h.topLeftH - 6) * 0.5), {
                     fillStyle: '#EDE9FE',
                 });
             });
         }
         const gridScale = 1 + gridSp.hoverT * 0.08 - gridSp.pressT * 0.08 + Math.sin(gridSp.popT * Math.PI) * 0.1;
-        UiIcons.drawGrid(g, TOP_LEFT_X + 29, TOP_CY, 14 * gridScale, CERAMIC_INK);
+        UiIcons.drawGrid(g, h.topLeftX + 34 * s, topCy, 16.5 * s * gridScale, CERAMIC_INK);
         // Unified PAR Crown slot across Campaign, Endless & Daily!
         if (this._isStageParEarned()) {
             const crownPop = 1 + Math.sin(this._parCrownPop * Math.PI) * 0.44;
-            UiIcons.drawCrown(g, TOP_LEFT_X + 66, TOP_CY, 12.5 * crownPop, '#FACC15', CERAMIC_INK);
+            UiIcons.drawCrown(g, h.topLeftX + 78 * s, topCy, 15 * s * crownPop, '#FACC15', CERAMIC_INK);
         } else {
             // Subtle dimmed PAR crown silhouette (alpha: 0.25) when PAR mastery is unearned on this stage
-            if (!UiIcons.drawIcon(g, 'crown', TOP_LEFT_X + 66, TOP_CY, 12.5 * 2.25, 0.25, 0, '#64748B')) {
+            if (!UiIcons.drawIcon(g, 'crown', h.topLeftX + 78 * s, topCy, 15 * s * 2.25, 0.25, 0, '#64748B')) {
                 VfxDraw.withAlpha(g, 0.25, () => {
-                    UiIcons.drawCrown(g, TOP_LEFT_X + 66, TOP_CY, 12.5, '#94A3B8', CERAMIC_INK);
+                    UiIcons.drawCrown(g, h.topLeftX + 78 * s, topCy, 15 * s, '#94A3B8', CERAMIC_INK);
                 });
             }
         }
         if (this._model.playMode === 'daily') {
             const dailyDoneNow = this._model.isDailyCompleted(this._model.dailyDateKey || this._getCachedDailySeed().dateKey);
-            this._drawSunEmblem(g, TOP_LEFT_X + 94, TOP_CY, 9.2, dailyDoneNow);
+            this._drawSunEmblem(g, h.topLeftX + 112 * s, topCy, 11 * s, dailyDoneNow);
             VfxDraw.drawText(
                 g,
                 '每日',
-                TOP_LEFT_X + 128,
-                TOP_CY - 9,
-                'bold 16px PingFang SC',
+                h.topLeftX + 150 * s,
+                topCy - 10.5 * s,
+                `bold ${Math.round(19 * s)}px PingFang SC`,
                 dailyDoneNow ? '#059669' : '#B45309',
                 'transparent',
                 0
@@ -11599,9 +12267,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             VfxDraw.drawText(
                 g,
                 this._getStageLabel(),
-                TOP_LEFT_X + 118,
-                TOP_CY - 10,
-                'bold 18px PingFang SC',
+                h.topLeftX + 138 * s,
+                topCy - 11.5 * s,
+                `bold ${Math.round(21 * s)}px PingFang SC`,
                 this._model.playMode === 'endless' ? '#6D28D9' : CERAMIC_INK,
                 'transparent',
                 0
@@ -11609,35 +12277,39 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
         // Delicate lavender separator
         VfxDraw.withAlpha(g, 0.65, () => {
-            g.drawLine(TOP_LEFT_X + 160, TOP_LEFT_Y + 10, TOP_LEFT_X + 160, TOP_LEFT_Y + TOP_LEFT_H - 10, CERAMIC_BORDER, 1.3);
+            g.drawLine(h.topLeftX + 188 * s, h.topY + 11 * s, h.topLeftX + 188 * s, h.topY + h.topLeftH - 11 * s, CERAMIC_BORDER, 1.4);
         });
-        // 3 Floating PNG Star Icons (+ gentle emerald-gold preview ring sync while editing!)
+        // R37: 3 Floating PNG Star Icons inside Recessed Ceramic Wells (+ sunlit gold halo when collected, emerald preview ring when predicted!)
         for (let i = 0; i < 3; i++) {
-            const sx = TOP_LEFT_X + 190 + i * 40;
+            const sx = h.topLeftX + (222 + i * 46) * s;
             const pop = 1 + Math.sin(this._starPopAnim[i] * Math.PI) * 0.36;
-            if (i >= collected && i < predictedStars) {
+            const got = i < collected;
+            VfxDraw.withAlpha(g, got ? 0.34 : 0.72, () => {
+                g.drawCircle(sx, topCy, 19.5 * s, got ? '#FEF08A' : '#F3EFFF', got ? '#FACC15' : '#E5DEFA', 1.2);
+            });
+            if (!got && i < predictedStars) {
                 const pPulse = 0.52 + Math.sin(this._time * 6 + i * 0.9) * 0.26;
                 VfxDraw.withAlpha(g, pPulse, () => {
-                    g.drawCircle(sx, TOP_CY, 17.5, undefined, '#10B981', 2.0);
+                    g.drawCircle(sx, topCy, 22 * s, undefined, '#10B981', 2.2);
                 });
             }
-            UiIcons.drawStar(g, sx, TOP_CY, 15 * pop, i < collected, CERAMIC_INK, '#FDE047');
+            UiIcons.drawStar(g, sx, topCy, 17.5 * s * pop, got, CERAMIC_INK, '#FDE047');
         }
 
         // ===== 1b. Clean Interactive Tier / Daily Difficulty Badge (Endless & Daily Modes!) =====
-        const tierBadgeW = this._getTierBadgeWidth();
+        const tierBadgeW = h.tierW;
         if (tierBadgeW > 0 && this._activeDiff) {
             const accent = this._activeDiff.color;
             const isDaily = this._model.playMode === 'daily';
             const tbSp = this._ui.getSpring('tier_badge');
             const tbLiftY = -tbSp.hoverT * 1.8 + tbSp.pressT * 1.5;
-            const tbY = TIER_BADGE_Y + tbLiftY;
-            this._drawCeramicCapsule(g, TIER_BADGE_X, tbY, tierBadgeW, TIER_BADGE_H, {
+            const tbY = h.tierY + tbLiftY;
+            this._drawCeramicCapsule(g, h.tierX, tbY, tierBadgeW, h.tierH, {
                 fill: isDaily ? '#FFFBEB' : this._activeDiff.isMasterTrial ? '#FEFCE8' : CERAMIC_WHITE,
-                alpha: 0.9 + tbSp.hoverT * 0.08,
+                alpha: 0.92 + tbSp.hoverT * 0.06,
                 border: accent,
-                borderW: tbSp.hoverT > 0.15 ? 2.0 : 1.6,
-                shadowY: 2.5,
+                borderW: tbSp.hoverT > 0.15 ? 2.2 : 1.8,
+                shadowY: 3,
             });
             const guideStatus = this._model.getGuideLineStatus();
             const L = this._L();
@@ -11652,9 +12324,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             VfxDraw.drawText(
                 g,
                 badgeText,
-                TIER_BADGE_X + tierBadgeW * 0.5,
-                tbY + 13,
-                'bold 14px PingFang SC',
+                h.tierX + tierBadgeW * 0.5,
+                tbY + h.tierH * 0.5 - 9.5 * s,
+                `bold ${Math.round(16 * s)}px PingFang SC`,
                 accent,
                 'transparent',
                 0
@@ -11663,8 +12335,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         // ===== 2. Top-Center: Generous Frosted-White Watercolor Ink Capsule (with gentle empty-ink wiggle!) =====
         const inkWiggleX = this._inkPillWiggle > 0 ? Math.sin(this._inkPillWiggle * 36) * 4.5 * this._inkPillWiggle : 0;
-        const inkX = this._inkPillX() + inkWiggleX;
-        this._drawCeramicCapsule(g, inkX, INK_PILL_Y, INK_PILL_W, INK_PILL_H, {
+        const inkX = h.inkX + inkWiggleX;
+        this._drawCeramicCapsule(g, inkX, h.inkY, h.inkW, h.inkH, {
             fill: this._inkRefillFlash > 0.05 ? '#FEFCE8' : CERAMIC_WHITE,
             border:
                 this._inkRefillFlash > 0.05
@@ -11672,15 +12344,20 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     : this._inkPillWiggle > 0.1 || inkRatio < 0.18
                       ? CERAMIC_CORAL
                       : CERAMIC_BORDER,
-            borderW: this._inkRefillFlash > 0.05 ? 2.4 : 1.6,
+            borderW: this._inkRefillFlash > 0.05 ? 2.6 : 1.8,
         });
-        this._drawActiveBrushIcon(g, inkX + 29, TOP_CY, 14.5);
+        // R36: Brush-tinted ceramic medallion backdrop + elastic scale pop on brush switch!
+        const bPop = 1 + Math.sin(this._brushIconPop * Math.PI) * 0.24;
+        VfxDraw.withAlpha(g, 0.2, () => {
+            g.drawCircle(inkX + 34 * s, topCy, 22 * s * bPop, brushColor);
+        });
+        this._drawActiveBrushIcon(g, inkX + 34 * s, topCy, 17.5 * s * bPop);
         this._drawWatercolorInkBar(
             g,
-            inkX + 54,
-            TOP_CY - 8,
-            160,
-            16,
+            inkX + 64 * s,
+            topCy - 9.5 * s,
+            186 * s,
+            19 * s,
             inkRatio,
             this._inkTrail,
             brushColor,
@@ -11688,163 +12365,196 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             lowInkPulse,
             refundRatio
         );
-        // Semantic Ink % Color: Gold >= parRatio, Calm Indigo 0.18..parRatio, Coral ONLY below 0.18 low-ink warning!
+        // Semantic Ink % Color + elastic pop on refund/refill!
         const inkPctColor = inkRatio >= parRatio ? '#D97706' : inkRatio >= 0.18 ? CERAMIC_INK : CERAMIC_CORAL;
+        const pctScale = 1 + Math.sin(this._inkPctPop * Math.PI) * 0.16;
+        const pctCx = inkX + 292 * s;
+        g.save();
+        g.translate(pctCx * (1 - pctScale), topCy * (1 - pctScale));
+        g.scale(pctScale, pctScale);
         VfxDraw.drawText(
             g,
             `${Math.round(inkRatio * 100)}%`,
-            inkX + 248,
-            TOP_CY - 9,
-            'bold 16px PingFang SC',
+            pctCx,
+            topCy - 10.5 * s,
+            `bold ${Math.round(19 * s)}px PingFang SC`,
             inkPctColor,
             'transparent',
             0
         );
+        g.restore();
 
-        // ===== 3. Top-Right: Floating Circular Frosted Buttons (Hint, Endless/Daily Toggle, Settings, Sound) =====
-        const trShift = this._topRightShiftX();
-        const hintBtnX = HINT_BTN_X - trShift;
-        const modePillX = MODE_PILL_X - trShift;
-        const settingsBtnX = SETTINGS_BTN_X - trShift;
-        const soundBtnX = SOUND_BTN_X - trShift;
+        // ===== 3. Top-Right: Edge-Anchored Floating Circular Frosted Buttons (Hint, Endless/Daily Toggle, Settings, Sound) =====
+        const hintBtnX = h.hintX;
+        const modePillX = h.modeX;
+        const settingsBtnX = h.settingsX;
+        const soundBtnX = h.soundX;
         if (this._model.solutionHint !== null) {
             const lit = this._model.hintRevealed;
-            const ddaBeacon = !lit && this._stageFailStreak >= 3;
+            // R41: Gentle DDA Hint Beacon activates after 2 fails with a warm gold pulse & subtle micro-badge!
+            const ddaBeacon = !lit && this._stageFailStreak >= 2;
             if (ddaBeacon) {
                 const bp = 0.5 + Math.sin(this._time * 5.6) * 0.5;
                 VfxDraw.withAlpha(g, 0.25 + bp * 0.35, () => {
-                    g.drawCircle(hintBtnX, HINT_BTN_Y, HINT_BTN_R + 4 + bp * 5, undefined, CERAMIC_GOLD, 2.2);
+                    g.drawCircle(hintBtnX, h.hintY, h.hintR + 4 + bp * 5, undefined, CERAMIC_GOLD, 2.4);
                 });
             }
             const hintBtn = this._drawCeramicCircleBtn(g, {
                 cx: hintBtnX,
-                cy: HINT_BTN_Y,
-                r: HINT_BTN_R,
+                cy: h.hintY,
+                r: h.hintR,
                 fill: lit || ddaBeacon ? '#FEFCE8' : CERAMIC_WHITE,
                 border: lit || ddaBeacon ? CERAMIC_GOLD : CERAMIC_BORDER,
+                borderW: 1.8,
                 active: lit,
                 breathe: lit || ddaBeacon ? 0.5 + Math.sin(this._time * 5) * 0.5 : 0,
                 spring: this._ui.getSpring('hint_btn'),
             });
-            UiIcons.drawBulb(g, hintBtn.cx, hintBtn.cy, 14.5 * hintBtn.scale, lit);
-            this._drawCeramicKeycap(g, hintBtn.cx - 17, hintBtn.cy + 17, 'H');
+            UiIcons.drawBulb(g, hintBtn.cx, hintBtn.cy, 17.5 * s * hintBtn.scale, lit);
+            if (ddaBeacon) {
+                this._drawCeramicCapsule(g, hintBtn.cx - 21 * s, hintBtn.cy + h.hintR - 4, 42 * s, 19 * s, {
+                    fill: '#FEF08A',
+                    border: CERAMIC_GOLD,
+                    borderW: 1.3,
+                    shadowY: 1,
+                });
+                VfxDraw.drawText(
+                    g,
+                    this._meta.settings.language === 'en' ? 'HINT' : '提示',
+                    hintBtn.cx,
+                    hintBtn.cy + h.hintR - 1,
+                    `bold ${Math.round(11 * s)}px PingFang SC`,
+                    '#B45309',
+                    'transparent',
+                    0
+                );
+            }
+            this._drawCeramicKeycap(g, hintBtn.cx - 20 * s, hintBtn.cy + 20 * s, 'H');
         }
 
         // Thumb-Friendly Endless / Daily Mode Toggle Capsule
         const endlessActive = this._model.playMode === 'endless';
         const dailyActive = this._model.playMode === 'daily';
         const dailyDone = this._model.isDailyCompleted(this._getCachedDailySeed().dateKey);
-        this._drawCeramicCapsule(g, modePillX, MODE_PILL_Y, MODE_PILL_W, MODE_PILL_H, {
+        this._drawCeramicCapsule(g, modePillX, h.modeY, h.modeW, h.modeH, {
             border: endlessActive ? (this._activeDiff?.color ?? '#818CF8') : dailyActive ? CERAMIC_GOLD : CERAMIC_BORDER,
+            borderW: 1.8,
         });
         const endSp = this._ui.getSpring('mode_endless');
-        const endCx = modePillX + MODE_PILL_W * 0.25;
+        const endCx = modePillX + h.modeW * 0.25;
         if (endlessActive || endSp.hoverT > 0.1) {
             VfxDraw.withAlpha(g, endlessActive ? 0.9 : 0.45 * endSp.hoverT, () => {
-                g.drawCircle(endCx, TOP_CY, 20, '#EDE9FE', endlessActive ? '#818CF8' : undefined, endlessActive ? 1.6 : 0);
+                g.drawCircle(endCx, topCy, 24 * s, '#EDE9FE', endlessActive ? '#818CF8' : undefined, endlessActive ? 1.8 : 0);
             });
         }
-        UiIcons.drawPortalIcon(g, endCx, TOP_CY, 14.5 * (1 + endSp.hoverT * 0.08), this._activeDiff?.color ?? '#8B5CF6');
+        UiIcons.drawPortalIcon(g, endCx, topCy, 17.5 * s * (1 + endSp.hoverT * 0.08), this._activeDiff?.color ?? '#8B5CF6');
 
         VfxDraw.withAlpha(g, 0.65, () => {
-            g.drawLine(modePillX + MODE_PILL_W * 0.5, MODE_PILL_Y + 9, modePillX + MODE_PILL_W * 0.5, MODE_PILL_Y + MODE_PILL_H - 9, CERAMIC_BORDER, 1.3);
+            g.drawLine(modePillX + h.modeW * 0.5, h.modeY + 10 * s, modePillX + h.modeW * 0.5, h.modeY + h.modeH - 10 * s, CERAMIC_BORDER, 1.4);
         });
 
         const daySp = this._ui.getSpring('mode_daily');
-        const dayCx = modePillX + MODE_PILL_W * 0.75;
+        const dayCx = modePillX + h.modeW * 0.75;
         if (dailyActive || daySp.hoverT > 0.1) {
             VfxDraw.withAlpha(g, dailyActive ? 0.92 : 0.45 * daySp.hoverT, () => {
-                g.drawCircle(dayCx, TOP_CY, 20, '#FEF9C3', dailyActive ? CERAMIC_GOLD : undefined, dailyActive ? 1.6 : 0);
+                g.drawCircle(dayCx, topCy, 24 * s, '#FEF9C3', dailyActive ? CERAMIC_GOLD : undefined, dailyActive ? 1.8 : 0);
             });
         }
-        UiIcons.drawClock(g, dayCx, TOP_CY, 14.5 * (1 + daySp.hoverT * 0.08), CERAMIC_INK);
+        UiIcons.drawClock(g, dayCx, topCy, 17.5 * s * (1 + daySp.hoverT * 0.08), CERAMIC_INK);
         if (dailyDone) {
-            g.drawCircle(dayCx + 13, TOP_CY - 12, 4.5, CERAMIC_MINT, CERAMIC_WHITE, 1.4);
+            g.drawCircle(dayCx + 15 * s, topCy - 14 * s, 5.2 * s, CERAMIC_MINT, CERAMIC_WHITE, 1.5);
+        } else if (!dailyActive) {
+            // R40: Subtle pulsing golden unread pip inviting players to try today's Daily Challenge!
+            const dPulse = 0.6 + Math.sin(this._time * 5.4) * 0.4;
+            VfxDraw.withAlpha(g, dPulse, () => {
+                g.drawCircle(dayCx + 15 * s, topCy - 14 * s, 4.8 * s, '#F59E0B', CERAMIC_WHITE, 1.4);
+            });
         }
 
         // Round 39: Large Circular Settings Gear Button right beside Sound!
         const setBtn = this._drawCeramicCircleBtn(g, {
             cx: settingsBtnX,
-            cy: SETTINGS_BTN_Y,
-            r: SETTINGS_BTN_R,
+            cy: h.settingsY,
+            r: h.settingsR,
             fill: this._settingsOpen ? '#EDE9FE' : '#FFFDF9',
             border: this._settingsOpen ? '#8B5CF6' : CERAMIC_BORDER,
+            borderW: 1.8,
             active: this._settingsOpen,
             spring: this._ui.getSpring('settings_btn'),
         });
-        this._drawGearIcon(g, setBtn.cx, setBtn.cy, 13.5 * setBtn.scale, this._settingsOpen ? '#6D28D9' : CERAMIC_INK);
+        this._drawGearIcon(g, setBtn.cx, setBtn.cy, 16 * s * setBtn.scale, this._settingsOpen ? '#6D28D9' : CERAMIC_INK);
 
         const sndBtn = this._drawCeramicCircleBtn(g, {
             cx: soundBtnX,
-            cy: SOUND_BTN_Y,
-            r: SOUND_BTN_R,
+            cy: h.soundY,
+            r: h.soundR,
+            borderW: 1.8,
             spring: this._ui.getSpring('sound_btn'),
         });
-        UiIcons.drawSound(g, sndBtn.cx, sndBtn.cy, 14 * sndBtn.scale, this._sfx.muted, CERAMIC_INK);
+        UiIcons.drawSound(g, sndBtn.cx, sndBtn.cy, 17 * s * sndBtn.scale, this._sfx.muted, CERAMIC_INK);
 
         // ===== 4. Ultra-Compact Stalled Pill ([Space] + Reset Icon, Zero Sentence!) =====
         if (this._model.isStalled && !this._isAnyModalOpen() && !this._isShowingResult()) {
+            const stallY = h.dockPillY - 62;
             const pulse = 0.8 + Math.sin(this._time * 5.5) * 0.2;
             VfxDraw.withAlpha(g, pulse, () => {
-                this._drawCeramicCapsule(g, STALL_PILL_X, STALL_PILL_Y, STALL_PILL_W, STALL_PILL_H, {
+                this._drawCeramicCapsule(g, STALL_PILL_X, stallY, STALL_PILL_W, STALL_PILL_H, {
                     fill: '#FFFBEB',
-                    alpha: 0.94,
+                    alpha: 0.95,
                     border: CERAMIC_GOLD,
+                    borderW: 2.0,
                 });
                 if (this._isWeChatMiniGame) {
-                    UiIcons.drawReset(g, STALL_PILL_X + 36, STALL_PILL_Y + STALL_PILL_H * 0.5, 11.5, CERAMIC_INK);
+                    UiIcons.drawReset(g, STALL_PILL_X + 42, stallY + STALL_PILL_H * 0.5, 13.5, CERAMIC_INK);
                     VfxDraw.drawText(
                         g,
                         this._meta.settings.language === 'en' ? 'Retry' : '重来',
-                        STALL_PILL_X + 78,
-                        STALL_PILL_Y + STALL_PILL_H * 0.5 - 8,
-                        'bold 14px PingFang SC',
+                        STALL_PILL_X + 92,
+                        stallY + STALL_PILL_H * 0.5 - 9,
+                        'bold 16px PingFang SC',
                         CERAMIC_INK,
                         'transparent',
                         0
                     );
                 } else {
-                    this._drawCeramicKeycap(g, STALL_PILL_X + 38, STALL_PILL_Y + STALL_PILL_H * 0.5, 'Space');
-                    UiIcons.drawReset(g, STALL_PILL_X + 90, STALL_PILL_Y + STALL_PILL_H * 0.5, 11.5, CERAMIC_INK);
+                    this._drawCeramicKeycap(g, STALL_PILL_X + 44, stallY + STALL_PILL_H * 0.5, 'Space');
+                    UiIcons.drawReset(g, STALL_PILL_X + 104, stallY + STALL_PILL_H * 0.5, 13.5, CERAMIC_INK);
                 }
             });
         }
 
-        // ===== 4b. Auto-Fading 1-Line Ceramic Onboarding Hint Ribbon (disappears on first draw/launch!) =====
-        if (
-            (this._model.playMode === 'campaign' || (this._model.playMode === 'endless' && this._model.endlessStage <= 10)) &&
-            !this._hintRibbonDismissed &&
-            !this._isShowcaseMode &&
-            !this._model.simulating &&
-            !this._model.levelWon &&
-            !this._model.levelFailed &&
-            !this._isAnyModalOpen() &&
-            this._model.strokes.length === 0 &&
-            sp.hint
-        ) {
+        // ===== 4b. R43: Smooth-Fading 1-Line Ceramic Onboarding Hint Ribbon (leading star glint + crisp mobile font!) =====
+        if (this._hintRibbonAlpha > 0.03 && sp.hint) {
             let hUnits = 0;
             for (let i = 0; i < sp.hint.length; i++) hUnits += sp.hint.charCodeAt(i) > 255 ? 1.0 : 0.56;
-            const hw = Math.min(W - 80, Math.max(240, Math.round(hUnits * 13.4 + 40)));
-            const hh = 32;
+            const hw = Math.min(W - 60, Math.max(296, Math.round(hUnits * 15.8 + 66)));
+            const hh = 38;
             const hx = W * 0.5 - hw * 0.5;
-            const hy = DOCK_PILL_Y - 42;
+            const hy = h.dockPillY - 48 + (1 - this._hintRibbonAlpha) * 8;
             const hFloat = Math.sin(this._time * 2.4) * 1.5;
-            VfxDraw.withAlpha(g, 0.92, () => {
+            VfxDraw.withAlpha(g, 0.94 * this._hintRibbonAlpha, () => {
                 this._drawCeramicCapsule(g, hx, hy + hFloat, hw, hh, {
                     fill: '#FFFDF7',
-                    alpha: 0.92,
+                    alpha: 0.95,
                     border: '#C4B5FD',
-                    borderW: 1.4,
-                    shadowY: 2,
+                    borderW: 1.6,
+                    shadowY: 2.5,
                 });
-                VfxDraw.drawText(g, sp.hint, W * 0.5, hy + hFloat + 8, 'bold 13.5px PingFang SC', CERAMIC_INK, 'transparent', 0);
+                this._drawStarburst4(g, hx + 20, hy + hFloat + hh * 0.5, 6.8, 2.4, '#F59E0B', this._time * 2.2);
+                VfxDraw.drawText(g, sp.hint, W * 0.5 + 8, hy + hFloat + 9.5, 'bold 15.5px PingFang SC', CERAMIC_INK, 'transparent', 0);
             });
         }
 
-        // ===== 5. Bottom-Center: Floating 7-Slot Artist Palette Pill + Clean Circular Play/Stop Button =====
-        this._drawCeramicCapsule(g, DOCK_PILL_X, DOCK_PILL_Y, DOCK_PILL_W, DOCK_PILL_H, {
-            alpha: 0.88,
-            shadowY: 4,
+        // ===== 5. Bottom Edge-Spreading Thumb-Zone 8-Slot Artist Palette Pill + Sliding Active Highlight + Flagship Play/Stop CTA =====
+        this._drawCeramicCapsule(g, h.dockPillX, h.dockPillY, h.dockPillW, h.dockPillH, {
+            alpha: 0.92,
+            borderW: 1.8,
+            shadowY: 5,
+        });
+        // R33: Smooth spring-damped translucent selection aura gliding beneath active brush/eraser slot!
+        const slideCol = this._model.tool === 'erase' ? CERAMIC_CORAL : INK_COLORS[this._model.inkKind];
+        VfxDraw.withAlpha(g, 0.18, () => {
+            g.drawCircle(this._dockActiveSlideX, h.dockCy, h.dockBtnR + 7, slideCol);
         });
 
         const L = this._L();
@@ -11929,19 +12639,20 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         for (let i = 0; i < tools.length; i++) {
             const t = tools[i];
-            const cx = DOCK_BTN_X0 + i * DOCK_BTN_STEP;
+            const cx = h.dockBtnX0 + i * h.dockBtnStep;
             const btn = this._drawCeramicCircleBtn(g, {
                 cx,
-                cy: DOCK_CY,
-                r: DOCK_BTN_R,
+                cy: h.dockCy,
+                r: h.dockBtnR,
                 fill: t.fill,
                 border: t.border,
+                borderW: t.active ? 2.4 : 1.7,
                 active: t.active,
                 disabled: t.disabled,
                 spring: this._ui.getSpring(t.id),
             });
 
-            const ir = 17.5 * btn.scale;
+            const ir = 22.5 * btn.scale;
             if (i === 0) UiIcons.drawBridgeBrush(g, btn.cx, btn.cy, ir, INK_COLORS.normal);
             else if (i === 1) UiIcons.drawBounceBrush(g, btn.cx, btn.cy, ir, INK_COLORS.bounce);
             else if (i === 2) UiIcons.drawBoostBrush(g, btn.cx, btn.cy, ir, INK_COLORS.boost);
@@ -11956,44 +12667,72 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g.restore();
             } else UiIcons.drawTrash(g, btn.cx, btn.cy, ir * 0.9, CERAMIC_CORAL);
 
-            this._drawCeramicKeycap(g, btn.cx - 20 * btn.scale, btn.cy - 20 * btn.scale, t.key);
+            this._drawCeramicKeycap(g, btn.cx - 25 * btn.scale, btn.cy - 25 * btn.scale, t.key);
 
             if (this._ui.hoverId === t.id && !this._isAnyModalOpen() && !this._isShowingResult()) {
-                this._drawCeramicTooltip(g, btn.cx, DOCK_PILL_Y - 4, t.tip, false);
+                this._drawCeramicTooltip(g, btn.cx, h.dockPillY - 4, t.tip, false);
             }
         }
 
-        // Large Thumb-Friendly Circular Play / Stop CTA Beside Palette Pill
+        // R34: Flagship 54pt Circular Play / Stop CTA with Win-Ready Emerald-Gold Celebration Halo & Porcelain Sheen!
         const isActiveRun = this._model.simulating || this._launchWindupActive;
         const winReady = !isActiveRun && this._previewData.willWin;
+        if (winReady) {
+            const wp = 0.5 + Math.sin(this._time * 5.8) * 0.5;
+            VfxDraw.withAlpha(g, 0.28 + wp * 0.34, () => {
+                g.drawCircle(h.playX, h.playY, h.playR + 6 + wp * 6, undefined, '#10B981', 3.4);
+            });
+            VfxDraw.withAlpha(g, 0.22 + wp * 0.24, () => {
+                g.drawCircle(h.playX, h.playY, h.playR + 13 + wp * 5, undefined, '#FDE047', 2.0);
+            });
+        }
         const playBtn = this._drawCeramicCircleBtn(g, {
-            cx: PLAY_BTN_X,
-            cy: PLAY_BTN_Y,
-            r: PLAY_BTN_R,
-            fill: isActiveRun ? '#FFF1F2' : winReady ? '#ECFDF5' : CERAMIC_WHITE,
-            alpha: 0.94,
-            border: isActiveRun ? CERAMIC_CORAL : CERAMIC_MINT,
-            borderW: winReady ? 2.8 : 2.2,
-            breathe: !isActiveRun ? 0.5 + Math.sin(this._time * (winReady ? 5.2 : 3.6)) * 0.5 : 0,
+            cx: h.playX,
+            cy: h.playY,
+            r: h.playR,
+            fill: isActiveRun ? '#FFF1F2' : winReady ? '#10B981' : CERAMIC_WHITE,
+            alpha: 0.97,
+            border: isActiveRun ? CERAMIC_CORAL : winReady ? '#059669' : CERAMIC_MINT,
+            borderW: winReady ? 3.2 : 2.6,
+            primary: winReady,
+            lipColor: '#047857',
+            breathe: !isActiveRun ? 0.5 + Math.sin(this._time * (winReady ? 5.6 : 3.6)) * 0.5 : 0,
             spring: this._ui.getSpring('play_btn'),
         });
-        if (isActiveRun) {
-            UiIcons.drawStop(g, playBtn.cx, playBtn.cy, 20.5 * playBtn.scale, CERAMIC_CORAL);
-        } else {
-            UiIcons.drawPlay(g, playBtn.cx + 2.5, playBtn.cy, 22.5 * playBtn.scale, CERAMIC_MINT, CERAMIC_INK);
+        if (winReady) {
+            const shPh = (this._time * 0.52) % 1;
+            if (shPh < 0.32) {
+                const st = shPh / 0.32;
+                const sx = playBtn.cx - 30 + st * 60;
+                VfxDraw.withAlpha(g, Math.sin(st * Math.PI) * 0.42, () => {
+                    g.drawLine(sx - 12, playBtn.cy + 28, sx + 12, playBtn.cy - 28, '#FFFFFF', 13);
+                });
+            }
         }
-        this._drawCeramicKeycap(g, playBtn.cx, playBtn.cy + PLAY_BTN_R * playBtn.scale - 2, 'Space');
+        if (isActiveRun) {
+            UiIcons.drawStop(g, playBtn.cx, playBtn.cy, 25 * playBtn.scale, CERAMIC_CORAL);
+        } else {
+            UiIcons.drawPlay(
+                g,
+                playBtn.cx + 3,
+                playBtn.cy,
+                27 * playBtn.scale,
+                winReady ? '#FFFFFF' : CERAMIC_MINT,
+                winReady ? '#047857' : CERAMIC_INK
+            );
+        }
+        this._drawCeramicKeycap(g, playBtn.cx, playBtn.cy + h.playR * playBtn.scale - 2, 'Space');
 
-        // Round 10: Large Circular 1× / 2× Flight Speed Toggle Button right beside Play/Stop!
+        // Round 10: Chunky 38pt Circular 1× / 2× Flight Speed Toggle Button right beside Play/Stop!
         const is2x = this._meta.settings.fastForward === 2;
         const spdBtn = this._drawCeramicCircleBtn(g, {
-            cx: SPEED_BTN_X,
-            cy: SPEED_BTN_Y,
-            r: SPEED_BTN_R,
+            cx: h.speedX,
+            cy: h.speedY,
+            r: h.speedR,
             fill: is2x ? '#FEF9C3' : CERAMIC_WHITE,
-            alpha: isActiveRun || is2x ? 0.95 : 0.82,
+            alpha: isActiveRun || is2x ? 0.96 : 0.86,
             border: is2x ? CERAMIC_GOLD : CERAMIC_BORDER,
-            borderW: is2x ? 2.2 : 1.5,
+            borderW: is2x ? 2.4 : 1.8,
             active: is2x,
             breathe: is2x && isActiveRun ? 0.5 + Math.sin(this._time * 9) * 0.5 : 0,
             spring: this._ui.getSpring('speed_btn'),
@@ -12002,15 +12741,15 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             g,
             is2x ? '2×' : '1×',
             spdBtn.cx,
-            spdBtn.cy - 9,
-            'bold 16px PingFang SC',
+            spdBtn.cy - 10.5,
+            'bold 20px PingFang SC',
             is2x ? '#B45309' : CERAMIC_MUTED,
             'transparent',
             0
         );
-        this._drawCeramicKeycap(g, spdBtn.cx, spdBtn.cy + SPEED_BTN_R * spdBtn.scale + 1, 'F');
+        this._drawCeramicKeycap(g, spdBtn.cx, spdBtn.cy + h.speedR * spdBtn.scale + 1, 'F');
         if (this._ui.hoverId === 'speed_btn' && !this._isAnyModalOpen() && !this._isShowingResult()) {
-            this._drawCeramicTooltip(g, spdBtn.cx, SPEED_BTN_Y - SPEED_BTN_R - 4, this._L().tipSpeed, false);
+            this._drawCeramicTooltip(g, spdBtn.cx, h.speedY - h.speedR - 4, this._L().tipSpeed, false);
         }
 
         // Feather-light ceramic stage toast below the Ink Capsule (shifts cleanly below top-bar hover tooltips!)
@@ -12028,11 +12767,11 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         // Hover-only ultra-short bilingual tooltips
         if (!this._isAnyModalOpen() && !this._isShowingResult()) {
-            const topTipY = TOP_LEFT_Y + TOP_LEFT_H + 2;
+            const topTipY = h.topY + h.topLeftH + 4;
             const isEn = this._meta.settings.language === 'en';
-            if (this._ui.hoverId === 'grid_btn') this._drawCeramicTooltip(g, TOP_LEFT_X + TOP_GRID_HIT_W * 0.5, topTipY, L.tipMenu, true);
+            if (this._ui.hoverId === 'grid_btn') this._drawCeramicTooltip(g, h.topLeftX + h.gridHitW * 0.5, topTipY, L.tipMenu, true);
             if (this._ui.hoverId === 'tier_badge' && this._activeDiff && tierBadgeW > 0) {
-                const tbCx = TIER_BADGE_X + tierBadgeW * 0.5;
+                const tbCx = h.tierX + tierBadgeW * 0.5;
                 if (this._model.playMode === 'daily') {
                     const dailyInfo = this._activeDailyInfo ?? this._getCachedDailySeed();
                     const done = this._model.isDailyCompleted(dailyInfo.dateKey);
@@ -12059,7 +12798,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (this._ui.hoverId === 'mode_daily') this._drawCeramicTooltip(g, dayCx, topTipY, dailyActive ? L.modeEndless : L.modeDaily, true);
             if (this._ui.hoverId === 'settings_btn') this._drawCeramicTooltip(g, settingsBtnX, topTipY, L.tipSettings, true);
             if (this._ui.hoverId === 'sound_btn') this._drawCeramicTooltip(g, soundBtnX, topTipY, this._sfx.muted ? (isEn ? 'Unmute' : '开音') : isEn ? 'Mute' : '静音', true);
-            if (this._ui.hoverId === 'play_btn') this._drawCeramicTooltip(g, PLAY_BTN_X, DOCK_PILL_Y - 4, isActiveRun ? L.tipStop : L.tipPlay, false);
+            if (this._ui.hoverId === 'play_btn') this._drawCeramicTooltip(g, h.playX, h.dockPillY - 4, isActiveRun ? L.tipStop : L.tipPlay, false);
         }
     }
 
@@ -12111,7 +12850,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
     private _drawLevelMenu(g: Laya.Graphics): void {
         const s = easeOutBack(this._menuAnim);
-        VfxDraw.withAlpha(g, 0.36 * Math.min(1, this._menuAnim * 2), () => g.drawRect(0, 0, W, H, '#2E265B'));
+        this._drawFullBleedDim(g, 0.38 * Math.min(1, this._menuAnim * 2), '#2E265B');
 
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
@@ -12142,13 +12881,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             active: isEndlessView,
             spring: this._ui.getSpring('menu_endless'),
         });
-        UiIcons.drawPortalIcon(g, endBtn.x + 20, endBtn.cy, 9.5 * endBtn.scale, '#8B5CF6');
+        UiIcons.drawPortalIcon(g, endBtn.x + 24, endBtn.cy, 11 * endBtn.scale, '#8B5CF6');
         VfxDraw.drawText(
             g,
             L.modeEndless,
-            endBtn.cx + 11,
-            endBtn.cy - 7.5,
-            'bold 13px PingFang SC',
+            endBtn.cx + 12,
+            endBtn.cy - 9,
+            'bold 15px PingFang SC',
             isEndlessView ? '#5B21B6' : CERAMIC_MUTED,
             'transparent',
             0
@@ -12162,17 +12901,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             r: MENU_CAMP_TAB_H * 0.5,
             fill: isCampaignView ? '#FEF9C3' : '#FFFDF9',
             border: isCampaignView ? CERAMIC_GOLD : CERAMIC_BORDER,
-            borderW: isCampaignView ? 2.0 : 1.3,
+            borderW: isCampaignView ? 2.2 : 1.4,
             active: isCampaignView,
             spring: this._ui.getSpring('menu_campaign_tab'),
         });
-        UiIcons.drawStar(g, campBtn.x + 20, campBtn.cy, 8.8 * campBtn.scale, true, CERAMIC_INK, '#FACC15');
+        UiIcons.drawStar(g, campBtn.x + 24, campBtn.cy, 10.5 * campBtn.scale, true, CERAMIC_INK, '#FACC15');
         VfxDraw.drawText(
             g,
             L.modeCampaign,
-            campBtn.cx + 11,
-            campBtn.cy - 7.5,
-            'bold 13px PingFang SC',
+            campBtn.cx + 12,
+            campBtn.cy - 9,
+            'bold 15px PingFang SC',
             isCampaignView ? '#B45309' : CERAMIC_MUTED,
             'transparent',
             0
@@ -12186,38 +12925,38 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             r: MENU_WARD_TAB_H * 0.5,
             fill: isWardrobeView ? '#FDF2F8' : '#FFFDF9',
             border: isWardrobeView ? '#EC4899' : CERAMIC_BORDER,
-            borderW: isWardrobeView ? 2.0 : 1.3,
+            borderW: isWardrobeView ? 2.2 : 1.4,
             active: isWardrobeView,
             spring: this._ui.getSpring('menu_wardrobe_tab'),
         });
-        UiIcons.drawCrown(g, wardBtn.x + 21, wardBtn.cy, 8.2 * wardBtn.scale, '#F472B6', CERAMIC_INK);
+        UiIcons.drawCrown(g, wardBtn.x + 24, wardBtn.cy, 9.8 * wardBtn.scale, '#F472B6', CERAMIC_INK);
         VfxDraw.drawText(
             g,
             L.modeWardrobe,
-            wardBtn.cx + 12,
-            wardBtn.cy - 7.5,
-            'bold 12.5px PingFang SC',
+            wardBtn.cx + 13,
+            wardBtn.cy - 9,
+            'bold 14.5px PingFang SC',
             isWardrobeView ? '#BE185D' : CERAMIC_MUTED,
             'transparent',
             0
         );
 
         const headerCy = MENU_ENDLESS_Y + MENU_ENDLESS_H * 0.5;
-        const midInfoX = 740;
+        const midInfoX = (MENU_WARD_TAB_X + MENU_WARD_TAB_W + MENU_DAILY_X) * 0.5;
         if (isEndlessView) {
-            this._drawCeramicCapsule(g, midInfoX - 118, MENU_ENDLESS_Y + 6, 236, 28, {
+            this._drawCeramicCapsule(g, midInfoX - 128, headerCy - 16, 256, 32, {
                 fill: '#ECFDF5',
                 alpha: 0.96,
                 border: '#34D399',
-                borderW: 1.3,
+                borderW: 1.4,
                 shadowY: 1,
             });
             VfxDraw.drawText(
                 g,
                 L.autoSavedBadge,
                 midInfoX,
-                MENU_ENDLESS_Y + 13,
-                'bold 11.5px PingFang SC',
+                headerCy - 8,
+                'bold 13px PingFang SC',
                 '#047857',
                 'transparent',
                 0
@@ -12225,53 +12964,53 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         } else if (isWardrobeView) {
             const prog = this._getLifetimeProgress();
             const achCount = this._meta.unlockedAchievements.size;
-            this._drawCeramicCapsule(g, midInfoX - 116, MENU_ENDLESS_Y + 6, 232, 28, {
+            this._drawCeramicCapsule(g, midInfoX - 126, headerCy - 16, 252, 32, {
                 fill: '#FFFBEB',
                 alpha: 0.96,
                 border: '#F59E0B',
-                borderW: 1.3,
+                borderW: 1.4,
                 shadowY: 1,
             });
-            UiIcons.drawStar(g, midInfoX - 88, headerCy, 7.6, true, CERAMIC_INK, '#FACC15');
-            VfxDraw.drawText(g, `${prog.totalStars}`, midInfoX - 64, MENU_ENDLESS_Y + 13, 'bold 12.5px PingFang SC', '#B45309', 'transparent', 0);
-            UiIcons.drawCrown(g, midInfoX - 24, headerCy, 7.6, '#F59E0B', CERAMIC_INK);
-            VfxDraw.drawText(g, `${prog.totalCrowns}`, midInfoX + 1, MENU_ENDLESS_Y + 13, 'bold 12.5px PingFang SC', '#B45309', 'transparent', 0);
+            UiIcons.drawStar(g, midInfoX - 96, headerCy, 8.8, true, CERAMIC_INK, '#FACC15');
+            VfxDraw.drawText(g, `${prog.totalStars}`, midInfoX - 68, headerCy - 8, 'bold 14px PingFang SC', '#B45309', 'transparent', 0);
+            UiIcons.drawCrown(g, midInfoX - 24, headerCy, 8.8, '#F59E0B', CERAMIC_INK);
+            VfxDraw.drawText(g, `${prog.totalCrowns}`, midInfoX + 4, headerCy - 8, 'bold 14px PingFang SC', '#B45309', 'transparent', 0);
             // Crisp vector gold medal icon for Achievements progress
-            g.drawCircle(midInfoX + 42, headerCy, 7.2, '#FEF08A', '#D97706', 1.4);
-            g.drawCircle(midInfoX + 42, headerCy, 3.2, '#F59E0B');
+            g.drawCircle(midInfoX + 46, headerCy, 8.2, '#FEF08A', '#D97706', 1.5);
+            g.drawCircle(midInfoX + 46, headerCy, 3.6, '#F59E0B');
             VfxDraw.drawText(
                 g,
                 `${achCount}/${ORBIT_ACHIEVEMENTS.length}`,
-                midInfoX + 76,
-                MENU_ENDLESS_Y + 13,
-                'bold 12.5px PingFang SC',
+                midInfoX + 82,
+                headerCy - 8,
+                'bold 14px PingFang SC',
                 '#B45309',
                 'transparent',
                 0
             );
         } else {
             const totalParCrowns = this._model.getTotalParCrowns();
-            UiIcons.drawStar(g, midInfoX - 88, headerCy, 11.0, true, CERAMIC_INK, '#FACC15');
+            UiIcons.drawStar(g, midInfoX - 96, headerCy, 12.5, true, CERAMIC_INK, '#FACC15');
             VfxDraw.drawText(
                 g,
                 `${this._model.getTotalBestStars()}/${ORBIT_LEVELS.length * 3}`,
-                midInfoX - 40,
-                MENU_ENDLESS_Y + 11,
-                'bold 15px PingFang SC',
+                midInfoX - 42,
+                headerCy - 10,
+                'bold 17px PingFang SC',
                 CERAMIC_INK,
                 'transparent',
                 0
             );
             VfxDraw.withAlpha(g, 0.55, () => {
-                g.drawLine(midInfoX + 10, MENU_ENDLESS_Y + 10, midInfoX + 10, MENU_ENDLESS_Y + MENU_ENDLESS_H - 10, CERAMIC_BORDER, 1.3);
+                g.drawLine(midInfoX + 12, MENU_ENDLESS_Y + 11, midInfoX + 12, MENU_ENDLESS_Y + MENU_ENDLESS_H - 11, CERAMIC_BORDER, 1.4);
             });
-            UiIcons.drawCrown(g, midInfoX + 32, headerCy, 10.2, '#F59E0B', CERAMIC_INK);
+            UiIcons.drawCrown(g, midInfoX + 36, headerCy, 11.5, '#F59E0B', CERAMIC_INK);
             VfxDraw.drawText(
                 g,
                 `${totalParCrowns}/${ORBIT_LEVELS.length}`,
-                midInfoX + 74,
-                MENU_ENDLESS_Y + 11,
-                'bold 15px PingFang SC',
+                midInfoX + 82,
+                headerCy - 10,
+                'bold 17px PingFang SC',
                 totalParCrowns > 0 ? '#B45309' : CERAMIC_INK,
                 'transparent',
                 0
@@ -12292,35 +13031,35 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             active: dailyActive,
             spring: this._ui.getSpring('menu_daily'),
         });
-        this._drawSunEmblem(g, dailyBtn.x + 24 * dailyBtn.scale, dailyBtn.cy, 8.6 * dailyBtn.scale, dailyDone);
+        this._drawSunEmblem(g, dailyBtn.x + 26 * dailyBtn.scale, dailyBtn.cy, 9.8 * dailyBtn.scale, dailyDone);
         VfxDraw.drawText(
             g,
             isEn ? L.modeDaily : todayInfo.weekdayLabel,
-            dailyDone ? dailyBtn.x + 62 * dailyBtn.scale : dailyBtn.cx + 12 * dailyBtn.scale,
-            dailyBtn.cy - 8,
-            'bold 14.5px PingFang SC',
+            dailyDone ? dailyBtn.x + 70 * dailyBtn.scale : dailyBtn.cx + 12 * dailyBtn.scale,
+            dailyBtn.cy - 9,
+            'bold 16px PingFang SC',
             dailyDone ? '#047857' : '#B45309',
             'transparent',
             0
         );
         if (dailyDone) {
-            const ckX = dailyBtn.x + dailyBtn.w - 22 * dailyBtn.scale;
+            const ckX = dailyBtn.x + dailyBtn.w - 24 * dailyBtn.scale;
             const ckY = dailyBtn.cy;
-            const ckR = 8.5 * dailyBtn.scale;
-            g.drawCircle(ckX, ckY, ckR, '#10B981', '#FFFFFF', 1.4);
+            const ckR = 9.5 * dailyBtn.scale;
+            g.drawCircle(ckX, ckY, ckR, '#10B981', '#FFFFFF', 1.5);
             g.drawLines(
                 0,
                 0,
                 [
-                    ckX - 3.6 * dailyBtn.scale,
+                    ckX - 4.0 * dailyBtn.scale,
                     ckY + 0.3 * dailyBtn.scale,
-                    ckX - 1.0 * dailyBtn.scale,
-                    ckY + 3.0 * dailyBtn.scale,
-                    ckX + 4.0 * dailyBtn.scale,
-                    ckY - 2.8 * dailyBtn.scale,
+                    ckX - 1.1 * dailyBtn.scale,
+                    ckY + 3.4 * dailyBtn.scale,
+                    ckX + 4.4 * dailyBtn.scale,
+                    ckY - 3.2 * dailyBtn.scale,
                 ],
                 '#FFFFFF',
-                2.1
+                2.3
             );
         }
 
@@ -12332,17 +13071,24 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             border: CERAMIC_CORAL,
             spring: this._ui.getSpring('menu_close'),
         });
-        UiIcons.drawClose(g, closeBtn.cx, closeBtn.cy, 9.5 * closeBtn.scale, CERAMIC_CORAL);
+        UiIcons.drawClose(g, closeBtn.cx, closeBtn.cy, 12.5 * closeBtn.scale, CERAMIC_CORAL);
 
+        // R46: Architectural ornamental header divider + R58 silky 160ms tab content transition!
+        this._drawHeaderDivider(g, W * 0.5, MENU_Y + 72, MENU_W - 64, CERAMIC_BORDER);
+        const tabT = easeOutCubic(Math.max(0, Math.min(1, this._menuTabAnim)));
+        const tabSlideY = (1 - tabT) * 10;
+        g.save();
+        if (tabSlideY > 0.1) g.translate(0, tabSlideY);
+        VfxDraw.withAlpha(g, 0.5 + tabT * 0.5, () => {
         if (isWardrobeView) {
-            // ===== Round 38: Buddy Wardrobe (4 Unlockable Themes) + 12 Achievement Medals! =====
+            // ===== Round 38 + R54/R55: Buddy Wardrobe (4 Unlockable Themes) + 12 Achievement Medals! =====
             const prog = this._getLifetimeProgress();
             VfxDraw.drawText(
                 g,
                 L.wardrobeHeading,
                 W * 0.5,
-                MENU_Y + 66,
-                'bold 13px PingFang SC',
+                MENU_Y + 78,
+                'bold 15px PingFang SC',
                 '#6D28D9',
                 'transparent',
                 0
@@ -12357,83 +13103,97 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     y: WARD_CARD_Y,
                     w: MENU_CARD_W,
                     h: WARD_CARD_H,
-                    r: 20,
+                    r: 22,
                     fill: equipped ? '#FEFCE8' : unlocked ? '#FFFDF9' : '#F1F5F9',
                     border: equipped ? CERAMIC_GOLD : unlocked ? spec.hatHighlight : '#CBD5E1',
-                    borderW: equipped ? 2.4 : 1.5,
+                    borderW: equipped ? 2.6 : 1.6,
                     active: equipped,
                     spring: this._ui.getSpring(`theme_${t}`),
                 });
-                // Live Animated Buddy Preview wearing THIS exact theme!
+                // Live Animated Buddy Preview wearing THIS exact theme (+ R54 sparkling halo on equipped skin!)
                 const pcx = card.cx;
-                const pcy = card.y + 62;
-                VfxDraw.withAlpha(g, unlocked ? 0.9 : 0.45, () => {
-                    g.drawCircle(pcx, pcy, 38, spec.auraCol, unlocked ? spec.hatHighlight : '#CBD5E1', 1.6);
+                const pcy = card.y + 68;
+                if (equipped) {
+                    for (let sk = 0; sk < 3; sk++) {
+                        const sa = this._time * 2.1 + (sk * Math.PI * 2) / 3;
+                        this._drawStarburst4(g, pcx + Math.cos(sa) * 50, pcy + Math.sin(sa) * 36, 5.2, 1.8, '#F59E0B', this._time * 3 + sk);
+                    }
+                }
+                VfxDraw.withAlpha(g, unlocked ? 0.94 : 0.45, () => {
+                    g.drawCircle(pcx, pcy, 43, spec.auraCol, unlocked ? spec.hatHighlight : '#CBD5E1', 1.8);
                     this._drawStarSproutBuddy(
                         g,
                         pcx,
                         pcy + 5 + Math.sin(this._time * 2.8 + t * 1.4) * 2.4,
                         this._buddyRig,
-                        0.92,
+                        1.04,
                         equipped ? 'victory' : 'excited_preview',
                         false,
                         spec
                     );
                 });
                 if (!unlocked) {
-                    this._drawMiniPadlockIcon(g, card.x + card.w - 20, card.y + 20, 6.2, '#64748B');
+                    this._drawMiniPadlockIcon(g, card.x + card.w - 22, card.y + 22, 7.0, '#64748B');
                 }
                 const themeName = isEn ? spec.nameEn : spec.nameZh;
                 VfxDraw.drawText(
                     g,
                     themeName,
                     card.cx,
-                    card.y + 109,
-                    'bold 14px PingFang SC',
+                    card.y + 120,
+                    'bold 16px PingFang SC',
                     unlocked ? CERAMIC_INK : '#64748B',
                     'transparent',
                     0
                 );
                 // Status Pill (Equipped / Equip / Unlock Hint)
-                const pillW = 138;
-                const pillH = 24;
+                const pillW = 160;
+                const pillH = 28;
                 const pillX = card.cx - pillW * 0.5;
-                const pillY = card.y + 132;
+                const pillY = card.y + 146;
                 if (equipped) {
                     this._drawCeramicCapsule(g, pillX, pillY, pillW, pillH, {
                         fill: '#10B981',
                         alpha: 0.96,
                         border: '#059669',
-                        borderW: 1.4,
+                        borderW: 1.5,
                         shadowY: 1,
                     });
-                    VfxDraw.drawText(g, `✓ ${L.equippedTag}`, card.cx, pillY + 5, 'bold 11.5px PingFang SC', '#FFFFFF', 'transparent', 0);
+                    VfxDraw.drawText(g, `✓ ${L.equippedTag}`, card.cx, pillY + 6, 'bold 13px PingFang SC', '#FFFFFF', 'transparent', 0);
                 } else if (unlocked) {
                     this._drawCeramicCapsule(g, pillX, pillY, pillW, pillH, {
                         fill: '#EEF2FF',
                         alpha: 0.96,
                         border: '#818CF8',
-                        borderW: 1.3,
+                        borderW: 1.4,
                         shadowY: 1,
                     });
-                    VfxDraw.drawText(g, L.equipBtn, card.cx, pillY + 5, 'bold 11.5px PingFang SC', '#4338CA', 'transparent', 0);
+                    VfxDraw.drawText(g, L.equipBtn, card.cx, pillY + 6, 'bold 13px PingFang SC', '#4338CA', 'transparent', 0);
                 } else {
                     const hintTxt = isEn ? spec.unlockHintEn : spec.unlockHintZh;
-                    VfxDraw.drawText(g, hintTxt, card.cx, pillY + 5, 'bold 10.5px PingFang SC', '#94A3B8', 'transparent', 0);
+                    VfxDraw.drawText(g, hintTxt, card.cx, pillY + 6, 'bold 12px PingFang SC', '#94A3B8', 'transparent', 0);
                 }
             }
 
-            // ===== Bottom Half: 4x3 = 12 Achievement Medals =====
+            // ===== Bottom Half: 4x3 = 12 Achievement Medals + R55 Progress Bar =====
+            const achEarnedN = this._meta.unlockedAchievements.size;
+            const achTotN = ORBIT_ACHIEVEMENTS.length;
             VfxDraw.drawText(
                 g,
-                `${L.achievementsHeading}  (${this._meta.unlockedAchievements.size}/${ORBIT_ACHIEVEMENTS.length})`,
-                W * 0.5,
-                MENU_Y + 269,
-                'bold 12.5px PingFang SC',
+                `${L.achievementsHeading}  (${achEarnedN}/${achTotN})`,
+                W * 0.5 - 64,
+                MENU_Y + 298,
+                'bold 14.5px PingFang SC',
                 CERAMIC_MUTED,
                 'transparent',
                 0
             );
+            const achBarX = W * 0.5 + 56;
+            const achBarY = MENU_Y + 303;
+            g.drawPath(achBarX, achBarY, roundRectPath(120, 8, 4), { fillStyle: '#EDE9FE' });
+            if (achEarnedN > 0) {
+                g.drawPath(achBarX, achBarY, roundRectPath(Math.max(9, (achEarnedN / Math.max(1, achTotN)) * 120), 8, 4), { fillStyle: '#F59E0B' });
+            }
             for (let a = 0; a < ORBIT_ACHIEVEMENTS.length; a++) {
                 const ach = ORBIT_ACHIEVEMENTS[a];
                 const col = a % MENU_COLS;
@@ -12441,34 +13201,34 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 const ax = MENU_GRID_X0 + col * (MENU_CARD_W + MENU_CARD_GAP_X);
                 const ay = ACH_GRID_Y0 + row * (ACH_CARD_H + ACH_GAP_Y);
                 const earned = this._meta.unlockedAchievements.has(ach.id);
-                g.drawPath(ax, ay, roundRectPath(MENU_CARD_W, ACH_CARD_H, 14), {
+                g.drawPath(ax, ay, roundRectPath(MENU_CARD_W, ACH_CARD_H, 16), {
                     fillStyle: earned ? '#FFFBEB' : '#F8FAFC',
                     strokeStyle: earned ? ach.accent : '#E2E8F0',
-                    lineWidth: earned ? 1.6 : 1.1,
+                    lineWidth: earned ? 1.8 : 1.2,
                 });
                 // Left circular medal icon
-                const icx = ax + 26;
+                const icx = ax + 30;
                 const icy = ay + ACH_CARD_H * 0.5;
-                g.drawCircle(icx, icy, 17, earned ? '#FEF08A' : '#E2E8F0', earned ? ach.accent : '#CBD5E1', 1.4);
+                g.drawCircle(icx, icy, 20, earned ? '#FEF08A' : '#E2E8F0', earned ? ach.accent : '#CBD5E1', 1.5);
                 if (earned) {
-                    if (ach.icon === 'crown') UiIcons.drawCrown(g, icx, icy, 8.2, '#F59E0B', CERAMIC_INK);
-                    else if (ach.icon === 'portal') UiIcons.drawPortalIcon(g, icx, icy, 8.6, ach.accent);
-                    else if (ach.icon === 'bounce') UiIcons.drawBounceBrush(g, icx, icy, 8.2, ach.accent);
-                    else if (ach.icon === 'boost') UiIcons.drawBoostBrush(g, icx, icy, 8.2, ach.accent);
-                    else if (ach.icon === 'sun') this._drawSunEmblem(g, icx, icy, 7.2, false);
-                    else UiIcons.drawStar(g, icx, icy, 8.6, true, CERAMIC_INK, '#FACC15');
+                    if (ach.icon === 'crown') UiIcons.drawCrown(g, icx, icy, 9.6, '#F59E0B', CERAMIC_INK);
+                    else if (ach.icon === 'portal') UiIcons.drawPortalIcon(g, icx, icy, 10.0, ach.accent);
+                    else if (ach.icon === 'bounce') UiIcons.drawBounceBrush(g, icx, icy, 9.6, ach.accent);
+                    else if (ach.icon === 'boost') UiIcons.drawBoostBrush(g, icx, icy, 9.6, ach.accent);
+                    else if (ach.icon === 'sun') this._drawSunEmblem(g, icx, icy, 8.4, false);
+                    else UiIcons.drawStar(g, icx, icy, 10.0, true, CERAMIC_INK, '#FACC15');
                 } else {
-                    this._drawMiniPadlockIcon(g, icx, icy, 5.8, '#94A3B8');
+                    this._drawMiniPadlockIcon(g, icx, icy, 6.8, '#94A3B8');
                 }
                 const titleStr = isEn ? ach.nameEn : ach.nameZh;
                 const descStr = isEn ? ach.descEn : ach.descZh;
-                const shortDesc = descStr.length > (isEn ? 23 : 13) ? `${descStr.slice(0, isEn ? 22 : 12)}…` : descStr;
+                const shortDesc = descStr.length > (isEn ? 24 : 14) ? `${descStr.slice(0, isEn ? 23 : 13)}…` : descStr;
                 VfxDraw.drawText(
                     g,
                     titleStr,
-                    ax + 114,
-                    ay + 12,
-                    'bold 12px PingFang SC',
+                    ax + 132,
+                    ay + 14,
+                    'bold 14px PingFang SC',
                     earned ? CERAMIC_INK : '#64748B',
                     'transparent',
                     0
@@ -12476,9 +13236,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 VfxDraw.drawText(
                     g,
                     shortDesc,
-                    ax + 114,
-                    ay + 35,
-                    '600 10px PingFang SC',
+                    ax + 132,
+                    ay + 41,
+                    '600 11.5px PingFang SC',
                     earned ? '#6D5C9B' : '#94A3B8',
                     'transparent',
                     0
@@ -12490,33 +13250,33 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             const curGuide = curStage <= 3 ? L.guideFull : curStage <= 5 ? L.guideShort : L.guideOff;
 
             // ===== Endless Main Journey Hero Card =====
-            g.drawPath(HUB_HERO_X, HUB_HERO_Y, roundRectPath(HUB_HERO_W, HUB_HERO_H, 22), {
+            g.drawPath(HUB_HERO_X, HUB_HERO_Y, roundRectPath(HUB_HERO_W, HUB_HERO_H, 24), {
                 fillStyle: '#F5F3FF',
                 strokeStyle: '#C4B5FD',
-                lineWidth: 1.6,
+                lineWidth: 1.8,
             });
             // Live Animated 星云小云团 Portrait
-            const portCx = HUB_HERO_X + 68;
+            const portCx = HUB_HERO_X + 76;
             const portCy = HUB_HERO_Y + HUB_HERO_H * 0.5;
-            g.drawCircle(portCx, portCy, 44, '#FFFFFF', '#A78BFA', 2.0);
+            g.drawCircle(portCx, portCy, 50, '#FFFFFF', '#A78BFA', 2.2);
             this._drawStarSproutBuddy(
                 g,
                 portCx,
-                portCy + 4 + Math.sin(this._time * 3.0) * 3.0,
+                portCy + 5 + Math.sin(this._time * 3.0) * 3.2,
                 this._buddyRig,
-                1.12,
+                1.24,
                 'excited_preview',
                 false
             );
 
             // Center Journey Title & Sightline Rule
-            const infoCx = HUB_HERO_X + 312;
+            const infoCx = HUB_HERO_X + 356;
             VfxDraw.drawText(
                 g,
                 isEn ? `Endless Orbit · Stage ∞${curStage}` : `无尽星途 · 当前第 ∞${curStage} 关`,
                 infoCx,
                 HUB_HERO_Y + 24,
-                'bold 22px PingFang SC',
+                'bold 25px PingFang SC',
                 '#4C1D95',
                 'transparent',
                 0
@@ -12525,8 +13285,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g,
                 isEn ? `Tier ${curDiff.tier}  ·  ${curGuide}` : `T${curDiff.tier} ${TIER_NAMES[curDiff.tier]}  ·  ${curGuide}`,
                 infoCx,
-                HUB_HERO_Y + 60,
-                'bold 13px PingFang SC',
+                HUB_HERO_Y + 66,
+                'bold 15px PingFang SC',
                 curStage >= 6 ? '#7C3AED' : '#0284C7',
                 'transparent',
                 0
@@ -12537,8 +13297,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     ? 'Stages 1–5 guide · Pure intuition ∞6+ · Verified seeds'
                     : '前 5 关带辅助线上手 · 第 6 关起彻底关闭辅助线 · 无限全新关卡',
                 infoCx,
-                HUB_HERO_Y + 90,
-                'bold 12px PingFang SC',
+                HUB_HERO_Y + 100,
+                'bold 13.5px PingFang SC',
                 CERAMIC_MUTED,
                 'transparent',
                 0
@@ -12551,20 +13311,20 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 { label: L.statParCrowns, val: `${this._model.endlessTotalCrowns}`, col: '#B45309', fill: '#FEFCE8' },
             ];
             for (let sc = 0; sc < statCards.length; sc++) {
-                const sw = 88;
-                const sh = 86;
-                const sx = HUB_HERO_X + HUB_HERO_W - 22 - (3 - sc) * sw - (2 - sc) * 10;
-                const sy = HUB_HERO_Y + 24;
-                g.drawPath(sx, sy, roundRectPath(sw, sh, 16), {
+                const sw = 100;
+                const sh = 98;
+                const sx = HUB_HERO_X + HUB_HERO_W - 24 - (3 - sc) * sw - (2 - sc) * 12;
+                const sy = HUB_HERO_Y + 25;
+                g.drawPath(sx, sy, roundRectPath(sw, sh, 18), {
                     fillStyle: statCards[sc].fill,
                     strokeStyle: CERAMIC_BORDER,
-                    lineWidth: 1.3,
+                    lineWidth: 1.5,
                 });
-                if (sc === 0) UiIcons.drawPortalIcon(g, sx + sw * 0.5, sy + 20, 8.5, '#8B5CF6');
-                else if (sc === 1) UiIcons.drawStar(g, sx + sw * 0.5, sy + 20, 9.5, true, CERAMIC_INK, '#FACC15');
-                else UiIcons.drawCrown(g, sx + sw * 0.5, sy + 20, 9.0, '#F59E0B', CERAMIC_INK);
-                VfxDraw.drawText(g, statCards[sc].val, sx + sw * 0.5, sy + 36, 'bold 18px PingFang SC', statCards[sc].col, 'transparent', 0);
-                VfxDraw.drawText(g, statCards[sc].label, sx + sw * 0.5, sy + 64, 'bold 11px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+                if (sc === 0) UiIcons.drawPortalIcon(g, sx + sw * 0.5, sy + 23, 9.8, '#8B5CF6');
+                else if (sc === 1) UiIcons.drawStar(g, sx + sw * 0.5, sy + 23, 11.0, true, CERAMIC_INK, '#FACC15');
+                else UiIcons.drawCrown(g, sx + sw * 0.5, sy + 23, 10.5, '#F59E0B', CERAMIC_INK);
+                VfxDraw.drawText(g, statCards[sc].val, sx + sw * 0.5, sy + 42, 'bold 21px PingFang SC', statCards[sc].col, 'transparent', 0);
+                VfxDraw.drawText(g, statCards[sc].label, sx + sw * 0.5, sy + 72, 'bold 12.5px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
             }
 
             // ===== 3 Action Buttons — Strict Commercial CTA Hierarchy (1 Primary Emerald CTA, 2 Calm Secondary Ceramic!) =====
@@ -12576,18 +13336,18 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: HUB_ACT_H * 0.5,
                 fill: '#10B981',
                 border: '#059669',
-                borderW: 2.0,
+                borderW: 2.2,
                 primary: true,
                 lipColor: '#047857',
                 spring: this._ui.getSpring('endless_resume'),
             });
-            UiIcons.drawPlay(g, resBtn.x + 34, resBtn.cy, 10.8 * resBtn.scale, '#FFFFFF', '#047857');
+            UiIcons.drawPlay(g, resBtn.x + 38, resBtn.cy, 12.5 * resBtn.scale, '#FFFFFF', '#047857');
             VfxDraw.drawText(
                 g,
                 L.continueEndless(curStage),
-                resBtn.cx + 12,
-                resBtn.cy - 9,
-                'bold 16px PingFang SC',
+                resBtn.cx + 14,
+                resBtn.cy - 10,
+                'bold 18px PingFang SC',
                 '#FFFFFF',
                 'transparent',
                 0
@@ -12601,16 +13361,16 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: HUB_ACT_H * 0.5,
                 fill: '#FFFDF9',
                 border: '#C4B5FD',
-                borderW: 1.5,
+                borderW: 1.7,
                 spring: this._ui.getSpring('endless_newrun'),
             });
-            UiIcons.drawReset(g, newBtn.x + 30, newBtn.cy, 10.2 * newBtn.scale, '#4F46E5');
+            UiIcons.drawReset(g, newBtn.x + 34, newBtn.cy, 12 * newBtn.scale, '#4F46E5');
             VfxDraw.drawText(
                 g,
                 L.newRunRestart,
-                newBtn.cx + 12,
-                newBtn.cy - 8,
-                'bold 14px PingFang SC',
+                newBtn.cx + 14,
+                newBtn.cy - 9.5,
+                'bold 16px PingFang SC',
                 '#4338CA',
                 'transparent',
                 0
@@ -12624,15 +13384,15 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: HUB_ACT_H * 0.5,
                 fill: '#FFFDF9',
                 border: '#FECDD3',
-                borderW: 1.5,
+                borderW: 1.7,
                 spring: this._ui.getSpring('endless_exit'),
             });
             VfxDraw.drawText(
                 g,
                 L.saveExit,
                 exitBtn.cx,
-                exitBtn.cy - 8,
-                'bold 14px PingFang SC',
+                exitBtn.cy - 9.5,
+                'bold 16px PingFang SC',
                 '#BE123C',
                 'transparent',
                 0
@@ -12643,8 +13403,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g,
                 L.milestoneHeading,
                 W * 0.5,
-                MENU_Y + 279,
-                'bold 12px PingFang SC',
+                MENU_Y + 307,
+                'bold 14px PingFang SC',
                 CERAMIC_MUTED,
                 'transparent',
                 0
@@ -12664,10 +13424,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     y: by,
                     w: MENU_CARD_W,
                     h: HUB_MS_H,
-                    r: 18,
+                    r: 20,
                     fill: !unlocked ? '#F1F5F9' : isHere ? '#FEFCE8' : isNoGuide ? '#F5F3FF' : '#F0FDFA',
                     border: !unlocked ? '#CBD5E1' : isHere ? CERAMIC_GOLD : isNoGuide ? '#A78BFA' : '#2DD4BF',
-                    borderW: isHere ? 2.2 : 1.4,
+                    borderW: isHere ? 2.4 : 1.6,
                     active: isHere,
                     spring: this._ui.getSpring(`ms_${m}`),
                 });
@@ -12675,8 +13435,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     g,
                     `∞${ms.stage}`,
                     card.cx,
-                    card.y + 13,
-                    'bold 22px PingFang SC',
+                    card.y + 14,
+                    'bold 25px PingFang SC',
                     unlocked ? (isNoGuide ? '#5B21B6' : '#0F766E') : '#94A3B8',
                     'transparent',
                     0
@@ -12685,22 +13445,22 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     g,
                     isEn ? ms.titleEn : ms.title,
                     card.cx,
-                    card.y + 44,
-                    'bold 12px PingFang SC',
+                    card.y + 50,
+                    'bold 14px PingFang SC',
                     unlocked ? CERAMIC_INK : '#94A3B8',
                     'transparent',
                     0
                 );
                 if (!unlocked) {
-                    this._drawMiniPadlockIcon(g, card.cx - 36, card.y + 73, 5.8, '#94A3B8');
-                    VfxDraw.drawText(g, L.unlockAfterEndless(ms.stage - 1), card.cx + 10, card.y + 66, 'bold 11px PingFang SC', '#94A3B8', 'transparent', 0);
+                    this._drawMiniPadlockIcon(g, card.cx - 42, card.y + 84, 6.8, '#94A3B8');
+                    VfxDraw.drawText(g, L.unlockAfterEndless(ms.stage - 1), card.cx + 12, card.y + 76, 'bold 12.5px PingFang SC', '#94A3B8', 'transparent', 0);
                 } else {
                     VfxDraw.drawText(
                         g,
                         isEn ? ms.subEn : ms.sub,
                         card.cx,
-                        card.y + 66,
-                        'bold 11px PingFang SC',
+                        card.y + 76,
+                        'bold 12.5px PingFang SC',
                         isNoGuide ? '#7C3AED' : '#0D9488',
                         'transparent',
                         0
@@ -12708,7 +13468,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 }
             }
         } else {
-        // ===== Row 2: 5 Illustrated Chapter Tabs =====
+        // ===== Row 2: 7 Illustrated Chapter Tabs =====
         for (let t = 0; t < ORBIT_CHAPTERS.length; t++) {
             const ch = ORBIT_CHAPTERS[t];
             const tx = MENU_TAB_X0 + t * (MENU_TAB_W + MENU_TAB_GAP);
@@ -12720,10 +13480,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 y: MENU_TAB_Y,
                 w: MENU_TAB_W,
                 h: MENU_TAB_H,
-                r: 16,
+                r: 18,
                 fill: isSel ? ch.bgTint : chUnlocked ? '#FFFFFF' : '#F1F5F9',
                 border: isSel ? ch.accent : chUnlocked ? CERAMIC_BORDER : '#CBD5E1',
-                borderW: isSel ? 2.2 : 1.3,
+                borderW: isSel ? 2.4 : 1.4,
                 active: isSel,
                 spring: this._ui.getSpring(`tab_${t}`),
             });
@@ -12732,22 +13492,22 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 ch.shortTab,
                 tabBtn.cx,
                 tabBtn.y + 6,
-                'bold 14px PingFang SC',
+                'bold 16px PingFang SC',
                 isSel ? ch.accent : chUnlocked ? CERAMIC_INK : '#94A3B8',
                 'transparent',
                 0
             );
             if (!chUnlocked) {
-                this._drawMiniPadlockIcon(g, tabBtn.cx - 22, tabBtn.y + 30, 5.2, '#94A3B8');
-                VfxDraw.drawText(g, '未解锁', tabBtn.cx + 10, tabBtn.y + 24, 'bold 11px PingFang SC', '#94A3B8', 'transparent', 0);
+                this._drawMiniPadlockIcon(g, tabBtn.cx - 26, tabBtn.y + 34, 6.0, '#94A3B8');
+                VfxDraw.drawText(g, '未解锁', tabBtn.cx + 12, tabBtn.y + 27, 'bold 12.5px PingFang SC', '#94A3B8', 'transparent', 0);
             } else {
-                UiIcons.drawStar(g, tabBtn.cx - 22, tabBtn.y + 31, 6.2, st.earned > 0, CERAMIC_INK, '#FACC15');
+                UiIcons.drawStar(g, tabBtn.cx - 26, tabBtn.y + 35, 7.2, st.earned > 0, CERAMIC_INK, '#FACC15');
                 VfxDraw.drawText(
                     g,
                     `${st.earned}/${st.total}`,
-                    tabBtn.cx + 8,
-                    tabBtn.y + 24,
-                    'bold 11px PingFang SC',
+                    tabBtn.cx + 10,
+                    tabBtn.y + 27,
+                    'bold 12.5px PingFang SC',
                     st.earned >= st.total ? '#D97706' : CERAMIC_MUTED,
                     'transparent',
                     0
@@ -12756,7 +13516,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
 
         // ===== Row 2b: Subtle Active Chapter Relic & Guide-Line Strip + Story Button =====
-        const bannerY = MENU_Y + 120;
+        const bannerY = MENU_Y + 136;
         const relicRecovered = (this._model.bestStars[activeChapter.endIdx] ?? 0) > 0;
         const guideNote = activeChapter.alwaysUnlocked
             ? '免解锁直玩 · 全物理新机关!'
@@ -12766,9 +13526,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         VfxDraw.drawText(
             g,
             `${activeChapter.name}   ·   圣物「${activeChapter.relicName}」${relicRecovered ? ' ✓' : ''}   ·   ${guideNote}   ·   已通 ${chStats.clearedCount}/12`,
-            W * 0.5 - 42,
-            bannerY + 4,
-            'bold 12px PingFang SC',
+            W * 0.5 - 52,
+            bannerY + 6,
+            'bold 14px PingFang SC',
             activeChapter.accent,
             'transparent',
             0
@@ -12778,13 +13538,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             y: MENU_STORY_BTN_Y,
             w: MENU_STORY_BTN_W,
             h: MENU_STORY_BTN_H,
-            r: 12,
+            r: 14,
             fill: activeChapter.bgTint,
             border: activeChapter.accent,
-            borderW: 1.3,
+            borderW: 1.5,
             spring: this._ui.getSpring('menu_story'),
         });
-        VfxDraw.drawText(g, L.chapterStoryBtn, storyBtn.cx, storyBtn.y + 5, 'bold 11px PingFang SC', activeChapter.accent, 'transparent', 0);
+        VfxDraw.drawText(g, L.chapterStoryBtn, storyBtn.cx, storyBtn.y + 7, 'bold 13px PingFang SC', activeChapter.accent, 'transparent', 0);
 
         // ===== Row 3: Delicate Constellation Path connecting 12 Chapter Stages (4x3) =====
         for (let local = 0; local < 11; local++) {
@@ -12859,8 +13619,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g,
                 String(i + 1).padStart(2, '0'),
                 card.cx,
-                card.y + 12,
-                'bold 23px PingFang SC',
+                card.y + 13,
+                'bold 26px PingFang SC',
                 unlocked ? (isBoss ? '#B45309' : CERAMIC_INK) : '#94A3B8',
                 'transparent',
                 0
@@ -12869,8 +13629,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g,
                 this._getShortStageTitle(i),
                 card.cx,
-                card.y + 42,
-                'bold 11px PingFang SC',
+                card.y + 47,
+                'bold 13px PingFang SC',
                 !unlocked ? '#94A3B8' : isBoss || active ? '#B45309' : CERAMIC_MUTED,
                 'transparent',
                 0
@@ -12879,84 +13639,90 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             // Top-Left: PAR Crown (when unlocked) or Boss Star Badge
             if (unlocked) {
                 if (parWon) {
-                    UiIcons.drawCrown(g, card.x + 22, card.y + 20, 8.0, '#F59E0B', CERAMIC_INK);
-                } else if (!UiIcons.drawIcon(g, 'crown', card.x + 22, card.y + 20, 8.0 * 2.2, 0.18, 0, '#64748B')) {
+                    UiIcons.drawCrown(g, card.x + 25, card.y + 23, 9.2, '#F59E0B', CERAMIC_INK);
+                } else if (!UiIcons.drawIcon(g, 'crown', card.x + 25, card.y + 23, 9.2 * 2.2, 0.18, 0, '#64748B')) {
                     VfxDraw.withAlpha(g, 0.18, () => {
-                        UiIcons.drawCrown(g, card.x + 22, card.y + 20, 8.0, '#94A3B8', CERAMIC_INK);
+                        UiIcons.drawCrown(g, card.x + 25, card.y + 23, 9.2, '#94A3B8', CERAMIC_INK);
                     });
                 }
             }
 
             // Top-Right: Boss Trial Pill or Mechanic Emblem
             const lv = ORBIT_LEVELS[i];
-            const mx = card.x + card.w - 22;
-            const my = card.y + 20;
+            const mx = card.x + card.w - 25;
+            const my = card.y + 23;
             if (isBoss) {
-                this._drawCeramicCapsule(g, card.x + card.w - 44, card.y + 9, 36, 18, {
+                this._drawCeramicCapsule(g, card.x + card.w - 50, card.y + 10, 42, 21, {
                     fill: unlocked ? '#FEF3C7' : '#E2E8F0',
                     alpha: 0.96,
                     border: unlocked ? '#F59E0B' : '#CBD5E1',
-                    borderW: 1.2,
+                    borderW: 1.3,
                     shadowY: 1,
                 });
                 VfxDraw.drawText(
                     g,
                     L.trialPill,
-                    card.x + card.w - 26,
-                    card.y + 12,
-                    'bold 10px PingFang SC',
+                    card.x + card.w - 29,
+                    card.y + 13.5,
+                    'bold 11.5px PingFang SC',
                     unlocked ? '#B45309' : '#64748B',
                     'transparent',
                     0
                 );
             } else if (unlocked) {
                 if (lv.cannons && lv.cannons.length > 0) {
-                    g.drawCircle(mx, my, 7.6, '#F59E0B', CERAMIC_INK, 1.4);
-                    g.drawCircle(mx, my, 3.0, '#FEF08A');
-                } else if (lv.gravFlips && lv.gravFlips.length > 0) {
-                    g.drawPoly(0, 0, [mx, my - 8, mx + 7, my, mx, my + 8, mx - 7, my], '#06B6D4', CERAMIC_INK, 1.4);
-                } else if (lv.bumpers && lv.bumpers.length > 0) {
-                    g.drawCircle(mx, my, 7.8, '#FB7185', CERAMIC_INK, 1.4);
+                    g.drawCircle(mx, my, 8.6, '#F59E0B', CERAMIC_INK, 1.5);
                     g.drawCircle(mx, my, 3.4, '#FEF08A');
+                } else if (lv.gravFlips && lv.gravFlips.length > 0) {
+                    g.drawPoly(0, 0, [mx, my - 9, mx + 8, my, mx, my + 9, mx - 8, my], '#06B6D4', CERAMIC_INK, 1.5);
+                } else if (lv.bumpers && lv.bumpers.length > 0) {
+                    g.drawCircle(mx, my, 8.8, '#FB7185', CERAMIC_INK, 1.5);
+                    g.drawCircle(mx, my, 3.8, '#FEF08A');
                 } else if (lv.boostRings && lv.boostRings.length > 0) {
-                    g.drawCircle(mx, my, 7.6, undefined, '#14B8A6', 2.6);
+                    g.drawCircle(mx, my, 8.6, undefined, '#14B8A6', 2.8);
                 } else if (i === 62) {
-                    UiIcons.drawMagnetBrush(g, mx, my, 8.2, INK_COLORS.magnet);
+                    UiIcons.drawMagnetBrush(g, mx, my, 9.2, INK_COLORS.magnet);
                 } else if (lv.portals && lv.portals.length >= 2) {
-                    UiIcons.drawPortalIcon(g, mx - 4, my, 7.5, '#06B6D4');
-                    UiIcons.drawPortalIcon(g, mx + 5, my + 2, 7.0, '#A855F7');
+                    UiIcons.drawPortalIcon(g, mx - 5, my, 8.4, '#06B6D4');
+                    UiIcons.drawPortalIcon(g, mx + 6, my + 2, 7.8, '#A855F7');
                 } else if (lv.gates && lv.gates.length > 0) {
-                    UiIcons.drawDiamondSwitch(g, mx, my, 8.2, false);
+                    UiIcons.drawDiamondSwitch(g, mx, my, 9.2, false);
                 } else if (lv.portals && lv.portals.length > 0) {
-                    UiIcons.drawPortalIcon(g, mx, my, 8.5, '#A855F7');
+                    UiIcons.drawPortalIcon(g, mx, my, 9.6, '#A855F7');
                 } else if (lv.winds && lv.winds.length > 0) {
-                    UiIcons.drawWind(g, mx, my, 8.5, CERAMIC_SKY);
+                    UiIcons.drawWind(g, mx, my, 9.6, CERAMIC_SKY);
                 } else if (lv.crystals.some((c) => Boolean(c.ampX || c.ampY))) {
-                    this._drawMiniPatrolCrystalIcon(g, mx, my, 8.0);
+                    this._drawMiniPatrolCrystalIcon(g, mx, my, 9.0);
                 } else if (lv.planets.length >= 2) {
-                    this._drawMiniGravityIcon(g, mx, my, 8.0);
+                    this._drawMiniGravityIcon(g, mx, my, 9.0);
                 } else if (i === 2) {
-                    UiIcons.drawBoostBrush(g, mx, my, 8.0, INK_COLORS.boost);
+                    UiIcons.drawBoostBrush(g, mx, my, 9.0, INK_COLORS.boost);
                 } else if (i === 3) {
-                    UiIcons.drawBounceBrush(g, mx, my, 8.0, INK_COLORS.bounce);
+                    UiIcons.drawBounceBrush(g, mx, my, 9.0, INK_COLORS.bounce);
                 } else if (i === 0) {
-                    UiIcons.drawPlay(g, mx + 1, my, 7.2, CERAMIC_MINT, CERAMIC_INK);
+                    UiIcons.drawPlay(g, mx + 1, my, 8.2, CERAMIC_MINT, CERAMIC_INK);
                 } else {
-                    UiIcons.drawBridgeBrush(g, mx, my, 8.0, INK_COLORS.normal);
+                    UiIcons.drawBridgeBrush(g, mx, my, 9.0, INK_COLORS.normal);
                 }
             }
 
-            // Bottom: 3 Stars if unlocked, else crisp Padlock
+            // Bottom: R53 3 Stars inside recessed ceramic wells if unlocked, else crisp Padlock
             if (!unlocked) {
-                this._drawMiniPadlockIcon(g, card.cx, card.y + 79, 8.2, '#94A3B8');
+                this._drawMiniPadlockIcon(g, card.cx, card.y + 88, 9.5, '#94A3B8');
             } else {
                 for (let k = 0; k < 3; k++) {
+                    const scx = card.cx + (k - 1) * 33;
+                    const scy = card.y + 88;
+                    const gotS = k < (this._model.bestStars[i] ?? 0);
+                    VfxDraw.withAlpha(g, gotS ? 0.32 : 0.72, () => {
+                        g.drawCircle(scx, scy, 13.0, gotS ? '#FEF08A' : '#F3EFFF', gotS ? '#FACC15' : '#E5DEFA', 1.1);
+                    });
                     UiIcons.drawStar(
                         g,
-                        card.cx + (k - 1) * 28,
-                        card.y + 78,
-                        9.8,
-                        k < (this._model.bestStars[i] ?? 0),
+                        scx,
+                        scy,
+                        11.4,
+                        gotS,
                         CERAMIC_INK,
                         '#FACC15'
                     );
@@ -12964,6 +13730,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
         }
         }
+        });
+        g.restore();
 
         g.restore();
 
@@ -12982,7 +13750,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g,
                 MENU_CAMP_TAB_X + MENU_CAMP_TAB_W * 0.5,
                 MENU_CAMP_TAB_Y - 2,
-                `60关剧情图鉴 · ★ ${this._model.getTotalBestStars()}/${ORBIT_LEVELS.length * 3}`,
+                `${ORBIT_LEVELS.length}关剧情图鉴 · ★ ${this._model.getTotalBestStars()}/${ORBIT_LEVELS.length * 3}`,
                 false
             );
         }
@@ -13019,7 +13787,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const isGrandFinale = isEpilogue && ch.id === ORBIT_CHAPTERS.length - 1;
         const s = easeOutBack(this._storyAnim);
 
-        VfxDraw.withAlpha(g, 0.44 * Math.min(1, this._storyAnim * 2), () => g.drawRect(0, 0, W, H, '#241D4B'));
+        this._drawFullBleedDim(g, 0.44 * Math.min(1, this._storyAnim * 2), '#241D4B');
 
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
@@ -13031,49 +13799,49 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         // Soft upper pastel watercolor banner wash inside the story card
         VfxDraw.withAlpha(g, 0.72, () => {
-            g.drawPath(STORY_X + 6, STORY_Y + 6, roundRectPath(STORY_W - 12, 168, 22), {
+            g.drawPath(STORY_X + 6, STORY_Y + 6, roundRectPath(STORY_W - 12, 184, 24), {
                 fillStyle: cardFillTint,
             });
         });
 
         // Floating Header Pill at Top Edge
         const headerText = isGrandFinale
-            ? '★ 60关主线全通关 · 彩虹归星 ★'
+            ? '★ 84关主线全通关 · 彩虹归星 ★'
             : isEpilogue
               ? `★ 圣物寻回 · ${ch.relicName} ★`
               : ch.name;
-        const hdrW = isGrandFinale ? 268 : isEpilogue ? 228 : 210;
-        this._drawCeramicCapsule(g, W * 0.5 - hdrW * 0.5, STORY_Y - 17, hdrW, 34, {
+        const hdrW = isGrandFinale ? 304 : isEpilogue ? 260 : 240;
+        this._drawCeramicCapsule(g, W * 0.5 - hdrW * 0.5, STORY_Y - 20, hdrW, 40, {
             fill: isEpilogue ? '#FEF3C7' : '#FFFFFF',
             alpha: 0.99,
             border: accent,
-            borderW: 2.0,
-            shadowY: 3,
+            borderW: 2.2,
+            shadowY: 3.5,
         });
         VfxDraw.drawText(
             g,
             headerText,
             W * 0.5,
-            STORY_Y - 8,
-            'bold 14px PingFang SC',
+            STORY_Y - 9,
+            'bold 16.5px PingFang SC',
             isEpilogue ? '#B45309' : ch.accent,
             'transparent',
             0
         );
 
         // Centered Live Animated 星云小云团 Portrait Medallion
-        const medY = STORY_Y + 96;
-        const bob = Math.sin(this._time * 3.1) * 4.2;
+        const medY = STORY_Y + 106;
+        const bob = Math.sin(this._time * 3.1) * 4.5;
         VfxDraw.withAlpha(g, 0.22, () => {
-            g.drawCircle(W * 0.5, medY, 62, accent);
+            g.drawCircle(W * 0.5, medY, 68, accent);
         });
-        g.drawCircle(W * 0.5, medY, 50, '#FFFFFF', accent, 2.2);
+        g.drawCircle(W * 0.5, medY, 55, '#FFFFFF', accent, 2.4);
         // Sparkling constellation accents around medallion
         const starPts = [
-            { dx: -76, dy: -22, r: 7.5 },
-            { dx: 78, dy: -16, r: 8.5 },
-            { dx: -64, dy: 28, r: 5.5 },
-            { dx: 66, dy: 26, r: 6.2 },
+            { dx: -84, dy: -24, r: 8.5 },
+            { dx: 86, dy: -18, r: 9.5 },
+            { dx: -72, dy: 30, r: 6.2 },
+            { dx: 74, dy: 28, r: 7.0 },
         ];
         for (let i = 0; i < starPts.length; i++) {
             const sp = starPts[i];
@@ -13083,9 +13851,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._drawStarSproutBuddy(
             g,
             W * 0.5,
-            medY + 5 + bob,
+            medY + 6 + bob,
             this._buddyRig,
-            1.3,
+            1.42,
             isEpilogue ? 'victory' : 'excited_preview',
             false
         );
@@ -13093,7 +13861,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         // Round 35 Fix: Sightline / Mastery Sub-Ribbon now accurately reflects getCampaignPreviewSteps() (Stages 1-6 Guide, 7+ Pure Intuition!)
         const L = this._L();
         const isEn = this._meta.settings.language === 'en';
-        const subY = STORY_Y + 164;
+        const subY = STORY_Y + 180;
         const sightNote =
             ch.id === 0
                 ? isEn
@@ -13113,29 +13881,30 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
               : isEn
                 ? `Stages ${ch.startIdx + 1}-${ch.endIdx + 1}  ·  ${sightNote}`
                 : `第 ${ch.startIdx + 1}-${ch.endIdx + 1} 关   ·   圣物「${ch.relicName}」   ·   ${sightNote}`;
-        const subW = isGrandFinale ? 468 : isEpilogue ? 316 : 446;
-        this._drawCeramicCapsule(g, W * 0.5 - subW * 0.5, subY, subW, 28, {
+        const subW = isGrandFinale ? 536 : isEpilogue ? 364 : 512;
+        this._drawCeramicCapsule(g, W * 0.5 - subW * 0.5, subY, subW, 34, {
             fill: '#FFFFFF',
             alpha: 0.96,
             border: CERAMIC_BORDER,
-            borderW: 1.4,
+            borderW: 1.5,
             shadowY: 2,
         });
         VfxDraw.drawText(
             g,
             subText,
             W * 0.5,
-            subY + 7,
-            'bold 12px PingFang SC',
+            subY + 8.5,
+            'bold 14px PingFang SC',
             isEpilogue ? '#B45309' : CERAMIC_INK,
             'transparent',
             0
         );
 
-        // Two Poetic Narrative Lines
+        // Two Poetic Narrative Lines + R46 Ornamental Divider
+        this._drawHeaderDivider(g, W * 0.5, STORY_Y + 228, 390, accent);
         const lines = isEpilogue ? ch.epilogueLines : ch.prologueLines;
-        VfxDraw.drawText(g, lines[0], W * 0.5, STORY_Y + 218, 'bold 15px PingFang SC', CERAMIC_INK, 'transparent', 0);
-        VfxDraw.drawText(g, lines[1], W * 0.5, STORY_Y + 252, 'bold 14px PingFang SC', '#475569', 'transparent', 0);
+        VfxDraw.drawText(g, lines[0], W * 0.5, STORY_Y + 246, 'bold 18px PingFang SC', CERAMIC_INK, 'transparent', 0);
+        VfxDraw.drawText(g, lines[1], W * 0.5, STORY_Y + 286, 'bold 16px PingFang SC', '#475569', 'transparent', 0);
 
         // Round 32: Primary Filled CTA Button (strict visual focal hierarchy!)
         const btnLabel = isGrandFinale ? L.storyBtnEndless : isEpilogue ? L.storyBtnNext : L.storyBtnStart;
@@ -13147,18 +13916,18 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             r: STORY_BTN_H * 0.5,
             fill: isEpilogue ? '#F59E0B' : '#10B981',
             border: isEpilogue ? '#D97706' : '#059669',
-            borderW: 2.0,
+            borderW: 2.2,
             primary: true,
             lipColor: isEpilogue ? '#B45309' : '#047857',
             spring: this._ui.getSpring('story_continue'),
         });
-        UiIcons.drawPlay(g, btn.cx - 56, btn.cy, 10.5 * btn.scale, '#FFFFFF', isEpilogue ? '#92400E' : '#047857');
+        UiIcons.drawPlay(g, btn.cx - 64, btn.cy, 12.5 * btn.scale, '#FFFFFF', isEpilogue ? '#92400E' : '#047857');
         VfxDraw.drawText(
             g,
             btnLabel,
-            btn.cx + 12,
-            btn.cy - 9,
-            'bold 16px PingFang SC',
+            btn.cx + 14,
+            btn.cy - 10,
+            'bold 18.5px PingFang SC',
             '#FFFFFF',
             'transparent',
             0
@@ -13170,7 +13939,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private _drawResultCard(g: Laya.Graphics): void {
         const win = this._model.levelWon;
         const s = easeOutBack(Math.min(1, this._resultAnim * 1.4));
-        VfxDraw.withAlpha(g, 0.34 * Math.min(1, this._resultAnim * 2), () => g.drawRect(0, 0, W, H, '#2E265B'));
+        this._drawFullBleedDim(g, 0.36 * Math.min(1, this._resultAnim * 2), '#2E265B');
 
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
@@ -13200,13 +13969,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         if (win) {
             // Round 34: Rotating Sunlit Victory Rays radiating softly behind the 3-Star celebration cluster!
             const rayCx = W * 0.5;
-            const rayCy = 252;
+            const rayCy = 244;
             const rayRot = this._time * 0.28;
             VfxDraw.withAlpha(g, 0.2, () => {
                 for (let ri = 0; ri < 10; ri++) {
                     const a0 = rayRot + (ri * Math.PI * 2) / 10;
                     const a1 = a0 + 0.16;
-                    g.drawPoly(0, 0, [rayCx, rayCy, rayCx + Math.cos(a0) * 92, rayCy + Math.sin(a0) * 58, rayCx + Math.cos(a1) * 92, rayCy + Math.sin(a1) * 58], '#FDE047');
+                    g.drawPoly(0, 0, [rayCx, rayCy, rayCx + Math.cos(a0) * 114, rayCy + Math.sin(a0) * 70, rayCx + Math.cos(a1) * 114, rayCy + Math.sin(a1) * 70], '#FDE047');
                 }
             });
 
@@ -13223,20 +13992,20 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                         ? L.winHeaderDaily
                         : L.winHeaderNormal;
             const goldHeader = isFinalCampaign || isChapterBossClear || isPerfect || Boolean(this._activeDiff?.isMasterTrial);
-            const hdrW = isFinalCampaign || isChapterBossClear ? 260 : goldHeader ? 214 : 186;
-            this._drawCeramicCapsule(g, W * 0.5 - hdrW * 0.5, RES_Y - 15, hdrW, 30, {
+            const hdrW = isFinalCampaign || isChapterBossClear ? 310 : goldHeader ? 256 : 226;
+            this._drawCeramicCapsule(g, W * 0.5 - hdrW * 0.5, RES_Y - 19, hdrW, 38, {
                 fill: goldHeader ? '#FEF9C3' : '#ECFDF5',
                 alpha: 0.98,
                 border: goldHeader ? CERAMIC_GOLD : CERAMIC_MINT,
-                borderW: 1.8,
-                shadowY: 2.5,
+                borderW: 2.0,
+                shadowY: 3,
             });
             VfxDraw.drawText(
                 g,
                 hdrText,
                 W * 0.5,
-                RES_Y - 7,
-                'bold 13px PingFang SC',
+                RES_Y - 9,
+                'bold 16px PingFang SC',
                 goldHeader ? '#B45309' : '#047857',
                 'transparent',
                 0
@@ -13256,47 +14025,56 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 });
             const tStamp = Math.max(0, Math.min(1, (this._resultAnim - 0.72) * 3.8));
             if (tStamp > 0) {
-                this._drawWaxSealGrade(g, RES_X + RES_W - 44, RES_Y + 46, grade, easeOutBack(tStamp));
+                const stampX = RES_X + RES_W - 52;
+                const stampY = RES_Y + 54;
+                this._drawWaxSealGrade(g, stampX, stampY, grade, easeOutBack(tStamp) * 1.15);
+                // R48: Gentle orbiting gold celebration sparkles around S+ / S wax seal!
+                if (tStamp >= 0.9 && (grade.grade === 'S+' || grade.grade === 'S')) {
+                    for (let sk = 0; sk < 2; sk++) {
+                        const sa = this._time * 2.6 + sk * Math.PI;
+                        this._drawStarburst4(g, stampX + Math.cos(sa) * 35, stampY + Math.sin(sa) * 35, 5.2, 1.7, '#FACC15', this._time * 4 + sk);
+                    }
+                }
             }
 
             // Sequential Animated 3 PNG Stars
             const thresholds = [0.22, 0.52, 0.82];
             for (let i = 0; i < 3; i++) {
-                const sx = W * 0.5 + (i - 1) * 74;
-                const sy = 258 - (i === 1 ? 14 : 0);
+                const sx = W * 0.5 + (i - 1) * 90;
+                const sy = 250 - (i === 1 ? 16 : 0);
                 const isEarned = i < earned;
                 const tStar = Math.max(0, Math.min(1, (this._resultAnim - thresholds[i]) * 4));
                 const sc = isEarned ? (tStar > 0 ? easeOutBack(tStar) : 0.35) : 0.9;
-                UiIcons.drawStar(g, sx, sy, 28 * sc, isEarned && tStar > 0, CERAMIC_INK, '#FDE047');
+                UiIcons.drawStar(g, sx, sy, 34 * sc, isEarned && tStar > 0, CERAMIC_INK, '#FDE047');
             }
 
             // Inline Stat Row with Smooth Count-Up Animation: Stage | Active Brush + Ink% + PAR Crown | Flight Time
             const countT = easeOutCubic(Math.min(1, this._resultAnim * 1.15));
             const inkPct = Math.round((this._model.getRemainingInk() / Math.max(1, this._model.spec.inkBudget)) * 100 * countT);
             const parTargetPct = Math.round(this._model.getParInkRatio() * 100);
-            const rowY = 334;
+            const rowY = 336;
             if (isDaily) {
-                this._drawSunEmblem(g, W * 0.5 - 142, rowY, 8.6, true);
-                VfxDraw.drawText(g, L.modeDaily, W * 0.5 - 106, rowY - 9, 'bold 16px PingFang SC', '#059669', 'transparent', 0);
+                this._drawSunEmblem(g, W * 0.5 - 166, rowY, 10.2, true);
+                VfxDraw.drawText(g, L.modeDaily, W * 0.5 - 124, rowY - 10.5, 'bold 19px PingFang SC', '#059669', 'transparent', 0);
             } else {
                 VfxDraw.drawText(
                     g,
                     stageLabel,
-                    W * 0.5 - 122,
-                    rowY - 9,
-                    'bold 18px PingFang SC',
+                    W * 0.5 - 144,
+                    rowY - 11,
+                    'bold 22px PingFang SC',
                     isEndless ? '#6D28D9' : CERAMIC_INK,
                     'transparent',
                     0
                 );
             }
-            this._drawActiveBrushIcon(g, W * 0.5 - 52, rowY, 11.5);
+            this._drawActiveBrushIcon(g, W * 0.5 - 60, rowY, 14);
             VfxDraw.drawText(
                 g,
                 `${inkPct}%`,
                 W * 0.5 - 14,
-                rowY - 9,
-                'bold 18px PingFang SC',
+                rowY - 11,
+                'bold 22px PingFang SC',
                 parWon ? '#D97706' : CERAMIC_INK,
                 'transparent',
                 0
@@ -13305,26 +14083,26 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 const tPar = Math.max(0, Math.min(1, (this._resultAnim - 1.04) * 4.2));
                 if (tPar > 0) {
                     const crownSc = easeOutBack(tPar);
-                    UiIcons.drawCrown(g, W * 0.5 + 32, rowY, 12.5 * crownSc, '#F59E0B', CERAMIC_INK);
-                } else if (!UiIcons.drawIcon(g, 'crown', W * 0.5 + 32, rowY, 12.5 * 2.2, 0.22, 0, '#64748B')) {
+                    UiIcons.drawCrown(g, W * 0.5 + 40, rowY, 15 * crownSc, '#F59E0B', CERAMIC_INK);
+                } else if (!UiIcons.drawIcon(g, 'crown', W * 0.5 + 40, rowY, 15 * 2.2, 0.22, 0, '#64748B')) {
                     VfxDraw.withAlpha(g, 0.22, () => {
-                        UiIcons.drawCrown(g, W * 0.5 + 32, rowY, 11.5, '#94A3B8', CERAMIC_INK);
+                        UiIcons.drawCrown(g, W * 0.5 + 40, rowY, 14, '#94A3B8', CERAMIC_INK);
                     });
                 }
             } else {
-                if (!UiIcons.drawIcon(g, 'crown', W * 0.5 + 24, rowY - 1, 11 * 2.2, 0.28, 0, '#64748B')) {
+                if (!UiIcons.drawIcon(g, 'crown', W * 0.5 + 30, rowY - 1, 13 * 2.2, 0.28, 0, '#64748B')) {
                     VfxDraw.withAlpha(g, 0.28, () => {
-                        UiIcons.drawCrown(g, W * 0.5 + 24, rowY - 1, 10, '#94A3B8', CERAMIC_INK);
+                        UiIcons.drawCrown(g, W * 0.5 + 30, rowY - 1, 12, '#94A3B8', CERAMIC_INK);
                     });
                 }
-                VfxDraw.drawText(g, `≥${parTargetPct}%`, W * 0.5 + 56, rowY - 6, 'bold 11px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+                VfxDraw.drawText(g, `≥${parTargetPct}%`, W * 0.5 + 68, rowY - 7, 'bold 13px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
             }
             // Flight duration pill on right (smooth count-up!)
             const flightSec = Math.max(0.1, this._runFlightTime * countT).toFixed(1);
             VfxDraw.withAlpha(g, 0.5, () => {
-                g.drawLine(W * 0.5 + 80, rowY - 9, W * 0.5 + 80, rowY + 9, CERAMIC_BORDER, 1.2);
+                g.drawLine(W * 0.5 + 98, rowY - 11, W * 0.5 + 98, rowY + 11, CERAMIC_BORDER, 1.4);
             });
-            VfxDraw.drawText(g, `${flightSec}s`, W * 0.5 + 116, rowY - 8, 'bold 15px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            VfxDraw.drawText(g, `${flightSec}s`, W * 0.5 + 140, rowY - 10, 'bold 18px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
 
             // Earned Style / Trick Badges Row (up to 3 crisp colorful mini capsules!)
             const badges: { label: string; fill: string; border: string; col: string }[] = [];
@@ -13372,30 +14150,30 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
             const shownBadges = badges.slice(0, 3);
             if (shownBadges.length > 0) {
-                const bw = 96;
-                const gap = 10;
+                const bw = 118;
+                const gap = 12;
                 const totalW = shownBadges.length * bw + (shownBadges.length - 1) * gap;
                 let bx0 = W * 0.5 - totalW * 0.5;
-                const by = 374;
+                const by = 382;
                 for (const bg of shownBadges) {
-                    this._drawCeramicCapsule(g, bx0, by, bw, 24, {
+                    this._drawCeramicCapsule(g, bx0, by, bw, 28, {
                         fill: bg.fill,
                         alpha: 0.96,
                         border: bg.border,
-                        borderW: 1.4,
+                        borderW: 1.5,
                         shadowY: 1.5,
                     });
-                    VfxDraw.drawText(g, bg.label, bx0 + bw * 0.5, by + 5, 'bold 11px PingFang SC', bg.col, 'transparent', 0);
+                    VfxDraw.drawText(g, bg.label, bx0 + bw * 0.5, by + 6, 'bold 13px PingFang SC', bg.col, 'transparent', 0);
                     bx0 += bw + gap;
                 }
             }
 
             // Round 32 + 100x Fun Upgrade: 1 Primary Emerald CTA + Optional Highlight Replay + 2 Calm Secondary Ceramic!
             const hasReplay = this._replayLen >= 4;
-            const winPriX = hasReplay ? RES_PRI_X : W * 0.5 - 96;
+            const winPriX = hasReplay ? RES_PRI_X : W * 0.5 - 116;
             const winReplayX = RES_SEC_X;
-            const winSecX = hasReplay ? RES_TER_X : W * 0.5 + 12;
-            const winGridX = hasReplay ? RES_GRID_X : W * 0.5 + 98;
+            const winSecX = hasReplay ? RES_TER_X : W * 0.5 + 16;
+            const winGridX = hasReplay ? RES_GRID_X : W * 0.5 + 122;
             const nextLabel = isFinalCampaign ? L.btnFinale : isChapterBossClear ? L.btnEpilogue : isDaily ? L.btnEnterEndless : L.btnNext;
 
             const primaryBtn = this._drawCeramicCircleBtn(g, {
@@ -13405,13 +14183,23 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 fill: '#10B981',
                 alpha: 0.98,
                 border: '#059669',
-                borderW: 2.2,
+                borderW: 2.6,
                 primary: true,
                 lipColor: '#047857',
+                breathe: 0.5 + Math.sin(this._time * 4.2) * 0.5,
                 spring: this._ui.getSpring('res_primary'),
             });
-            UiIcons.drawPlay(g, primaryBtn.cx + 2.5, primaryBtn.cy, 20 * primaryBtn.scale, '#FFFFFF', '#047857');
-            VfxDraw.drawText(g, nextLabel, winPriX, RES_BTN_Y + 42, 'bold 12.5px PingFang SC', '#047857', 'transparent', 0);
+            // R48: Periodic porcelain diagonal sheen sweep across Victory Primary CTA!
+            const vSh = (this._time * 0.45) % 1;
+            if (vSh < 0.3) {
+                const vt = vSh / 0.3;
+                const vx = primaryBtn.cx - 26 + vt * 52;
+                VfxDraw.withAlpha(g, Math.sin(vt * Math.PI) * 0.38, () => {
+                    g.drawLine(vx - 10, primaryBtn.cy + 24, vx + 10, primaryBtn.cy - 24, '#FFFFFF', 12);
+                });
+            }
+            UiIcons.drawPlay(g, primaryBtn.cx + 3, primaryBtn.cy, 24 * primaryBtn.scale, '#FFFFFF', '#047857');
+            VfxDraw.drawText(g, nextLabel, winPriX, RES_BTN_Y + 51, 'bold 15px PingFang SC', '#047857', 'transparent', 0);
 
             if (hasReplay) {
                 const repBtn = this._drawCeramicCircleBtn(g, {
@@ -13420,11 +14208,11 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     r: RES_SEC_R,
                     fill: '#EEF2FF',
                     border: '#818CF8',
-                    borderW: 1.8,
+                    borderW: 2.0,
                     spring: this._ui.getSpring('res_replay'),
                 });
-                UiIcons.drawPlay(g, repBtn.cx + 2, repBtn.cy, 14 * repBtn.scale, '#6366F1', '#4338CA');
-                VfxDraw.drawText(g, isEnCard ? 'Replay' : '回放高光', winReplayX, RES_BTN_Y + 36, 'bold 12px PingFang SC', '#4338CA', 'transparent', 0);
+                UiIcons.drawPlay(g, repBtn.cx + 2, repBtn.cy, 17 * repBtn.scale, '#6366F1', '#4338CA');
+                VfxDraw.drawText(g, isEnCard ? 'Replay' : '回放高光', winReplayX, RES_BTN_Y + 43, 'bold 14px PingFang SC', '#4338CA', 'transparent', 0);
             }
 
             const secBtn = this._drawCeramicCircleBtn(g, {
@@ -13433,24 +14221,26 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: RES_SEC_R,
                 fill: '#FFFDF9',
                 border: CERAMIC_BORDER,
+                borderW: 1.8,
                 spring: this._ui.getSpring('res_secondary'),
             });
-            UiIcons.drawReset(g, secBtn.cx, secBtn.cy, 15.5 * secBtn.scale, CERAMIC_INK);
-            VfxDraw.drawText(g, L.btnReplay, winSecX, RES_BTN_Y + 36, 'bold 12px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            UiIcons.drawReset(g, secBtn.cx, secBtn.cy, 18.5 * secBtn.scale, CERAMIC_INK);
+            VfxDraw.drawText(g, L.btnReplay, winSecX, RES_BTN_Y + 43, 'bold 14px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
 
             const gridResBtn = this._drawCeramicCircleBtn(g, {
                 cx: winGridX,
                 cy: RES_BTN_Y,
                 r: RES_GRID_R,
+                borderW: 1.8,
                 spring: this._ui.getSpring('res_grid'),
             });
-            UiIcons.drawGrid(g, gridResBtn.cx, gridResBtn.cy, 15.5 * gridResBtn.scale, CERAMIC_INK);
+            UiIcons.drawGrid(g, gridResBtn.cx, gridResBtn.cy, 18.5 * gridResBtn.scale, CERAMIC_INK);
             VfxDraw.drawText(
                 g,
                 isEndless ? L.btnSaveMenu : L.btnLevels,
                 winGridX,
-                RES_BTN_Y + 36,
-                'bold 12px PingFang SC',
+                RES_BTN_Y + 43,
+                'bold 14px PingFang SC',
                 CERAMIC_MUTED,
                 'transparent',
                 0
@@ -13459,50 +14249,60 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             // Contextual Fail Header Pill + Centered Buddy Illustration + Strict Primary CTA Hierarchy!
             const isCrystalFail = this._lastCrashReason !== 'bounds';
             const failTitle = isCrystalFail ? L.failTitleCrystal : L.failTitleBounds;
-            const failW = this._meta.settings.language === 'en' ? 216 : 164;
-            this._drawCeramicCapsule(g, W * 0.5 - failW * 0.5, RES_Y - 15, failW, 30, {
+            const failW = this._meta.settings.language === 'en' ? 260 : 204;
+            this._drawCeramicCapsule(g, W * 0.5 - failW * 0.5, RES_Y - 19, failW, 38, {
                 fill: '#FFF1F2',
                 alpha: 0.98,
                 border: CERAMIC_CORAL,
-                borderW: 1.8,
-                shadowY: 2.5,
+                borderW: 2.0,
+                shadowY: 3,
             });
-            VfxDraw.drawText(g, failTitle, W * 0.5, RES_Y - 7, 'bold 13px PingFang SC', '#BE123C', 'transparent', 0);
+            VfxDraw.drawText(g, failTitle, W * 0.5, RES_Y - 9, 'bold 16px PingFang SC', '#BE123C', 'transparent', 0);
 
-            // Contextual Buddy Avatar Circle (exact cy=0.325 centering so Buddy sits right in the middle!)
-            const avY = 264;
-            g.drawCircle(W * 0.5, avY, 46, isCrystalFail ? '#FFF1F2' : '#F0F9FF', isCrystalFail ? '#FDA4AF' : '#7DD3FC', 1.8);
+            // Contextual Buddy Avatar Circle (exact centering so Buddy sits right in the middle!)
+            const avY = 256;
+            g.drawCircle(W * 0.5, avY, 54, isCrystalFail ? '#FFF1F2' : '#F0F9FF', isCrystalFail ? '#FDA4AF' : '#7DD3FC', 2.0);
             if (isCrystalFail) {
-                this._drawAmethystCrystalCluster(g, W * 0.5 + 32, avY + 24, 14, 0.35, 0.9, false, false);
+                this._drawAmethystCrystalCluster(g, W * 0.5 + 38, avY + 28, 16, 0.35, 0.9, false, false);
             } else {
                 VfxDraw.withAlpha(g, 0.85, () => {
-                    g.drawCircle(W * 0.5 - 22, avY + 22, 12, '#FFFFFF');
-                    g.drawCircle(W * 0.5 + 22, avY + 20, 11, '#FFFFFF');
-                    g.drawCircle(W * 0.5, avY + 25, 13, '#FFFFFF');
+                    g.drawCircle(W * 0.5 - 26, avY + 26, 14, '#FFFFFF');
+                    g.drawCircle(W * 0.5 + 26, avY + 24, 13, '#FFFFFF');
+                    g.drawCircle(W * 0.5, avY + 30, 15, '#FFFFFF');
                 });
             }
-            this._drawStarSproutBuddy(g, W * 0.5, avY + 4, this._buddyRig, 1.05, isCrystalFail ? 'dizzy' : 'panic', false);
+            this._drawStarSproutBuddy(g, W * 0.5, avY + 5, this._buddyRig, 1.24, isCrystalFail ? 'dizzy' : 'panic', false);
             if (isCrystalFail) {
                 for (let k = 0; k < 2; k++) {
                     const a = this._time * 4.2 + k * Math.PI;
-                    this._drawMiniStarPoly(g, W * 0.5 + Math.cos(a) * 18, avY - 28 + Math.sin(a) * 5, 5.5, this._time * 5, '#FDE047');
+                    this._drawMiniStarPoly(g, W * 0.5 + Math.cos(a) * 22, avY - 34 + Math.sin(a) * 6, 6.5, this._time * 5, '#FDE047');
                 }
             }
 
             // Stage Tag + Collected Stars Summary + Encouraging Hint
             const picked = this._model.getCollectedStarCount();
             if (isDaily) {
-                this._drawSunEmblem(g, W * 0.5 - 66, 340, 8.2, false);
-                VfxDraw.drawText(g, `${L.modeDaily} · ★ ${picked}/3`, W * 0.5 + 8, 331, 'bold 17px PingFang SC', CERAMIC_CORAL, 'transparent', 0);
+                this._drawSunEmblem(g, W * 0.5 - 78, 344, 10, false);
+                VfxDraw.drawText(g, `${L.modeDaily} · ★ ${picked}/3`, W * 0.5 + 10, 333, 'bold 20px PingFang SC', CERAMIC_CORAL, 'transparent', 0);
             } else {
-                VfxDraw.drawText(g, `${stageLabel} · ★ ${picked}/3`, W * 0.5, 331, 'bold 18px PingFang SC', CERAMIC_CORAL, 'transparent', 0);
+                VfxDraw.drawText(g, `${stageLabel} · ★ ${picked}/3`, W * 0.5, 333, 'bold 22px PingFang SC', CERAMIC_CORAL, 'transparent', 0);
             }
+            // R49: Contextual encouraging 1-line tactical coaching tip on Fail Card!
+            const isEnFail = this._meta.settings.language === 'en';
+            const coachTip = isCrystalFail
+                ? isEnFail
+                    ? 'Tip: Bounce pad arcs over crystals, or tap ⚡Hop to dodge!'
+                    : '小贴士：用粉红弹垫越过尖晶，或飞行中点 ⚡微跃 闪避！'
+                : isEnFail
+                  ? 'Tip: Draw a catch bridge below the drop — tap outside to edit!'
+                  : '小贴士：在坠落点下方画桥接住小云团，点空白处快速微调！';
+            this._drawHeaderDivider(g, W * 0.5, 368, 340, '#FECDD3');
             VfxDraw.drawText(
                 g,
-                this._model.canUndo() ? L.failHintUndo : L.failHintRetry,
+                coachTip,
                 W * 0.5,
-                368,
-                'bold 12px PingFang SC',
+                384,
+                'bold 14.5px PingFang SC',
                 CERAMIC_MUTED,
                 'transparent',
                 0
@@ -13516,13 +14316,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 fill: '#0EA5E9',
                 alpha: 0.98,
                 border: '#0284C7',
-                borderW: 2.2,
+                borderW: 2.6,
                 primary: true,
                 lipColor: '#0369A1',
                 spring: this._ui.getSpring('res_primary'),
             });
-            UiIcons.drawReset(g, primaryBtn.cx, primaryBtn.cy, 19 * primaryBtn.scale, '#FFFFFF');
-            VfxDraw.drawText(g, L.btnMicroEdit, RES_PRI_X, RES_BTN_Y + 42, 'bold 12.5px PingFang SC', '#0369A1', 'transparent', 0);
+            UiIcons.drawReset(g, primaryBtn.cx, primaryBtn.cy, 23 * primaryBtn.scale, '#FFFFFF');
+            VfxDraw.drawText(g, L.btnMicroEdit, RES_PRI_X, RES_BTN_Y + 51, 'bold 15px PingFang SC', '#0369A1', 'transparent', 0);
 
             const canUndoFail = this._model.canUndo();
             const undoBtn = this._drawCeramicCircleBtn(g, {
@@ -13531,11 +14331,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: RES_SEC_R,
                 fill: '#FFFDF9',
                 border: CERAMIC_BORDER,
+                borderW: 1.8,
                 disabled: !canUndoFail,
                 spring: this._ui.getSpring('res_undo'),
             });
-            UiIcons.drawUndo(g, undoBtn.cx, undoBtn.cy, 15.5 * undoBtn.scale, '#6366F1');
-            VfxDraw.drawText(g, L.btnUndoKey, RES_SEC_X, RES_BTN_Y + 36, 'bold 12px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            UiIcons.drawUndo(g, undoBtn.cx, undoBtn.cy, 18.5 * undoBtn.scale, '#6366F1');
+            VfxDraw.drawText(g, L.btnUndoKey, RES_SEC_X, RES_BTN_Y + 43, 'bold 14px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
 
             const clearBtn = this._drawCeramicCircleBtn(g, {
                 cx: RES_TER_X,
@@ -13543,28 +14344,30 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: RES_TER_R,
                 fill: '#FFFDF9',
                 border: '#FECDD3',
+                borderW: 1.8,
                 spring: this._ui.getSpring('res_secondary'),
             });
-            UiIcons.drawTrash(g, clearBtn.cx, clearBtn.cy, 15.5 * clearBtn.scale, CERAMIC_CORAL);
-            VfxDraw.drawText(g, L.btnClearKey, RES_TER_X, RES_BTN_Y + 36, 'bold 12px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            UiIcons.drawTrash(g, clearBtn.cx, clearBtn.cy, 18.5 * clearBtn.scale, CERAMIC_CORAL);
+            VfxDraw.drawText(g, L.btnClearKey, RES_TER_X, RES_BTN_Y + 43, 'bold 14px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
 
             const gridResBtn = this._drawCeramicCircleBtn(g, {
                 cx: RES_GRID_X,
                 cy: RES_BTN_Y,
                 r: RES_GRID_R,
+                borderW: 1.8,
                 spring: this._ui.getSpring('res_grid'),
             });
-            UiIcons.drawGrid(g, gridResBtn.cx, gridResBtn.cy, 15.5 * gridResBtn.scale, CERAMIC_INK);
-            VfxDraw.drawText(g, L.btnLevels, RES_GRID_X, RES_BTN_Y + 36, 'bold 12px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            UiIcons.drawGrid(g, gridResBtn.cx, gridResBtn.cy, 18.5 * gridResBtn.scale, CERAMIC_INK);
+            VfxDraw.drawText(g, L.btnLevels, RES_GRID_X, RES_BTN_Y + 43, 'bold 14px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
         }
 
         g.restore();
 
         if (win) {
             const hasReplay = this._replayLen >= 4;
-            const winPriX = hasReplay ? RES_PRI_X : W * 0.5 - 96;
-            const winSecX = hasReplay ? RES_TER_X : W * 0.5 + 12;
-            const winGridX = hasReplay ? RES_GRID_X : W * 0.5 + 98;
+            const winPriX = hasReplay ? RES_PRI_X : W * 0.5 - 116;
+            const winSecX = hasReplay ? RES_TER_X : W * 0.5 + 16;
+            const winGridX = hasReplay ? RES_GRID_X : W * 0.5 + 122;
             const nextTip = isFinalCampaign || isDaily ? L.btnEnterEndless : L.btnNext;
             if (this._ui.hoverId === 'res_primary') this._drawCeramicTooltip(g, winPriX, RES_BTN_Y - RES_PRI_R - 4, nextTip, false);
             if (this._ui.hoverId === 'res_replay') this._drawCeramicTooltip(g, RES_SEC_X, RES_BTN_Y - RES_SEC_R - 4, this._meta.settings.language === 'en' ? 'Highlight Replay' : '回放高光', false);
@@ -13587,32 +14390,43 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const age = b.maxLife - b.life;
         const inT = easeOutBack(Math.min(1, age / 0.3));
         const outT = Math.min(1, b.life / 0.35);
-        const bw = 274;
-        const bh = 54;
-        const targetX = W - bw - 18;
-        const x = targetX + (1 - inT) * 140 + (1 - outT) * 120;
-        const y = 78;
+        const bw = 304;
+        const bh = 62;
+        const vb = this._vp.virtualBounds;
+        const targetX = Math.min(this._hud.hudRight - bw, vb.maxX - bw - 18);
+        const offRight = Math.max(150, vb.maxX - targetX + 24);
+        const x = targetX + (1 - inT) * offRight + (1 - outT) * offRight;
+        const y = this._hud.topY + this._hud.topLeftH + 10;
 
         VfxDraw.withAlpha(g, Math.min(1, age / 0.16, outT), () => {
             this._drawCeramicCapsule(g, x, y, bw, bh, {
                 fill: '#FFFDF2',
                 alpha: 0.97,
                 border: '#F59E0B',
-                borderW: 2.0,
+                borderW: 2.2,
                 shadowY: 3.5,
             });
-            const icx = x + 30;
+            // R45: Gentle diagonal golden sheen gliding across Achievement Banner!
+            const achSh = (this._time * 0.5) % 1;
+            if (achSh < 0.35) {
+                const at = achSh / 0.35;
+                const ax = x + 38 + at * (bw - 76);
+                VfxDraw.withAlpha(g, Math.sin(at * Math.PI) * 0.34, () => {
+                    g.drawLine(ax - 12, y + bh - 6, ax + 12, y + 6, '#FFFFFF', 13);
+                });
+            }
+            const icx = x + 34;
             const icy = y + bh * 0.5;
-            g.drawCircle(icx, icy, 18, '#FEF08A', '#F59E0B', 1.6);
-            UiIcons.drawCrown(g, icx, icy, 9.2, '#F59E0B', CERAMIC_INK);
-            this._drawStarburst4(g, icx + 14, icy - 13, 5.2, 1.8, '#FACC15', this._time * 3);
-            VfxDraw.drawText(g, L.achievementUnlocked, x + 154, y + 10, 'bold 11px PingFang SC', '#D97706', 'transparent', 0);
+            g.drawCircle(icx, icy, 20, '#FEF08A', '#F59E0B', 1.8);
+            UiIcons.drawCrown(g, icx, icy, 10.5, '#F59E0B', CERAMIC_INK);
+            this._drawStarburst4(g, icx + 15, icy - 14, 5.6, 1.9, '#FACC15', this._time * 3);
+            VfxDraw.drawText(g, L.achievementUnlocked, x + 168, y + 11, 'bold 12px PingFang SC', '#D97706', 'transparent', 0);
             VfxDraw.drawText(
                 g,
                 isEn ? b.spec.nameEn : b.spec.nameZh,
-                x + 154,
-                y + 28,
-                'bold 14px PingFang SC',
+                x + 168,
+                y + 31,
+                'bold 15.5px PingFang SC',
                 CERAMIC_INK,
                 'transparent',
                 0
@@ -13620,11 +14434,11 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         });
     }
 
-    /** Round 39: Commercial Frosted-Ceramic Settings Modal (BGM/SFX Volumes, Shake, Haptics, Quality, Language & 2-Click Reset!). */
+    /** Round 39 + Mobile 100-Round Polish: Commercial Frosted-Ceramic Settings Modal (Thumb-Friendly Controls + Direct Tap-to-Seek Sliders!). */
     private _drawSettingsModal(g: Laya.Graphics): void {
         const L = this._L();
         const s = easeOutBack(Math.min(1, this._settingsAnim));
-        VfxDraw.withAlpha(g, 0.38 * Math.min(1, this._settingsAnim * 2), () => g.drawRect(0, 0, W, H, '#2E265B'));
+        this._drawFullBleedDim(g, 0.4 * Math.min(1, this._settingsAnim * 2), '#2E265B');
 
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
@@ -13633,14 +14447,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._drawCeramicCard(g, SET_X, SET_Y, SET_W, SET_H, 26, '#C4B5FD');
 
         // Header Pill + Close Button
-        this._drawCeramicCapsule(g, W * 0.5 - 110, SET_Y - 16, 220, 32, {
+        this._drawCeramicCapsule(g, W * 0.5 - 140, SET_Y - 21, 280, 42, {
             fill: '#FFFDF9',
             alpha: 0.99,
             border: '#8B5CF6',
-            borderW: 1.8,
-            shadowY: 3,
+            borderW: 2.2,
+            shadowY: 3.5,
         });
-        VfxDraw.drawText(g, L.settingsTitle, W * 0.5, SET_Y - 7, 'bold 14px PingFang SC', '#5B21B6', 'transparent', 0);
+        VfxDraw.drawText(g, L.settingsTitle, W * 0.5, SET_Y - 10, 'bold 18.5px PingFang SC', '#5B21B6', 'transparent', 0);
 
         const closeBtn = this._drawCeramicCircleBtn(g, {
             cx: SET_CLOSE_X,
@@ -13650,129 +14464,134 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             border: CERAMIC_CORAL,
             spring: this._ui.getSpring('set_close'),
         });
-        UiIcons.drawClose(g, closeBtn.cx, closeBtn.cy, 8.8 * closeBtn.scale, CERAMIC_CORAL);
+        UiIcons.drawClose(g, closeBtn.cx, closeBtn.cy, 12 * closeBtn.scale, CERAMIC_CORAL);
 
         const drawRowBg = (rowIdx: number, label: string) => {
             const ry = SET_ROW_Y0 + rowIdx * SET_ROW_STEP;
-            VfxDraw.withAlpha(g, 0.72, () => {
-                g.drawPath(SET_ROW_X, ry, roundRectPath(SET_ROW_W, 42, 14), {
+            VfxDraw.withAlpha(g, 0.78, () => {
+                g.drawPath(SET_ROW_X, ry, roundRectPath(SET_ROW_W, 52, 17), {
                     fillStyle: rowIdx % 2 === 0 ? '#F8F6FF' : '#FFFDF9',
                     strokeStyle: '#E5DEFA',
-                    lineWidth: 1.0,
+                    lineWidth: 1.2,
                 });
             });
-            VfxDraw.drawText(g, label, SET_ROW_X + 16, ry + 13, 'bold 13.5px PingFang SC', CERAMIC_INK, 'transparent', 0, 'left');
+            VfxDraw.drawText(g, label, SET_ROW_X + 20, ry + 16.5, 'bold 17.5px PingFang SC', CERAMIC_INK, 'transparent', 0, 'left');
             return ry;
         };
 
         const drawVolRow = (rowIdx: number, label: string, val: number, idPrefix: string, barCol: string) => {
             const ry = drawRowBg(rowIdx, label);
-            const cy = ry + 21;
-            const dnX = SET_ROW_X + SET_ROW_W - 152;
-            const upX = SET_ROW_X + SET_ROW_W - 22;
-            const dnBtn = this._drawCeramicCircleBtn(g, { cx: dnX, cy, r: 15, spring: this._ui.getSpring(`${idPrefix}_dn`) });
-            VfxDraw.drawText(g, '−', dnBtn.cx, dnBtn.cy - 9, 'bold 17px PingFang SC', CERAMIC_INK, 'transparent', 0);
-            const upBtn = this._drawCeramicCircleBtn(g, { cx: upX, cy, r: 15, spring: this._ui.getSpring(`${idPrefix}_up`) });
-            VfxDraw.drawText(g, '+', upBtn.cx, upBtn.cy - 9, 'bold 17px PingFang SC', CERAMIC_INK, 'transparent', 0);
+            const cy = ry + 26;
+            const dnX = SET_ROW_X + SET_ROW_W - 236;
+            const upX = SET_ROW_X + SET_ROW_W - 26;
+            const dnBtn = this._drawCeramicCircleBtn(g, { cx: dnX, cy, r: 21, spring: this._ui.getSpring(`${idPrefix}_dn`) });
+            VfxDraw.drawText(g, '−', dnBtn.cx, dnBtn.cy - 11.5, 'bold 22px PingFang SC', CERAMIC_INK, 'transparent', 0);
+            const upBtn = this._drawCeramicCircleBtn(g, { cx: upX, cy, r: 21, spring: this._ui.getSpring(`${idPrefix}_up`) });
+            VfxDraw.drawText(g, '+', upBtn.cx, upBtn.cy - 11.5, 'bold 22px PingFang SC', CERAMIC_INK, 'transparent', 0);
 
-            const barX = dnX + 22;
-            const barW = upX - dnX - 44;
-            g.drawPath(barX, cy - 5, roundRectPath(barW, 10, 5), { fillStyle: '#EDE9FE' }, { strokeStyle: CERAMIC_BORDER, lineWidth: 1.0 });
+            const barX = dnX + 28;
+            const barW = upX - dnX - 56;
+            g.drawPath(barX, cy - 7, roundRectPath(barW, 14, 7), { fillStyle: '#EDE9FE' }, { strokeStyle: CERAMIC_BORDER, lineWidth: 1.2 });
             if (val > 0.01) {
-                g.drawPath(barX, cy - 5, roundRectPath(Math.max(8, barW * val), 10, 5), { fillStyle: barCol });
+                g.drawPath(barX, cy - 7, roundRectPath(Math.max(12, barW * val), 14, 7), { fillStyle: barCol });
             }
-            VfxDraw.drawText(g, `${Math.round(val * 100)}%`, (dnX + upX) * 0.5, cy - 19, 'bold 10px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            // Crisp tactile ceramic slider thumb knob!
+            const knobX = barX + Math.max(7, Math.min(barW - 7, barW * val));
+            g.drawCircle(knobX, cy, 10, '#FFFFFF', barCol, 2.4);
+            VfxDraw.drawText(g, `${Math.round(val * 100)}%`, (dnX + upX) * 0.5, cy - 23, 'bold 12.5px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
         };
 
         // Row 0: BGM Volume | Row 1: SFX Volume
         drawVolRow(0, L.settingsBgm, this._meta.settings.bgmVolume, 'set_bgm', '#8B5CF6');
         drawVolRow(1, L.settingsSfx, this._meta.settings.sfxVolume, 'set_sfx', '#10B981');
 
-        // Row 2: Screen Shake Toggle
+        // Row 2: Screen Shake Toggle (sliding pill knob!)
         const r2y = drawRowBg(2, L.settingsShake);
         const shakeOn = this._meta.settings.screenShake;
         const shBtn = this._drawCeramicRectBtn(g, {
-            x: SET_ROW_X + SET_ROW_W - 118,
+            x: SET_ROW_X + SET_ROW_W - 152,
             y: r2y + 4,
-            w: 114,
-            h: 34,
-            r: 17,
+            w: 148,
+            h: 44,
+            r: 22,
             fill: shakeOn ? '#10B981' : '#F1F5F9',
             border: shakeOn ? '#059669' : '#CBD5E1',
             primary: shakeOn,
             lipColor: '#047857',
             spring: this._ui.getSpring('set_shake'),
         });
-        VfxDraw.drawText(g, shakeOn ? L.settingsOn : L.settingsOff, shBtn.cx, shBtn.cy - 7, 'bold 13px PingFang SC', shakeOn ? '#FFFFFF' : '#64748B', 'transparent', 0);
+        g.drawCircle(shakeOn ? shBtn.x + shBtn.w - 22 : shBtn.x + 22, shBtn.cy, 13.5 * shBtn.scale, '#FFFFFF', shakeOn ? '#059669' : '#CBD5E1', 1.5);
+        VfxDraw.drawText(g, shakeOn ? L.settingsOn : L.settingsOff, shBtn.cx + (shakeOn ? -11 : 11), shBtn.cy - 9, 'bold 16px PingFang SC', shakeOn ? '#FFFFFF' : '#64748B', 'transparent', 0);
 
-        // Row 3: Haptics Toggle
+        // Row 3: Haptics Toggle (sliding pill knob!)
         const r3y = drawRowBg(3, L.settingsHaptics);
         const hapOn = this._meta.settings.haptics;
         const hapBtn = this._drawCeramicRectBtn(g, {
-            x: SET_ROW_X + SET_ROW_W - 118,
+            x: SET_ROW_X + SET_ROW_W - 152,
             y: r3y + 4,
-            w: 114,
-            h: 34,
-            r: 17,
+            w: 148,
+            h: 44,
+            r: 22,
             fill: hapOn ? '#10B981' : '#F1F5F9',
             border: hapOn ? '#059669' : '#CBD5E1',
             primary: hapOn,
             lipColor: '#047857',
             spring: this._ui.getSpring('set_haptics'),
         });
-        VfxDraw.drawText(g, hapOn ? L.settingsOn : L.settingsOff, hapBtn.cx, hapBtn.cy - 7, 'bold 13px PingFang SC', hapOn ? '#FFFFFF' : '#64748B', 'transparent', 0);
+        g.drawCircle(hapOn ? hapBtn.x + hapBtn.w - 22 : hapBtn.x + 22, hapBtn.cy, 13.5 * hapBtn.scale, '#FFFFFF', hapOn ? '#059669' : '#CBD5E1', 1.5);
+        VfxDraw.drawText(g, hapOn ? L.settingsOn : L.settingsOff, hapBtn.cx + (hapOn ? -11 : 11), hapBtn.cy - 9, 'bold 16px PingFang SC', hapOn ? '#FFFFFF' : '#64748B', 'transparent', 0);
 
         // Row 4: Quality Mode (Auto / High / Med / Low)
         const r4y = drawRowBg(4, L.settingsQuality);
         const qLabels = [L.qualityAuto, L.qualityHigh, L.qualityMedium, L.qualityLow];
         for (let q = 0; q < 4; q++) {
-            const qx = SET_ROW_X + SET_ROW_W - 236 + q * 59;
+            const qx = SET_ROW_X + SET_ROW_W - 304 + q * 77;
             const active = this._meta.settings.quality === QUALITY_ORDER[q];
             const qBtn = this._drawCeramicRectBtn(g, {
                 x: qx,
                 y: r4y + 4,
-                w: 54,
-                h: 34,
-                r: 14,
+                w: 72,
+                h: 44,
+                r: 17,
                 fill: active ? '#8B5CF6' : '#FFFDF9',
                 border: active ? '#6D28D9' : CERAMIC_BORDER,
                 primary: active,
                 lipColor: '#5B21B6',
                 spring: this._ui.getSpring(`set_qual_${q}`),
             });
-            VfxDraw.drawText(g, qLabels[q], qBtn.cx, qBtn.cy - 6.5, 'bold 12px PingFang SC', active ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
+            VfxDraw.drawText(g, qLabels[q], qBtn.cx, qBtn.cy - 8.5, 'bold 15px PingFang SC', active ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
         }
 
         // Row 5: Language (中文 / English)
         const r5y = drawRowBg(5, L.settingsLanguage);
         const isZh = this._meta.settings.language === 'zh';
         const zhBtn = this._drawCeramicRectBtn(g, {
-            x: SET_ROW_X + SET_ROW_W - 188,
+            x: SET_ROW_X + SET_ROW_W - 236,
             y: r5y + 4,
-            w: 88,
-            h: 34,
-            r: 17,
+            w: 112,
+            h: 44,
+            r: 22,
             fill: isZh ? '#F59E0B' : '#FFFDF9',
             border: isZh ? '#D97706' : CERAMIC_BORDER,
             primary: isZh,
             lipColor: '#B45309',
             spring: this._ui.getSpring('set_lang_zh'),
         });
-        VfxDraw.drawText(g, '中文', zhBtn.cx, zhBtn.cy - 7, 'bold 13px PingFang SC', isZh ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
+        VfxDraw.drawText(g, '中文', zhBtn.cx, zhBtn.cy - 9, 'bold 16px PingFang SC', isZh ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
 
         const enBtn = this._drawCeramicRectBtn(g, {
-            x: SET_ROW_X + SET_ROW_W - 92,
+            x: SET_ROW_X + SET_ROW_W - 116,
             y: r5y + 4,
-            w: 88,
-            h: 34,
-            r: 17,
+            w: 112,
+            h: 44,
+            r: 22,
             fill: !isZh ? '#F59E0B' : '#FFFDF9',
             border: !isZh ? '#D97706' : CERAMIC_BORDER,
             primary: !isZh,
             lipColor: '#B45309',
             spring: this._ui.getSpring('set_lang_en'),
         });
-        VfxDraw.drawText(g, 'English', enBtn.cx, enBtn.cy - 7, 'bold 13px PingFang SC', !isZh ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
+        VfxDraw.drawText(g, 'English', enBtn.cx, enBtn.cy - 9, 'bold 16px PingFang SC', !isZh ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
 
         // Bottom: 2-Click Confirmed Reset Save Button
         const confirming = this._resetConfirmTimer > 0;
@@ -13781,7 +14600,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             y: SET_RESET_Y,
             w: SET_RESET_W,
             h: SET_RESET_H,
-            r: 19,
+            r: 25,
             fill: confirming ? '#E11D48' : '#FFF1F2',
             border: confirming ? '#BE123C' : '#FDA4AF',
             primary: confirming,
@@ -13792,8 +14611,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             g,
             confirming ? L.settingsResetConfirm : L.settingsReset,
             rstBtn.cx,
-            rstBtn.cy - 7.5,
-            'bold 13px PingFang SC',
+            rstBtn.cy - 9,
+            'bold 16px PingFang SC',
             confirming ? '#FFFFFF' : '#BE123C',
             'transparent',
             0

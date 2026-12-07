@@ -1244,12 +1244,32 @@ export class RainbowOrbitModel {
         const b = this.ball;
         this.starHopCharges--;
         this.starHopCooldown = 0.22;
-        const dirHint =
+        let dirHint =
             tapX !== undefined && Math.abs(tapX - b.x) > 24
                 ? Math.sign(tapX - b.x)
                 : Math.abs(b.vx) > 20
                   ? Math.sign(b.vx)
                   : Math.sign(this.spec.launchVx ?? 32) || 1;
+        // R26: Gentle Star-Hop mobile aim assist — when tapping neutrally (or Star-Hop pill), bias subtly toward nearest uncollected star or Goal Planet!
+        if (tapX === undefined || Math.abs(tapX - b.x) <= 24) {
+            let bestTargetX: number | null = null;
+            let bestDist = 340;
+            for (const st of this.stars) {
+                if (st.collected) continue;
+                const d = Math.hypot(st.x - b.x, st.y - b.y);
+                if (d < bestDist && d > 18) {
+                    bestDist = d;
+                    bestTargetX = st.x;
+                }
+            }
+            if (bestTargetX === null) {
+                const goal = this.spec.planets.find((p) => p.isGoal);
+                if (goal && Math.abs(goal.x - b.x) > 28) bestTargetX = goal.x;
+            }
+            if (bestTargetX !== null && Math.abs(bestTargetX - b.x) > 28) {
+                dirHint = Math.sign(bestTargetX - b.x);
+            }
+        }
         if (this.gravitySign > 0) {
             b.vy = Math.min(b.vy - 215, -315);
         } else {
@@ -1288,16 +1308,20 @@ export class RainbowOrbitModel {
         return Math.max(0, this.spec.inkBudget - this.getUsedInk()) / Math.max(1, this.spec.inkBudget) >= this.getParInkRatio();
     }
 
-    /** Gentle 2-pass Laplacian smoothing so hand-drawn bridges become silky curves, recomputing exact length & cost! */
+    /** Gentle 2-pass Laplacian smoothing so hand-drawn bridges become silky curves (R19: protects short quick-flick pads from shrinking!). */
     public smoothStroke(stroke: InkStroke): void {
         if (stroke.points.length < 4) return;
-        for (let pass = 0; pass < 2; pass++) {
+        // R19: Preserve crisp width & angle on short quick-flick trampoline/bridge pads (< 48px) with 1 gentle pass instead of 2!
+        const passes = stroke.length < 48 ? 1 : 2;
+        const wNeighbor = stroke.length < 48 ? 0.14 : 0.22;
+        const wCenter = 1 - wNeighbor * 2;
+        for (let pass = 0; pass < passes; pass++) {
             const pts = stroke.points;
             const next: Vec2[] = [{ x: pts[0].x, y: pts[0].y }];
             for (let i = 1; i < pts.length - 1; i++) {
                 next.push({
-                    x: pts[i - 1].x * 0.22 + pts[i].x * 0.56 + pts[i + 1].x * 0.22,
-                    y: pts[i - 1].y * 0.22 + pts[i].y * 0.56 + pts[i + 1].y * 0.22,
+                    x: pts[i - 1].x * wNeighbor + pts[i].x * wCenter + pts[i + 1].x * wNeighbor,
+                    y: pts[i - 1].y * wNeighbor + pts[i].y * wCenter + pts[i + 1].y * wNeighbor,
                 });
             }
             next.push({ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y });
