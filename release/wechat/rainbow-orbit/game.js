@@ -1,4 +1,4 @@
-// WeChat Mini-Game Bootstrap for 《彩虹引力画线 / Rainbow Orbit Draw》
+// WeChat Mini-Game Bootstrap for 《画个路》 (AppID: wxcdfba40d60505d2a)
 require('./weapp-adapter.js');
 require('./libs/laya.core.js');
 require('./libs/laya.webgl_2D.js');
@@ -10,11 +10,36 @@ if (typeof wx !== 'undefined') {
     if (wx.showShareMenu) {
       wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
     }
+    var buildSharePayload = function (forTimeline) {
+      var ctx = globalThis.__ORBIT_SHARE_CONTEXT__ || {};
+      var mode = ctx.mode || 'endless';
+      var stage = Number(ctx.stage) || 1;
+      var title = '《画个路》一笔画线解谜！单指画线物理闯关，子弹时间随时救场超解压！';
+      if (ctx.won && mode === 'endless' && stage >= 10) {
+        title = '我在《画个路》一笔画线冲过第' + stage + '关！第10关后真烧脑，来试试你能画到哪关？';
+      } else if (mode === 'endless' && stage >= 10) {
+        title = '卡在《画个路》第' + stage + '关物理画线了！求大佬帮我一笔画条路过去！';
+      } else if (ctx.isPlayground) {
+        title = '弹球+反重力+星际大炮！《画个路》游乐场第' + stage + '关太解压了，快来玩！';
+      } else if (mode === 'daily') {
+        title = '今天的《画个路》每日神图太有意思了，一笔画线闯关来比比谁用墨更省！';
+      } else if (ctx.won && Number(ctx.stars) >= 3) {
+        title = '三星通关《画个路》！一笔画条彩虹路带小云团回家，这物理益智小游戏真上头！';
+      }
+      return {
+        title: title,
+        imageUrl: 'assets/share_card.jpg',
+        query: 'from=' + (forTimeline ? 'timeline' : 'card') + '&mode=' + mode + '&stage=' + stage,
+      };
+    };
     if (wx.onShareAppMessage) {
       wx.onShareAppMessage(function () {
-        return {
-          title: '一笔画条彩虹路，带呆萌小云团滚回家！单指秒上手，越玩越上头！',
-        };
+        return buildSharePayload(false);
+      });
+    }
+    if (wx.onShareTimeline) {
+      wx.onShareTimeline(function () {
+        return buildSharePayload(true);
       });
     }
   } catch (_) {}

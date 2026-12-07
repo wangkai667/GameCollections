@@ -1650,6 +1650,38 @@ export class UiIcons {
         }
     }
 
+    /** Amber solar horseshoe magnet coaster icon with crackling flux arcs! */
+    public static drawMagnetBrush(g: Laya.Graphics, cx: number, cy: number, r: number, color = '#F59E0B'): void {
+        const uPts: number[] = [];
+        for (let i = 0; i <= 10; i++) {
+            const a = Math.PI + (i / 10) * Math.PI;
+            uPts.push(cx + Math.cos(a) * r * 0.58, cy - r * 0.08 + Math.sin(a) * r * 0.58);
+        }
+        const full = [
+            cx - r * 0.58, cy + r * 0.54,
+            ...uPts,
+            cx + r * 0.58, cy + r * 0.54,
+        ];
+        g.drawLines(0, 0, full, '#18181B', 8.8);
+        g.drawLines(0, 0, full, color, 5.2);
+        // Silver-white magnetic tips at bottom ends
+        g.drawLine(cx - r * 0.58, cy + r * 0.28, cx - r * 0.58, cy + r * 0.56, '#FFFFFF', 4.6);
+        g.drawLine(cx + r * 0.58, cy + r * 0.28, cx + r * 0.58, cy + r * 0.56, '#FFFFFF', 4.6);
+        // Little golden spark wave between poles
+        g.drawLines(
+            0,
+            0,
+            [
+                cx - r * 0.3, cy + r * 0.44,
+                cx - r * 0.1, cy + r * 0.28,
+                cx + r * 0.1, cy + r * 0.54,
+                cx + r * 0.3, cy + r * 0.38,
+            ],
+            '#FEF08A',
+            2.1
+        );
+    }
+
     /** Tilted pink-and-white cartoon eraser block. */
     public static drawEraser(g: Laya.Graphics, cx: number, cy: number, r: number): void {
         if (UiIconAtlas.draw(g, 'eraser', cx, cy, r * 2.2)) return;

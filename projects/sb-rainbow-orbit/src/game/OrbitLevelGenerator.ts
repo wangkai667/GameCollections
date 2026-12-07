@@ -1,5 +1,7 @@
 import {
+    BoostRing,
     CrystalHazard,
+    GravityFlipRing,
     GravityPlanet,
     INK_COLORS,
     INK_COST_MULT,
@@ -9,15 +11,18 @@ import {
     ORBIT_LEVELS,
     ORBIT_PAR_INK_RATIO,
     OrbitLevelSpec,
+    PinballBumper,
     PlatformBlock,
     pointToSegmentDistance,
     RainbowOrbitModel,
+    StarCannon,
     SwitchGate,
     Vec2,
     WindZone,
     WormholePair,
 } from './RainbowOrbitModel';
 import { ORBIT_EXTRA_CAMPAIGN_HINTS } from './OrbitCampaignLevels';
+import { ORBIT_PLAYGROUND_HINTS } from './OrbitPlaygroundLevels';
 
 export type OrbitArchetype =
     | 'bridge_gap'
@@ -29,7 +34,10 @@ export type OrbitArchetype =
     | 'cloud_bounce_combo'
     | 'dual_planet_weave'
     | 'dual_wormhole_relay'
-    | 'twin_gate_fortress';
+    | 'twin_gate_fortress'
+    | 'pinball_cascade'
+    | 'antigrav_inversion'
+    | 'comet_shatter_run';
 
 export interface OrbitDifficultyProfile {
     stage: number;
@@ -62,9 +70,12 @@ const ARCHETYPE_ORDER: readonly OrbitArchetype[] = [
     'bridge_gap',
     'trampoline_vault',
     'boost_climb',
+    'pinball_cascade',
     'cloud_bounce_combo',
     'gravity_slingshot',
+    'comet_shatter_run',
     'dual_planet_weave',
+    'antigrav_inversion',
     'wormhole_maze',
     'switch_wind_combo',
     'dual_wormhole_relay',
@@ -80,48 +91,97 @@ const TIER_META: Record<1 | 2 | 3 | 4 | 5, { label: string; color: string }> = {
 };
 
 /**
- * 5-Tier Sawtooth Escalation Curve for Endless Rainbow Orbit:
- * - Stages 1..3 (T1 新星): classic bridge/trampoline/boost, wide goal, generous ink
- * - Stages 4..7 (T2 漫游): unlocks Gravity Slingshot & Wormhole + oscillating crystal patrols
- * - Stages 8..12 (T3 秘境): unlocks full 6 archetypes (Switch Gate + Wind), smaller goal, tighter ink
- * - Stages 13..19 (T4 星渊): dual counter-phase patrols, crosswind/disruptor obstacles, surgical ink
- * - Stages 20+ (T5 宗师) & every 5th Stage (Master Trial ★): narrow precision goal, high-speed patrols & tightest PAR ink!
+ * 5-Tier "Stage 10 Inflection" Difficulty Curve for Endless Rainbow Orbit:
+ * - Stages 1..4  (T1 新星): Golden honeymoon! Huge goal (62..60px), wide ramp, full sightline, generous ink (~58% spare), 0 extra hazards.
+ * - Stages 5..9  (T2 漫游): Breezy toy discovery! Friendly goal (58..55px), introduces Slingshot, Comet Smash & Wormholes; sightline gently trims on #7..#9.
+ * - Stage 10+    (THE REAL CHALLENGE BEGINS!):
+ *     • Stages 10..13 (T3 秘境): Sightline OFF! Sharp step-up: smaller goal (48..44px), faster patrols (2.5..3.0), 2 extra hazards, mirrored stages & full 13 archetypes!
+ *     • Stages 14..19 (T4 星渊): Narrow goal (43..39px), high-speed counter-phase patrols (3.1..3.8), 2..3 extra hazards, tight surgical ink.
+ *     • Stages 20+    (T5 宗师) & Every 5th Stage from #10 (Master Trial ★): Precision goal (38..36px), rapid patrols (3.9..4.4), 3 extra hazards & tightest ink!
  */
 export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
     const s = Math.max(1, Math.floor(stage));
-    const isMasterTrial = s >= 5 && s % 5 === 0;
-    const breather = s > 5 && s % 5 === 1 ? -0.45 : 0;
-    const eff = Math.max(1, s + (isMasterTrial ? 2.8 : 0) + breather);
-    const t = Math.min(1, (eff - 1) / 22);
+    const isMasterTrial = s >= 10 && s % 5 === 0;
+    const breather = s > 10 && s % 5 === 1 ? -0.55 : 0;
 
-    const tier: 1 | 2 | 3 | 4 | 5 =
-        eff <= 3.5 ? 1 : eff <= 7.5 ? 2 : eff <= 12.5 ? 3 : eff <= 19.5 ? 4 : 5;
+    let tier: 1 | 2 | 3 | 4 | 5;
+    let diffScore: number;
+    let goalRadius: number;
+    let goalGravityRadius: number;
+    let goalStrength: number;
+    let platformWidth: number;
+    let crystalSpeed: number;
+    let extraHazards: number;
+    let inkUsageRatio: number;
+
+    if (s <= 9) {
+        // Stages 1..9: Smooth, welcoming onboarding & toy-discovery honeymoon!
+        const u = (s - 1) / 8; // 0.0 (St1) -> 1.0 (St9)
+        tier = s <= 4 ? 1 : 2;
+        diffScore = Math.round(10 + u * 26); // 10..36
+        goalRadius = Math.round(62 - u * 7); // 62..55
+        goalGravityRadius = Math.round(256 - u * 22); // 256..234
+        goalStrength = Math.round(16600000 - u * 800000);
+        platformWidth = Math.round(220 - u * 22); // 220..198
+        crystalSpeed = Number((1.3 + u * 0.55).toFixed(2)); // 1.30..1.85
+        extraHazards = s <= 4 ? 0 : 1;
+        inkUsageRatio = Number((0.40 + u * 0.12).toFixed(3)); // 0.40..0.52
+    } else {
+        // Stage 10+: Sharp difficulty inflection into T3 -> T4 -> T5 Mastery!
+        const effHard = Math.max(0, s - 10 + (isMasterTrial ? 2.2 : 0) + breather);
+        const u = Math.min(1, effHard / 14); // 0.0 (St10) -> 1.0 (St24+)
+        tier = s <= 13 && !isMasterTrial ? 3 : s <= 13 ? 3 : s <= 19 ? 4 : 5;
+        if (s === 10) tier = 3;
+        diffScore = Math.round(54 + u * 46); // 54..100 (distinct jump from 36 at St9!)
+        goalRadius = Math.round(48 - u * 12); // 48..36
+        goalGravityRadius = Math.round(206 - u * 34); // 206..172
+        goalStrength = Math.round(14900000 - u * 1700000);
+        platformWidth = Math.round(186 - u * 24); // 186..162
+        crystalSpeed = Number((2.45 + u * 1.95).toFixed(2)); // 2.45..4.40
+        extraHazards = tier >= 5 || s >= 17 ? 3 : 2;
+        inkUsageRatio = Number((0.58 + u * 0.20).toFixed(3)); // 0.58..0.78
+    }
 
     const allowedArchetypes: readonly OrbitArchetype[] =
         tier === 1
-            ? ['bridge_gap', 'trampoline_vault', 'boost_climb', 'cloud_bounce_combo']
+            ? ['bridge_gap', 'trampoline_vault', 'boost_climb', 'pinball_cascade', 'cloud_bounce_combo']
             : tier === 2
-              ? ['bridge_gap', 'trampoline_vault', 'boost_climb', 'cloud_bounce_combo', 'gravity_slingshot', 'wormhole_maze']
+              ? [
+                    'bridge_gap',
+                    'trampoline_vault',
+                    'boost_climb',
+                    'pinball_cascade',
+                    'comet_shatter_run',
+                    'cloud_bounce_combo',
+                    'gravity_slingshot',
+                    'wormhole_maze',
+                ]
               : tier === 3
                 ? ARCHETYPE_ORDER
                 : tier === 4
                   ? [
+                        'antigrav_inversion',
+                        'comet_shatter_run',
+                        'pinball_cascade',
+                        'switch_wind_combo',
+                        'dual_planet_weave',
+                        'dual_wormhole_relay',
+                        'twin_gate_fortress',
+                        'wormhole_maze',
+                        'gravity_slingshot',
                         'trampoline_vault',
                         'boost_climb',
                         'cloud_bounce_combo',
-                        'gravity_slingshot',
-                        'dual_planet_weave',
-                        'wormhole_maze',
-                        'switch_wind_combo',
-                        'dual_wormhole_relay',
-                        'twin_gate_fortress',
                     ]
                   : [
-                        'dual_wormhole_relay',
                         'twin_gate_fortress',
-                        'wormhole_maze',
+                        'dual_wormhole_relay',
+                        'antigrav_inversion',
+                        'comet_shatter_run',
                         'switch_wind_combo',
                         'dual_planet_weave',
+                        'wormhole_maze',
+                        'pinball_cascade',
                         'cloud_bounce_combo',
                         'gravity_slingshot',
                         'trampoline_vault',
@@ -134,14 +194,14 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
         label: isMasterTrial ? '大师试炼' : TIER_META[tier].label,
         color: isMasterTrial ? '#F59E0B' : TIER_META[tier].color,
         isMasterTrial,
-        difficultyScore: Math.round(10 + t * 90),
-        goalRadius: Math.round(60 - t * 18),
-        goalGravityRadius: Math.round(245 - t * 62),
-        goalStrength: Math.round(16000000 - t * 2400000),
-        platformWidth: Math.round(215 - t * 44),
-        crystalSpeed: Number((1.5 + t * 2.1).toFixed(2)),
-        extraHazards: tier >= 5 ? 3 : tier >= 4 ? 2 : tier >= 2 ? 1 : 0,
-        inkUsageRatio: Number((0.44 + t * 0.24).toFixed(3)),
+        difficultyScore: diffScore,
+        goalRadius,
+        goalGravityRadius,
+        goalStrength,
+        platformWidth,
+        crystalSpeed,
+        extraHazards,
+        inkUsageRatio,
         allowedArchetypes,
     };
 }
@@ -157,6 +217,9 @@ const ARCHETYPE_CN: Record<OrbitArchetype, string> = {
     dual_planet_weave: '双星绕轨',
     dual_wormhole_relay: '双门星跃',
     twin_gate_fortress: '晶门圣堡',
+    pinball_cascade: '霓虹弹球',
+    antigrav_inversion: '倒悬天幕',
+    comet_shatter_run: '彗星破晶',
 };
 
 export function getOrbitArchetypeLabel(archetype: OrbitArchetype): string {
@@ -259,7 +322,7 @@ function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps 
     sim.strokes = strokes.map((s) => ({ ...s }));
     sim.resetBall(false);
     sim.simulating = true;
-    sim.ball.vx = 32;
+    sim.ball.vx = spec.launchVx ?? 32;
 
     const traj: Vec2[] = [{ x: sim.ball.x, y: sim.ball.y }];
     let bounces = 0;
@@ -440,6 +503,10 @@ function buildArchetypeLayout(
     const portals: WormholePair[] = [];
     const winds: WindZone[] = [];
     const gates: SwitchGate[] = [];
+    const bumpers: PinballBumper[] = [];
+    const boostRings: BoostRing[] = [];
+    const gravFlips: GravityFlipRing[] = [];
+    const cannons: StarCannon[] = [];
     const candidates: InkStroke[] = [];
     let ballStart: Vec2 = { x: 215, y: 265 };
 
@@ -831,6 +898,79 @@ function buildArchetypeLayout(
             const p1 = { x: swX + 112, y: endY };
             candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 24 }, p1, 14, 'boost'));
         }
+    } else if (archetype === 'pinball_cascade') {
+        // 'pinball_cascade': Guide into Neon Pinball Bumper cluster -> elastic arcade ricochet into Goal!
+        const startY = 230 + rng() * 55;
+        const bmp1X = 510 + rng() * 55;
+        const bmp1Y = 445 + rng() * 35;
+        const bmp2X = bmp1X + 215 + rng() * 45;
+        const bmp2Y = 385 + rng() * 55;
+        const goalX = 1020 + rng() * 50;
+        const goalY = 235 + rng() * 75;
+        ballStart = { x: 195, y: startY };
+        platforms.push({ x: 195, y: startY + 58, w: Math.min(198, platW), h: 46, angle: 0.15, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        bumpers.push({ x: bmp1X, y: bmp1Y, radius: 34, power: 630, color: '#FB7185' });
+        bumpers.push({ x: bmp2X, y: bmp2Y, radius: 33, power: 640, color: '#F59E0B' });
+        if (diff.tier >= 3) {
+            bumpers.push({ x: bmp1X + 115, y: 205, radius: 29, power: 580, color: '#38BDF8' });
+        }
+        crystals.push({ x: bmp1X + 115, y: 560, radius: 34 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: bmp2X + 15, y: 555, radius: 30, ampX: 46, speed: cSpd, phase: rng() * 4 });
+        }
+        for (const dy of [-20, 5, 28]) {
+            const p0 = { x: 285, y: startY + 68 };
+            const p1 = { x: bmp1X - 42, y: bmp1Y - 22 + dy };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 22 }, p1, 12, 'normal'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 15 }, p1, 12, 'boost'));
+        }
+        for (const ctrlY of [320, 360, 405]) {
+            candidates.push(makeQuadArc({ x: 285, y: startY + 68 }, { x: 640, y: ctrlY }, { x: goalX - 140, y: goalY + 25 }, 14, 'boost'));
+        }
+    } else if (archetype === 'antigrav_inversion') {
+        // 'antigrav_inversion': Drop through Cyan Gravity Flip Prism -> catch Buddy upside-down along ceiling!
+        const startY = 370 + rng() * 45;
+        const flipX = 338 + rng() * 20;
+        const flipY = startY + 115;
+        const goalX = 1015 + rng() * 50;
+        const goalY = 195 + rng() * 45;
+        ballStart = { x: 195, y: startY };
+        platforms.push({ x: 195, y: startY + 58, w: Math.min(196, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        gravFlips.push({ x: flipX, y: flipY, radius: 40, targetSign: -1, color: '#06B6D4' });
+        crystals.push({ x: 650, y: 495, radius: 36 });
+        crystals.push({ x: 650, y: 405, radius: 34 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: 830, y: 455, radius: 30, ampY: 42, speed: cSpd, phase: rng() * 5 });
+        }
+        for (const ceilY of [145, 165, 190]) {
+            candidates.push(makeQuadArc({ x: flipX - 10, y: ceilY }, { x: 660, y: ceilY - 10 }, { x: goalX - 110, y: goalY - 12 }, 14, 'magnet'));
+            candidates.push(makeQuadArc({ x: flipX - 10, y: ceilY }, { x: 660, y: ceilY }, { x: goalX - 110, y: goalY - 8 }, 14, 'boost'));
+        }
+    } else if (archetype === 'comet_shatter_run') {
+        // 'comet_shatter_run': Fly through Rainbow Boost Ring to ignite Overdrive & SHATTER Fragile Crystal Wall!
+        const startY = 350 + rng() * 50;
+        const ringX = 505 + rng() * 55;
+        const ringY = startY + 35;
+        const wallX = 735 + rng() * 45;
+        const goalX = 1045 + rng() * 40;
+        const goalY = 265 + rng() * 65;
+        const ringAng = Math.atan2(goalY - ringY, goalX - ringX) - 0.12;
+        ballStart = { x: 190, y: startY };
+        platforms.push({ x: 190, y: startY + 58, w: Math.min(196, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        boostRings.push({ x: ringX, y: ringY, radius: 38, angle: Number(ringAng.toFixed(3)), boostSpeed: 800, color: '#EC4899' });
+        crystals.push({ x: wallX, y: goalY - 65, radius: 35, breakable: true });
+        crystals.push({ x: wallX, y: goalY + 20, radius: 37, breakable: true });
+        crystals.push({ x: wallX, y: goalY + 105, radius: 35, breakable: true });
+        crystals.push({ x: wallX, y: 545, radius: 34 });
+        for (const dy of [-18, 8, 32]) {
+            const p0 = { x: 278, y: startY + 68 };
+            const p1 = { x: ringX - 24, y: ringY + dy };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 }, p1, 12, 'boost'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 12 }, p1, 12, 'normal'));
+        }
     } else {
         // 'switch_wind_combo': Hit Diamond Switch Orb -> unlock Prismatic Laser Gate -> ride Cosmic Wind Updraft to Goal!
         const startY = 235 + rng() * 45;
@@ -882,6 +1022,10 @@ function buildArchetypeLayout(
         portals: portals.length > 0 ? portals : undefined,
         winds: winds.length > 0 ? winds : undefined,
         gates: gates.length > 0 ? gates : undefined,
+        bumpers: bumpers.length > 0 ? bumpers : undefined,
+        boostRings: boostRings.length > 0 ? boostRings : undefined,
+        gravFlips: gravFlips.length > 0 ? gravFlips : undefined,
+        cannons: cannons.length > 0 ? cannons : undefined,
         stars: [
             { x: 460, y: 360 },
             { x: 640, y: 360 },
@@ -895,17 +1039,25 @@ const ENDLESS_ONBOARD_ARCHETYPES: readonly OrbitArchetype[] = [
     'bridge_gap',
     'trampoline_vault',
     'boost_climb',
+    'pinball_cascade',
     'cloud_bounce_combo',
     'gravity_slingshot',
+    'comet_shatter_run',
+    'wormhole_maze',
+    'dual_planet_weave',
 ];
 
 const ENDLESS_ONBOARD_HINTS: readonly string[] = [
     '画一条彩虹星桥越过断崖，顺着虚线辅助轨迹滚向暖黄星球！',
-    '按 [2] 切换弹力粉垫，在紫晶石墙前造一个高抛蹦床！',
-    '按 [3] 切换薄荷加速道，迎着斜坡高速冲刺摘星！',
-    '提示：辅助线已缩短！落到粉云上借着气流跃向终点！',
-    '★ 第5关试炼 · 辅助线仅剩起步段！贴近星球引力完成优雅甩尾！',
-    '辅助线已关闭！观察星球引力圈与上次飞行残影，凭直觉破阵吧！',
+    '切换粉色弹力垫 [2]，在紫晶石墙前造一个高抛蹦床！',
+    '切换薄荷加速道 [3]，迎着斜坡高速冲刺摘星！',
+    '霓虹弹球来啦！顺势滚上撞针享受连环弹射！飞行中按住屏幕可进子弹时间补笔！',
+    '落上软绵粉云借气流起飞！选琥珀星磁笔 [4] 还能无视重力贴轨走！',
+    '贴近浅蓝引力星球边缘，让引力帮你拐出省墨大弯！',
+    '视野收束（半程辅助）：穿过彩虹加速环点亮彗星超载，撞碎橙金裂纹晶墙！',
+    '把小云团送进星门虫洞，直接穿墙飞抵暖黄终点！',
+    '最终热身（短程辅助）：第10关起将关闭辅助线并全面提升难度！',
+    '🔥 第10关·进阶试炼！辅助线关闭、巡逻提速、子弹时间收紧为 1.35 秒——真正挑战开始！',
 ];
 
 function mirrorOrbitLevelAndStroke(
@@ -953,6 +1105,34 @@ function mirrorOrbitLevelAndStroke(
                   gateB: { x: mx(g.gateB.x), y: g.gateB.y },
               }))
             : undefined,
+        bumpers: spec.bumpers
+            ? spec.bumpers.map((bm) => ({
+                  ...bm,
+                  x: mx(bm.x),
+              }))
+            : undefined,
+        boostRings: spec.boostRings
+            ? spec.boostRings.map((rg) => ({
+                  ...rg,
+                  x: mx(rg.x),
+                  angle: mAng(rg.angle),
+              }))
+            : undefined,
+        gravFlips: spec.gravFlips
+            ? spec.gravFlips.map((gf) => ({
+                  ...gf,
+                  x: mx(gf.x),
+              }))
+            : undefined,
+        cannons: spec.cannons
+            ? spec.cannons.map((cn) => ({
+                  ...cn,
+                  x: mx(cn.x),
+                  minAngle: mAng(cn.maxAngle),
+                  maxAngle: mAng(cn.minAngle),
+                  ...(cn.fixedAngle !== undefined ? { fixedAngle: mAng(cn.fixedAngle) } : {}),
+              }))
+            : undefined,
         stars: spec.stars.map((s) => ({ x: mx(s.x), y: s.y })),
     };
     const mirroredStroke: InkStroke = {
@@ -989,7 +1169,7 @@ export function generateSolvedOrbitLevel(
             : undefined;
     const wantMirror =
         !archetypeOverride &&
-        ((isMainEndless && displayId >= 7 && ((dailyMix >>> 4) % 3) === 0) ||
+        ((isMainEndless && displayId >= 10 && ((dailyMix >>> 4) % 3) === 0) ||
             (displayId === 99 && ((dailyMix >>> 5) % 3) === 0));
 
     for (let attempt = 0; attempt < 22; attempt++) {
@@ -1115,7 +1295,19 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
     const cached = _campaignHintCache.get(idx);
     if (cached) return cached;
 
-    if (idx >= 10) {
+    if (idx >= 60) {
+        const bakedPg = ORBIT_PLAYGROUND_HINTS[idx - 60];
+        if (bakedPg) {
+            const copy: InkStroke = {
+                ...bakedPg,
+                points: bakedPg.points.map((p) => ({ x: p.x, y: p.y })),
+            };
+            _campaignHintCache.set(idx, copy);
+            return copy;
+        }
+    }
+
+    if (idx >= 10 && idx < 60) {
         const baked = ORBIT_EXTRA_CAMPAIGN_HINTS[idx - 10];
         if (baked) {
             const copy: InkStroke = {

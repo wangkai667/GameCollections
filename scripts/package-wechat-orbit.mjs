@@ -20,6 +20,7 @@ import { buildSandbox3 } from './build-sandbox-3.mjs';
 const DIST_SANDBOX = path.join(ROOT, 'dist', 'sandbox', 'sb-rainbow-orbit');
 const DIST_LIBS = path.join(ROOT, 'dist', 'libs');
 const OUT_DIR = path.join(ROOT, 'release', 'wechat', 'rainbow-orbit');
+const SHARE_CARD_SRC = path.join(ROOT, 'release', 'store-assets', 'rainbow-orbit', 'wechat_share_500x400.jpg');
 const LAYA_WX_TPL = '/Applications/LayaAirIDE.app/Contents/Resources/template/release/wxgame/weapp-adapter.js';
 const LAYA_WX_ADAPTER = '/Applications/LayaAirIDE.app/Contents/Resources/engine/libs/laya.adapter-weixin.js';
 
@@ -44,9 +45,19 @@ function dirSizeBytes(dir) {
   return total;
 }
 
+function emptyDirPreserveInode(dir) {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    return;
+  }
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    fs.rmSync(path.join(dir, entry.name), { recursive: true, force: true });
+  }
+}
+
 export async function packageWeChatOrbit() {
   await buildSandbox3();
-  fs.rmSync(OUT_DIR, { recursive: true, force: true });
+  emptyDirPreserveInode(OUT_DIR);
   fs.mkdirSync(path.join(OUT_DIR, 'libs'), { recursive: true });
 
   // 1. Copy official WeChat Mini-Game weapp-adapter.js + LayaAir 3.4 2D + WeChat adapter libs
@@ -63,6 +74,10 @@ export async function packageWeChatOrbit() {
   fs.copyFileSync(LAYA_WX_ADAPTER, path.join(OUT_DIR, 'libs', 'laya.adapter-weixin.js'));
   fs.copyFileSync(path.join(DIST_SANDBOX, 'bundle.js'), path.join(OUT_DIR, 'bundle.js'));
   copyDirRecursive(path.join(DIST_SANDBOX, 'assets'), path.join(OUT_DIR, 'assets'));
+  if (fs.existsSync(SHARE_CARD_SRC)) {
+    fs.mkdirSync(path.join(OUT_DIR, 'assets'), { recursive: true });
+    fs.copyFileSync(SHARE_CARD_SRC, path.join(OUT_DIR, 'assets', 'share_card.jpg'));
+  }
 
   // 2. WeChat Mini-Game game.json (Landscape + 60fps + safe timeout)
   const gameJson = {
@@ -80,7 +95,7 @@ export async function packageWeChatOrbit() {
   // 3. WeChat DevTools project.config.json (bound to registered AppID)
   const appid = process.env.WECHAT_APPID_ORBIT || 'wxcdfba40d60505d2a';
   const projectConfig = {
-    description: '彩虹引力画线 (Rainbow Orbit Draw) — 微信小游戏发行工程',
+    description: '画个路 — 物理画线一笔画益智闯关微信小游戏',
     setting: {
       urlCheck: false,
       es6: true,
@@ -98,7 +113,7 @@ export async function packageWeChatOrbit() {
   fs.writeFileSync(path.join(OUT_DIR, 'project.config.json'), JSON.stringify(projectConfig, null, 2), 'utf8');
 
   // 4. WeChat Mini-Game Entry Bootstrapper (game.js)
-  const gameJs = `// WeChat Mini-Game Bootstrap for 《彩虹引力画线 / Rainbow Orbit Draw》
+  const gameJs = `// WeChat Mini-Game Bootstrap for 《画个路》 (AppID: ${appid})
 require('./weapp-adapter.js');
 require('./libs/laya.core.js');
 require('./libs/laya.webgl_2D.js');
@@ -110,11 +125,36 @@ if (typeof wx !== 'undefined') {
     if (wx.showShareMenu) {
       wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
     }
+    var buildSharePayload = function (forTimeline) {
+      var ctx = globalThis.__ORBIT_SHARE_CONTEXT__ || {};
+      var mode = ctx.mode || 'endless';
+      var stage = Number(ctx.stage) || 1;
+      var title = '《画个路》一笔画线解谜！单指画线物理闯关，子弹时间随时救场超解压！';
+      if (ctx.won && mode === 'endless' && stage >= 10) {
+        title = '我在《画个路》一笔画线冲过第' + stage + '关！第10关后真烧脑，来试试你能画到哪关？';
+      } else if (mode === 'endless' && stage >= 10) {
+        title = '卡在《画个路》第' + stage + '关物理画线了！求大佬帮我一笔画条路过去！';
+      } else if (ctx.isPlayground) {
+        title = '弹球+反重力+星际大炮！《画个路》游乐场第' + stage + '关太解压了，快来玩！';
+      } else if (mode === 'daily') {
+        title = '今天的《画个路》每日神图太有意思了，一笔画线闯关来比比谁用墨更省！';
+      } else if (ctx.won && Number(ctx.stars) >= 3) {
+        title = '三星通关《画个路》！一笔画条彩虹路带小云团回家，这物理益智小游戏真上头！';
+      }
+      return {
+        title: title,
+        imageUrl: 'assets/share_card.jpg',
+        query: 'from=' + (forTimeline ? 'timeline' : 'card') + '&mode=' + mode + '&stage=' + stage,
+      };
+    };
     if (wx.onShareAppMessage) {
       wx.onShareAppMessage(function () {
-        return {
-          title: '一笔画条彩虹路，带呆萌小云团滚回家！单指秒上手，越玩越上头！',
-        };
+        return buildSharePayload(false);
+      });
+    }
+    if (wx.onShareTimeline) {
+      wx.onShareTimeline(function () {
+        return buildSharePayload(true);
       });
     }
   } catch (_) {}
@@ -157,7 +197,7 @@ Laya.init({
 `;
   fs.writeFileSync(path.join(OUT_DIR, 'game.js'), gameJs, 'utf8');
 
-  const readme = `# 《彩虹引力画线 / Rainbow Orbit Draw》 — 微信小游戏上架包
+  const readme = `# 《画个路》 — 微信小游戏上架包
 
 - **已绑定 AppID**：\`${appid}\`
 - **导入路径**：\`release/wechat/rainbow-orbit/\`

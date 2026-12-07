@@ -17,6 +17,7 @@ export interface OrbitChapterSpec {
     readonly previewSteps: number; // Chapter-scaled trajectory sightline (320 -> 105)
     readonly accent: string;
     readonly bgTint: string;
+    readonly alwaysUnlocked?: boolean;
     readonly prologueLines: readonly [string, string];
     readonly epilogueLines: readonly [string, string];
 }
@@ -127,10 +128,32 @@ export const ORBIT_CHAPTERS: readonly OrbitChapterSpec[] = [
             '恭喜通关全部 60 关主线剧情！你可以继续冲刺 180 满星、60 皇冠或挑战无限星途！',
         ],
     },
+    {
+        id: 5,
+        indexLabel: '第六章',
+        shortTab: '六·游乐场',
+        name: '第六章 · 奇趣游乐场',
+        relicName: '奇想万花筒',
+        biomeIdx: 4,
+        startIdx: 60,
+        endIdx: 71,
+        previewSteps: 220,
+        accent: '#F59E0B',
+        bgTint: '#FFF7ED',
+        alwaysUnlocked: true,
+        prologueLines: [
+            '欢迎来到免解锁直玩的「奇趣物理游乐场」！弹球撞针、重力反转环、旋转星炮与星磁过山车齐聚一堂！',
+            '提示：飞行途中随时按住屏幕可触发「子弹时间」实时补笔神救，吃星星还能瞬间回充星墨！',
+        ],
+        epilogueLines: [
+            '「奇想万花筒」闪耀星海！你已玩转全部物理机关、过山车磁轨与空中子弹时间神救！',
+            '这些炫酷机关也已全面融入「无尽星途」与「每日神图」，随时再来创造不可思议的奇迹轨吧！',
+        ],
+    },
 ];
 
 export function getOrbitChapterForLevel(levelIndex: number): OrbitChapterSpec {
-    const safe = Math.max(0, Math.min(59, Math.floor(levelIndex)));
+    const safe = Math.max(0, Math.min(71, Math.floor(levelIndex)));
     return ORBIT_CHAPTERS[Math.min(ORBIT_CHAPTERS.length - 1, Math.floor(safe / 12))];
 }
 

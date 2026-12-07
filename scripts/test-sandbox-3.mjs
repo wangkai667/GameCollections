@@ -266,8 +266,8 @@ async function loadTsModule(relPath, outName) {
     getOrbitChapterForLevel,
     getCrystalPos,
   } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit');
-  assert.equal(ORBIT_LEVELS.length, 60, 'Must provide 60 story campaign levels (5 chapters x 12 stages)');
-  assert.equal(ORBIT_CHAPTERS.length, 5, 'Must define 5 illustrated story chapters');
+  assert.equal(ORBIT_LEVELS.length, 72, 'Must provide 72 levels (60 story + 12 Chapter 6 Playground levels)');
+  assert.equal(ORBIT_CHAPTERS.length, 6, 'Must define 6 illustrated chapters (5 Story + 1 Always-Unlocked Playground)');
   let mirroredCount = 0;
   for (let i = 0; i < ORBIT_LEVELS.length; i++) {
     const lv = ORBIT_LEVELS[i];
@@ -277,37 +277,43 @@ async function loadTsModule(relPath, outName) {
     assert.ok(lv.inkBudget >= (i < 10 ? 900 : 600), `Level ${lv.id} must have valid ink budget (got ${lv.inkBudget})`);
     if ((lv.launchVx ?? 32) < 0) mirroredCount++;
   }
-  assert.ok(mirroredCount >= 15, `60-level campaign should include varied mirrored right-to-left stages (got ${mirroredCount})`);
-  for (let c = 0; c < ORBIT_CHAPTERS.length - 1; c++) {
+  assert.ok(mirroredCount >= 15, `Campaign should include varied mirrored right-to-left stages (got ${mirroredCount})`);
+  for (let c = 0; c < 4; c++) {
     assert.ok(
       ORBIT_CHAPTERS[c].previewSteps > ORBIT_CHAPTERS[c + 1].previewSteps,
       `Chapter ${c + 1} preview sightline must tighten for Chapter ${c + 2}`
     );
   }
+  assert.equal(ORBIT_CHAPTERS[5].alwaysUnlocked, true, 'Chapter 6 Toy-Box Playground must be always unlocked by default');
   const sightCheck = new RainbowOrbitModel({ persistProgress: false });
   assert.equal(sightCheck.playMode, 'endless', 'Endless Journey must be default main playMode');
-  // Endless guide-line fade-out: Stages 1..3 full (320), Stage 4 half (140), Stage 5 short (85), Stage 6+ OFF (0)!
+  // Stage 10 Inflection: Stages 1..6 full (320), 7..8 half (170), 9 short (90), Stage 10+ OFF (0) + Hourglass 3.0s -> 1.35s!
   sightCheck.endlessStage = 1;
   assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
-  sightCheck.endlessStage = 3;
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
-  sightCheck.endlessStage = 4;
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 140);
-  sightCheck.endlessStage = 5;
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 85);
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 3.0);
   sightCheck.endlessStage = 6;
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Stage 6+ in Endless must disable guide line (0 steps)');
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
+  sightCheck.endlessStage = 7;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 170);
+  sightCheck.endlessStage = 9;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 90);
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 3.0);
+  sightCheck.endlessStage = 10;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Stage 10+ in Endless must disable guide line (0 steps)');
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 1.35, 'Stage 10+ must tighten Bullet-Time Hourglass to 1.35s');
   assert.equal(sightCheck.getGuideLineStatus().mode, 'off');
   assert.equal(sightCheck.computePreviewData(0).points.length, 0, '0-step preview must emit zero guide-line points');
-  // Story Atlas guide-line fade-out: Lv 1..4 full (320), Lv 5..6 short, Lv 7..60 OFF (0)!
+  // Story Atlas guide-line fade-out: Lv 1..6 full (320), Lv 7..8 half (170), Lv 9 short (90), Lv 10..60 OFF (0)!
   sightCheck.loadLevel(0);
   assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
-  sightCheck.loadLevel(4);
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 140);
-  sightCheck.loadLevel(5);
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 85);
   sightCheck.loadLevel(6);
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Story Stage 7+ must disable guide line (0 steps)');
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 170);
+  sightCheck.loadLevel(8);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 90);
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 3.0);
+  sightCheck.loadLevel(9);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Story Stage 10+ must disable guide line (0 steps)');
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 1.35, 'Story Stage 10+ must tighten Bullet-Time Hourglass to 1.35s');
   assert.equal(getOrbitChapterForLevel(ORBIT_CHAPTERS[4].endIdx).id, 4);
   // Sequential unlock & 10->60 legacy save migration verification
   const progOrb = new RainbowOrbitModel({ persistProgress: false });
@@ -336,7 +342,7 @@ async function loadTsModule(relPath, outName) {
       setItem: (k, v) => store.set(k, v),
     };
     const migrated = new RainbowOrbitModel({ persistProgress: true });
-    assert.equal(migrated.bestStars.length, 60, 'Legacy 10-slot save must migrate to 60 slots');
+    assert.equal(migrated.bestStars.length, ORBIT_LEVELS.length, 'Legacy 10-slot save must migrate to all 72 level slots');
     assert.equal(migrated.bestStars[9], 3, 'Migrated Lv 10 stars preserved');
     assert.equal(migrated.bestStars[10], 0, 'New Lv 11 starts unplayed');
     assert.equal(migrated.highestUnlockedLevel, 10, 'Legacy 10-level clear must immediately unlock Lv 11');
@@ -493,11 +499,18 @@ async function loadTsModule(relPath, outName) {
   );
   const d1 = computeOrbitDifficulty(1);
   const d5 = computeOrbitDifficulty(5);
+  const d9 = computeOrbitDifficulty(9);
   const d10 = computeOrbitDifficulty(10);
   const d16 = computeOrbitDifficulty(16);
   const d25 = computeOrbitDifficulty(25);
   assert.equal(d1.tier, 1);
-  assert.equal(d5.isMasterTrial, true, 'Stage 5 must be a Master Trial spike');
+  assert.equal(d5.isMasterTrial, false, 'Stages 1..9 must stay welcoming without premature Master Trial spike');
+  assert.equal(d9.tier, 2, 'Stage 9 must remain friendly T2');
+  assert.equal(d10.tier, 3, 'Stage 10 must step sharply into T3');
+  assert.equal(d10.isMasterTrial, true, 'Stage 10 must be the opening Master Trial difficulty ramp');
+  assert.ok(d10.difficultyScore >= d9.difficultyScore + 15, 'Stage 10 must trigger a clear difficulty inflection jump');
+  assert.ok(d10.goalRadius <= d9.goalRadius - 5, 'Stage 10 must narrow the goal planet vs Stage 9');
+  assert.ok(d10.crystalSpeed >= d9.crystalSpeed + 0.5, 'Stage 10 must accelerate moving crystal patrols');
   assert.equal(d25.tier, 5);
   assert.equal(d25.isMasterTrial, true);
   assert.ok(d25.goalRadius < d10.goalRadius && d10.goalRadius < d1.goalRadius, 'Goal planet must narrow at higher tiers');
@@ -3436,6 +3449,126 @@ async function loadTsModule(relPath, outName) {
     assert.ok(zh.gameTitle.length > 0 && en.gameTitle.length > 0);
     assert.ok(en.continueEndless(15).includes('15'));
     console.log('[test-sandbox-3] PASS 8: sb-rainbow-orbit Commercial Meta Suite (4 Themes, 12 Achievements, S+ Grade, QualityGuard & ZH/EN Parity)');
+  }
+
+  // 9. Toy-Box 100x Pure Gameplay Revolution Suite (Magnet Brush, Bullet-Time Live Draw + Star Refill, 4 Contraptions, Overdrive Shatter, 12/12 Ch6 3-Star Proof & 3 New Endless Archetypes)
+  {
+    const {
+      RainbowOrbitModel: ToyModel,
+      RainbowOrbitAudio: ToyAudio,
+      ORBIT_LEVELS: TOY_LEVELS,
+      ORBIT_FIXED_DT: TOY_DT,
+    } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit_toybox_m');
+    const {
+      getCampaignHintStroke: getToyHint,
+      generateSolvedOrbitLevel: genToyEndless,
+    } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts', 'test_orbit_toybox_g');
+
+    // A. Chapter 6 Always-Unlocked check & 12/12 3-Star Non-Freebie 60Hz Proof!
+    const freshModel = new ToyModel({ persistProgress: false });
+    assert.equal(freshModel.isLevelUnlocked(60), true, 'Chapter 6 Level 61 must be unlocked for brand-new players');
+    assert.equal(freshModel.isLevelUnlocked(71), true, 'Chapter 6 Level 72 must be unlocked for brand-new players');
+
+    let totalBumpers = 0;
+    let totalRings = 0;
+    let totalFlips = 0;
+    let totalCannons = 0;
+    let totalShatters = 0;
+    let totalMagnetTicks = 0;
+    for (let idx = 60; idx < TOY_LEVELS.length; idx++) {
+      const mEmpty = new ToyModel({ persistProgress: false });
+      mEmpty.loadLevel(idx);
+      mEmpty.launch();
+      let eWon = false;
+      for (let s = 0; s < 360; s++) {
+        const r = mEmpty.stepPhysics(TOY_DT);
+        if (r.won) { eWon = true; break; }
+        if (r.crashed) break;
+      }
+      assert.equal(eWon, false, `Playground Lv ${idx + 1} must NOT auto-win with 0 strokes`);
+
+      const hint = getToyHint(idx);
+      assert.ok(hint && hint.points.length >= 2, `Playground Lv ${idx + 1} must provide a valid [H] hint`);
+      const m = new ToyModel({ persistProgress: false });
+      m.loadLevel(idx);
+      m.strokes = [{ ...hint, points: hint.points.map((p) => ({ ...p })) }];
+      m.launch();
+      let won = false;
+      for (let s = 0; s < 420; s++) {
+        const r = m.stepPhysics(TOY_DT);
+        if (r.bumperHit) totalBumpers++;
+        if (r.ringHit) totalRings++;
+        if (r.gravityFlipped) totalFlips++;
+        if (r.cannonFired) totalCannons++;
+        if (r.crystalShattered) totalShatters++;
+        if (r.magnetRide) totalMagnetTicks++;
+        if (r.won) { won = true; break; }
+        if (r.crashed) break;
+      }
+      assert.equal(won, true, `Playground Lv ${idx + 1} must win cleanly with its [H] hint stroke`);
+      assert.equal(m.getCollectedStarCount(), 3, `Playground Lv ${idx + 1} hint must collect 3/3 stars`);
+    }
+    assert.ok(totalBumpers >= 4, `Ch6 must exercise Pinball Bumpers (got ${totalBumpers})`);
+    assert.ok(totalRings >= 6, `Ch6 must exercise Boost Rings (got ${totalRings})`);
+    assert.ok(totalFlips >= 4, `Ch6 must exercise Gravity Flip Prisms (got ${totalFlips})`);
+    assert.ok(totalCannons >= 5, `Ch6 must exercise Star Cannons (got ${totalCannons})`);
+    assert.ok(totalShatters >= 4, `Ch6 must exercise Fragile Crystal Overdrive Shatter (got ${totalShatters})`);
+    assert.ok(totalMagnetTicks >= 200, `Ch6 must exercise 4th Amber Magnet Coaster brush (got ${totalMagnetTicks})`);
+
+    // B. Live Mid-Flight Bullet-Time Drawing + Star-Refill Ink + Mid-Flight Preview + Clutch Save!
+    const liveM = new ToyModel({ persistProgress: false });
+    liveM.loadLevel(1);
+    liveM.launch();
+    for (let s = 0; s < 105; s++) liveM.stepPhysics(TOY_DT);
+    assert.equal(liveM.startStroke(380, 380, 'bounce', false), null, 'Normal startStroke must reject while simulating');
+    const liveSt = liveM.startStroke(liveM.ball.x - 30, liveM.ball.y + 52, 'bounce', true);
+    assert.ok(liveSt && liveSt.isLive === true, 'Live Bullet-Time startStroke(..., true) must succeed mid-flight');
+    liveM.extendStroke(liveSt, liveM.ball.x + 110, liveM.ball.y + 56);
+    const livePrev = liveM.computeMidFlightPreviewData(90, liveSt);
+    assert.ok(livePrev.points.length >= 10, 'computeMidFlightPreviewData must predict live mid-air bounce arc');
+    let sawClutch = false;
+    for (let s = 0; s < 80; s++) {
+      const ev = liveM.stepPhysics(TOY_DT);
+      if (ev.clutchSave) sawClutch = true;
+    }
+    assert.equal(sawClutch, true, 'Landing on a freshly drawn mid-flight live stroke must trigger clutchSave!');
+
+    // C. Star-Refill Ink (+14% per collected star mid-flight) + Manual Tap-to-Fire Star Cannon!
+    const refillM = new ToyModel({ persistProgress: false });
+    refillM.loadLevel(0);
+    refillM.launch();
+    let sawRefill = false;
+    for (let s = 0; s < 240; s++) {
+      const ev = refillM.stepPhysics(TOY_DT);
+      if (ev.starInkRefilled) sawRefill = true;
+      if (ev.won) break;
+    }
+    assert.equal(sawRefill && refillM.bonusInkEarned > 0, true, 'Collecting stars mid-flight must refill bonus ink');
+
+    const tapCan = new ToyModel({ persistProgress: false });
+    tapCan.loadLevel(63); // Lv 64 Star Cannon
+    const h64 = getToyHint(63);
+    tapCan.strokes = [{ ...h64, points: h64.points.map((p) => ({ ...p })) }];
+    tapCan.launch();
+    let loadedCannon = false;
+    for (let s = 0; s < 180; s++) {
+      const ev = tapCan.stepPhysics(TOY_DT);
+      if (ev.cannonLoaded) { loadedCannon = true; break; }
+    }
+    assert.equal(loadedCannon && tapCan.activeCannonIdx === 0, true, 'Buddy must load snugly into Star Cannon');
+    const fired = tapCan.fireActiveCannon();
+    assert.ok(fired && tapCan.activeCannonIdx === -1 && Math.hypot(tapCan.ball.vx, tapCan.ball.vy) > 650, 'Manual fireActiveCannon() must blast Buddy immediately');
+
+    // D. 3 Brand-New Endless Toy-Box Archetypes + 6 New Audio Synths
+    for (const arch of ['pinball_cascade', 'antigrav_inversion', 'comet_shatter_run']) {
+      const genRes = genToyEndless(54321, 9, arch);
+      assert.equal(genRes.archetype, arch, `Endless must cleanly generate & solve ${arch}`);
+    }
+    const toyAud = new ToyAudio();
+    for (const fn of ['playPinballBumper', 'playBoostRing', 'playGravityFlip', 'playCannonBlast', 'playCrystalShatter', 'playTimeWarp']) {
+      assert.equal(typeof toyAud[fn], 'function', `RainbowOrbitAudio.${fn} must exist`);
+    }
+    console.log('[test-sandbox-3] PASS 9: sb-rainbow-orbit Toy-Box 100x Gameplay Suite (12/12 Ch6 3-Star Proofs, Magnet Coaster, Bullet-Time Rescue, Star Refill, 4 Contraptions & 3 Endless Archetypes)');
   }
 }
 

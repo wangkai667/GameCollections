@@ -33,6 +33,7 @@ export interface OrbitLocaleStrings {
     tipBridge: string;
     tipBounce: string;
     tipBoost: string;
+    tipMagnet: string;
     tipErase: string;
     tipUndo: string;
     tipRedo: string;
@@ -99,11 +100,11 @@ export interface OrbitLocaleStrings {
 }
 
 const ZH_STRINGS: OrbitLocaleStrings = {
-    gameTitle: '彩虹引力画线',
-    gameSubtitle: '画一道彩虹，带星云小云团回家',
+    gameTitle: '画个路',
+    gameSubtitle: '一笔画条彩虹路，带星云小云团回家',
     titleGestureHint: '拖动任意空白处画线 · Space 发射',
     modeEndless: '无尽主线',
-    modeCampaign: '60关剧情',
+    modeCampaign: '72关·游乐场',
     modeDaily: '每日神图',
     modeWardrobe: '装扮·成就',
     autoSavedBadge: '✓ 已自动存档 · 随时可安全退出',
@@ -126,6 +127,7 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     tipBridge: '星桥 [1] (按住Shift画直线)',
     tipBounce: '弹力粉垫 [2]',
     tipBoost: '薄荷加速道 [3]',
+    tipMagnet: '星磁过山车 [4] (贴轨倒挂!)',
     tipErase: '橡皮擦 [E] (右键速擦)',
     tipUndo: '撤销 [Z]',
     tipRedo: '重做 [Y]',
@@ -196,7 +198,7 @@ const EN_STRINGS: OrbitLocaleStrings = {
     gameSubtitle: 'Sketch a rainbow bridge to guide Star-Cloud home',
     titleGestureHint: 'Drag anywhere to draw · Space to launch',
     modeEndless: 'Endless',
-    modeCampaign: '60 Story',
+    modeCampaign: '72 Stages',
     modeDaily: 'Daily',
     modeWardrobe: 'Style & Awards',
     autoSavedBadge: '✓ Auto-Saved · Safe to Exit Anytime',
@@ -219,6 +221,7 @@ const EN_STRINGS: OrbitLocaleStrings = {
     tipBridge: 'Star Bridge [1] (Hold Shift = Ruler)',
     tipBounce: 'Pink Trampoline [2]',
     tipBoost: 'Mint Boost Rail [3]',
+    tipMagnet: 'Magnet Coaster [4] (Loops/Ceilings!)',
     tipErase: 'Eraser [E] (RMB Quick Erase)',
     tipUndo: 'Undo [Z]',
     tipRedo: 'Redo [Y]',
