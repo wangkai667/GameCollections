@@ -14,7 +14,9 @@ import {
     PinballBumper,
     PlatformBlock,
     pointToSegmentDistance,
+    PrismSplitter,
     RainbowOrbitModel,
+    StarBomb,
     StarCannon,
     SwitchGate,
     Vec2,
@@ -23,6 +25,7 @@ import {
 } from './RainbowOrbitModel';
 import { ORBIT_EXTRA_CAMPAIGN_HINTS } from './OrbitCampaignLevels';
 import { ORBIT_PLAYGROUND_HINTS } from './OrbitPlaygroundLevels';
+import { ORBIT_CARNIVAL_HINTS } from './OrbitCarnivalLevels';
 
 export type OrbitArchetype =
     | 'bridge_gap'
@@ -37,7 +40,10 @@ export type OrbitArchetype =
     | 'twin_gate_fortress'
     | 'pinball_cascade'
     | 'antigrav_inversion'
-    | 'comet_shatter_run';
+    | 'comet_shatter_run'
+    | 'prism_twin_split'
+    | 'domino_starbomb_vault'
+    | 'mega_carnival_combo';
 
 export interface OrbitDifficultyProfile {
     stage: number;
@@ -71,11 +77,14 @@ const ARCHETYPE_ORDER: readonly OrbitArchetype[] = [
     'trampoline_vault',
     'boost_climb',
     'pinball_cascade',
+    'prism_twin_split',
     'cloud_bounce_combo',
+    'domino_starbomb_vault',
     'gravity_slingshot',
     'comet_shatter_run',
     'dual_planet_weave',
     'antigrav_inversion',
+    'mega_carnival_combo',
     'wormhole_maze',
     'switch_wind_combo',
     'dual_wormhole_relay',
@@ -151,6 +160,8 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
                     'trampoline_vault',
                     'boost_climb',
                     'pinball_cascade',
+                    'prism_twin_split',
+                    'domino_starbomb_vault',
                     'comet_shatter_run',
                     'cloud_bounce_combo',
                     'gravity_slingshot',
@@ -160,6 +171,9 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
                 ? ARCHETYPE_ORDER
                 : tier === 4
                   ? [
+                        'mega_carnival_combo',
+                        'domino_starbomb_vault',
+                        'prism_twin_split',
                         'antigrav_inversion',
                         'comet_shatter_run',
                         'pinball_cascade',
@@ -169,13 +183,13 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
                         'twin_gate_fortress',
                         'wormhole_maze',
                         'gravity_slingshot',
-                        'trampoline_vault',
-                        'boost_climb',
-                        'cloud_bounce_combo',
                     ]
                   : [
+                        'mega_carnival_combo',
                         'twin_gate_fortress',
+                        'domino_starbomb_vault',
                         'dual_wormhole_relay',
+                        'prism_twin_split',
                         'antigrav_inversion',
                         'comet_shatter_run',
                         'switch_wind_combo',
@@ -183,9 +197,6 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
                         'wormhole_maze',
                         'pinball_cascade',
                         'cloud_bounce_combo',
-                        'gravity_slingshot',
-                        'trampoline_vault',
-                        'boost_climb',
                     ];
 
     return {
@@ -220,6 +231,9 @@ const ARCHETYPE_CN: Record<OrbitArchetype, string> = {
     pinball_cascade: '霓虹弹球',
     antigrav_inversion: '倒悬天幕',
     comet_shatter_run: '彗星破晶',
+    prism_twin_split: '彩虹分身',
+    domino_starbomb_vault: '星爆多米诺',
+    mega_carnival_combo: '超能狂欢',
 };
 
 export function getOrbitArchetypeLabel(archetype: OrbitArchetype): string {
@@ -507,6 +521,8 @@ function buildArchetypeLayout(
     const boostRings: BoostRing[] = [];
     const gravFlips: GravityFlipRing[] = [];
     const cannons: StarCannon[] = [];
+    const splitters: PrismSplitter[] = [];
+    const bombs: StarBomb[] = [];
     const candidates: InkStroke[] = [];
     let ballStart: Vec2 = { x: 215, y: 265 };
 
@@ -971,6 +987,82 @@ function buildArchetypeLayout(
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 }, p1, 12, 'boost'));
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 12 }, p1, 12, 'normal'));
         }
+    } else if (archetype === 'prism_twin_split') {
+        // 'prism_twin_split': Fly through Rainbow Prism Splitter -> Twin/Triple Buddies sweep bumpers & Goal!
+        const startY = 275 + rng() * 55;
+        const splitX = 485 + rng() * 55;
+        const splitY = startY + 45;
+        const goalX = 1030 + rng() * 45;
+        const goalY = 275 + rng() * 75;
+        ballStart = { x: 185, y: startY };
+        platforms.push({ x: 185, y: startY + 58, w: Math.min(196, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        splitters.push({ x: splitX, y: splitY, radius: 42, extraClones: diff.tier >= 3 ? 2 : 1, spreadAngle: 0.28, color: '#C084FC' });
+        bumpers.push({ x: splitX + 225, y: 455, radius: 38, power: 590, color: '#FB7185' });
+        crystals.push({ x: 645, y: 575, radius: 33 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: 830, y: 550, radius: 30, ampX: 48, speed: cSpd, phase: rng() * 5 });
+        }
+        for (const dy of [-18, 6, 26]) {
+            const p0 = { x: 270, y: startY + 68 };
+            const p1 = { x: splitX - 18, y: splitY + dy };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 18 }, p1, 12, 'boost'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 15 }, p1, 12, 'normal'));
+        }
+    } else if (archetype === 'domino_starbomb_vault') {
+        // 'domino_starbomb_vault': Hit StarBomb #1 -> Domino Fuse detonates StarBomb #2 shattering Crystal Fortress!
+        const startY = 325 + rng() * 55;
+        const bomb1X = 505 + rng() * 45;
+        const bomb1Y = startY + 35;
+        const wallX = bomb1X + 185;
+        const goalX = 1045 + rng() * 40;
+        const goalY = 275 + rng() * 65;
+        ballStart = { x: 185, y: startY };
+        platforms.push({ x: 185, y: startY + 58, w: Math.min(196, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        bombs.push({ x: bomb1X, y: bomb1Y, radius: 34, blastRadius: 195, boostPower: 650, color: '#F43F5E' });
+        bombs.push({ x: bomb1X + 145, y: goalY + 25, radius: 32, blastRadius: 190, boostPower: 640, color: '#F97316' });
+        crystals.push({ x: wallX, y: goalY - 65, radius: 35, breakable: true });
+        crystals.push({ x: wallX, y: goalY + 20, radius: 36, breakable: true });
+        crystals.push({ x: wallX, y: goalY + 105, radius: 35, breakable: true });
+        crystals.push({ x: wallX, y: 550, radius: 34 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: bomb1X - 45, y: 165, radius: 29, ampX: 50, speed: cSpd, phase: rng() * 5 });
+        }
+        for (const dy of [-18, 6, 26]) {
+            const p0 = { x: 270, y: startY + 68 };
+            const p1 = { x: bomb1X - 18, y: bomb1Y + dy };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 }, p1, 12, 'boost'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 14 }, p1, 12, 'normal'));
+        }
+    } else if (archetype === 'mega_carnival_combo') {
+        // 'mega_carnival_combo': Boost Ring -> Triple Splitter -> StarBomb -> Shatter Fortress -> Sunny Goal!
+        const startY = 320 + rng() * 45;
+        const ringX = 485 + rng() * 35;
+        const ringY = startY + 38;
+        const splitX = ringX + 120;
+        const bombX = splitX + 145;
+        const goalX = 1055 + rng() * 35;
+        const goalY = 275 + rng() * 55;
+        const ringAng = Math.atan2(goalY - ringY, goalX - ringX) - 0.1;
+        ballStart = { x: 185, y: startY };
+        platforms.push({ x: 185, y: startY + 58, w: Math.min(194, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        boostRings.push({ x: ringX, y: ringY, radius: 42, angle: Number(ringAng.toFixed(3)), boostSpeed: 800, color: '#14B8A6' });
+        splitters.push({ x: splitX, y: ringY - 22, radius: 42, extraClones: 2, spreadAngle: 0.24, color: '#C084FC' });
+        bombs.push({ x: bombX, y: goalY + 10, radius: 34, blastRadius: 195, boostPower: 660, color: '#F43F5E' });
+        crystals.push({ x: bombX + 45, y: goalY - 70, radius: 34, breakable: true });
+        crystals.push({ x: bombX + 45, y: goalY + 15, radius: 36, breakable: true });
+        crystals.push({ x: bombX + 45, y: goalY + 100, radius: 34, breakable: true });
+        crystals.push({ x: 560, y: 560, radius: 33 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: 855, y: 545, radius: 30, ampY: 46, speed: cSpd, phase: rng() * 5 });
+        }
+        for (const dy of [-18, 6, 26]) {
+            const p0 = { x: 270, y: startY + 68 };
+            const p1 = { x: ringX - 18, y: ringY + dy };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 }, p1, 12, 'boost'));
+        }
     } else {
         // 'switch_wind_combo': Hit Diamond Switch Orb -> unlock Prismatic Laser Gate -> ride Cosmic Wind Updraft to Goal!
         const startY = 235 + rng() * 45;
@@ -1026,6 +1118,8 @@ function buildArchetypeLayout(
         boostRings: boostRings.length > 0 ? boostRings : undefined,
         gravFlips: gravFlips.length > 0 ? gravFlips : undefined,
         cannons: cannons.length > 0 ? cannons : undefined,
+        splitters: splitters.length > 0 ? splitters : undefined,
+        bombs: bombs.length > 0 ? bombs : undefined,
         stars: [
             { x: 460, y: 360 },
             { x: 640, y: 360 },
@@ -1131,6 +1225,18 @@ function mirrorOrbitLevelAndStroke(
                   minAngle: mAng(cn.maxAngle),
                   maxAngle: mAng(cn.minAngle),
                   ...(cn.fixedAngle !== undefined ? { fixedAngle: mAng(cn.fixedAngle) } : {}),
+              }))
+            : undefined,
+        splitters: spec.splitters
+            ? spec.splitters.map((ps) => ({
+                  ...ps,
+                  x: mx(ps.x),
+              }))
+            : undefined,
+        bombs: spec.bombs
+            ? spec.bombs.map((bm) => ({
+                  ...bm,
+                  x: mx(bm.x),
               }))
             : undefined,
         stars: spec.stars.map((s) => ({ x: mx(s.x), y: s.y })),
@@ -1295,7 +1401,19 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
     const cached = _campaignHintCache.get(idx);
     if (cached) return cached;
 
-    if (idx >= 60) {
+    if (idx >= 72) {
+        const bakedCv = ORBIT_CARNIVAL_HINTS[idx - 72];
+        if (bakedCv) {
+            const copy: InkStroke = {
+                ...bakedCv,
+                points: bakedCv.points.map((p) => ({ x: p.x, y: p.y })),
+            };
+            _campaignHintCache.set(idx, copy);
+            return copy;
+        }
+    }
+
+    if (idx >= 60 && idx < 72) {
         const bakedPg = ORBIT_PLAYGROUND_HINTS[idx - 60];
         if (bakedPg) {
             const copy: InkStroke = {

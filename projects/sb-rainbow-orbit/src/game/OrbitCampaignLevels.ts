@@ -150,10 +150,32 @@ export const ORBIT_CHAPTERS: readonly OrbitChapterSpec[] = [
             '这些炫酷机关也已全面融入「无尽星途」与「每日神图」，随时再来创造不可思议的奇迹轨吧！',
         ],
     },
+    {
+        id: 6,
+        indexLabel: '第七章',
+        shortTab: '七·狂欢',
+        name: '第七章 · 超能狂欢夜',
+        relicName: '星爆万象核',
+        biomeIdx: 2,
+        startIdx: 72,
+        endIdx: 83,
+        previewSteps: 170,
+        accent: '#F43F5E',
+        bgTint: '#FFF1F2',
+        alwaysUnlocked: true,
+        prologueLines: [
+            '欢迎进入免解锁直玩的「超能狂欢夜」！紫金「分身棱镜」一云变三云，炽红「星辰爆弹」多米诺连环清屏！',
+            '提示：飞行中轻点空白处还能发动「星闪微跃」临空拉升，搭配子弹时间补笔秀出神操作！',
+        ],
+        epilogueLines: [
+            '「星爆万象核」绚烂绽放！分身齐飞、多米诺连爆与过山车连击尽在掌控！',
+            '快去无尽星途第 10 关之后继续冲击更高连击与纪录，或者回放你的神级高光瞬间吧！',
+        ],
+    },
 ];
 
 export function getOrbitChapterForLevel(levelIndex: number): OrbitChapterSpec {
-    const safe = Math.max(0, Math.min(71, Math.floor(levelIndex)));
+    const safe = Math.max(0, Math.min(83, Math.floor(levelIndex)));
     return ORBIT_CHAPTERS[Math.min(ORBIT_CHAPTERS.length - 1, Math.floor(safe / 12))];
 }
 

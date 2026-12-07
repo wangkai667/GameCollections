@@ -266,8 +266,8 @@ async function loadTsModule(relPath, outName) {
     getOrbitChapterForLevel,
     getCrystalPos,
   } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit');
-  assert.equal(ORBIT_LEVELS.length, 72, 'Must provide 72 levels (60 story + 12 Chapter 6 Playground levels)');
-  assert.equal(ORBIT_CHAPTERS.length, 6, 'Must define 6 illustrated chapters (5 Story + 1 Always-Unlocked Playground)');
+  assert.equal(ORBIT_LEVELS.length, 84, 'Must provide 84 levels (60 story + 12 Ch6 Playground + 12 Ch7 Mega Carnival)');
+  assert.equal(ORBIT_CHAPTERS.length, 7, 'Must define 7 illustrated chapters (5 Story + 2 Always-Unlocked Toy-Box/Carnival)');
   let mirroredCount = 0;
   for (let i = 0; i < ORBIT_LEVELS.length; i++) {
     const lv = ORBIT_LEVELS[i];
@@ -285,6 +285,7 @@ async function loadTsModule(relPath, outName) {
     );
   }
   assert.equal(ORBIT_CHAPTERS[5].alwaysUnlocked, true, 'Chapter 6 Toy-Box Playground must be always unlocked by default');
+  assert.equal(ORBIT_CHAPTERS[6].alwaysUnlocked, true, 'Chapter 7 Mega Carnival must be always unlocked by default');
   const sightCheck = new RainbowOrbitModel({ persistProgress: false });
   assert.equal(sightCheck.playMode, 'endless', 'Endless Journey must be default main playMode');
   // Stage 10 Inflection: Stages 1..6 full (320), 7..8 half (170), 9 short (90), Stage 10+ OFF (0) + Hourglass 3.0s -> 1.35s!
@@ -3475,7 +3476,7 @@ async function loadTsModule(relPath, outName) {
     let totalCannons = 0;
     let totalShatters = 0;
     let totalMagnetTicks = 0;
-    for (let idx = 60; idx < TOY_LEVELS.length; idx++) {
+    for (let idx = 60; idx < 72; idx++) {
       const mEmpty = new ToyModel({ persistProgress: false });
       mEmpty.loadLevel(idx);
       mEmpty.launch();
@@ -3569,6 +3570,105 @@ async function loadTsModule(relPath, outName) {
       assert.equal(typeof toyAud[fn], 'function', `RainbowOrbitAudio.${fn} must exist`);
     }
     console.log('[test-sandbox-3] PASS 9: sb-rainbow-orbit Toy-Box 100x Gameplay Suite (12/12 Ch6 3-Star Proofs, Magnet Coaster, Bullet-Time Rescue, Star Refill, 4 Contraptions & 3 Endless Archetypes)');
+
+    // PASS 10: 100/100 Mega Carnival Fun Overhaul (Ch7 12/12 3-Star Proofs, Prism Clones, Domino StarBombs, Star-Hop, Guts Shield, Combo Engine & 3 Endless Archetypes!)
+    assert.equal(freshModel.isLevelUnlocked(72), true, 'Chapter 7 Level 73 must be unlocked for brand-new players');
+    assert.equal(freshModel.isLevelUnlocked(83), true, 'Chapter 7 Level 84 must be unlocked for brand-new players');
+
+    let cvSplitters = 0;
+    let cvBombs = 0;
+    let cvShatters = 0;
+    let cvMaxCombo = 0;
+    for (let idx = 72; idx < 84; idx++) {
+      const mEmpty = new ToyModel({ persistProgress: false });
+      mEmpty.enableGutsShield = false;
+      mEmpty.loadLevel(idx);
+      mEmpty.launch();
+      let eWon = false;
+      for (let s = 0; s < 360; s++) {
+        const r = mEmpty.stepPhysics(TOY_DT);
+        if (r.won) { eWon = true; break; }
+        if (r.crashed) break;
+      }
+      assert.equal(eWon, false, `Carnival Lv ${idx + 1} must NOT auto-win with 0 strokes`);
+
+      const hint = getToyHint(idx);
+      assert.ok(hint && hint.points.length >= 2, `Carnival Lv ${idx + 1} must provide a valid [H] hint`);
+      const m = new ToyModel({ persistProgress: false });
+      m.enableGutsShield = false;
+      m.loadLevel(idx);
+      m.strokes = [{ ...hint, points: hint.points.map((p) => ({ ...p })) }];
+      m.launch();
+      let won = false;
+      for (let s = 0; s < 420; s++) {
+        const r = m.stepPhysics(TOY_DT);
+        if (r.splitterHit) cvSplitters++;
+        if (r.bombDetonated) cvBombs++;
+        if (r.crystalShattered) cvShatters++;
+        if (r.won) { won = true; break; }
+        if (r.crashed) break;
+      }
+      if (m.maxCombo > cvMaxCombo) cvMaxCombo = m.maxCombo;
+      assert.equal(won, true, `Carnival Lv ${idx + 1} must win cleanly with its [H] hint stroke`);
+      assert.equal(m.getCollectedStarCount(), 3, `Carnival Lv ${idx + 1} hint must collect 3/3 stars`);
+    }
+    assert.ok(cvSplitters >= 6, `Ch7 must exercise Rainbow Prism Splitters (got ${cvSplitters})`);
+    assert.ok(cvBombs >= 8, `Ch7 must exercise Domino StarBombs (got ${cvBombs})`);
+    assert.ok(cvShatters >= 6, `Ch7 must exercise Bomb/Comet Crystal Shatters (got ${cvShatters})`);
+    assert.ok(cvMaxCombo >= 5, `Ch7 must build escalating Combo chains >= x5 (got ${cvMaxCombo})`);
+
+    // Active Mid-Flight Star-Hop Skill Verification
+    const hopM = new ToyModel({ persistProgress: false });
+    hopM.loadLevel(1);
+    hopM.launch();
+    for (let s = 0; s < 40; s++) hopM.stepPhysics(TOY_DT);
+    const vyBefore = hopM.ball.vy;
+    assert.equal(hopM.starHopCharges, 1, 'Flight must start with 1 Star-Hop charge');
+    const hopRes = hopM.tryTriggerStarHop(hopM.ball.x + 120, hopM.ball.y - 60);
+    assert.ok(hopRes && hopM.ball.vy < vyBefore && hopM.starHopCharges === 0, 'Star-Hop must apply upward impulse and consume 1 charge');
+    assert.equal(hopM.tryTriggerStarHop(), null, 'Star-Hop must not fire when 0 charges remain');
+
+    // Clone Relay Safety Proof: main Buddy out-of-bounds promotes living Prism Clone!
+    const relayM = new ToyModel({ persistProgress: false });
+    relayM.loadLevel(72); // Lv 73 Twin Splitter
+    relayM.launch();
+    relayM.clones[0].active = true;
+    relayM.clones[0].x = 640;
+    relayM.clones[0].y = 320;
+    relayM.clones[0].vx = 360;
+    relayM.clones[0].vy = -40;
+    relayM.ball.x = -95;
+    const relayEv = relayM.stepPhysics(TOY_DT);
+    assert.equal(relayEv.crashed, false, 'Must NOT crash while a living Prism Clone can relay');
+    assert.ok(relayEv.cloneRelay && Math.abs(relayM.ball.x - 640) < 40 && relayM.getActiveCloneCount() === 0, 'Living clone must seamlessly become main Buddy on Clone Relay');
+
+    // Earned 1-Shot Last-Stand Guts Deflection Proof (strictly 1x per flight, requires earned combo/overdrive!)
+    const gutsM = new ToyModel({ persistProgress: false });
+    gutsM.loadLevel(1); // Lv 2 has normal crystal at (630, 540, r=34)
+    gutsM.launch();
+    gutsM.comboCount = 4;
+    gutsM.ball.x = 602;
+    gutsM.ball.y = 540;
+    gutsM.ball.vx = 260;
+    gutsM.ball.vy = 0;
+    const gEv1 = gutsM.stepPhysics(TOY_DT);
+    assert.ok(gEv1.gutsSaved && !gEv1.crashed && gutsM.gutsShieldUsed === true, 'Earned Guts Shield must deflect 1st glancing crystal hit');
+    // 2nd lethal crystal hit MUST crash (never invincible!)
+    gutsM.ball.x = 620;
+    gutsM.ball.y = 540;
+    gutsM.ball.vx = 220;
+    const gEv2 = gutsM.stepPhysics(TOY_DT);
+    assert.equal(gEv2.crashed, true, '2nd lethal crystal hit after Guts Shield must crash normally');
+
+    // 3 Brand-New Carnival Endless Archetypes + 6 New Studio Audio Synths
+    for (const arch of ['prism_twin_split', 'domino_starbomb_vault', 'mega_carnival_combo']) {
+      const genRes = genToyEndless(67890, 12, arch);
+      assert.equal(genRes.archetype, arch, `Endless must cleanly generate & solve ${arch}`);
+    }
+    for (const fn of ['playDrawNote', 'playComboTick', 'playPrismSplit', 'playStarBombBlast', 'playStarHop', 'playGutsDeflect']) {
+      assert.equal(typeof toyAud[fn], 'function', `RainbowOrbitAudio.${fn} must exist`);
+    }
+    console.log(`[test-sandbox-3] PASS 10: sb-rainbow-orbit 100/100 Mega Carnival Suite (12/12 Ch7 3-Star Proofs, ${cvSplitters} Splits, ${cvBombs} Domino Bombs, Max Combo x${cvMaxCombo}, Star-Hop, Clone Relay, Earned Guts Shield & 3 Endless Archetypes)`);
   }
 }
 

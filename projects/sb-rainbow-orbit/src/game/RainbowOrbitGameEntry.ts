@@ -34,8 +34,10 @@ import {
     PlatformBlock,
     pointToSegmentDistance,
     PreviewData,
+    PrismSplitter,
     RainbowOrbitAudio,
     RainbowOrbitModel,
+    StarBomb,
     StarCannon,
     SwitchGate,
     Vec2,
@@ -419,10 +421,10 @@ const HUB_MILESTONES: readonly { stage: number; title: string; titleEn: string; 
 ];
 
 // 6 Chapter Tabs inside Level Select (Ch 1..5 Story + Ch 6 Always-Unlocked Toy-Box Playground!)
-const MENU_TAB_COUNT = 6;
-const MENU_TAB_W = 131;
+const MENU_TAB_COUNT = 7;
+const MENU_TAB_W = 112;
 const MENU_TAB_H = 44;
-const MENU_TAB_GAP = 8;
+const MENU_TAB_GAP = 7;
 const MENU_TAB_X0 = W * 0.5 - (MENU_TAB_COUNT * MENU_TAB_W + (MENU_TAB_COUNT - 1) * MENU_TAB_GAP) * 0.5;
 const MENU_TAB_Y = MENU_Y + 68;
 const MENU_STORY_BTN_W = 88;
@@ -587,6 +589,42 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private _inkRefillFlash = 0;
     private _feverTriggeredThisRun = false;
     private _gravityFlipFlash = 0;
+    private _comboPop = 0;
+    private _lastComboShown = 0;
+    private _lastTrickFeed = '';
+    private _lastTrickFeedTimer = 0;
+    private _flightTapPending = false;
+    private _flightTapStartTime = 0;
+    private _flightTapStartX = 0;
+    private _flightTapStartY = 0;
+    private _flightTapMoved = false;
+    private _replayActive = false;
+    private _replayLen = 0;
+    private _replayPlayhead = 0;
+    private _replayTickSkip = 0;
+    private readonly _replayFrames: {
+        bx: number;
+        by: number;
+        rot: number;
+        over: number;
+        c0a: boolean;
+        c0x: number;
+        c0y: number;
+        c1a: boolean;
+        c1x: number;
+        c1y: number;
+    }[] = Array.from({ length: 340 }, () => ({
+        bx: 0,
+        by: 0,
+        rot: 0,
+        over: 0,
+        c0a: false,
+        c0x: 0,
+        c0y: 0,
+        c1a: false,
+        c1x: 0,
+        c1y: 0,
+    }));
     private _rollingSlopeAngle = 0;
     private _rollingBlend = 0;
     private _rollSparkAccum = 0;
@@ -966,6 +1004,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 }
                 return;
             }
+            if (this._replayActive) {
+                if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+                    e.preventDefault();
+                    this._replayActive = false;
+                    this._uiSfx.playClickPop(0.95);
+                }
+                return;
+            }
             if (this._model.levelWon) return;
 
             if (e.code === 'Escape') {
@@ -973,11 +1019,24 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._openJourneyMenu();
                 return;
             }
+            if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+                if (this._model.simulating && !this._model.levelWon && !this._model.levelFailed) {
+                    e.preventDefault();
+                    this._unlockAudio();
+                    if (this._model.activeCannonIdx >= 0) this._triggerCannonFireAction();
+                    else this._triggerStarHopAction();
+                    return;
+                }
+            }
             if (e.code === 'Space') {
                 e.preventDefault();
                 this._unlockAudio();
                 if (this._model.simulating && this._model.activeCannonIdx >= 0) {
                     this._triggerCannonFireAction();
+                    return;
+                }
+                if (this._model.simulating && this._model.starHopCharges > 0 && !this._model.levelWon && !this._model.levelFailed) {
+                    this._triggerStarHopAction();
                     return;
                 }
                 this._togglePlayAction();
@@ -1152,6 +1211,65 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._previewDirty = true;
         } else if (mode === 'pg_finale') {
             this._loadLevelClean(71, false, false);
+        } else if (mode === 'cv_splitter') {
+            this._loadLevelClean(72, false, false);
+            const h = this._model.solutionHint;
+            if (h) this._model.strokes = [{ ...h, points: h.points.map((p) => ({ ...p })) }];
+            this._previewDirty = true;
+        } else if (mode === 'cv_domino') {
+            this._loadLevelClean(75, false, false);
+            const h = this._model.solutionHint;
+            if (h) this._model.strokes = [{ ...h, points: h.points.map((p) => ({ ...p })) }];
+            this._previewDirty = true;
+        } else if (mode === 'cv_finale') {
+            this._loadLevelClean(83, false, false);
+            const h = this._model.solutionHint;
+            if (h) this._model.strokes = [{ ...h, points: h.points.map((p) => ({ ...p })) }];
+            this._previewDirty = true;
+        } else if (mode === 'cv_live_combo') {
+            this._loadLevelClean(72, false, false);
+            const h = this._model.solutionHint;
+            if (h) this._model.strokes = [{ ...h, points: h.points.map((p) => ({ ...p })) }];
+            this._executeImmediateLaunch();
+            for (let s = 0; s < 68; s++) {
+                const ev = this._model.stepPhysics(ORBIT_FIXED_DT);
+                if (ev.won || ev.crashed) break;
+            }
+            this._model.comboCount = 6;
+            this._model.maxCombo = 6;
+            this._model.comboTimer = 3.2;
+            this._model.trickScore = 1680;
+            this._model.starHopCharges = 2;
+            this._comboPop = 0.6;
+            this._lastTrickFeed = '彩虹分身 + 摘星连击';
+            this._lastTrickFeedTimer = 3.0;
+        } else if (mode === 'cv_victory_replay') {
+            this._loadLevelClean(83, false, false);
+            const h = this._model.solutionHint;
+            if (h) this._model.strokes = [{ ...h, points: h.points.map((p) => ({ ...p })) }];
+            this._executeImmediateLaunch();
+            for (let s = 0; s < 220; s++) {
+                const ev = this._model.stepPhysics(ORBIT_FIXED_DT);
+                if (s % 2 === 0 && this._replayLen < this._replayFrames.length) {
+                    const rf = this._replayFrames[this._replayLen++];
+                    rf.bx = this._model.ball.x;
+                    rf.by = this._model.ball.y;
+                }
+                if (ev.won) break;
+            }
+            this._model.victoryTimer = 0;
+            this._model.maxCombo = 7;
+            this._model.trickScore = 2480;
+            this._wasShowingResult = true;
+            this._resultAnim = 1.5;
+            this._runFlightTime = 2.9;
+        } else if (mode === 'menu_ch7') {
+            this._loadLevelClean(72, false, false);
+            this._menuView = 'campaign';
+            this._menuChapterTab = 6;
+            this._menuKeyIdx = 72;
+            this._levelMenuOpen = true;
+            this._menuAnim = 1;
         } else if (mode === 'pg_menu') {
             this._menuView = 'campaign';
             this._menuChapterTab = 5;
@@ -2280,6 +2398,42 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._spawnTrickCallout(isEn ? 'STAR BLAST!' : '星炮轰鸣!', fired.x, fired.y - 36, fired.color, '#FFFBEB', '#B45309');
     }
 
+    /** Active Mid-Flight Skill: Quick-tap Star-Hop (星闪微跃) — crisp joyful air-puff dodge/star-snag! */
+    private _triggerStarHopAction(tapX?: number, tapY?: number): boolean {
+        const hopped = this._model.tryTriggerStarHop(tapX, tapY);
+        if (!hopped) return false;
+        const pan = this._panFromX(hopped.x);
+        this._sfx.playStarHop(pan);
+        this._vibrate('medium');
+        this._hitstop = Math.max(this._hitstop, 0.032);
+        this._punchCamera(0, -1, 3.6);
+        this._punchCameraZoom(0.022);
+        this._setBuddyScale(0.76, 1.32, Math.atan2(hopped.vy, hopped.vx));
+        this._buddyRig.applyImpact(0, -1, 0.72, 0.06);
+        this._spawnBurstRing(hopped.x, hopped.y, '#38BDF8', 48, 0.26);
+        this._spawnBurstRing(hopped.x, hopped.y, '#FDE047', 34, 0.2);
+        this._spawnMiniStarConfetti(hopped.x, hopped.y + 8, 10, 210, false);
+        const isEn = this._meta.settings.language === 'en';
+        this._spawnTrickCallout(isEn ? '⚡ STAR HOP!' : '⚡ 星闪微跃!', hopped.x, hopped.y - 36, '#0EA5E9', '#F0F9FF', '#0369A1');
+        if (this._model.comboCount >= 2) {
+            this._comboPop = 1.0;
+            this._lastComboShown = this._model.comboCount;
+            this._lastTrickFeed = isEn ? 'Star Hop' : '星闪微跃';
+            this._lastTrickFeedTimer = 2.4;
+            this._sfx.playComboTick(this._model.comboCount, pan);
+        }
+        return true;
+    }
+
+    /** Plays back the winning flight from our zero-GC trajectory ring buffer at 1.15x highlight speed! */
+    private _startHighlightReplay(): void {
+        if (this._replayLen < 4) return;
+        this._replayActive = true;
+        this._replayPlayhead = 0;
+        this._uiSfx.playClickPop(1.16);
+        this._syncCursorStyle();
+    }
+
     private _executeImmediateLaunch(): void {
         this._cancelLaunchWindup();
         this._isNewEndlessBest = false;
@@ -2287,8 +2441,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._feverTriggeredThisRun = false;
         this._liveBulletTime = false;
         this._livePreviewData = null;
-        this._bulletTimeSandMax = this._model.getBulletTimeBudgetSec();
+        this._bulletTimeSandMax = this._model.getBulletTimeBudgetSec() + (this._stageFailStreak >= 3 ? 0.35 : 0);
         this._bulletTimeSand = this._bulletTimeSandMax;
+        this._replayActive = false;
+        this._replayLen = 0;
+        this._replayPlayhead = 0;
+        this._replayTickSkip = 0;
+        this._comboPop = 0;
+        this._lastComboShown = 0;
+        this._lastTrickFeed = '';
+        this._lastTrickFeedTimer = 0;
+        this._flightTapPending = false;
         this._model.launch();
         this._rollingSlopeAngle = 0;
         this._rollingBlend = 0;
@@ -2308,7 +2471,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._cancelLaunchWindup();
         this._liveBulletTime = false;
         this._livePreviewData = null;
-        this._bulletTimeSandMax = this._model.getBulletTimeBudgetSec();
+        this._replayActive = false;
+        this._replayPlayhead = 0;
+        this._flightTapPending = false;
+        this._bulletTimeSandMax = this._model.getBulletTimeBudgetSec() + (this._stageFailStreak >= 3 ? 0.35 : 0);
         this._bulletTimeSand = this._bulletTimeSandMax;
         this._feverTriggeredThisRun = false;
         this._hitstop = 0;
@@ -2628,9 +2794,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         if (this._isShowingResult()) {
             if (this._model.levelWon) {
-                if (Math.hypot(px - (W * 0.5 - 82), py - RES_BTN_Y) <= RES_PRI_R + 4) return 'res_primary';
-                if (Math.hypot(px - (W * 0.5 + 10), py - RES_BTN_Y) <= RES_SEC_R + 4) return 'res_secondary';
-                if (Math.hypot(px - (W * 0.5 + 84), py - RES_BTN_Y) <= RES_GRID_R + 4) return 'res_grid';
+                const hasReplay = this._replayLen >= 4;
+                if (hasReplay) {
+                    if (Math.hypot(px - (W * 0.5 - 108), py - RES_BTN_Y) <= RES_PRI_R + 4) return 'res_primary';
+                    if (Math.hypot(px - (W * 0.5 - 16), py - RES_BTN_Y) <= RES_SEC_R + 4) return 'res_replay';
+                    if (Math.hypot(px - (W * 0.5 + 56), py - RES_BTN_Y) <= RES_SEC_R + 4) return 'res_secondary';
+                    if (Math.hypot(px - (W * 0.5 + 126), py - RES_BTN_Y) <= RES_GRID_R + 4) return 'res_grid';
+                } else {
+                    if (Math.hypot(px - (W * 0.5 - 82), py - RES_BTN_Y) <= RES_PRI_R + 4) return 'res_primary';
+                    if (Math.hypot(px - (W * 0.5 + 10), py - RES_BTN_Y) <= RES_SEC_R + 4) return 'res_secondary';
+                    if (Math.hypot(px - (W * 0.5 + 84), py - RES_BTN_Y) <= RES_GRID_R + 4) return 'res_grid';
+                }
             } else {
                 if (Math.hypot(px - RES_PRI_X, py - RES_BTN_Y) <= RES_PRI_R + 4) return 'res_primary';
                 if (Math.hypot(px - RES_SEC_X, py - RES_BTN_Y) <= RES_SEC_R + 4) return 'res_undo';
@@ -2978,9 +3152,16 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             return;
         }
 
+        if (this._replayActive) {
+            this._replayActive = false;
+            this._uiSfx.playClickPop(0.95);
+            this._syncCursorStyle();
+            return;
+        }
+
         if (this._isShowingResult()) {
             if (hit === 'res_primary') {
-                const priX = this._model.levelWon ? W * 0.5 - 82 : RES_PRI_X;
+                const priX = this._model.levelWon ? (this._replayLen >= 4 ? W * 0.5 - 108 : W * 0.5 - 82) : RES_PRI_X;
                 this._ui.triggerPop('res_primary', priX, RES_BTN_Y, CERAMIC_MINT, 44);
                 this._uiSfx.playClickPop(1.2);
                 if (this._model.levelWon) {
@@ -2990,20 +3171,25 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 }
                 return;
             }
+            if (hit === 'res_replay') {
+                this._ui.triggerPop('res_replay', W * 0.5 - 16, RES_BTN_Y, '#818CF8', 40);
+                this._startHighlightReplay();
+                return;
+            }
             if (hit === 'res_undo') {
                 this._ui.triggerPop('res_undo', RES_SEC_X, RES_BTN_Y, CERAMIC_SKY, 38);
                 this._dismissFailAndUndo();
                 return;
             }
             if (hit === 'res_secondary') {
-                const secX = this._model.levelWon ? W * 0.5 + 10 : RES_TER_X;
+                const secX = this._model.levelWon ? (this._replayLen >= 4 ? W * 0.5 + 56 : W * 0.5 + 10) : RES_TER_X;
                 this._ui.triggerPop('res_secondary', secX, RES_BTN_Y, CERAMIC_GOLD, 38);
                 this._uiSfx.playClickPop(0.9);
                 this._resetCurrentSpecClean();
                 return;
             }
             if (hit === 'res_grid') {
-                const gX = this._model.levelWon ? W * 0.5 + 84 : RES_GRID_X;
+                const gX = this._model.levelWon ? (this._replayLen >= 4 ? W * 0.5 + 126 : W * 0.5 + 84) : RES_GRID_X;
                 this._ui.triggerPop('res_grid', gX, RES_BTN_Y, CERAMIC_SKY, 38);
                 this._openJourneyMenu();
                 return;
@@ -3149,27 +3335,42 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 if (
                     this._model.simulating &&
                     !this._model.levelWon &&
-                    !this._model.levelFailed &&
-                    this._model.tool === 'draw' &&
-                    this._model.getRemainingInk() >= 12 &&
-                    this._bulletTimeSand >= 0.08
+                    !this._model.levelFailed
                 ) {
-                    const rawX = pt.x;
-                    const rawY = this._isTouchPointer ? Math.max(60, pt.y - TOUCH_DRAW_LIFT_PX) : pt.y;
-                    const liveStroke = this._model.startStroke(rawX, rawY, undefined, true);
-                    if (liveStroke) {
-                        this._liveBulletTime = true;
-                        this._activeStroke = liveStroke;
-                        this._hintRibbonDismissed = true;
-                        this._rulerStartPt = { x: rawX, y: rawY };
-                        this._lastDrawPt.x = rawX;
-                        this._lastDrawPt.y = rawY;
-                        this._lastDrawTime = this._time;
-                        this._inkEmptyFeedbackFired = false;
-                        this._dragEndSnapPt = null;
-                        this._sfx.playTimeWarp(true);
-                        this._ui.spawnRipple(rawX, rawY, liveStroke.color, 30);
-                        this._livePreviewData = this._model.computeMidFlightPreviewData(105, liveStroke);
+                    this._flightTapPending = true;
+                    this._flightTapStartTime = this._time;
+                    this._flightTapStartX = pt.x;
+                    this._flightTapStartY = pt.y;
+                    this._flightTapMoved = false;
+                    if (
+                        this._model.tool === 'draw' &&
+                        this._model.getRemainingInk() >= 12 &&
+                        this._bulletTimeSand >= 0.08
+                    ) {
+                        const rawX = pt.x;
+                        const rawY = this._isTouchPointer ? Math.max(60, pt.y - TOUCH_DRAW_LIFT_PX) : pt.y;
+                        const liveStroke = this._model.startStroke(rawX, rawY, undefined, true);
+                        if (liveStroke) {
+                            this._liveBulletTime = true;
+                            this._activeStroke = liveStroke;
+                            this._hintRibbonDismissed = true;
+                            this._rulerStartPt = { x: rawX, y: rawY };
+                            this._lastDrawPt.x = rawX;
+                            this._lastDrawPt.y = rawY;
+                            this._lastDrawTime = this._time;
+                            this._inkEmptyFeedbackFired = false;
+                            this._dragEndSnapPt = null;
+                            this._sfx.playTimeWarp(true);
+                            this._ui.spawnRipple(rawX, rawY, liveStroke.color, 30);
+                            this._livePreviewData = this._model.computeMidFlightPreviewData(105, liveStroke);
+                            return;
+                        }
+                    }
+                    // If Star-Hop charge is available (even when out of ink/sand!), fire Star-Hop on quick tap!
+                    if (this._model.starHopCharges > 0) {
+                        this._flightTapPending = false;
+                        this._ui.spawnRipple(pt.x, pt.y, '#38BDF8', 32);
+                        this._triggerStarHopAction(pt.x, pt.y);
                         return;
                     }
                 }
@@ -3250,6 +3451,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._eraseHoverIdx = -1;
         }
 
+        if (this._flightTapPending && Math.hypot(pt.x - this._flightTapStartX, pt.y - this._flightTapStartY) >= 12) {
+            this._flightTapMoved = true;
+        }
         if (this._activeStroke) {
             if (!this._sfx.muted && (!this._sfx.getContext() || this._sfx.getContext()?.state !== 'running')) {
                 this._unlockAudio();
@@ -3342,7 +3546,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 const elapsed = Math.max(0.012, this._time - this._lastDrawTime);
                 const drawSpeed = moveDist / elapsed;
                 const prog = Math.min(1, this._activeStroke.length / Math.max(260, this._model.spec.inkBudget * 0.45));
-                this._sfx.playDrawTick(this._activeStroke.kind, drawSpeed, prog, this._panFromX(drawX));
+                const panNow = this._panFromX(drawX);
+                this._sfx.playDrawTick(this._activeStroke.kind, drawSpeed, prog, panNow);
+                this._sfx.playDrawNote(drawY / H, this._activeStroke.kind, Math.min(1, drawSpeed / 900), panNow);
                 const invD = moveDist > 0.5 ? 1 / moveDist : 0;
                 const dirX = invD > 0 ? dx * invD : 1;
                 const dirY = invD > 0 ? dy * invD : 0;
@@ -3376,8 +3582,27 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             return;
         }
         this._ui.setPressed(null);
+        // Quick-Tap during Flight (< 220ms & < 12px drag with no committed rescue stroke) -> Fire Star-Hop!
+        const wasQuickFlightTap =
+            this._flightTapPending &&
+            !this._flightTapMoved &&
+            this._time - this._flightTapStartTime <= 0.24 &&
+            this._model.simulating &&
+            !this._model.levelWon &&
+            !this._model.levelFailed &&
+            (!this._activeStroke || this._activeStroke.points.length <= 2);
+        const tapX = this._flightTapStartX;
+        const tapY = this._flightTapStartY;
+        this._flightTapPending = false;
+        if (wasQuickFlightTap && this._activeStroke) {
+            this._model.abortStroke(this._activeStroke);
+            this._activeStroke = null;
+        }
         // Preserve active right-click erase if user releases LMB while holding RMB!
         this._cancelActiveDrag(true, false);
+        if (wasQuickFlightTap) {
+            this._triggerStarHopAction(tapX, tapY);
+        }
         if (this._pointerInCanvas) {
             this._ui.setHover(this._hitTestUi(this._pointer.x, this._pointer.y));
         }
@@ -3625,6 +3850,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._bulletTimeAlpha += ((this._liveBulletTime ? 1 : 0) - this._bulletTimeAlpha) * Math.min(1, dt * 16);
         if (this._inkRefillFlash > 0) this._inkRefillFlash = Math.max(0, this._inkRefillFlash - dt * 2.6);
         if (this._gravityFlipFlash > 0) this._gravityFlipFlash = Math.max(0, this._gravityFlipFlash - dt * 2.4);
+        if (this._comboPop > 0) this._comboPop = Math.max(0, this._comboPop - dt * 3.2);
+        if (this._lastTrickFeedTimer > 0) this._lastTrickFeedTimer = Math.max(0, this._lastTrickFeedTimer - dt);
+        if (this._replayActive) {
+            const nearEnd = this._replayLen > 16 && this._replayPlayhead >= this._replayLen - 16;
+            const rate = nearEnd ? 16 : 36;
+            this._replayPlayhead += dt * rate;
+            if (this._replayPlayhead >= this._replayLen - 1) {
+                this._replayActive = false;
+                this._replayPlayhead = 0;
+            }
+        }
 
         // Smooth liquid ink trailing delta gauge
         const inkRatio = this._model.getRemainingInk() / Math.max(1, this._model.spec.inkBudget);
@@ -4053,6 +4289,118 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     cs.wasNormal ? '#FAF5FF' : '#FFFBEB',
                     cs.wasNormal ? '#7E22CE' : '#B45309'
                 );
+            }
+            if (ev.splitterHit) {
+                const sh = ev.splitterHit;
+                this._hitstop = Math.max(this._hitstop, 0.048);
+                this._punchCameraZoom(0.032);
+                this._vibrate('medium');
+                this._sfx.playPrismSplit(this._panFromX(sh.x));
+                this._spawnBurstRing(sh.x, sh.y, sh.color, 72, 0.34);
+                this._spawnBurstRing(sh.x, sh.y, '#38BDF8', 48, 0.24);
+                this._spawnMiniStarConfetti(sh.x, sh.y, 16, 260, false);
+                this._spawnTrickCallout(
+                    sh.clonesSpawned >= 2 ? (isEn ? 'TRIPLE SPLIT ×3!' : '三重分身 ×3!') : isEn ? 'TWIN SPLIT ×2!' : '彩虹分身 ×2!',
+                    sh.x,
+                    sh.y - 40,
+                    sh.color,
+                    '#FAF5FF',
+                    '#6D28D9'
+                );
+            }
+            if (ev.bombDetonated) {
+                const bd = ev.bombDetonated;
+                this._hitstop = Math.max(this._hitstop, 0.068);
+                this._punchCamera(0, -1, 10.5);
+                this._punchCameraZoom(0.048);
+                this._vibrate('heavy');
+                this._sfx.playStarBombBlast(bd.chain, this._panFromX(bd.x));
+                this._crystalFlashPos.x = bd.x;
+                this._crystalFlashPos.y = bd.y;
+                this._crystalFlashTimer = 0.2;
+                this._spawnBurstRing(bd.x, bd.y, bd.color, bd.radius * 0.95, 0.42);
+                this._spawnBurstRing(bd.x, bd.y, '#FDE047', bd.radius * 0.65, 0.3);
+                this._spawnMiniStarConfetti(bd.x, bd.y, 24, 340, false);
+                if (bd.shatteredCount > 0) this._spawnCrystalShards(bd.x, bd.y, 16);
+                this._spawnTrickCallout(
+                    bd.chain >= 2
+                        ? isEn
+                            ? `DOMINO BLAST ×${bd.chain}!`
+                            : `多米诺连爆 ×${bd.chain}!`
+                        : isEn
+                          ? 'STAR BOMB!'
+                          : '星辰爆弹!!',
+                    bd.x,
+                    bd.y - 44,
+                    bd.color,
+                    '#FFF1F2',
+                    '#BE123C'
+                );
+            }
+            if (ev.cloneRelay) {
+                const cr = ev.cloneRelay;
+                this._hitstop = Math.max(this._hitstop, 0.044);
+                this._vibrate('medium');
+                this._sfx.playPrismSplit(this._panFromX(cr.x));
+                this._spawnBurstRing(cr.x, cr.y, '#38BDF8', 64, 0.32);
+                this._spawnTrickCallout(isEn ? 'CLONE RELAY!' : '✨ 分身接力!', cr.x, cr.y - 38, '#0EA5E9', '#F0F9FF', '#0369A1');
+            }
+            if (ev.magnetLoop) {
+                const ml = ev.magnetLoop;
+                this._hitstop = Math.max(this._hitstop, 0.042);
+                this._punchCameraZoom(0.03);
+                this._vibrate('medium');
+                this._sfx.playComboTick(Math.max(5, this._model.comboCount), this._panFromX(ml.x));
+                this._spawnBurstRing(ml.x, ml.y, '#F59E0B', 68, 0.36);
+                this._spawnMiniStarConfetti(ml.x, ml.y, 14, 240, false);
+                this._spawnTrickCallout(
+                    ml.isFullLoop ? (isEn ? '360° COASTER LOOP!' : '360° 过山车!!') : isEn ? 'CEILING RIDE!' : '倒挂飞驰!',
+                    ml.x,
+                    ml.y - 40,
+                    '#F59E0B',
+                    '#FFFBEB',
+                    '#B45309'
+                );
+            }
+            if (ev.gutsSaved) {
+                const gs = ev.gutsSaved;
+                this._hitstop = Math.max(this._hitstop, 0.092);
+                this._punchCamera(0, -1, 7.2);
+                this._punchCameraZoom(0.042);
+                this._vibrate('heavy');
+                this._sfx.playGutsDeflect(this._panFromX(gs.x));
+                this._spawnBurstRing(gs.x, gs.y, '#FFFFFF', 74, 0.34);
+                this._spawnBurstRing(gs.x, gs.y, '#FDE047', 52, 0.26);
+                this._spawnGoldenSparkleBurst(gs.x, gs.y, 14, false);
+                this._spawnTrickCallout(isEn ? 'LAST-STAND DEFLECT!' : '✨ 丝血弹开!!', gs.x, gs.y - 42, '#F59E0B', '#FEFCE8', '#92400E');
+            }
+            if (ev.comboCount && ev.comboCount >= 2 && ev.trickLabel) {
+                this._comboPop = 1.0;
+                this._lastComboShown = ev.comboCount;
+                this._lastTrickFeed = ev.trickLabel;
+                this._lastTrickFeedTimer = 2.8;
+                this._sfx.playComboTick(ev.comboCount, this._panFromX(this._model.ball.x));
+            }
+            // Zero-GC Highlight Replay sampler (every 2nd 60Hz physics step = up to 11.3s of crisp flight!)
+            this._replayTickSkip++;
+            if (this._replayTickSkip >= 2 || ev.won) {
+                this._replayTickSkip = 0;
+                if (this._replayLen < this._replayFrames.length) {
+                    const rf = this._replayFrames[this._replayLen++];
+                    const mb = this._model.ball;
+                    const c0 = this._model.clones[0];
+                    const c1 = this._model.clones[1];
+                    rf.bx = mb.x;
+                    rf.by = mb.y;
+                    rf.rot = mb.rot;
+                    rf.over = mb.overdrive;
+                    rf.c0a = c0.active;
+                    rf.c0x = c0.x;
+                    rf.c0y = c0.y;
+                    rf.c1a = c1.active;
+                    rf.c1x = c1.x;
+                    rf.c1y = c1.y;
+                }
             }
             if (ev.closeCallPos) {
                 this._runGrazes++;
@@ -5289,6 +5637,16 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._drawStarCannon(g, this._model.spec.cannons[ci], ci);
             }
         }
+        if (this._model.spec.splitters) {
+            for (let si = 0; si < this._model.spec.splitters.length; si++) {
+                this._drawPrismSplitter(g, this._model.spec.splitters[si], si);
+            }
+        }
+        if (this._model.spec.bombs) {
+            for (let bi = 0; bi < this._model.spec.bombs.length; bi++) {
+                this._drawStarBomb(g, this._model.spec.bombs[bi], bi);
+            }
+        }
 
         // 6. Platforms & Spring-Squashing Bouncy Clouds
         for (let pi = 0; pi < this._model.spec.platforms.length; pi++) {
@@ -5326,8 +5684,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._drawEraseSweepRibbon(g);
         }
 
-        // 10. Expressive 3D Blue Buddy + Gravity Tether + Smooth RGB Rainbow Ribbon + Emotions
-        this._drawTripoBuddyHero(g, alpha);
+        // 10. Expressive 3D Blue Buddy + Rainbow Prism Clones + Highlight Replay Ghost!
+        if (this._replayActive) {
+            this._drawReplayActors(g);
+        } else {
+            this._drawCloneBuddies(g, alpha);
+            this._drawTripoBuddyHero(g, alpha);
+        }
 
         // 10b. Expanding Golden 4-Point Starburst Flares + Elastic Star Magnet Pop Transitions
         for (const sp of this._starMagnetPops) {
@@ -5396,6 +5759,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         // 12. Minimalist Ceramic Airy Cloud-Puzzle HUD (100% rock-steady in screen space!)
         this._drawHud(g);
+        this._drawLiveComboAndHopHud(g);
+        if (this._replayActive) {
+            this._drawReplayBanner(g);
+        }
 
         // 12a. Feather-Light Zero-Friction Storybook Floating Title Crest on First Boot!
         if (this._titleOverlayAlpha > 0.01 && !this._isAnyModalOpen() && !this._isShowingResult()) {
@@ -5413,7 +5780,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._drawStoryModal(g);
         } else if (this._levelMenuOpen) {
             this._drawLevelMenu(g);
-        } else if (this._isShowingResult()) {
+        } else if (this._isShowingResult() && !this._replayActive) {
             this._drawResultCard(g);
         }
 
@@ -5870,6 +6237,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             drawSoftEdge('r', rightW);
             drawSoftEdge('t', topW);
             drawSoftEdge('b', botW);
+        }
+        // High-Combo Rainbow Fever Rim Glow (game-feel-polish §3.2: activates smoothly at Combo >= 6!)
+        if (this._model.simulating && !this._model.levelWon && this._model.comboCount >= 6) {
+            const feverCol = this._model.comboCount >= 8 ? this._sampleRainbowHex((this._time * 0.45) % 1) : '#F59E0B';
+            const fa = Math.min(0.24, 0.1 + (this._model.comboCount - 5) * 0.03) * (0.8 + Math.sin(this._time * 10) * 0.2);
+            VfxDraw.withAlpha(g, fa, () => {
+                g.drawRect(0, 0, W, 14, feverCol);
+                g.drawRect(0, H - 14, W, 14, feverCol);
+                g.drawRect(0, 0, 16, H, feverCol);
+                g.drawRect(W - 16, 0, 16, H, feverCol);
+            });
         }
     }
 
@@ -7736,6 +8114,317 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
     }
 
+    /** Carnival Toy #5: Rotating Faceted Rainbow Prism Splitter (duplicates Buddy into 2 or 3 clones!) */
+    private _drawPrismSplitter(g: Laya.Graphics, ps: PrismSplitter, idx: number): void {
+        const used = this._model.splitterUsed[idx] ?? false;
+        const flash = this._model.splitterFlash[idx] ?? 0;
+        const col = ps.color ?? '#C084FC';
+        const r = ps.radius * (1 + flash * 0.24);
+        const total = (ps.extraClones ?? 1) + 1;
+        const pulse = 0.5 + Math.sin(this._time * 5.2 + idx) * 0.5;
+        const rot = this._time * 0.95 + idx * 0.7;
+
+        VfxDraw.withAlpha(g, used ? 0.3 : 1.0, () => {
+            // Soft outer prismatic halo
+            VfxDraw.withAlpha(g, used ? 0.14 : 0.24 + pulse * 0.14, () => {
+                g.drawCircle(ps.x, ps.y, r + 10 + pulse * 4, col);
+            });
+            // Orbiting clone-preview jewel pips (2 or 3 mini satellites circling the prism!)
+            for (let k = 0; k < total; k++) {
+                const a = rot + (k * Math.PI * 2) / total;
+                const ox = ps.x + Math.cos(a) * (r + 5);
+                const oy = ps.y + Math.sin(a) * (r + 5);
+                const pipCol = k === 0 ? '#6366F1' : k === 1 ? '#38BDF8' : '#FB7185';
+                g.drawCircle(ox, oy, 5.5, pipCol, '#FFFFFF', 1.8);
+            }
+            // Faceted crystal diamond body
+            const pts = [
+                ps.x, ps.y - r * 0.92,
+                ps.x + r * 0.78, ps.y,
+                ps.x, ps.y + r * 0.92,
+                ps.x - r * 0.78, ps.y,
+            ];
+            g.drawPoly(0, 0, pts, flash > 0.2 ? '#FFFFFF' : '#FAF5FF', '#4E4760', 3.0);
+            const inner = [
+                ps.x, ps.y - r * 0.62,
+                ps.x + r * 0.5, ps.y,
+                ps.x, ps.y + r * 0.62,
+                ps.x - r * 0.5, ps.y,
+            ];
+            g.drawPoly(0, 0, inner, col, '#FFFFFF', 1.8);
+            VfxDraw.drawText(
+                g,
+                `×${total}`,
+                ps.x,
+                ps.y - 8,
+                'bold 15px PingFang SC',
+                '#FFFFFF',
+                '#4E4760',
+                3.2
+            );
+        });
+    }
+
+    /** Carnival Toy #6: Domino StarBomb — explosive shockwave orb with subtle blast-radius dashed preview! */
+    private _drawStarBomb(g: Laya.Graphics, bm: StarBomb, idx: number): void {
+        const detonated = this._model.bombDetonated[idx] ?? false;
+        const flash = this._model.bombFlash[idx] ?? 0;
+        const fuse = this._model.bombFuseTimer[idx] ?? 0;
+        const col = bm.color ?? '#F43F5E';
+        const blastR = bm.blastRadius ?? 185;
+
+        if (detonated) {
+            if (flash > 0.02) {
+                const expR = bm.radius + (1 - flash) * blastR;
+                VfxDraw.withAlpha(g, flash * 0.55, () => {
+                    g.drawCircle(bm.x, bm.y, expR, undefined, col, 6 * flash + 1.5);
+                    g.drawCircle(bm.x, bm.y, expR * 0.72, undefined, '#FDE047', 4 * flash + 1);
+                });
+            }
+            return;
+        }
+
+        const fastPulse = fuse > 0 ? 0.5 + Math.sin(this._time * 36) * 0.5 : 0.5 + Math.sin(this._time * 6 + idx) * 0.5;
+        const r = bm.radius * (fuse > 0 ? 1.06 + fastPulse * 0.14 : 1 + fastPulse * 0.05);
+
+        // Subtle dashed blast-radius preview halo so players immediately see which crystals & stars it clears!
+        const dashCount = 22;
+        const rotOff = this._time * 0.35;
+        VfxDraw.withAlpha(g, fuse > 0 ? 0.52 : 0.2, () => {
+            for (let d = 0; d < dashCount; d++) {
+                const a0 = rotOff + (d * Math.PI * 2) / dashCount;
+                const a1 = a0 + (Math.PI * 2) / (dashCount * 2.1);
+                g.drawLine(
+                    bm.x + Math.cos(a0) * blastR,
+                    bm.y + Math.sin(a0) * blastR,
+                    bm.x + Math.cos(a1) * blastR,
+                    bm.y + Math.sin(a1) * blastR,
+                    fuse > 0 ? '#FDE047' : col,
+                    fuse > 0 ? 2.6 : 1.5
+                );
+            }
+        });
+
+        // Glowing warm aura
+        VfxDraw.withAlpha(g, 0.25 + fastPulse * 0.18, () => {
+            g.drawCircle(bm.x, bm.y, r + 9 + fastPulse * 4, col);
+        });
+        // Crisp cartoon glossy StarBomb sphere
+        g.drawCircle(bm.x, bm.y, r, fuse > 0 && fastPulse > 0.5 ? '#FEF08A' : col, '#4E4760', 3.2);
+        VfxDraw.withAlpha(g, 0.45, () => {
+            g.drawCircle(bm.x - r * 0.26, bm.y - r * 0.28, r * 0.4, '#FFFFFF');
+        });
+        // Glowing 4-point starburst emblem inside orb
+        this._drawStarburst4(g, bm.x, bm.y, r * 0.62, r * 0.22, '#FEF08A', this._time * 1.4 + idx);
+        this._drawStarburst4(g, bm.x, bm.y, r * 0.36, r * 0.13, '#FFFFFF', this._time * 1.4 + idx);
+    }
+
+    /** Renders active Rainbow Prism Clone Buddies with luminous pastel comet trails & joyful expressions! */
+    private _drawCloneBuddies(g: Laya.Graphics, alpha: number): void {
+        for (const c of this._model.clones) {
+            if (!c.active) continue;
+            const cx = c.prevX + (c.x - c.prevX) * alpha;
+            const cy = c.prevY + (c.y - c.prevY) * alpha;
+            const tr = c.trail;
+            if (tr.length >= 2) {
+                for (let i = 1; i < tr.length; i++) {
+                    const frac = i / tr.length;
+                    VfxDraw.withAlpha(g, frac * 0.55, () => {
+                        g.drawLine(tr[i - 1].x, tr[i - 1].y, tr[i].x, tr[i].y, c.hueColor, 3 + frac * 11);
+                        g.drawLine(tr[i - 1].x, tr[i - 1].y, tr[i].x, tr[i].y, '#FFFFFF', 1.2 + frac * 4);
+                    });
+                }
+            }
+            const r = ORBIT_BALL_RADIUS * 0.9;
+            // Pastel glowing aura halo
+            VfxDraw.withAlpha(g, 0.34, () => {
+                g.drawCircle(cx, cy, r + 7, c.hueColor);
+            });
+            // Adorable translucent Mini-Buddy sphere
+            g.drawCircle(cx, cy, r, '#FFFFFF', c.hueColor, 3.0);
+            VfxDraw.withAlpha(g, 0.32, () => {
+                g.drawCircle(cx, cy, r - 2.5, c.hueColor);
+            });
+            // Joyful starry eyes + rosy cheeks
+            const lookX = Math.max(-3, Math.min(3, c.vx * 0.008));
+            const lookY = Math.max(-2.5, Math.min(2.5, c.vy * 0.008));
+            g.drawCircle(cx - 5.2 + lookX, cy - 1.5 + lookY, 2.7, '#3B2D63');
+            g.drawCircle(cx + 5.2 + lookX, cy - 1.5 + lookY, 2.7, '#3B2D63');
+            g.drawCircle(cx - 6.0 + lookX, cy - 2.5 + lookY, 1.0, '#FFFFFF');
+            g.drawCircle(cx + 4.4 + lookX, cy - 2.5 + lookY, 1.0, '#FFFFFF');
+            VfxDraw.withAlpha(g, 0.55, () => {
+                g.drawCircle(cx - 8.5 + lookX, cy + 3 + lookY, 2.4, '#FB7185');
+                g.drawCircle(cx + 8.5 + lookX, cy + 3 + lookY, 2.4, '#FB7185');
+            });
+            // Cute mini crown pip marking Prism Clone
+            UiIcons.drawStar(g, cx, cy - r - 6, 5.5, true, '#4E4760', '#FDE047');
+        }
+    }
+
+    /** Renders Buddy & Prism Clones gliding along the recorded winning Highlight Replay buffer! */
+    private _drawReplayActors(g: Laya.Graphics): void {
+        if (this._replayLen < 2) return;
+        const idx = Math.max(0, Math.min(this._replayLen - 1, Math.floor(this._replayPlayhead)));
+        const frac = Math.max(0, Math.min(1, this._replayPlayhead - idx));
+        const f0 = this._replayFrames[idx];
+        const f1 = this._replayFrames[Math.min(this._replayLen - 1, idx + 1)];
+        const bx = f0.bx + (f1.bx - f0.bx) * frac;
+        const by = f0.by + (f1.by - f0.by) * frac;
+        // Luminous rainbow replay ribbon up to current playhead
+        const startI = Math.max(1, idx - 28);
+        for (let i = startI; i <= idx; i++) {
+            const p0 = this._replayFrames[i - 1];
+            const p1 = this._replayFrames[i];
+            const u = (i - startI) / Math.max(1, idx - startI + 1);
+            const col = this._sampleRainbowHex((i * 0.04) % 1);
+            VfxDraw.withAlpha(g, u * 0.72, () => {
+                g.drawLine(p0.bx, p0.by, p1.bx, p1.by, col, 3 + u * 13);
+            });
+        }
+        // Replay clones
+        const drawMini = (a: boolean, x0: number, y0: number, x1: number, y1: number, col: string) => {
+            if (!a) return;
+            const rx = x0 + (x1 - x0) * frac;
+            const ry = y0 + (y1 - y0) * frac;
+            VfxDraw.withAlpha(g, 0.35, () => g.drawCircle(rx, ry, ORBIT_BALL_RADIUS + 4, col));
+            g.drawCircle(rx, ry, ORBIT_BALL_RADIUS * 0.9, '#FFFFFF', col, 3.0);
+            g.drawCircle(rx - 4.5, ry - 1.5, 2.4, '#3B2D63');
+            g.drawCircle(rx + 4.5, ry - 1.5, 2.4, '#3B2D63');
+        };
+        drawMini(f0.c0a, f0.c0x, f0.c0y, f1.c0a ? f1.c0x : f0.c0x, f1.c0a ? f1.c0y : f0.c0y, '#38BDF8');
+        drawMini(f0.c1a, f0.c1x, f0.c1y, f1.c1a ? f1.c1x : f0.c1x, f1.c1a ? f1.c1y : f0.c1y, '#FB7185');
+        // Hero Buddy highlight orb
+        const overGlow = f0.over > 0.4;
+        VfxDraw.withAlpha(g, overGlow ? 0.45 : 0.25, () => {
+            g.drawCircle(bx, by, ORBIT_BALL_RADIUS + (overGlow ? 12 : 6), overGlow ? '#FDE047' : '#818CF8');
+        });
+        g.drawCircle(bx, by, ORBIT_BALL_RADIUS, '#FFFFFF', '#4E4760', 3.2);
+        g.drawCircle(bx - 5.5, by - 2, 3.0, '#3B2D63');
+        g.drawCircle(bx + 5.5, by - 2, 3.0, '#3B2D63');
+        g.drawCircle(bx - 6.3, by - 3, 1.1, '#FFFFFF');
+        g.drawCircle(bx + 4.7, by - 3, 1.1, '#FFFFFF');
+        g.drawCircle(bx - 9, by + 3, 2.6, '#FDA4AF');
+        g.drawCircle(bx + 9, by + 3, 2.6, '#FDA4AF');
+    }
+
+    /** Floating top ceramic pill during Highlight Replay (never blocks playfield, tap anywhere to exit!) */
+    private _drawReplayBanner(g: Laya.Graphics): void {
+        const isEn = this._meta.settings.language === 'en';
+        const prog = Math.min(1, this._replayPlayhead / Math.max(1, this._replayLen - 1));
+        const pw = isEn ? 236 : 216;
+        const px = W * 0.5 - pw * 0.5;
+        const py = TOP_LEFT_Y + TOP_LEFT_H + 12;
+        this._drawCeramicCapsule(g, px, py, pw, 32, {
+            fill: '#EEF2FF',
+            border: '#6366F1',
+            borderW: 1.8,
+        });
+        VfxDraw.drawText(
+            g,
+            isEn ? '▶ HIGHLIGHT REPLAY · TAP SKIP' : '▶ 高光神操作回放 · 轻点跳过',
+            W * 0.5,
+            py + 5,
+            'bold 11.5px PingFang SC',
+            '#4338CA',
+            'transparent',
+            0
+        );
+        const bw = pw - 36;
+        g.drawPath(W * 0.5 - bw * 0.5, py + 23, roundRectPath(bw, 4, 2), { fillStyle: '#C7D2FE' });
+        g.drawPath(W * 0.5 - bw * 0.5, py + 23, roundRectPath(Math.max(4, bw * prog), 4, 2), { fillStyle: '#6366F1' });
+    }
+
+    /**
+     * Commercial-Grade Live Flight HUD Additions (<= 2% extra screen budget, unified ceramic chrome):
+     * 1) Escalating Trick Combo Pill (×2 Gold -> ×4 Coral -> ×6 Magenta -> ×8+ Rainbow FEVER!)
+     * 2) Compact Star-Hop Charge Orb (⚡1 / ⚡2 — shows players they can quick-tap mid-air!)
+     */
+    private _drawLiveComboAndHopHud(g: Laya.Graphics): void {
+        if (!this._model.simulating || this._model.levelWon || this._model.levelFailed || this._isAnyModalOpen()) return;
+        const isEn = this._meta.settings.language === 'en';
+
+        // 1. Live Escalating Combo Multiplier Pill (top-left cleanly below Stage Capsule!)
+        const combo = this._model.comboCount;
+        if (combo >= 2) {
+            const popS = 1 + easeOutBack(this._comboPop) * 0.16;
+            const isFever = combo >= 8;
+            const isHot = combo >= 6;
+            const isWarm = combo >= 4;
+            const accent = isFever
+                ? this._sampleRainbowHex((this._time * 0.65) % 1)
+                : isHot
+                  ? '#EC4899'
+                  : isWarm
+                    ? '#F59E0B'
+                    : '#6366F1';
+            const fill = isFever ? '#FEFCE8' : isHot ? '#FDF2F8' : isWarm ? '#FFFBEB' : '#EEF2FF';
+            const pw = 166;
+            const ph = 42;
+            const cx = TOP_LEFT_X + pw * 0.5;
+            const cy = TOP_LEFT_Y + TOP_LEFT_H + 10 + ph * 0.5;
+            g.save();
+            g.translate(cx * (1 - popS), cy * (1 - popS));
+            g.scale(popS, popS);
+            this._drawCeramicCapsule(g, TOP_LEFT_X, TOP_LEFT_Y + TOP_LEFT_H + 10, pw, ph, {
+                fill,
+                border: accent,
+                borderW: isFever ? 2.4 : 1.8,
+            });
+            const tag = isFever ? `×${combo} FEVER!` : `×${combo} ${isEn ? 'COMBO' : '连击'}`;
+            VfxDraw.drawText(g, tag, TOP_LEFT_X + 54, TOP_LEFT_Y + TOP_LEFT_H + 15, 'bold 14px PingFang SC', accent, 'transparent', 0);
+            VfxDraw.drawText(
+                g,
+                `${this._model.trickScore}`,
+                TOP_LEFT_X + pw - 34,
+                TOP_LEFT_Y + TOP_LEFT_H + 16,
+                'bold 12px PingFang SC',
+                CERAMIC_MUTED,
+                'transparent',
+                0
+            );
+            // Trick label + smooth draining combo timer bar
+            const sub = this._lastTrickFeed || (isEn ? 'CHAIN!' : '连击升温');
+            VfxDraw.drawText(g, sub, TOP_LEFT_X + 54, TOP_LEFT_Y + TOP_LEFT_H + 33, 'bold 10px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            const timerFrac = Math.max(0, Math.min(1, this._model.comboTimer / 3.6));
+            const barW = 58;
+            const barX = TOP_LEFT_X + pw - barW - 14;
+            const barY = TOP_LEFT_Y + TOP_LEFT_H + 37;
+            g.drawPath(barX, barY, roundRectPath(barW, 4, 2), { fillStyle: '#E2E8F0' });
+            if (timerFrac > 0.02) {
+                g.drawPath(barX, barY, roundRectPath(Math.max(4, barW * timerFrac), 4, 2), { fillStyle: accent });
+            }
+            g.restore();
+        }
+
+        // 2. Compact Star-Hop Charge Orb right beside Speed Button during flight (tells player "轻点微跃"!)
+        if (!this._liveBulletTime && this._model.activeCannonIdx < 0) {
+            const charges = this._model.starHopCharges;
+            const hx = SPEED_BTN_X + SPEED_BTN_R + 54;
+            const hy = SPEED_BTN_Y;
+            const pw = 88;
+            const ph = 34;
+            const ready = charges > 0;
+            const pulse = ready ? 0.5 + Math.sin(this._time * 6.5) * 0.5 : 0;
+            VfxDraw.withAlpha(g, ready ? 0.96 : 0.45, () => {
+                this._drawCeramicCapsule(g, hx - pw * 0.5, hy - ph * 0.5, pw, ph, {
+                    fill: ready ? '#F0F9FF' : '#F8FAFC',
+                    border: ready ? '#0EA5E9' : CERAMIC_BORDER,
+                    borderW: ready ? 1.7 + pulse * 0.5 : 1.2,
+                });
+                VfxDraw.drawText(
+                    g,
+                    ready ? (isEn ? `⚡ HOP ×${charges}` : `⚡微跃 ×${charges}`) : isEn ? '⚡ 0' : '⚡ 充能',
+                    hx,
+                    hy - 7,
+                    'bold 11.5px PingFang SC',
+                    ready ? '#0369A1' : '#94A3B8',
+                    'transparent',
+                    0
+                );
+            });
+        }
+    }
+
     /** Real-Time Bullet-Time Mid-Air Trajectory Preview drawn while rescuing Buddy in slow-mo! */
     private _drawLiveBulletTimePreview(g: Laya.Graphics, data: PreviewData): void {
         const pts = data.points;
@@ -8062,10 +8751,28 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             });
             if (this._model.lastCrashPos) {
                 const cp = this._model.lastCrashPos;
-                VfxDraw.withAlpha(g, 0.56, () => {
-                    g.drawLine(cp.x - 6.5, cp.y - 6.5, cp.x + 6.5, cp.y + 6.5, '#E11D48', 2.4);
-                    g.drawLine(cp.x + 6.5, cp.y - 6.5, cp.x - 6.5, cp.y + 6.5, '#E11D48', 2.4);
+                const cpPulse = 0.5 + Math.sin(this._time * 5.2) * 0.5;
+                VfxDraw.withAlpha(g, 0.25 + cpPulse * 0.2, () => {
+                    g.drawCircle(cp.x, cp.y, 13 + cpPulse * 5, undefined, '#FB7185', 2.0);
                 });
+                VfxDraw.withAlpha(g, 0.72, () => {
+                    g.drawLine(cp.x - 6.5, cp.y - 6.5, cp.x + 6.5, cp.y + 6.5, '#E11D48', 2.6);
+                    g.drawLine(cp.x + 6.5, cp.y - 6.5, cp.x - 6.5, cp.y + 6.5, '#E11D48', 2.6);
+                });
+                if (this._stageFailStreak >= 1) {
+                    const isEn = this._meta.settings.language === 'en';
+                    const lbl = isEn ? 'SO CLOSE!' : '差一点!';
+                    const ly = cp.y > 105 ? cp.y - 30 : cp.y + 16;
+                    VfxDraw.withAlpha(g, 0.84, () => {
+                        this._drawCeramicCapsule(g, cp.x - 32, ly, 64, 20, {
+                            fill: '#FFF1F2',
+                            border: '#FDA4AF',
+                            borderW: 1.2,
+                            shadowY: 1,
+                        });
+                        VfxDraw.drawText(g, lbl, cp.x, ly + 4, 'bold 10px PingFang SC', '#BE123C', 'transparent', 0);
+                    });
+                }
             }
         }
 
@@ -12492,8 +13199,25 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
             // Earned Style / Trick Badges Row (up to 3 crisp colorful mini capsules!)
             const badges: { label: string; fill: string; border: string; col: string }[] = [];
+            const isEnCard = this._meta.settings.language === 'en';
             if (this._isNewEndlessBest) {
                 badges.push({ label: L.badgeNewBest, fill: '#FEF08A', border: CERAMIC_GOLD, col: '#B45309' });
+            }
+            if (this._model.maxCombo >= 3) {
+                badges.push({
+                    label: isEnCard ? `COMBO ×${this._model.maxCombo}` : `最高连击 ×${this._model.maxCombo}`,
+                    fill: this._model.maxCombo >= 6 ? '#FDF2F8' : '#EEF2FF',
+                    border: this._model.maxCombo >= 6 ? '#EC4899' : '#6366F1',
+                    col: this._model.maxCombo >= 6 ? '#BE185D' : '#4338CA',
+                });
+            }
+            if (this._model.trickScore >= 300) {
+                badges.push({
+                    label: isEnCard ? `PTS ${this._model.trickScore}` : `技巧 ${this._model.trickScore}`,
+                    fill: '#FFFBEB',
+                    border: '#F59E0B',
+                    col: '#B45309',
+                });
             }
             if (this._model.strokes.length === 0) {
                 badges.push({ label: L.badgeZeroInk, fill: '#ECFDF5', border: CERAMIC_MINT, col: '#047857' });
@@ -12512,7 +13236,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (this._runCloudBounces > 0) {
                 badges.push({ label: L.badgeCloud, fill: '#FDF2F8', border: '#EC4899', col: '#BE185D' });
             } else if (this._runBounces >= 2) {
-                badges.push({ label: `${this._meta.settings.language === 'en' ? 'Bounce' : '弹跳'} ×${this._runBounces}`, fill: '#FDF2F8', border: '#EC4899', col: '#BE185D' });
+                badges.push({ label: `${isEnCard ? 'Bounce' : '弹跳'} ×${this._runBounces}`, fill: '#FDF2F8', border: '#EC4899', col: '#BE185D' });
             }
             if (badges.length === 0 && parWon) {
                 badges.push({ label: L.badgeParArtist, fill: '#FEFCE8', border: CERAMIC_GOLD, col: '#B45309' });
@@ -12537,10 +13261,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 }
             }
 
-            // Round 32: 3 Clean Victory Action Buttons — 1 Primary Filled Emerald CTA + 2 Calm Secondary Ceramic!
-            const winPriX = W * 0.5 - 82;
-            const winSecX = W * 0.5 + 10;
-            const winGridX = W * 0.5 + 84;
+            // Round 32 + 100x Fun Upgrade: 1 Primary Emerald CTA + Optional Highlight Replay + 2 Calm Secondary Ceramic!
+            const hasReplay = this._replayLen >= 4;
+            const winPriX = hasReplay ? W * 0.5 - 108 : W * 0.5 - 82;
+            const winReplayX = W * 0.5 - 16;
+            const winSecX = hasReplay ? W * 0.5 + 56 : W * 0.5 + 10;
+            const winGridX = hasReplay ? W * 0.5 + 126 : W * 0.5 + 84;
             const nextLabel = isFinalCampaign ? L.btnFinale : isChapterBossClear ? L.btnEpilogue : isDaily ? L.btnEnterEndless : L.btnNext;
 
             const primaryBtn = this._drawCeramicCircleBtn(g, {
@@ -12557,6 +13283,20 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             });
             UiIcons.drawPlay(g, primaryBtn.cx + 2, primaryBtn.cy, 16.5 * primaryBtn.scale, '#FFFFFF', '#047857');
             VfxDraw.drawText(g, nextLabel, winPriX, RES_BTN_Y + 38, 'bold 11.5px PingFang SC', '#047857', 'transparent', 0);
+
+            if (hasReplay) {
+                const repBtn = this._drawCeramicCircleBtn(g, {
+                    cx: winReplayX,
+                    cy: RES_BTN_Y,
+                    r: RES_SEC_R,
+                    fill: '#EEF2FF',
+                    border: '#818CF8',
+                    borderW: 1.6,
+                    spring: this._ui.getSpring('res_replay'),
+                });
+                UiIcons.drawPlay(g, repBtn.cx + 1.5, repBtn.cy, 11.5 * repBtn.scale, '#6366F1', '#4338CA');
+                VfxDraw.drawText(g, isEnCard ? 'Replay' : '回放高光', winReplayX, RES_BTN_Y + 34, 'bold 11px PingFang SC', '#4338CA', 'transparent', 0);
+            }
 
             const secBtn = this._drawCeramicCircleBtn(g, {
                 cx: winSecX,

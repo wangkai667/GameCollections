@@ -19,6 +19,7 @@ import {
     type OrbitChapterSpec,
 } from './OrbitCampaignLevels';
 import { ORBIT_PLAYGROUND_LEVELS } from './OrbitPlaygroundLevels';
+import { ORBIT_CARNIVAL_LEVELS } from './OrbitCarnivalLevels';
 
 export { ORBIT_CHAPTERS, getOrbitChapterForLevel, type OrbitChapterSpec };
 
@@ -126,6 +127,46 @@ export interface StarCannon {
     color?: string;
 }
 
+/** Rainbow Prism Splitter — duplicates Buddy into 2 or 3 playful clones fanning out across the level! */
+export interface PrismSplitter {
+    x: number;
+    y: number;
+    radius: number;
+    /** Extra clones spawned on pass-through (1 => Twin Buddies, 2 => Triple Buddies!) */
+    extraClones?: 1 | 2;
+    /** Fan-out spread angle in radians (default 0.28 rad) */
+    spreadAngle?: number;
+    color?: string;
+}
+
+/** Domino StarBomb — explosive shockwave orb that shatters nearby crystals, grabs stars & chain-detonates neighboring bombs! */
+export interface StarBomb {
+    x: number;
+    y: number;
+    radius: number;
+    /** Shockwave radius in world px (default 185) */
+    blastRadius?: number;
+    /** Radial rocket impulse imparted to Buddy on trigger (default 540) */
+    boostPower?: number;
+    color?: string;
+}
+
+/** Zero-GC pre-allocated Clone Buddy slot spawned by PrismSplitter */
+export interface CloneBall {
+    active: boolean;
+    x: number;
+    y: number;
+    prevX: number;
+    prevY: number;
+    vx: number;
+    vy: number;
+    rot: number;
+    overdrive: number;
+    portalCooldown: number;
+    hueColor: string;
+    trail: Vec2[];
+}
+
 export interface WormholePair {
     id: string;
     a: Vec2;
@@ -209,6 +250,8 @@ export interface OrbitLevelSpec {
     boostRings?: readonly BoostRing[];
     gravFlips?: readonly GravityFlipRing[];
     cannons?: readonly StarCannon[];
+    splitters?: readonly PrismSplitter[];
+    bombs?: readonly StarBomb[];
     stars: readonly Vec2[];
 }
 
@@ -428,6 +471,7 @@ export const ORBIT_LEVELS: readonly OrbitLevelSpec[] = [
     ...ORBIT_BASE_LEVELS,
     ...ORBIT_EXTRA_CAMPAIGN_LEVELS,
     ...ORBIT_PLAYGROUND_LEVELS,
+    ...ORBIT_CARNIVAL_LEVELS,
 ];
 
 export interface BallState {
@@ -481,6 +525,15 @@ export interface StepPhysicsResult {
     cannonLoaded?: { idx: number; x: number; y: number };
     cannonFired?: { idx: number; x: number; y: number; angle: number; color: string };
     crystalShattered?: { x: number; y: number; wasNormal: boolean };
+    splitterHit?: { idx: number; x: number; y: number; clonesSpawned: number; color: string };
+    cloneRelay?: { x: number; y: number };
+    cloneWon?: boolean;
+    bombDetonated?: { idx: number; x: number; y: number; radius: number; chain: number; shatteredCount: number; color: string };
+    magnetLoop?: { x: number; y: number; isFullLoop: boolean };
+    gutsSaved?: { x: number; y: number };
+    comboCount?: number;
+    trickLabel?: string;
+    trickPoints?: number;
     closeCallPos?: Vec2;
     starPicked: boolean;
     starInkRefilled?: boolean;
@@ -615,6 +668,31 @@ export class RainbowOrbitModel {
     public activeCannonIdx = -1;
     public cannonHoldTimer = 0;
     public cannonAngle = 0;
+    public splitterUsed: boolean[] = [];
+    public splitterFlash: number[] = [];
+    public bombDetonated: boolean[] = [];
+    public bombFuseTimer: number[] = [];
+    public bombFlash: number[] = [];
+    public bombChainCount = 0;
+    public readonly clones: CloneBall[] = [
+        { active: false, x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0, rot: 0, overdrive: 0, portalCooldown: 0, hueColor: '#38BDF8', trail: [] },
+        { active: false, x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0, rot: 0, overdrive: 0, portalCooldown: 0, hueColor: '#FB7185', trail: [] },
+    ];
+    public starHopCharges = 1;
+    public readonly maxStarHopCharges = 2;
+    public starHopCooldown = 0;
+    public comboCount = 0;
+    public maxCombo = 0;
+    public comboTimer = 0;
+    public trickScore = 0;
+    public trickLog: string[] = [];
+    public gutsShieldUsed = false;
+    public enableGutsShield = true;
+    public magnetLoopRad = 0;
+    public magnetCeilingSec = 0;
+    public magnetLastAngle = 0;
+    public magnetHasLastAngle = false;
+    public magnetLoopRewarded = false;
     public ball: BallState = this._makeBall(520, 292);
     public ghostTrail: Vec2[] = [];
     public lastCrashPos: Vec2 | null = null;
@@ -760,7 +838,10 @@ export class RainbowOrbitModel {
         if (this.playMode === 'daily') {
             return 0;
         }
-        // Ch6 Playground intro stages (Lv 61..63) show gentle medium guide; Lv 64..72 OFF!
+        // Ch6 Playground (Lv 61..63) & Ch7 Carnival intro (Lv 73..74) show friendly medium guide; rest OFF!
+        if (this.levelIndex >= 72) {
+            return this.levelIndex <= 73 ? 170 : 0;
+        }
         if (this.levelIndex >= 60) {
             return this.levelIndex <= 62 ? 170 : 0;
         }
@@ -1047,6 +1128,31 @@ export class RainbowOrbitModel {
         this.activeCannonIdx = -1;
         this.cannonHoldTimer = 0;
         this.cannonAngle = 0;
+        this.splitterUsed = (sp.splitters ?? []).map(() => false);
+        this.splitterFlash = (sp.splitters ?? []).map(() => 0);
+        this.bombDetonated = (sp.bombs ?? []).map(() => false);
+        this.bombFuseTimer = (sp.bombs ?? []).map(() => 0);
+        this.bombFlash = (sp.bombs ?? []).map(() => 0);
+        this.bombChainCount = 0;
+        for (const c of this.clones) {
+            c.active = false;
+            c.trail.length = 0;
+            c.overdrive = 0;
+            c.portalCooldown = 0;
+        }
+        this.starHopCharges = 1;
+        this.starHopCooldown = 0;
+        this.comboCount = 0;
+        this.maxCombo = 0;
+        this.comboTimer = 0;
+        this.trickScore = 0;
+        this.trickLog = [];
+        this.gutsShieldUsed = false;
+        this.magnetLoopRad = 0;
+        this.magnetCeilingSec = 0;
+        this.magnetLastAngle = 0;
+        this.magnetHasLastAngle = false;
+        this.magnetLoopRewarded = false;
         for (const st of this.strokes) {
             st.bounceFlash = 0;
             st.wobbleAmp = 0;
@@ -1087,7 +1193,75 @@ export class RainbowOrbitModel {
         this.cannonFlash[ci] = 1.0;
         this.stallTimer = 0;
         this.confinedTimer = 0;
+        this.registerTrick('星炮直击', 220);
         return { idx: ci, x: c.x, y: c.y, angle, color: c.color ?? '#F59E0B' };
+    }
+
+    /** Registers a stylish trick into the live Combo Escalation Engine (×1..×10) & Victory Trick Breakdown! */
+    public registerTrick(label: string, basePts: number): { combo: number; points: number } {
+        this.comboCount = Math.min(25, this.comboCount + 1);
+        if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
+        this.comboTimer = 3.6;
+        const mult = Math.min(10, this.comboCount);
+        const points = Math.round(basePts * mult);
+        this.trickScore += points;
+        if (label && this.trickLog[this.trickLog.length - 1] !== label) {
+            this.trickLog.push(label);
+            if (this.trickLog.length > 6) this.trickLog.shift();
+        }
+        return { combo: this.comboCount, points };
+    }
+
+    public getActiveCloneCount(): number {
+        let n = 0;
+        for (const c of this.clones) if (c.active) n++;
+        return n;
+    }
+
+    private _rechargeStarHop(amount = 1): void {
+        this.starHopCharges = Math.min(this.maxStarHopCharges, this.starHopCharges + amount);
+    }
+
+    /**
+     * Active Mid-Flight Skill: Quick-tap Star-Hop (星闪微跃)!
+     * Gives Buddy a crisp upward-biased rainbow puff impulse (1 charge per flight, recharged by toys & shatters).
+     * Never called by deterministic solver so 100% of levels stay purely draw-solvable!
+     */
+    public tryTriggerStarHop(tapX?: number, tapY?: number): { x: number; y: number; vx: number; vy: number } | null {
+        if (
+            !this.simulating ||
+            this.levelWon ||
+            this.levelFailed ||
+            !this.ball.alive ||
+            this.activeCannonIdx >= 0 ||
+            this.starHopCharges <= 0 ||
+            this.starHopCooldown > 0
+        ) {
+            return null;
+        }
+        const b = this.ball;
+        this.starHopCharges--;
+        this.starHopCooldown = 0.22;
+        const dirHint =
+            tapX !== undefined && Math.abs(tapX - b.x) > 24
+                ? Math.sign(tapX - b.x)
+                : Math.abs(b.vx) > 20
+                  ? Math.sign(b.vx)
+                  : Math.sign(this.spec.launchVx ?? 32) || 1;
+        if (this.gravitySign > 0) {
+            b.vy = Math.min(b.vy - 215, -315);
+        } else {
+            b.vy = Math.max(b.vy + 215, 315);
+        }
+        b.vx = Math.max(-880, Math.min(880, b.vx + dirHint * 92));
+        if (tapY !== undefined && Math.abs(tapY - b.y) > 45) {
+            b.vy += Math.sign(tapY - b.y) * 28;
+        }
+        b.overdrive = Math.min(1, b.overdrive + 0.22);
+        this.stallTimer = 0;
+        this.confinedTimer = 0;
+        this.registerTrick('星闪微跃', 120);
+        return { x: b.x, y: b.y, vx: b.vx, vy: b.vy };
     }
 
     public getParInkRatio(): number {
@@ -1347,6 +1521,7 @@ export class RainbowOrbitModel {
             return { ...s };
         });
         shadow.resetBall(false);
+        shadow.enableGutsShield = false;
         shadow.simulating = true;
         shadow.ball.vx = shadow.spec.launchVx ?? 32;
 
@@ -1482,6 +1657,7 @@ export class RainbowOrbitModel {
             return { ...s };
         });
         shadow.resetBall(false);
+        shadow.enableGutsShield = false;
         shadow.simulating = true;
         shadow.simTime = this.simTime;
         shadow.gravitySign = this.gravitySign;
@@ -1498,6 +1674,24 @@ export class RainbowOrbitModel {
         shadow.ringCooldown = this.ringCooldown.slice();
         shadow.flipCooldown = this.flipCooldown.slice();
         shadow.cannonCooldown = this.cannonCooldown.slice();
+        shadow.splitterUsed = this.splitterUsed.slice();
+        shadow.bombDetonated = this.bombDetonated.slice();
+        shadow.bombFuseTimer = this.bombFuseTimer.slice();
+        for (let ci = 0; ci < shadow.clones.length; ci++) {
+            const src = this.clones[ci];
+            const dst = shadow.clones[ci];
+            dst.active = src.active;
+            dst.x = src.x;
+            dst.y = src.y;
+            dst.prevX = src.prevX;
+            dst.prevY = src.prevY;
+            dst.vx = src.vx;
+            dst.vy = src.vy;
+            dst.rot = src.rot;
+            dst.overdrive = src.overdrive;
+            dst.portalCooldown = src.portalCooldown;
+            dst.trail.length = 0;
+        }
         shadow.activeCannonIdx = this.activeCannonIdx;
         shadow.cannonHoldTimer = this.cannonHoldTimer;
         shadow.cannonAngle = this.cannonAngle;
@@ -1617,12 +1811,30 @@ export class RainbowOrbitModel {
         let cannonLoaded: StepPhysicsResult['cannonLoaded'];
         let cannonFired: StepPhysicsResult['cannonFired'];
         let crystalShattered: StepPhysicsResult['crystalShattered'];
+        let splitterHit: StepPhysicsResult['splitterHit'];
+        let cloneRelay: StepPhysicsResult['cloneRelay'];
+        let cloneWon = false;
+        let bombDetonated: StepPhysicsResult['bombDetonated'];
+        let magnetLoop: StepPhysicsResult['magnetLoop'];
+        let gutsSaved: StepPhysicsResult['gutsSaved'];
+        let trickLabel: string | undefined;
+        let trickPoints = 0;
         let closeCallPos: Vec2 | undefined;
         let starPicked = false;
         let starInkRefilled = false;
+        const recordTrick = (label: string, pts: number) => {
+            const res = this.registerTrick(label, pts);
+            trickLabel = label;
+            trickPoints += res.points;
+        };
         const subDt = dt / ORBIT_PHYSICS_SUBSTEPS;
         const sp = this.spec;
 
+        if (this.starHopCooldown > 0) this.starHopCooldown = Math.max(0, this.starHopCooldown - dt);
+        if (this.comboTimer > 0) {
+            this.comboTimer = Math.max(0, this.comboTimer - dt);
+            if (this.comboTimer <= 0) this.comboCount = 0;
+        }
         this.stepStrokeSprings(dt);
         for (let i = 0; i < this.bumperFlash.length; i++) {
             if (this.bumperFlash[i] > 0) this.bumperFlash[i] = Math.max(0, this.bumperFlash[i] - dt * 4.2);
@@ -1635,6 +1847,18 @@ export class RainbowOrbitModel {
         }
         for (let i = 0; i < this.cannonFlash.length; i++) {
             if (this.cannonFlash[i] > 0) this.cannonFlash[i] = Math.max(0, this.cannonFlash[i] - dt * 4.0);
+        }
+        for (let i = 0; i < this.splitterFlash.length; i++) {
+            if (this.splitterFlash[i] > 0) this.splitterFlash[i] = Math.max(0, this.splitterFlash[i] - dt * 3.6);
+        }
+        for (let i = 0; i < this.bombFlash.length; i++) {
+            if (this.bombFlash[i] > 0) this.bombFlash[i] = Math.max(0, this.bombFlash[i] - dt * 3.2);
+        }
+        for (const c of this.clones) {
+            if (c.active) {
+                c.prevX = c.x;
+                c.prevY = c.y;
+            }
         }
 
         // If Buddy is snug inside a Star Cannon, sweep the barrel and auto-fire once autoFireDelay expires!
@@ -1722,6 +1946,14 @@ export class RainbowOrbitModel {
                     const force = (pl.strength / (clampedD * clampedD)) * edgeWeight;
                     ax += (dx / dist) * force;
                     ay += (dy / dist) * force;
+                    // Goal Rim "Lip-In" Kindness: gently pull Buddy home when grazing the outer rim at low speed!
+                    if (pl.isGoal && dist < pl.radius + ORBIT_BALL_RADIUS + 20) {
+                        const curV = Math.hypot(b.vx, b.vy);
+                        if (curV < 210) {
+                            ax += (dx / dist) * 760;
+                            ay += (dy / dist) * 760;
+                        }
+                    }
                     const wellNorm = Math.max(
                         0.1,
                         Math.min(1, 1 - (dist - pl.radius) / Math.max(1, pl.gravityRadius - pl.radius))
@@ -1981,6 +2213,28 @@ export class RainbowOrbitModel {
                             ) {
                                 st.clutchTriggered = true;
                                 clutchSave = true;
+                                recordTrick('绝境补笔', 300);
+                            }
+                            // Track 360° Magnet Loop-de-Loop & Ceiling Upside-Down Coaster Ride!
+                            const rideAng = Math.atan2(b.vy, b.vx);
+                            if (this.magnetHasLastAngle && Math.hypot(b.vx, b.vy) > 120) {
+                                let dAng = rideAng - this.magnetLastAngle;
+                                while (dAng > Math.PI) dAng -= Math.PI * 2;
+                                while (dAng < -Math.PI) dAng += Math.PI * 2;
+                                this.magnetLoopRad += dAng;
+                            }
+                            this.magnetLastAngle = rideAng;
+                            this.magnetHasLastAngle = true;
+                            if (ny > 0.42) {
+                                this.magnetCeilingSec += subDt;
+                            }
+                            if (!this.magnetLoopRewarded && (Math.abs(this.magnetLoopRad) >= Math.PI * 1.45 || this.magnetCeilingSec >= 0.42)) {
+                                this.magnetLoopRewarded = true;
+                                const isFullLoop = Math.abs(this.magnetLoopRad) >= Math.PI * 1.45;
+                                b.overdrive = Math.min(1, b.overdrive + 0.45);
+                                this._rechargeStarHop(1);
+                                magnetLoop = { x: b.x, y: b.y, isFullLoop };
+                                recordTrick(isFullLoop ? '360°过山车' : '倒挂飞驰', isFullLoop ? 320 : 240);
                             }
                         }
                         continue;
@@ -1997,6 +2251,7 @@ export class RainbowOrbitModel {
                     ) {
                         st.clutchTriggered = true;
                         clutchSave = true;
+                        recordTrick('绝境补笔', 300);
                     }
                     if (vn < 0) {
                         const impact = Math.abs(vn);
@@ -2151,6 +2406,7 @@ export class RainbowOrbitModel {
                         warpFrom = { x: from.x, y: from.y };
                         warpTo = { x: dest.x, y: dest.y };
                         warpColor = p.color;
+                        recordTrick('星门折跃', 180);
                         break;
                     }
                 }
@@ -2183,6 +2439,7 @@ export class RainbowOrbitModel {
                         b.vy = (outVy / outMag) * finalSpd;
                         b.pinballChain++;
                         b.overdrive = Math.min(1, b.overdrive + 0.42);
+                        this._rechargeStarHop(1);
                         this.bumperCooldown[bi] = 0.14;
                         this.bumperFlash[bi] = 1.0;
                         bounced = true;
@@ -2193,6 +2450,7 @@ export class RainbowOrbitModel {
                         bounceSpeed = kickSpd;
                         bouncedKind = 'bumper';
                         bumperHit = { idx: bi, x: bm.x, y: bm.y, chain: b.pinballChain, color: bm.color ?? '#FB7185' };
+                        recordTrick(b.pinballChain >= 2 ? '弹球连击' : '弹球撞击', 150);
                     }
                 }
             }
@@ -2209,10 +2467,12 @@ export class RainbowOrbitModel {
                         b.vx = dirX * targetSpd;
                         b.vy = dirY * targetSpd;
                         b.overdrive = Math.min(1, b.overdrive + 0.68);
+                        this._rechargeStarHop(1);
                         this.ringCooldown[ri] = 0.42;
                         this.ringFlash[ri] = 1.0;
                         boosted = true;
                         ringHit = { idx: ri, x: rg.x, y: rg.y, angle: rg.angle, color: rg.color ?? '#14B8A6' };
+                        recordTrick('彩虹冲刺', 180);
                     }
                 }
             }
@@ -2230,6 +2490,7 @@ export class RainbowOrbitModel {
                         // Gentle vertical assist in the new gravity direction so the inversion feels crisp & immediate!
                         b.vy = b.vy * 0.55 + nextSign * 95;
                         gravityFlipped = { sign: nextSign, x: gf.x, y: gf.y };
+                        recordTrick('重力反转', 180);
                     }
                 }
             }
@@ -2255,6 +2516,79 @@ export class RainbowOrbitModel {
                 if (this.activeCannonIdx >= 0) break;
             }
 
+            // 4e2. Rainbow Prism Splitters (duplicates Buddy into 2-3 lively clones sweeping multiple lanes!)
+            if (sp.splitters) {
+                for (let si = 0; si < sp.splitters.length; si++) {
+                    if (this.splitterUsed[si]) continue;
+                    const ps = sp.splitters[si];
+                    if (Math.hypot(b.x - ps.x, b.y - ps.y) < ps.radius + ORBIT_BALL_RADIUS * 0.65) {
+                        this.splitterUsed[si] = true;
+                        this.splitterFlash[si] = 1.0;
+                        const extra = ps.extraClones ?? 1;
+                        const spread = ps.spreadAngle ?? 0.28;
+                        const baseSpd = Math.max(410, Math.hypot(b.vx, b.vy));
+                        const baseAng = Math.atan2(b.vy, b.vx);
+                        const cloneAngles: number[] =
+                            extra === 1 ? [baseAng + spread * 0.65] : [baseAng - spread, baseAng + spread];
+                        if (extra === 1) {
+                            const mainAng = baseAng - spread * 0.42;
+                            b.vx = Math.cos(mainAng) * baseSpd;
+                            b.vy = Math.sin(mainAng) * baseSpd;
+                        }
+                        let spawned = 0;
+                        for (let k = 0; k < cloneAngles.length; k++) {
+                            const slot = this.clones.find((c) => !c.active);
+                            if (!slot) break;
+                            const ang = cloneAngles[k];
+                            const cSpd = baseSpd * (extra === 1 ? 1.04 : 1.03);
+                            slot.active = true;
+                            slot.x = ps.x + Math.cos(ang) * 14;
+                            slot.y = ps.y + Math.sin(ang) * 14;
+                            slot.prevX = slot.x;
+                            slot.prevY = slot.y;
+                            slot.vx = Math.cos(ang) * cSpd;
+                            slot.vy = Math.sin(ang) * cSpd;
+                            slot.rot = b.rot;
+                            slot.overdrive = Math.min(1, b.overdrive + 0.3);
+                            slot.portalCooldown = 0.25;
+                            slot.trail.length = 0;
+                            spawned++;
+                        }
+                        b.overdrive = Math.min(1, b.overdrive + 0.34);
+                        this._rechargeStarHop(1);
+                        splitterHit = { idx: si, x: ps.x, y: ps.y, clonesSpawned: spawned, color: ps.color ?? '#C084FC' };
+                        recordTrick(extra >= 2 ? '三重分身' : '彩虹分身', 220);
+                    }
+                }
+            }
+
+            // 4e3. Domino StarBombs (direct touch OR delayed domino chain fuse detonation!)
+            if (sp.bombs) {
+                for (let bi = 0; bi < sp.bombs.length; bi++) {
+                    if (this.bombDetonated[bi]) continue;
+                    const bm = sp.bombs[bi];
+                    let shouldExplode = false;
+                    if (this.bombFuseTimer[bi] > 0) {
+                        this.bombFuseTimer[bi] -= subDt;
+                        if (this.bombFuseTimer[bi] <= 0) shouldExplode = true;
+                    } else if (Math.hypot(b.x - bm.x, b.y - bm.y) < bm.radius + ORBIT_BALL_RADIUS + 4) {
+                        shouldExplode = true;
+                    }
+                    if (shouldExplode) {
+                        const det = this._detonateStarBomb(bi, b);
+                        if (det) {
+                            bombDetonated = det;
+                            if (det.pickedStar) starPicked = true;
+                            if (det.refilledInk) starInkRefilled = true;
+                            if (det.shatteredAny) {
+                                crystalShattered = { x: bm.x, y: bm.y, wasNormal: det.shatteredNormal };
+                            }
+                            recordTrick(det.chain >= 2 ? '星爆连锁' : '星辰爆弹', 250 + det.shatteredCount * 60);
+                        }
+                    }
+                }
+            }
+
             // 4f. Speed-reactive Rainbow Overdrive charge / smooth decay
             const curSpd = Math.hypot(b.vx, b.vy);
             if (curSpd >= 540 || boosted) {
@@ -2264,7 +2598,8 @@ export class RainbowOrbitModel {
             }
 
             // 5. Collectible Floating Stars — checked BEFORE goal capture + Star-Refill Ink (+14% Lv1-9, +9% Lv10+!)
-            const starPickR = ORBIT_BALL_RADIUS + (curSpd > 460 ? 31 : 26);
+            // Player-favored generous 1.15x star pickup magnet!
+            const starPickR = ORBIT_BALL_RADIUS + (curSpd > 460 ? 34 : 29);
             const refillFrac = this.isHardStage() ? 0.09 : 0.14;
             for (const st of this.stars) {
                 if (!st.collected && Math.hypot(b.x - st.x, b.y - st.y) < starPickR) {
@@ -2276,6 +2611,7 @@ export class RainbowOrbitModel {
                         this.bonusInkEarned += refill;
                         starInkRefilled = true;
                     }
+                    recordTrick('摘星连击', 110);
                 }
             }
 
@@ -2286,43 +2622,7 @@ export class RainbowOrbitModel {
                 const dist = Math.hypot(dx, dy);
                 if (dist <= pl.radius + ORBIT_BALL_RADIUS) {
                     if (pl.isGoal) {
-                        this.levelWon = true;
-                        this.victoryTimer = ORBIT_VICTORY_ORBIT_DURATION;
-                        b.captured = true;
-                        b.orbitAngle = Math.atan2(b.y - pl.y, b.x - pl.x);
-                        b.orbitRadius = pl.radius + ORBIT_BALL_RADIUS + 4;
-                        const starsNow = Math.max(1, this.getCollectedStarCount());
-                        let dirty = false;
-                        if (this.playMode === 'campaign') {
-                            if (starsNow > this.bestStars[this.levelIndex]) {
-                                this.bestStars[this.levelIndex] = starsNow;
-                                dirty = true;
-                            }
-                            if (this.isParInkEarned() && !this.bestParMastery[this.levelIndex]) {
-                                this.bestParMastery[this.levelIndex] = true;
-                                dirty = true;
-                            }
-                            const nextUnlock = Math.min(ORBIT_LEVELS.length - 1, this.levelIndex + 1);
-                            if (nextUnlock > this.highestUnlockedLevel) {
-                                this.highestUnlockedLevel = nextUnlock;
-                                dirty = true;
-                            }
-                        } else if (this.playMode === 'endless') {
-                            this.endlessClearedStages++;
-                            this.endlessTotalStars += starsNow;
-                            if (this.isParInkEarned()) this.endlessTotalCrowns++;
-                            if (this.endlessStage > this.bestEndlessStage) {
-                                this.bestEndlessStage = this.endlessStage;
-                            }
-                            this.currentEndlessStage = this.endlessStage + 1;
-                            dirty = true;
-                        } else if (this.playMode === 'daily' && this.dailyDateKey) {
-                            if (!this.dailyCompletedDates.includes(this.dailyDateKey)) {
-                                this.dailyCompletedDates.push(this.dailyDateKey);
-                                dirty = true;
-                            }
-                        }
-                        if (dirty) this._saveProgress();
+                        this._finalizeVictory(pl, b.x, b.y);
                         return {
                             bounced,
                             bounceStrong,
@@ -2348,6 +2648,14 @@ export class RainbowOrbitModel {
                             cannonLoaded,
                             cannonFired,
                             crystalShattered,
+                            splitterHit,
+                            cloneRelay,
+                            bombDetonated,
+                            magnetLoop,
+                            gutsSaved,
+                            comboCount: this.comboCount || undefined,
+                            trickLabel,
+                            trickPoints: trickPoints || undefined,
                             closeCallPos,
                             starPicked,
                             starInkRefilled: starInkRefilled || undefined,
@@ -2392,14 +2700,16 @@ export class RainbowOrbitModel {
                 }
             }
 
-            // 6. Static, Moving & Fragile Breakable Crystal Hazards + Supernova Smash + Close-Call Graze!
+            // 6. Static, Moving & Fragile Breakable Crystal Hazards + Supernova Smash + Earned Guts Shield + Close-Call Graze!
             const crySpd = Math.hypot(b.vx, b.vy);
+            const hurtMul = this.isHardStage() ? 0.78 : 0.74;
+            const ballHurtMul = this.isHardStage() ? 0.8 : 0.76;
             for (let ci = 0; ci < sp.crystals.length; ci++) {
                 if (this.brokenCrystals[ci]) continue;
                 const cr = sp.crystals[ci];
                 const cp = getCrystalPosInto(cr, this.simTime, this._crysOut);
                 const cDist = Math.hypot(b.x - cp.x, b.y - cp.y);
-                const hitR = cr.radius * 0.78 + ORBIT_BALL_RADIUS * 0.8;
+                const hitR = cr.radius * hurtMul + ORBIT_BALL_RADIUS * ballHurtMul;
                 if (cDist < hitR) {
                     // Fragile amber crystal shatters easily at fast speed / moderate Overdrive!
                     if (cr.breakable && (crySpd >= 340 || b.overdrive >= 0.42)) {
@@ -2407,7 +2717,9 @@ export class RainbowOrbitModel {
                         b.vx *= 0.9;
                         b.vy *= 0.9;
                         b.overdrive = Math.min(1, b.overdrive + 0.34);
+                        this._rechargeStarHop(1);
                         crystalShattered = { x: cp.x, y: cp.y, wasNormal: false };
+                        recordTrick('彗星碎晶', 280);
                         continue;
                     }
                     // True Supernova Rainbow Comet Overdrive can smash through ONE normal purple crystal!
@@ -2416,8 +2728,45 @@ export class RainbowOrbitModel {
                         b.vx *= 0.68;
                         b.vy *= 0.68;
                         b.overdrive = 0.18;
+                        this._rechargeStarHop(1);
                         crystalShattered = { x: cp.x, y: cp.y, wasNormal: true };
+                        recordTrick('超新星破晶', 360);
                         continue;
+                    }
+                    // Earned 1-Shot Last-Stand Guts Deflection (strictly 1x/flight, requires combo >= 3 OR overdrive >= 0.4 OR >= 2 stars!)
+                    if (
+                        this.enableGutsShield &&
+                        !this.gutsShieldUsed &&
+                        crySpd >= 180 &&
+                        (this.comboCount >= 3 || b.overdrive >= 0.4 || this.getCollectedStarCount() >= 2)
+                    ) {
+                        this.gutsShieldUsed = true;
+                        const cdx = b.x - cp.x;
+                        const cdy = b.y - cp.y;
+                        const cdist = Math.hypot(cdx, cdy) || 1;
+                        const gnx = cdx / cdist;
+                        const gny = cdy / cdist;
+                        b.x = cp.x + gnx * (hitR + 6);
+                        b.y = cp.y + gny * (hitR + 6);
+                        const bounceV = Math.max(360, Math.min(620, crySpd * 0.95));
+                        b.vx = gnx * bounceV;
+                        b.vy = gny * bounceV - this.gravitySign * 95;
+                        b.overdrive = 0;
+                        bounced = true;
+                        bounceStrong = true;
+                        hasBounceNormal = true;
+                        bounceNx = gnx;
+                        bounceNy = gny;
+                        gutsSaved = { x: (b.x + cp.x) * 0.5, y: (b.y + cp.y) * 0.5 };
+                        recordTrick('丝血弹开', 320);
+                        continue;
+                    }
+                    // Clone Relay: if a living Prism Clone is still flying, promote it seamlessly instead of buzzkill death!
+                    const promoted = this._tryPromoteCloneOnCrash();
+                    if (promoted) {
+                        cloneRelay = { x: promoted.x, y: promoted.y };
+                        recordTrick('分身接力', 240);
+                        break;
                     }
                     this.levelFailed = true;
                     b.alive = false;
@@ -2453,6 +2802,14 @@ export class RainbowOrbitModel {
                         cannonLoaded,
                         cannonFired,
                         crystalShattered,
+                        splitterHit,
+                        cloneRelay,
+                        bombDetonated,
+                        magnetLoop,
+                        gutsSaved,
+                        comboCount: this.comboCount || undefined,
+                        trickLabel,
+                        trickPoints: trickPoints || undefined,
                         closeCallPos,
                         starPicked,
                         starInkRefilled: starInkRefilled || undefined,
@@ -2460,19 +2817,74 @@ export class RainbowOrbitModel {
                         crashed: true,
                         crashReason: 'crystal',
                     };
-                } else if (!cr.breakable && !this.crystalGrazed[ci] && cDist < hitR + 22 && crySpd > 145) {
+                } else if (!cr.breakable && !this.crystalGrazed[ci] && cDist < hitR + 24 && crySpd > 145) {
                     this.crystalGrazed[ci] = true;
-                    b.overdrive = Math.min(1, b.overdrive + 0.22);
+                    b.overdrive = Math.min(1, b.overdrive + 0.24);
                     closeCallPos = { x: (b.x + cp.x) * 0.5, y: (b.y + cp.y) * 0.5 };
+                    recordTrick('擦边闪避', 200);
                 }
             }
             if (b.x < -80 || b.x > 1360 || b.y > 820 || b.y < -200) {
-                this.levelFailed = true;
-                b.alive = false;
-                this.lastCrashPos = { x: Math.max(24, Math.min(1256, b.x)), y: Math.max(24, Math.min(696, b.y)) };
-                if (b.trail.length >= 4) {
-                    this.ghostTrail = b.trail.map((p) => ({ x: p.x, y: p.y }));
+                const promoted = this._tryPromoteCloneOnCrash();
+                if (promoted) {
+                    cloneRelay = { x: promoted.x, y: promoted.y };
+                    recordTrick('分身接力', 240);
+                } else {
+                    this.levelFailed = true;
+                    b.alive = false;
+                    this.lastCrashPos = { x: Math.max(24, Math.min(1256, b.x)), y: Math.max(24, Math.min(696, b.y)) };
+                    if (b.trail.length >= 4) {
+                        this.ghostTrail = b.trail.map((p) => ({ x: p.x, y: p.y }));
+                    }
+                    return {
+                        bounced,
+                        bounceStrong,
+                        bounceSpeed: bounceSpeed || undefined,
+                        bounceNormal: hasBounceNormal ? { x: bounceNx, y: bounceNy } : undefined,
+                        bouncedPlatIdx,
+                        bouncedKind,
+                        boosted,
+                        inWind,
+                        inGravityWell,
+                        gravityIntensity: gravityIntensity || undefined,
+                        switchTriggered,
+                        switchPos,
+                        warped,
+                        warpFrom,
+                        warpTo,
+                        warpColor,
+                        splitterHit,
+                        bombDetonated,
+                        comboCount: this.comboCount || undefined,
+                        trickLabel,
+                        trickPoints: trickPoints || undefined,
+                        starPicked,
+                        won: false,
+                        crashed: true,
+                        crashReason: 'bounds',
+                    };
                 }
+            }
+
+            // 7. Step active Rainbow Prism Clones (stars, switches, bumpers, bombs, strokes & Goal Planet capture!)
+            const cloneEv = this._stepClonesSubstep(subDt, skyGy, refillFrac);
+            if (cloneEv.starPicked) {
+                starPicked = true;
+                recordTrick('分身摘星', 130);
+            }
+            if (cloneEv.starInkRefilled) starInkRefilled = true;
+            if (cloneEv.switchTriggered) {
+                switchTriggered = true;
+                switchPos = cloneEv.switchPos ?? switchPos;
+            }
+            if (cloneEv.bombDetonated) {
+                bombDetonated = cloneEv.bombDetonated;
+                recordTrick(cloneEv.bombDetonated.chain >= 2 ? '星爆连锁' : '星辰爆弹', 260);
+            }
+            if (cloneEv.crystalShattered) crystalShattered = cloneEv.crystalShattered;
+            if (cloneEv.wonGoal) {
+                cloneWon = true;
+                this._finalizeVictory(cloneEv.wonGoal.planet, cloneEv.wonGoal.x, cloneEv.wonGoal.y);
                 return {
                     bounced,
                     bounceStrong,
@@ -2481,6 +2893,8 @@ export class RainbowOrbitModel {
                     bouncedPlatIdx,
                     bouncedKind,
                     boosted,
+                    magnetRide: magnetRide || undefined,
+                    clutchSave: clutchSave || undefined,
                     inWind,
                     inGravityWell,
                     gravityIntensity: gravityIntensity || undefined,
@@ -2490,11 +2904,35 @@ export class RainbowOrbitModel {
                     warpFrom,
                     warpTo,
                     warpColor,
+                    bumperHit,
+                    ringHit,
+                    gravityFlipped,
+                    cannonLoaded,
+                    cannonFired,
+                    crystalShattered,
+                    splitterHit,
+                    cloneRelay,
+                    cloneWon: true,
+                    bombDetonated,
+                    magnetLoop,
+                    gutsSaved,
+                    comboCount: this.comboCount || undefined,
+                    trickLabel: '分身绝杀',
+                    trickPoints: trickPoints + 300,
+                    closeCallPos,
                     starPicked,
-                    won: false,
-                    crashed: true,
-                    crashReason: 'bounds',
+                    starInkRefilled: starInkRefilled || undefined,
+                    won: true,
+                    crashed: false,
                 };
+            }
+        }
+
+        // Record lightweight clone trails once per frame
+        for (const c of this.clones) {
+            if (c.active) {
+                c.trail.push({ x: c.x, y: c.y });
+                if (c.trail.length > 26) c.trail.shift();
             }
         }
 
@@ -2545,12 +2983,436 @@ export class RainbowOrbitModel {
             cannonLoaded,
             cannonFired,
             crystalShattered,
+            splitterHit,
+            cloneRelay,
+            cloneWon: cloneWon || undefined,
+            bombDetonated,
+            magnetLoop,
+            gutsSaved,
+            comboCount: this.comboCount || undefined,
+            trickLabel,
+            trickPoints: trickPoints || undefined,
             closeCallPos,
             starPicked,
             starInkRefilled: starInkRefilled || undefined,
             won: false,
             crashed: false,
         };
+    }
+
+    private _finalizeVictory(goalPlanet: GravityPlanet, winX: number, winY: number): void {
+        const b = this.ball;
+        this.levelWon = true;
+        this.victoryTimer = ORBIT_VICTORY_ORBIT_DURATION;
+        b.captured = true;
+        b.alive = true;
+        b.x = winX;
+        b.y = winY;
+        b.orbitAngle = Math.atan2(winY - goalPlanet.y, winX - goalPlanet.x);
+        b.orbitRadius = goalPlanet.radius + ORBIT_BALL_RADIUS + 4;
+        const starsNow = Math.max(1, this.getCollectedStarCount());
+        let dirty = false;
+        if (this.playMode === 'campaign') {
+            if (starsNow > this.bestStars[this.levelIndex]) {
+                this.bestStars[this.levelIndex] = starsNow;
+                dirty = true;
+            }
+            if (this.isParInkEarned() && !this.bestParMastery[this.levelIndex]) {
+                this.bestParMastery[this.levelIndex] = true;
+                dirty = true;
+            }
+            const nextUnlock = Math.min(ORBIT_LEVELS.length - 1, this.levelIndex + 1);
+            if (nextUnlock > this.highestUnlockedLevel) {
+                this.highestUnlockedLevel = nextUnlock;
+                dirty = true;
+            }
+        } else if (this.playMode === 'endless') {
+            this.endlessClearedStages++;
+            this.endlessTotalStars += starsNow;
+            if (this.isParInkEarned()) this.endlessTotalCrowns++;
+            if (this.endlessStage > this.bestEndlessStage) {
+                this.bestEndlessStage = this.endlessStage;
+            }
+            this.currentEndlessStage = this.endlessStage + 1;
+            dirty = true;
+        } else if (this.playMode === 'daily' && this.dailyDateKey) {
+            if (!this.dailyCompletedDates.includes(this.dailyDateKey)) {
+                this.dailyCompletedDates.push(this.dailyDateKey);
+                dirty = true;
+            }
+        }
+        if (dirty) this._saveProgress();
+    }
+
+    private _tryPromoteCloneOnCrash(): { x: number; y: number } | null {
+        const c = this.clones.find((cl) => cl.active);
+        if (!c) return null;
+        const b = this.ball;
+        b.x = c.x;
+        b.y = c.y;
+        b.prevX = c.prevX;
+        b.prevY = c.prevY;
+        b.vx = c.vx;
+        b.vy = c.vy;
+        b.rot = c.rot;
+        b.overdrive = Math.max(b.overdrive, c.overdrive);
+        b.portalCooldown = c.portalCooldown;
+        b.alive = true;
+        b.trail = c.trail.map((p) => ({ x: p.x, y: p.y }));
+        c.active = false;
+        c.trail.length = 0;
+        this.stallTimer = 0;
+        this.confinedTimer = 0;
+        return { x: b.x, y: b.y };
+    }
+
+    private _detonateStarBomb(
+        bi: number,
+        triggerBody: { x: number; y: number; vx: number; vy: number; overdrive: number } | null
+    ): {
+        idx: number;
+        x: number;
+        y: number;
+        radius: number;
+        chain: number;
+        shatteredCount: number;
+        shatteredAny: boolean;
+        shatteredNormal: boolean;
+        pickedStar: boolean;
+        refilledInk: boolean;
+        color: string;
+    } | null {
+        const sp = this.spec;
+        const bm = sp.bombs?.[bi];
+        if (!bm || this.bombDetonated[bi]) return null;
+        this.bombDetonated[bi] = true;
+        this.bombFuseTimer[bi] = 0;
+        this.bombFlash[bi] = 1.0;
+        this.bombChainCount++;
+        const blastR = bm.blastRadius ?? 185;
+        let shatteredCount = 0;
+        let shatteredNormal = false;
+        for (let ci = 0; ci < sp.crystals.length; ci++) {
+            if (this.brokenCrystals[ci]) continue;
+            const cr = sp.crystals[ci];
+            const cp = getCrystalPosInto(cr, this.simTime, this._crysOut);
+            const d = Math.hypot(cp.x - bm.x, cp.y - bm.y);
+            if (d <= (cr.breakable ? blastR : blastR * 0.78) + cr.radius * 0.5) {
+                this.brokenCrystals[ci] = true;
+                shatteredCount++;
+                if (!cr.breakable) shatteredNormal = true;
+            }
+        }
+        let pickedStar = false;
+        let refilledInk = false;
+        const refillFrac = this.isHardStage() ? 0.09 : 0.14;
+        for (const st of this.stars) {
+            if (!st.collected && Math.hypot(st.x - bm.x, st.y - bm.y) <= blastR * 1.08) {
+                st.collected = true;
+                pickedStar = true;
+                const refill = Math.round(sp.inkBudget * refillFrac);
+                if (refill > 0) {
+                    this.bonusInkEarned += refill;
+                    refilledInk = true;
+                }
+            }
+        }
+        // Domino Chain Reaction: light neighboring bombs inside blast wave!
+        if (sp.bombs) {
+            for (let oi = 0; oi < sp.bombs.length; oi++) {
+                if (oi === bi || this.bombDetonated[oi] || this.bombFuseTimer[oi] > 0) continue;
+                const ob = sp.bombs[oi];
+                if (Math.hypot(ob.x - bm.x, ob.y - bm.y) <= blastR * 1.28) {
+                    this.bombFuseTimer[oi] = 0.11;
+                }
+            }
+        }
+        // Upward-forward rocket kick on trigger body (or main Buddy if within blast radius)
+        const kickBody =
+            triggerBody ??
+            (Math.hypot(this.ball.x - bm.x, this.ball.y - bm.y) <= blastR * 1.15 ? this.ball : null);
+        if (kickBody) {
+            const dx = kickBody.x - bm.x;
+            const dy = kickBody.y - bm.y;
+            const d = Math.hypot(dx, dy);
+            const curSpd = Math.hypot(kickBody.vx, kickBody.vy);
+            const dirX = curSpd > 60 ? kickBody.vx / curSpd : d > 1 ? dx / d : 1;
+            const dirY = curSpd > 60 ? kickBody.vy / curSpd : d > 1 ? dy / d : -0.45;
+            const pwr = Math.min(880, Math.max(bm.boostPower ?? 540, curSpd * 1.14));
+            kickBody.vx = dirX * pwr;
+            kickBody.vy = Math.min(dirY * pwr, dirY * pwr - this.gravitySign * 65);
+            kickBody.overdrive = Math.min(1, kickBody.overdrive + 0.55);
+        }
+        this._rechargeStarHop(1);
+        return {
+            idx: bi,
+            x: bm.x,
+            y: bm.y,
+            radius: blastR,
+            chain: this.bombChainCount,
+            shatteredCount,
+            shatteredAny: shatteredCount > 0,
+            shatteredNormal,
+            pickedStar,
+            refilledInk,
+            color: bm.color ?? '#F43F5E',
+        };
+    }
+
+    private _stepClonesSubstep(
+        subDt: number,
+        skyGy: number,
+        refillFrac: number
+    ): {
+        starPicked: boolean;
+        starInkRefilled: boolean;
+        switchTriggered: boolean;
+        switchPos?: Vec2;
+        bombDetonated?: StepPhysicsResult['bombDetonated'];
+        crystalShattered?: StepPhysicsResult['crystalShattered'];
+        wonGoal?: { planet: GravityPlanet; x: number; y: number };
+    } {
+        let starPicked = false;
+        let starInkRefilled = false;
+        let switchTriggered = false;
+        let switchPos: Vec2 | undefined;
+        let bombDetonated: StepPhysicsResult['bombDetonated'];
+        let crystalShattered: StepPhysicsResult['crystalShattered'];
+        const sp = this.spec;
+        const minInkR = ORBIT_BALL_RADIUS + 6;
+        const hurtMul = this.isHardStage() ? 0.78 : 0.74;
+        const ballHurtMul = this.isHardStage() ? 0.8 : 0.76;
+
+        for (const c of this.clones) {
+            if (!c.active) continue;
+            if (c.portalCooldown > 0) c.portalCooldown = Math.max(0, c.portalCooldown - subDt);
+            let ax = 0;
+            let ay = skyGy;
+            if (sp.winds) {
+                for (const wz of sp.winds) {
+                    if (c.x >= wz.x && c.x <= wz.x + wz.w && c.y >= wz.y && c.y <= wz.y + wz.h) {
+                        ax += wz.fx;
+                        ay += wz.fy;
+                    }
+                }
+            }
+            for (const pl of sp.planets) {
+                const dx = pl.x - c.x;
+                const dy = pl.y - c.y;
+                const dist = Math.hypot(dx, dy) || 1;
+                if (dist < pl.gravityRadius) {
+                    const clampedD = Math.max(pl.radius + 18, dist);
+                    const force = pl.strength / (clampedD * clampedD);
+                    ax += (dx / dist) * force;
+                    ay += (dy / dist) * force;
+                }
+            }
+            c.vx += ax * subDt;
+            c.vy += ay * subDt;
+            const spd = Math.hypot(c.vx, c.vy);
+            if (spd > 960) {
+                c.vx = (c.vx / spd) * 960;
+                c.vy = (c.vy / spd) * 960;
+            }
+            c.x += c.vx * subDt;
+            c.y += c.vy * subDt;
+            c.rot += (c.vx * 0.7 / ORBIT_BALL_RADIUS) * subDt;
+
+            // Platforms
+            for (const plat of sp.platforms) {
+                this._resolveOBBForBody(plat, c);
+            }
+            // Switch gates
+            if (sp.gates) {
+                for (let gi = 0; gi < sp.gates.length; gi++) {
+                    const gt = sp.gates[gi];
+                    if (!this.gateUnlocked[gi] && Math.hypot(c.x - gt.switchPos.x, c.y - gt.switchPos.y) <= gt.switchRadius + ORBIT_BALL_RADIUS) {
+                        this.gateUnlocked[gi] = true;
+                        switchTriggered = true;
+                        switchPos = { x: gt.switchPos.x, y: gt.switchPos.y };
+                    }
+                }
+            }
+            // Player strokes (Normal / Bounce / Boost / Magnet)
+            for (const st of this.strokes) {
+                const pts = st.points;
+                if (pts.length < 2) continue;
+                let bestDist = Infinity;
+                let bestCx = 0;
+                let bestCy = 0;
+                let bestTx = 1;
+                let bestTy = 0;
+                for (let i = 0; i < pts.length - 1; i++) {
+                    const hit = pointToSegmentDistanceInto(c.x, c.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, this._segOut);
+                    if (hit.dist < bestDist) {
+                        bestDist = hit.dist;
+                        bestCx = hit.cx;
+                        bestCy = hit.cy;
+                        const sLen = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) || 1;
+                        bestTx = (pts[i + 1].x - pts[i].x) / sLen;
+                        bestTy = (pts[i + 1].y - pts[i].y) / sLen;
+                    }
+                }
+                if (bestDist < minInkR + (st.kind === 'magnet' ? 28 : 0)) {
+                    const nx = bestDist > 0.001 ? (c.x - bestCx) / bestDist : -bestTy;
+                    const ny = bestDist > 0.001 ? (c.y - bestCy) / bestDist : bestTx;
+                    if (st.kind === 'magnet') {
+                        c.vx += -nx * 2200 * subDt;
+                        c.vy += (-ny * 2200 - skyGy) * subDt;
+                    }
+                    if (bestDist < minInkR) {
+                        c.x = bestCx + nx * minInkR;
+                        c.y = bestCy + ny * minInkR;
+                        const vn = c.vx * nx + c.vy * ny;
+                        if (vn < 0) {
+                            const rest = st.kind === 'bounce' ? 1.38 : st.kind === 'normal' ? 0.2 : 0.1;
+                            c.vx -= (1 + rest) * vn * nx;
+                            c.vy -= (1 + rest) * vn * ny;
+                            if (st.kind === 'bounce') {
+                                const outN = c.vx * nx + c.vy * ny;
+                                if (outN < 450) {
+                                    c.vx += nx * (450 - outN);
+                                    c.vy += ny * (450 - outN);
+                                }
+                            }
+                        }
+                        if (st.kind === 'boost' || st.kind === 'magnet') {
+                            const vt = c.vx * bestTx + c.vy * bestTy;
+                            const dirS = st.kind === 'magnet' && vt < -35 ? -1 : 1;
+                            c.vx += bestTx * dirS * 900 * subDt;
+                            c.vy += bestTy * dirS * 900 * subDt;
+                        }
+                    }
+                }
+            }
+            // Bumpers & Boost Rings
+            if (sp.bumpers) {
+                for (let bi = 0; bi < sp.bumpers.length; bi++) {
+                    const bm = sp.bumpers[bi];
+                    const dx = c.x - bm.x;
+                    const dy = c.y - bm.y;
+                    const d = Math.hypot(dx, dy);
+                    if (d < bm.radius + ORBIT_BALL_RADIUS) {
+                        const nx = d > 0.001 ? dx / d : 0;
+                        const ny = d > 0.001 ? dy / d : -1;
+                        c.x = bm.x + nx * (bm.radius + ORBIT_BALL_RADIUS + 2);
+                        c.y = bm.y + ny * (bm.radius + ORBIT_BALL_RADIUS + 2);
+                        const kick = Math.max(bm.power ?? 575, Math.hypot(c.vx, c.vy) * 1.12);
+                        c.vx = nx * kick;
+                        c.vy = ny * kick;
+                        c.overdrive = Math.min(1, c.overdrive + 0.4);
+                        this.bumperFlash[bi] = 1.0;
+                    }
+                }
+            }
+            if (sp.boostRings) {
+                for (const rg of sp.boostRings) {
+                    if (Math.hypot(c.x - rg.x, c.y - rg.y) < rg.radius + ORBIT_BALL_RADIUS * 0.55) {
+                        const tSpd = Math.max(rg.boostSpeed ?? 700, Math.hypot(c.vx, c.vy));
+                        c.vx = Math.cos(rg.angle) * tSpd;
+                        c.vy = Math.sin(rg.angle) * tSpd;
+                        c.overdrive = Math.min(1, c.overdrive + 0.6);
+                    }
+                }
+            }
+            // StarBombs (clones can trigger Domino StarBombs!)
+            if (sp.bombs) {
+                for (let bi = 0; bi < sp.bombs.length; bi++) {
+                    if (this.bombDetonated[bi]) continue;
+                    const bm = sp.bombs[bi];
+                    if (Math.hypot(c.x - bm.x, c.y - bm.y) < bm.radius + ORBIT_BALL_RADIUS + 4) {
+                        const det = this._detonateStarBomb(bi, c);
+                        if (det) {
+                            bombDetonated = det;
+                            if (det.pickedStar) starPicked = true;
+                            if (det.refilledInk) starInkRefilled = true;
+                            if (det.shatteredAny) crystalShattered = { x: bm.x, y: bm.y, wasNormal: det.shatteredNormal };
+                        }
+                    }
+                }
+            }
+            // Stars
+            const cPickR = ORBIT_BALL_RADIUS + 30;
+            for (const st of this.stars) {
+                if (!st.collected && Math.hypot(c.x - st.x, c.y - st.y) < cPickR) {
+                    st.collected = true;
+                    starPicked = true;
+                    c.overdrive = Math.min(1, c.overdrive + 0.25);
+                    const refill = Math.round(sp.inkBudget * refillFrac);
+                    if (refill > 0) {
+                        this.bonusInkEarned += refill;
+                        starInkRefilled = true;
+                    }
+                }
+            }
+            // Goal Capture!
+            for (const pl of sp.planets) {
+                if (pl.isGoal && Math.hypot(pl.x - c.x, pl.y - c.y) <= pl.radius + ORBIT_BALL_RADIUS) {
+                    return {
+                        starPicked,
+                        starInkRefilled,
+                        switchTriggered,
+                        switchPos,
+                        bombDetonated,
+                        crystalShattered,
+                        wonGoal: { planet: pl, x: c.x, y: c.y },
+                    };
+                }
+            }
+            // Crystals & bounds (only pops this clone!)
+            const cSpd = Math.hypot(c.vx, c.vy);
+            for (let ci = 0; ci < sp.crystals.length; ci++) {
+                if (this.brokenCrystals[ci]) continue;
+                const cr = sp.crystals[ci];
+                const cp = getCrystalPosInto(cr, this.simTime, this._crysOut);
+                if (Math.hypot(c.x - cp.x, c.y - cp.y) < cr.radius * hurtMul + ORBIT_BALL_RADIUS * ballHurtMul) {
+                    if (cr.breakable && (cSpd >= 340 || c.overdrive >= 0.42)) {
+                        this.brokenCrystals[ci] = true;
+                        crystalShattered = { x: cp.x, y: cp.y, wasNormal: false };
+                    } else {
+                        c.active = false;
+                        break;
+                    }
+                }
+            }
+            if (c.active && (c.x < -80 || c.x > 1360 || c.y > 820 || c.y < -200)) {
+                c.active = false;
+            }
+        }
+        return { starPicked, starInkRefilled, switchTriggered, switchPos, bombDetonated, crystalShattered };
+    }
+
+    private _resolveOBBForBody(plat: PlatformBlock, body: { x: number; y: number; vx: number; vy: number }): void {
+        const cos = Math.cos(-plat.angle);
+        const sin = Math.sin(-plat.angle);
+        const dx = body.x - plat.x;
+        const dy = body.y - plat.y;
+        const lx = dx * cos - dy * sin;
+        const ly = dx * sin + dy * cos;
+        const hw = plat.w * 0.5;
+        const hh = plat.h * 0.5;
+        const clampedX = Math.max(-hw, Math.min(hw, lx));
+        const clampedY = Math.max(-hh, Math.min(hh, ly));
+        const dLx = lx - clampedX;
+        const dLy = ly - clampedY;
+        const dist = Math.hypot(dLx, dLy);
+        if (dist >= ORBIT_BALL_RADIUS || dist <= 0.0001) return;
+        const lnx = dLx / dist;
+        const lny = dLy / dist;
+        const pen = ORBIT_BALL_RADIUS - dist;
+        const wCos = Math.cos(plat.angle);
+        const wSin = Math.sin(plat.angle);
+        const nx = lnx * wCos - lny * wSin;
+        const ny = lnx * wSin + lny * wCos;
+        body.x += nx * pen;
+        body.y += ny * pen;
+        const vn = body.vx * nx + body.vy * ny;
+        if (vn < 0) {
+            const rest = plat.bouncy ? 1.22 : 0.2;
+            body.vx -= (1 + rest) * vn * nx;
+            body.vy -= (1 + rest) * vn * ny;
+            if (plat.bouncy) body.vy = Math.min(body.vy, -540);
+        }
     }
 
     private _resolveOBBCollision(plat: PlatformBlock): { contact: boolean; hit: boolean; impactSpeed: number; nx: number; ny: number } {
@@ -4474,5 +5336,198 @@ export class RainbowOrbitAudio {
         g.connect(out);
         osc.start(now);
         osc.stop(now + 0.14);
+    }
+
+    /** Musical Pentatonic Kalimba/Marimba stroke synthesizer — drawing itself plays a melody! */
+    public playDrawNote(normY: number, kind: InkKind, speedNorm = 0.5, pan = 0): void {
+        if (this.muted || !this._ctx || this._drawCooldown > 0) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        this._drawCooldown = 0.068;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        // Ascending C-major pentatonic scale mapped cleanly to canvas height (higher Y -> brighter high notes!)
+        const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
+        const idx = Math.max(0, Math.min(scale.length - 1, Math.round((1 - Math.max(0, Math.min(1, normY))) * (scale.length - 1))));
+        const baseFreq = scale[idx] * (0.985 + Math.random() * 0.03);
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = kind === 'bounce' ? 'triangle' : kind === 'magnet' ? 'sine' : kind === 'boost' ? 'triangle' : 'sine';
+        const f0 = kind === 'boost' ? baseFreq * 1.12 : kind === 'magnet' ? baseFreq * 0.75 : baseFreq;
+        osc.frequency.setValueAtTime(f0, now);
+        if (kind === 'bounce') {
+            osc.frequency.exponentialRampToValueAtTime(f0 * 1.14, now + 0.045);
+        } else if (kind === 'boost') {
+            osc.frequency.exponentialRampToValueAtTime(f0 * 1.22, now + 0.06);
+        }
+        const amp = (0.036 + Math.min(0.028, speedNorm * 0.028)) * (kind === 'magnet' ? 1.1 : 1.0);
+        g.gain.setValueAtTime(0.0008, now);
+        g.gain.linearRampToValueAtTime(amp, now + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0006, now + (kind === 'magnet' ? 0.13 : 0.095));
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.14);
+    }
+
+    /** Pentatonic Ascending Combo Chime (game-feel-polish §3.1: [0,2,4,7,9,12,14,16] semitones, capped 2.0x + Fever chord!) */
+    public playComboTick(combo: number, pan = 0): void {
+        if (this.muted || !this._ctx || combo < 2) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const semis = [0, 2, 4, 7, 9, 12, 14, 16];
+        const semi = semis[Math.min(semis.length - 1, Math.max(0, combo - 2))];
+        const rate = Math.min(2.0, Math.pow(2, semi / 12));
+        const f = 587.33 * rate;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.085, now + 0.007);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.18);
+        if (combo >= 5) {
+            const sparkle = this._ctx.createOscillator();
+            const sg = this._ctx.createGain();
+            sparkle.type = 'sine';
+            sparkle.frequency.setValueAtTime(f * (combo >= 8 ? 1.5 : 1.25), now + 0.02);
+            sg.gain.setValueAtTime(0.001, now + 0.02);
+            sg.gain.linearRampToValueAtTime(0.065, now + 0.03);
+            sg.gain.exponentialRampToValueAtTime(0.0008, now + 0.24);
+            sparkle.connect(sg);
+            sg.connect(out);
+            sparkle.start(now + 0.02);
+            sparkle.stop(now + 0.26);
+        }
+    }
+
+    /** Shimmering Prism Clone Split harp fanfare! */
+    public playPrismSplit(pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        [659.25, 830.61, 987.77, 1318.51].forEach((f, idx) => {
+            if (!this._ctx) return;
+            const t = now + idx * 0.022;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            osc.frequency.exponentialRampToValueAtTime(f * 1.06, t + 0.18);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.09, t + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.24);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 0.26);
+        });
+    }
+
+    /** Dual-Layer Domino StarBomb Explosion: 95Hz->38Hz sub punch + crisp noise crack + ascending chain bell! */
+    public playStarBombBlast(chain = 1, pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        this.duckBgm(0.42, 0.14);
+        // Low-end punch body
+        const body = this._ctx.createOscillator();
+        const bg = this._ctx.createGain();
+        body.type = 'sine';
+        body.frequency.setValueAtTime(118, now);
+        body.frequency.exponentialRampToValueAtTime(38, now + 0.17);
+        bg.gain.setValueAtTime(0.001, now);
+        bg.gain.linearRampToValueAtTime(0.28, now + 0.006);
+        bg.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+        body.connect(bg);
+        bg.connect(out);
+        body.start(now);
+        body.stop(now + 0.24);
+        // Crisp high-frequency burst crack
+        const buf = this._getNoiseBuffer();
+        if (buf) {
+            const src = this._ctx.createBufferSource();
+            src.buffer = buf;
+            const flt = this._ctx.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.frequency.setValueAtTime(2400, now);
+            const ng = this._ctx.createGain();
+            ng.gain.setValueAtTime(0.001, now);
+            ng.gain.linearRampToValueAtTime(0.16, now + 0.004);
+            ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
+            src.connect(flt);
+            flt.connect(ng);
+            ng.connect(out);
+            src.start(now, 0, 0.13);
+        }
+        // Ascending chain celebration chime
+        const chainPitch = Math.min(1.85, Math.pow(2, ((chain - 1) * 2) / 12));
+        const bell = this._ctx.createOscillator();
+        const bellG = this._ctx.createGain();
+        bell.type = 'triangle';
+        bell.frequency.setValueAtTime(783.99 * chainPitch, now + 0.02);
+        bellG.gain.setValueAtTime(0.001, now + 0.02);
+        bellG.gain.linearRampToValueAtTime(0.12, now + 0.03);
+        bellG.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+        bell.connect(bellG);
+        bellG.connect(out);
+        bell.start(now + 0.02);
+        bell.stop(now + 0.28);
+    }
+
+    /** Crisp mid-air Star-Hop puff whoosh + sparkle chime! */
+    public playStarHop(pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(1180, now + 0.11);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.13, now + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.16);
+    }
+
+    /** Dramatic Last-Stand Guts Shield deflection clang + brief BGM lowpass dip! */
+    public playGutsDeflect(pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        this.duckBgm(0.36, 0.2, 560);
+        [698.46, 1046.5, 1396.91].forEach((f, idx) => {
+            if (!this._ctx) return;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = idx === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(f, now + idx * 0.015);
+            osc.frequency.exponentialRampToValueAtTime(f * 1.18, now + idx * 0.015 + 0.16);
+            g.gain.setValueAtTime(0.001, now + idx * 0.015);
+            g.gain.linearRampToValueAtTime(idx === 0 ? 0.16 : 0.09, now + idx * 0.015 + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.015 + 0.28);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(now + idx * 0.015);
+            osc.stop(now + idx * 0.015 + 0.3);
+        });
     }
 }
