@@ -26,6 +26,18 @@ const RELEASE_TAPTAP = path.join(ROOT, 'release', 'taptap');
 
 const TAPTAP_TARGETS = [
   {
+    srcId: 'sb-mage-tower',
+    slug: 'arcane-spire',
+    appId: 'com.flagship.arcanespire.taptap',
+    clientId: process.env.TAPTAP_CLIENT_ID_MAGE || 'TAPTAP_CLIENT_ARCANESPIRE_PLACEHOLDER',
+    appName: '星穹魔塔',
+    title: '星穹魔塔 — Arcane Spire Idle Defense',
+    bg: '#0E1525',
+    accent: '#D4AF6A',
+    defaultPlayer: 'TAPTAP_MAGE',
+    achievements: ['first_wave_5', 'boss_slayer_1', 'boss_slayer_10', 'world_2_unlock', 'world_3_unlock', 'skill_tree_5', 'rune_collector_5', 'wave_25_survivor'],
+  },
+  {
     srcId: 'sb-arena-fps',
     slug: 'arena-grapple-3d',
     appId: 'com.flagship.arenagrapple3d.taptap',
@@ -48,6 +60,33 @@ const TAPTAP_TARGETS = [
     accent: '#C084FC',
     defaultPlayer: 'TAPTAP_OPS',
     achievements: ['first_extract', 'zero_collateral', 'vip_hunter', 'juggernaut_down', 'evo_master', 'contract_daredevil', 'hive_breaker', 'endless_survivor'],
+  },
+  {
+    srcId: 'sb-rainbow-orbit',
+    slug: 'rainbow-orbit',
+    is2D: true,
+    appId: 'com.flagship.rainboworbit.taptap',
+    clientId: process.env.TAPTAP_CLIENT_ID_ORBIT || 'TAPTAP_CLIENT_ORBIT_PLACEHOLDER',
+    appName: '彩虹引力画线',
+    title: '彩虹引力画线 — Rainbow Orbit Draw',
+    bg: '#BFE3FF',
+    accent: '#F472B6',
+    defaultPlayer: 'STAR_CLOUD',
+    controls: ['single_finger_draw_touch', 'stylus_pen', 'bluetooth_xbox_ps_controller'],
+    achievements: [
+      'first_flight',
+      'perfect_three',
+      'par_artist',
+      'graze_master',
+      'portal_hopper',
+      'cloud_acrobat',
+      'zero_ink_zen',
+      'speed_comet',
+      'chapter_one',
+      'endless_10',
+      'endless_25',
+      'daily_hero',
+    ],
   },
 ];
 
@@ -89,9 +128,7 @@ function makeStandaloneTapTapHtml(target) {
 <body>
   <script src="./libs/laya.core.js"></script>
   <script src="./libs/laya.webgl_2D.js"></script>
-  <script src="./libs/laya.d3.js"></script>
-  <script src="./libs/laya.webgl_3D.js"></script>
-  <script src="./libs/laya.gltf.js"></script>
+  ${target.is2D ? '' : '<script src="./libs/laya.d3.js"></script>\n  <script src="./libs/laya.webgl_3D.js"></script>\n  <script src="./libs/laya.gltf.js"></script>'}
   <script src="./bundle.js"></script>
   <script>
     Laya.Config.useRetinalCanvas = true;
@@ -187,11 +224,19 @@ export async function packageTapTap() {
     fs.mkdirSync(wwwDir, { recursive: true });
     fs.mkdirSync(overlayDir, { recursive: true });
 
-    // 1. Copy standalone mobile bundle, LayaAir engine libs, 3D/audio assets & TapTap JS Bridge
+    // 1. Copy standalone mobile bundle, LayaAir engine libs (2D-only for 2D titles!), assets & TapTap JS Bridge
     const srcGameDir = path.join(DIST_SANDBOX, t.srcId);
     fs.copyFileSync(path.join(srcGameDir, 'bundle.js'), path.join(wwwDir, 'bundle.js'));
     fs.copyFileSync(path.join(TAPTAP_TPL, 'taptap-bridge.js'), path.join(wwwDir, 'taptap-bridge.js'));
-    copyDirRecursive(DIST_LIBS, path.join(wwwDir, 'libs'));
+    if (t.is2D) {
+      const libsDst = path.join(wwwDir, 'libs');
+      fs.mkdirSync(libsDst, { recursive: true });
+      for (const lib of ['laya.core.js', 'laya.webgl_2D.js']) {
+        fs.copyFileSync(path.join(DIST_LIBS, lib), path.join(libsDst, lib));
+      }
+    } else {
+      copyDirRecursive(DIST_LIBS, path.join(wwwDir, 'libs'));
+    }
     copyDirRecursive(path.join(srcGameDir, 'assets'), path.join(wwwDir, 'assets'));
     fs.writeFileSync(path.join(wwwDir, 'index.html'), makeStandaloneTapTapHtml(t), 'utf8');
 
@@ -226,7 +271,7 @@ export async function packageTapTap() {
       packageName: t.appId,
       appName: t.appName,
       orientation: 'sensorLandscape',
-      controls: ['dual_virtual_stick_touch', 'bluetooth_xbox_ps_controller'],
+      controls: t.controls || ['dual_virtual_stick_touch', 'bluetooth_xbox_ps_controller'],
       minSdkVersion: 24,
       targetSdkVersion: 34,
       openglEsVersion: '3.0',

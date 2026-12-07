@@ -77,9 +77,9 @@ const ALL_CARDS = [
 const SECTIONS = [
   {
     key: 'action',
-    pill: '横屏动作 & 创意 · 4 款',
+    pill: `横屏动作 & 策略 · ${sandboxRes.games.length} 款`,
     pillBg: '#FACC15',
-    sub: '真 3D 射击（暗夜街区双枪 / 灰盒钩索 FPS）+ 2D 精品（深夜拍蚊子 / 彩虹引力画线）· 全套 ComfyUI AI 原创 BGM 与音效',
+    sub: '真 3D 单塔放置塔防（星穹魔塔 TapTap 专属版）+ 3D 射击（暗夜街区双枪 / 灰盒钩索 FPS）+ 2D 精品（深夜拍蚊子 / 彩虹引力画线）',
   },
   {
     key: 'runway2048',
@@ -95,7 +95,7 @@ const hubHtml = `<!DOCTYPE html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230F172A'/><circle cx='16' cy='16' r='9' fill='%2338BDF8'/></svg>" />
-  <title>GameCollections · LayaAir 3.4 全部 5 款游戏统一入口</title>
+  <title>GameCollections · LayaAir 3.4 全部 ${ALL_CARDS.length} 款游戏统一入口</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -164,16 +164,16 @@ const hubHtml = `<!DOCTYPE html>
   <div class="wrap">
     <header>
       <div>
-        <h1>LayaAir 3.4 · 全部 5 款游戏统一入口</h1>
-        <p class="sub">横屏动作与创意 (4) · 竖屏跑道 2048 (1) — 点击即玩，每款单包 &lt; 4 MB</p>
+        <h1>LayaAir 3.4 · 全部 ${ALL_CARDS.length} 款游戏统一入口</h1>
+        <p class="sub">横屏动作与策略 (${sandboxRes.games.length}) · 竖屏跑道 2048 (${wechatRes.games.length}) — 点击即玩，每款单包 &lt; 4 MB</p>
       </div>
       <span class="count-badge">共 ${ALL_CARDS.length} 款实机可玩 · 全端统一入口</span>
     </header>
 
     <div class="tabs" role="tablist">
       <button class="tab-btn active" data-filter="all">全部 (${ALL_CARDS.length})</button>
-      <button class="tab-btn" data-filter="action">横屏动作 &amp; 创意 (4)</button>
-      <button class="tab-btn" data-filter="runway2048">竖屏跑道 2048 (1)</button>
+      <button class="tab-btn" data-filter="action">横屏动作 &amp; 策略 (${sandboxRes.games.length})</button>
+      <button class="tab-btn" data-filter="runway2048">竖屏跑道 2048 (${wechatRes.games.length})</button>
     </div>
 
     ${SECTIONS.map((sec) => {

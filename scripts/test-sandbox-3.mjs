@@ -3374,6 +3374,69 @@ async function loadTsModule(relPath, outName) {
 
     console.log('[test-sandbox-3] PASS 7: Deep Polish Regression Suite (Arena FPS, Midnight Rescue, Mosquito Slap, Rainbow Orbit + BuddyRig)');
   }
+
+  // 8. Commercial Launch Meta Suite for sb-rainbow-orbit (OrbitCosmetics + OrbitLocale + 3-Tier QualityGuard)
+  {
+    const {
+      BUDDY_THEMES,
+      ORBIT_ACHIEVEMENTS,
+      isBuddyThemeUnlocked,
+      computeOrbitStyleGrade,
+      OrbitMetaStore,
+      OrbitQualityGuard,
+    } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitCosmetics.ts', 'test_orbit_cosmetics');
+    const { getOrbitStrings } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLocale.ts', 'test_orbit_locale');
+
+    assert.equal(BUDDY_THEMES.length, 4, 'Expected 4 unlockable Buddy themes');
+    assert.equal(ORBIT_ACHIEVEMENTS.length, 12, 'Expected 12 launch achievements');
+    assert.equal(isBuddyThemeUnlocked(BUDDY_THEMES[0], 0, 0), true, 'Classic theme must be unlocked at start');
+    assert.equal(isBuddyThemeUnlocked(BUDDY_THEMES[1], 11, 0), false, 'Sakura locks below 12 stars');
+    assert.equal(isBuddyThemeUnlocked(BUDDY_THEMES[1], 12, 0), true, 'Sakura unlocks at 12 stars');
+    assert.equal(isBuddyThemeUnlocked(BUDDY_THEMES[2], 5, 5), true, 'Aurora unlocks at 5 crowns');
+    assert.equal(isBuddyThemeUnlocked(BUDDY_THEMES[3], 60, 0), true, 'Celestial unlocks at 60 stars');
+
+    // Style Grade evaluator S+ -> S -> A -> B
+    const gSPlus = computeOrbitStyleGrade({ stars: 3, parEarned: true, flightSec: 2.1, grazes: 1, bounces: 2, warps: 1, zeroInk: false });
+    assert.equal(gSPlus.grade, 'S+', `Expected S+ for flawless fast graze clear, got ${gSPlus.grade}`);
+    const gS = computeOrbitStyleGrade({ stars: 3, parEarned: false, flightSec: 2.8, grazes: 0, bounces: 1, warps: 0, zeroInk: false });
+    assert.equal(gS.grade, 'S', `Expected S for fast 3-star clear, got ${gS.grade}`);
+    const gA = computeOrbitStyleGrade({ stars: 2, parEarned: true, flightSec: 4.0, grazes: 0, bounces: 0, warps: 0, zeroInk: false });
+    assert.equal(gA.grade, 'A', `Expected A for 2-star PAR clear, got ${gA.grade}`);
+    const gB = computeOrbitStyleGrade({ stars: 1, parEarned: false, flightSec: 7.5, grazes: 0, bounces: 0, warps: 0, zeroInk: false });
+    assert.equal(gB.grade, 'B', `Expected B for 1-star slow clear, got ${gB.grade}`);
+
+    // Meta store unlock & theme gating (non-persistent headless mode)
+    const store = new OrbitMetaStore(false);
+    assert.equal(store.setTheme('sakura', 5, 0), false, 'Locked theme must not equip');
+    assert.equal(store.setTheme('sakura', 12, 0), true, 'Unlocked theme must equip');
+    assert.equal(store.themeId, 'sakura');
+    const ach1 = store.unlockAchievement('first_flight');
+    assert.ok(ach1 && ach1.id === 'first_flight');
+    assert.equal(store.unlockAchievement('first_flight'), null, 'Duplicate achievement unlock must return null');
+    store.resetAll();
+    assert.equal(store.themeId, 'classic');
+    assert.equal(store.unlockedAchievements.size, 0);
+
+    // 3-Tier Sliding-Window Auto-Quality Guard
+    const qg = new OrbitQualityGuard();
+    assert.equal(qg.getEffective('auto'), 'high');
+    // Simulate 2 consecutive 2s windows at ~30fps (dt=0.033s) -> downgrades high -> medium
+    for (let f = 0; f < 130; f++) qg.tick(0.033, 'auto');
+    assert.equal(qg.autoTier, 'medium', `Expected downgrade high->medium at 30fps, got ${qg.autoTier}`);
+    assert.equal(qg.getParticleBudgetScale('auto'), 0.65);
+    assert.equal(qg.getEffective('low'), 'low', 'Manual low override must apply immediately');
+    assert.equal(qg.getParticleBudgetScale('low'), 0.35);
+
+    // ZH / EN Locale 100% key parity check
+    const zh = getOrbitStrings('zh');
+    const en = getOrbitStrings('en');
+    const zhKeys = Object.keys(zh).sort();
+    const enKeys = Object.keys(en).sort();
+    assert.deepEqual(zhKeys, enKeys, 'ZH and EN locale dictionaries must share identical keys');
+    assert.ok(zh.gameTitle.length > 0 && en.gameTitle.length > 0);
+    assert.ok(en.continueEndless(15).includes('15'));
+    console.log('[test-sandbox-3] PASS 8: sb-rainbow-orbit Commercial Meta Suite (4 Themes, 12 Achievements, S+ Grade, QualityGuard & ZH/EN Parity)');
+  }
 }
 
 console.log('[test-sandbox-3] ALL 6 VIDEO PROTOTYPE RECREATION TESTS PASSED!');

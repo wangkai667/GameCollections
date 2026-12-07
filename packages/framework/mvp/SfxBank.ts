@@ -23,22 +23,61 @@ export class SfxBank<K extends string> {
         this._manifest = manifest;
     }
 
-    /** Kick off background network prefetch (can run immediately on game init before AudioContext unlocks). */
+    private _loadRawBuffer(url: string, onLoaded: (buf: ArrayBuffer) => void): void {
+        const wxObj = (globalThis as {
+            wx?: {
+                getFileSystemManager?: () => {
+                    readFile: (opts: {
+                        filePath: string;
+                        success: (res: { data: ArrayBuffer | string }) => void;
+                        fail?: () => void;
+                    }) => void;
+                };
+            };
+        }).wx;
+        if (wxObj?.getFileSystemManager) {
+            try {
+                const fsMgr = wxObj.getFileSystemManager();
+                const filePath = url.replace(/^\.\//, '');
+                fsMgr.readFile({
+                    filePath,
+                    success: (res) => {
+                        if (res?.data && res.data instanceof ArrayBuffer) {
+                            onLoaded(res.data);
+                        }
+                    },
+                    fail: () => {},
+                });
+                return;
+            } catch {
+                // fallback below
+            }
+        }
+        if (typeof fetch === 'function' && typeof window !== 'undefined') {
+            fetch(url)
+                .then((res) => (res.ok ? res.arrayBuffer() : null))
+                .then((buf) => {
+                    if (buf) onLoaded(buf);
+                })
+                .catch(() => {
+                    // Silent fallback to procedural WebAudio synth if offline or missing
+                });
+        }
+    }
+
+    /** Kick off background prefetch (Web fetch OR WeChat Mini-Game local FS read). */
     public prefetch(): void {
-        if (this._fetchStarted || typeof fetch !== 'function' || typeof window === 'undefined') return;
+        if (this._fetchStarted) return;
+        const hasWx = Boolean((globalThis as { wx?: { getFileSystemManager?: unknown } }).wx?.getFileSystemManager);
+        if (!hasWx && (typeof fetch !== 'function' || typeof window === 'undefined')) return;
         this._fetchStarted = true;
         const keys = Object.keys(this._manifest) as K[];
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i];
             const url = this._manifest[key];
-            fetch(url)
-                .then((res) => (res.ok ? res.arrayBuffer() : null))
-                .then((buf) => {
-                    if (buf) this._rawCache.set(key, buf);
-                })
-                .catch(() => {
-                    // Silent fallback to procedural WebAudio synth if offline or missing
-                });
+            this._loadRawBuffer(url, (buf) => {
+                this._rawCache.set(key, buf);
+            });
         }
     }
 
@@ -56,13 +95,10 @@ export class SfxBank<K extends string> {
             const cached = this._rawCache.get(key);
             if (cached) {
                 this._decodeOne(ctx, key, cached);
-            } else if (typeof fetch === 'function' && typeof window !== 'undefined') {
-                fetch(this._manifest[key])
-                    .then((res) => (res.ok ? res.arrayBuffer() : null))
-                    .then((buf) => {
-                        if (buf) this._decodeOne(ctx, key, buf);
-                    })
-                    .catch(() => {});
+            } else {
+                this._loadRawBuffer(this._manifest[key], (buf) => {
+                    this._decodeOne(ctx, key, buf);
+                });
             }
         }
     }
@@ -77,18 +113,22 @@ export class SfxBank<K extends string> {
 
     private _decodeOne(ctx: AudioContext, key: K, raw: ArrayBuffer): void {
         this._rawCache.delete(key);
-        ctx.decodeAudioData(raw.slice(0))
-            .then((decoded) => {
-                this._buffers.set(key, decoded);
-                if (this._pendingLoop && this._pendingLoop.key === key) {
-                    const p = this._pendingLoop;
-                    this._pendingLoop = null;
-                    this.playLoop(p.ctx, p.dest, p.key, p.gain, p.fadeSec);
-                }
-            })
-            .catch(() => {
-                // Keep synth fallback cleanly if browser codec rejects
-            });
+        const onDecoded = (decoded: AudioBuffer) => {
+            this._buffers.set(key, decoded);
+            if (this._pendingLoop && this._pendingLoop.key === key) {
+                const p = this._pendingLoop;
+                this._pendingLoop = null;
+                this.playLoop(p.ctx, p.dest, p.key, p.gain, p.fadeSec);
+            }
+        };
+        try {
+            const ret = ctx.decodeAudioData(raw.slice(0), onDecoded, () => {});
+            if (ret && typeof ret.catch === 'function') {
+                ret.catch(() => {});
+            }
+        } catch {
+            // Keep synth fallback cleanly if browser codec rejects
+        }
     }
 
     public has(key: K): boolean {

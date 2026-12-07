@@ -68,6 +68,33 @@ const STEAM_TARGETS = [
       { apiName: 'endless_survivor', displayName: 'Endless Survivor / 无尽暗夜王', desc: 'Survive through Endless District 8.' },
     ],
   },
+  {
+    srcId: 'sb-rainbow-orbit',
+    slug: 'rainbow-orbit',
+    is2D: true,
+    appId: 'com.flagship.rainboworbit',
+    steamAppId: Number(process.env.STEAM_APP_ID_ORBIT || 480),
+    depotWin: Number(process.env.STEAM_DEPOT_WIN_ORBIT || 485),
+    depotLinux: Number(process.env.STEAM_DEPOT_LINUX_ORBIT || 486),
+    title: 'Rainbow Orbit Draw — 彩虹引力画线',
+    shortName: 'RainbowOrbitDraw',
+    bg: '#BFE3FF',
+    accent: '#F472B6',
+    achievements: [
+      { apiName: 'first_flight', displayName: 'First Orbit / 初次归星', desc: 'Complete your first orbit landing.' },
+      { apiName: 'perfect_three', displayName: 'Triple Star / 满星画师', desc: 'Clear a stage with all 3 stars.' },
+      { apiName: 'par_artist', displayName: 'PAR Economist / 精省大师', desc: 'Earn a PAR Ink Mastery Crown.' },
+      { apiName: 'graze_master', displayName: 'Crystal Grazer / 擦晶惊鸿', desc: 'Clear a stage after a daring crystal graze.' },
+      { apiName: 'portal_hopper', displayName: 'Wormhole Hopper / 星门旅者', desc: 'Teleport through a wormhole and land.' },
+      { apiName: 'cloud_acrobat', displayName: 'Cloud Acrobat / 粉云杂技师', desc: 'Land after 2+ strong bounces in one flight.' },
+      { apiName: 'zero_ink_zen', displayName: 'Zero-Ink Zen / 零墨禅心', desc: 'Clear a stage without drawing any strokes.' },
+      { apiName: 'speed_comet', displayName: 'Comet Sprint / 极速彗星', desc: 'Land with 3 stars in under 2.6 seconds.' },
+      { apiName: 'chapter_one', displayName: 'Dawn Lantern / 晨露圣灯', desc: 'Clear Story Chapter 1 (Stage 12).' },
+      { apiName: 'endless_10', displayName: 'Endless Explorer / 无尽新锐', desc: 'Clear Endless Journey Stage ∞10.' },
+      { apiName: 'endless_25', displayName: 'Orbit Grandmaster / 星渊宗师', desc: 'Conquer Endless Master Trial ∞25.' },
+      { apiName: 'daily_hero', displayName: 'Daily Stargazer / 每日摘星手', desc: 'Complete a Daily Global-Seed Challenge.' },
+    ],
+  },
 ];
 
 function copyDirRecursive(src, dst) {
@@ -101,9 +128,7 @@ function makeStandaloneSteamHtml(target) {
 <body>
   <script src="./libs/laya.core.js"></script>
   <script src="./libs/laya.webgl_2D.js"></script>
-  <script src="./libs/laya.d3.js"></script>
-  <script src="./libs/laya.webgl_3D.js"></script>
-  <script src="./libs/laya.gltf.js"></script>
+  ${target.is2D ? '' : '<script src="./libs/laya.d3.js"></script>\n  <script src="./libs/laya.webgl_3D.js"></script>\n  <script src="./libs/laya.gltf.js"></script>'}
   <script src="./bundle.js"></script>
   <script>
     Laya.Config.useRetinalCanvas = true;
@@ -219,10 +244,18 @@ export async function packageSteam() {
     fs.mkdirSync(vdfDir, { recursive: true });
     fs.mkdirSync(buildResDir, { recursive: true });
 
-    // 1. Copy standalone LayaAir engine libs, bundle & 3D/audio assets
+    // 1. Copy standalone LayaAir engine libs (2D-only for 2D titles!), bundle & assets
     const srcGameDir = path.join(DIST_SANDBOX, t.srcId);
     fs.copyFileSync(path.join(srcGameDir, 'bundle.js'), path.join(appDir, 'bundle.js'));
-    copyDirRecursive(DIST_LIBS, path.join(appDir, 'libs'));
+    if (t.is2D) {
+      const libsDst = path.join(appDir, 'libs');
+      fs.mkdirSync(libsDst, { recursive: true });
+      for (const lib of ['laya.core.js', 'laya.webgl_2D.js']) {
+        fs.copyFileSync(path.join(DIST_LIBS, lib), path.join(libsDst, lib));
+      }
+    } else {
+      copyDirRecursive(DIST_LIBS, path.join(appDir, 'libs'));
+    }
     copyDirRecursive(path.join(srcGameDir, 'assets'), path.join(appDir, 'assets'));
     fs.writeFileSync(path.join(appDir, 'index.html'), makeStandaloneSteamHtml(t), 'utf8');
 

@@ -19,6 +19,19 @@ const REQUIRED_LIBS = ['laya.core.js', 'laya.webgl_2D.js', 'laya.d3.js', 'laya.w
 
 export const SANDBOX_GAMES = [
   {
+    id: 'sb-mage-tower',
+    is3D: true,
+    badge: '3D 单塔放置塔防 · TapTap 专属版',
+    title: '星穹魔塔 (ARCANE SPIRE)',
+    tag: '360°单塔防 · 三列RPG技能树 · 10大符文祈愿 · 离线炼金实验室 · 每5波肉鸽三选一',
+    desc: '针对 TapTap 重构的真 3D 卡通奇幻单塔放置塔防：4大棋盘格世界、18项局内三系实时升级（支持×1/×5/MAX与1/2/3快捷键）、可视化三列法术技能树、符文抽卡叠星、离线挂机复利研究、每5波肉鸽三选一与纯自愿 IAA 体验！',
+    controls: '左键点击升级/施法 · 1/2/3 切换三系面板 · Q 天穹陨爆 · E 凛冬圣盾 · Space 切倍速',
+    bg: '#152A40',
+    accent: '#D4AF6A',
+    cardBg: '#11182C',
+    coverImg: 'cover-mage-tower.jpg',
+  },
+  {
     id: 'sb-zombie-rescue',
     is3D: true,
     badge: '3D 霓虹双枪肉鸽 · AI 原声',
@@ -60,12 +73,13 @@ export const SANDBOX_GAMES = [
   {
     id: 'sb-rainbow-orbit',
     is3D: false,
-    badge: '治愈物理画线 · AI 原声',
+    badge: '治愈物理画线 · 商业发行版',
     title: '彩虹引力画线 (Rainbow Orbit Draw)',
-    tag: '釉面丝滑滚行 · 双端磁吸画笔 · 表情星球与虫洞 · 粉彩马林巴 BGM & 竖琴画线音效',
-    desc: '治愈粉彩天空物理画线解谜：星桥/粉红弹垫/薄荷加速 3 种魔法画笔（支持双端磁吸续接与流动速度珠预测）、表情追踪星球、风场丝带、虫洞与 10 关主线 + ∞ 5 阶求解器无尽 + 每日挑战！',
-    controls: '左键画线 · 1/2/3 切换三色画笔 · 右键/E 擦除 · Z 撤销 · H 提示 · Space 发射',
-    bg: '#8FE8FF',
+    tag: '60关5章剧情 · 4套披风装扮 · 12项成就 · 中英双语 · 3档稳帧自降级',
+    desc: '治愈粉彩天空物理画线解谜：星桥/粉红弹垫/薄荷加速 3 种魔法画笔（支持双端磁吸续接、1×/2× 疾速与流动速度珠预测）、表情星球、风场丝带、虫洞与 60 关 5 章主线 + ∞ 5 阶求解器无尽 + 每日挑战 + 4 套星云装扮 + 12 项成就！',
+    controls: '左键画线 · 1/2/3 三色画笔 · Shift 直线尺 · 右键/E 擦除 · F 倍速 · H 提示 · Space 发射',
+    activeTextures: ['ui_icons_core.png', 'ui_icons_craft.png'],
+    bg: '#BFE3FF',
     accent: '#F472B6',
     cardBg: '#1D1833',
     coverImg: 'cover-orbit.jpg',
@@ -184,6 +198,9 @@ export async function buildSandbox3() {
       if (fs.existsSync(assetSrcDir)) {
         fs.mkdirSync(assetDstDir, { recursive: true });
         for (const f of fs.readdirSync(assetSrcDir)) {
+          if (sub === 'textures' && Array.isArray(game.activeTextures) && !game.activeTextures.includes(f)) {
+            continue;
+          }
           const full = path.join(assetSrcDir, f);
           if (fs.statSync(full).isFile()) {
             fs.copyFileSync(full, path.join(assetDstDir, f));

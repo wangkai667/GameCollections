@@ -31,7 +31,7 @@
   <script>
     Laya.Config.useRetinalCanvas = true;
     Laya.Config.isAntialias = true;
-    Laya.Config.defaultFont = 'PingFang SC';
+    Laya.Config.defaultFont = /Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif';
     if (Laya.TextRenderConfig) {
       Laya.TextRenderConfig.maxFontScale = 4;
       Laya.TextRenderConfig.scaleFontWithCtx = true;
@@ -45,6 +45,9 @@
       screenMode: Laya.Stage.SCREEN_HORIZONTAL,
       backgroundColor: '#140F2D'
     }).then(function () {
+      if (Laya.Browser && Laya.Browser.canvas && Laya.Browser.canvas.source) {
+        Laya.Browser.canvas.source.lang = document.documentElement.lang || 'zh-CN';
+      }
       if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
         Laya.TextRenderConfig.scaleFontWithCtx = false;
         Laya.TextRenderConfig.fontScale = 2;

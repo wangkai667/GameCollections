@@ -1,0 +1,16 @@
+{
+  "description": "彩虹引力画线 (Rainbow Orbit Draw) — 微信小游戏发行工程",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "compileHotReLoad": false,
+    "ignoreUploadUnusedFiles": true
+  },
+  "compileType": "game",
+  "libVersion": "latest",
+  "appid": "wxcdfba40d60505d2a",
+  "projectname": "rainbow-orbit-draw"
+}

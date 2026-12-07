@@ -1,0 +1,19 @@
+{
+  "appId": "com.flagship.rainboworbit.taptap",
+  "appName": "彩虹引力画线",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#BFE3FF",
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "TapSdk": {
+      "clientId": "TAPTAP_CLIENT_ORBIT_PLACEHOLDER",
+      "landscapeLocked": true,
+      "complianceEnabled": true
+    }
+  }
+}

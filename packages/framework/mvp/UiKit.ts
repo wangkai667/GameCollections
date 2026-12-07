@@ -167,7 +167,7 @@ export class UiFeedbackState {
     public setHover(id: string | null): boolean {
         const changed = id !== this.hoverId;
         this.hoverId = id;
-        if (typeof document !== 'undefined' && document.body) {
+        if (typeof document !== 'undefined' && document.body?.style) {
             document.body.style.cursor = id ? 'pointer' : 'default';
         }
         return changed && id !== null;
@@ -259,7 +259,12 @@ export class UiMicroAudio {
     public attachContext(ctx: AudioContext | null): void {
         if (!ctx) return;
         if (this._ctx && this._ctx !== ctx && this._ownsCtx) {
-            this._ctx.close().catch(() => {});
+            try {
+                const res = this._ctx.close() as unknown as Promise<void> | undefined;
+                if (res && typeof res.catch === 'function') res.catch(() => {});
+            } catch {
+                // ignore
+            }
         }
         this._ctx = ctx;
         this._ownsCtx = false;
@@ -268,20 +273,42 @@ export class UiMicroAudio {
 
     public unlock(): void {
         if (this.muted) return;
-        const g = globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+        const g = globalThis as {
+            AudioContext?: typeof AudioContext;
+            webkitAudioContext?: typeof AudioContext;
+            wx?: { createWebAudioContext?: () => AudioContext };
+        };
         const Ctx = g.AudioContext ?? g.webkitAudioContext;
-        if (!Ctx) return;
         if (!this._ctx) {
-            this._ctx = new Ctx();
-            this._ownsCtx = true;
+            if (Ctx) {
+                this._ctx = new Ctx();
+                this._ownsCtx = true;
+            } else if (g.wx?.createWebAudioContext) {
+                this._ctx = g.wx.createWebAudioContext();
+                this._ownsCtx = true;
+            } else {
+                return;
+            }
         }
-        if (this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
+        if (this._ctx.state === 'suspended' && typeof this._ctx.resume === 'function') {
+            try {
+                const res = this._ctx.resume() as unknown as Promise<void> | undefined;
+                if (res && typeof res.catch === 'function') res.catch(() => {});
+            } catch {
+                // ignore
+            }
+        }
         this._bank.decodeAll(this._ctx);
     }
 
     public dispose(): void {
-        if (this._ctx && this._ownsCtx) {
-            this._ctx.close().catch(() => {});
+        if (this._ctx && this._ownsCtx && typeof this._ctx.close === 'function') {
+            try {
+                const res = this._ctx.close() as unknown as Promise<void> | undefined;
+                if (res && typeof res.catch === 'function') res.catch(() => {});
+            } catch {
+                // ignore
+            }
         }
         this._ctx = null;
     }

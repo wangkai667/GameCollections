@@ -1,0 +1,39 @@
+{
+  "platform": "TapTap Android",
+  "packageName": "com.flagship.rainboworbit.taptap",
+  "appName": "彩虹引力画线",
+  "orientation": "sensorLandscape",
+  "controls": [
+    "single_finger_draw_touch",
+    "stylus_pen",
+    "bluetooth_xbox_ps_controller"
+  ],
+  "minSdkVersion": 24,
+  "targetSdkVersion": 34,
+  "openglEsVersion": "3.0",
+  "tapSdkModules": [
+    "TapLogin",
+    "TapAchievement",
+    "TapCompliance",
+    "TapCloudSave"
+  ],
+  "achievements": [
+    "first_flight",
+    "perfect_three",
+    "par_artist",
+    "graze_master",
+    "portal_hopper",
+    "cloud_acrobat",
+    "zero_ink_zen",
+    "speed_comet",
+    "chapter_one",
+    "endless_10",
+    "endless_25",
+    "daily_hero"
+  ],
+  "antiAddictionCompliance": true,
+  "bilingualSupport": [
+    "zh-CN",
+    "en-US"
+  ]
+}

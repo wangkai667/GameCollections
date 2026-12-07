@@ -1,0 +1,11 @@
+"DepotBuildConfig"
+{
+  "DepotID" "485"
+  "FileMapping"
+  {
+    "LocalPath" "win-unpacked/*"
+    "DepotPath" "."
+    "recursive" "1"
+  }
+  "FileExclusion" "*.pdb"
+}

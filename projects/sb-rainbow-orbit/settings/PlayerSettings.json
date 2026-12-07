@@ -6,7 +6,7 @@
     "alignV": "middle",
     "alignH": "center",
     "screenMode": "none",
-    "backgroundColor": "#130E24"
+    "backgroundColor": "#BFE3FF"
   },
   "2D": {
     "useRetinalCanvas": true

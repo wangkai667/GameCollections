@@ -1,0 +1,289 @@
+/**
+ * Bilingual Localization Dictionary (zh-CN / en-US) for 《彩虹引力画线 / Rainbow Orbit Draw》.
+ * Pure TypeScript (zero Laya dependency) for headless unit testing & instant live language switching.
+ */
+
+export type OrbitLang = 'zh' | 'en';
+
+export interface OrbitLocaleStrings {
+    gameTitle: string;
+    gameSubtitle: string;
+    titleGestureHint: string;
+    modeEndless: string;
+    modeCampaign: string;
+    modeDaily: string;
+    modeWardrobe: string;
+    autoSavedBadge: string;
+    continueEndless: (stage: number) => string;
+    newRunRestart: string;
+    saveExit: string;
+    milestoneHeading: string;
+    unlockAfterEndless: (stage: number) => string;
+    unlockAfterStory: (level: number) => string;
+    statBestRecord: string;
+    statTotalStars: string;
+    statParCrowns: string;
+    chapterStoryBtn: string;
+    guideFull: string;
+    guideShort: string;
+    guideOff: string;
+    guideShortFull: string;
+    guideShortMid: string;
+    guideShortOff: string;
+    tipBridge: string;
+    tipBounce: string;
+    tipBoost: string;
+    tipErase: string;
+    tipUndo: string;
+    tipRedo: string;
+    tipClear: string;
+    tipPlay: string;
+    tipStop: string;
+    tipHint: string;
+    tipMenu: string;
+    tipSettings: string;
+    tipSpeed: string;
+    winHeaderFinal: string;
+    winHeaderChapter: string;
+    winHeaderMaster: string;
+    winHeaderPerfect: string;
+    winHeaderDaily: string;
+    winHeaderNormal: string;
+    failTitleCrystal: string;
+    failTitleBounds: string;
+    failHintUndo: string;
+    failHintRetry: string;
+    btnNext: string;
+    btnEpilogue: string;
+    btnFinale: string;
+    btnEnterEndless: string;
+    btnReplay: string;
+    btnLevels: string;
+    btnSaveMenu: string;
+    btnMicroEdit: string;
+    btnUndoKey: string;
+    btnClearKey: string;
+    badgeNewBest: string;
+    badgeZeroInk: string;
+    badgeGraze: string;
+    badgeWarp: string;
+    badgeCloud: string;
+    badgeParArtist: string;
+    settingsTitle: string;
+    settingsBgm: string;
+    settingsSfx: string;
+    settingsShake: string;
+    settingsHaptics: string;
+    settingsQuality: string;
+    settingsLanguage: string;
+    settingsReset: string;
+    settingsResetConfirm: string;
+    settingsOn: string;
+    settingsOff: string;
+    qualityAuto: string;
+    qualityHigh: string;
+    qualityMedium: string;
+    qualityLow: string;
+    wardrobeHeading: string;
+    achievementsHeading: string;
+    equippedTag: string;
+    equipBtn: string;
+    achievementUnlocked: string;
+    ddaHintNudge: string;
+    storyBtnStart: string;
+    storyBtnNext: string;
+    storyBtnEndless: string;
+    trialPill: string;
+    unlockedText: string;
+    lockedText: string;
+}
+
+const ZH_STRINGS: OrbitLocaleStrings = {
+    gameTitle: '彩虹引力画线',
+    gameSubtitle: '画一道彩虹，带星云小云团回家',
+    titleGestureHint: '拖动任意空白处画线 · Space 发射',
+    modeEndless: '无尽主线',
+    modeCampaign: '60关剧情',
+    modeDaily: '每日神图',
+    modeWardrobe: '装扮·成就',
+    autoSavedBadge: '✓ 已自动存档 · 随时可安全退出',
+    continueEndless: (s) => `继续挑战第 ∞${s} 关`,
+    newRunRestart: '换新星图从 #1 重开',
+    saveExit: '← 存档退出游戏',
+    milestoneHeading: '里程碑节点直达（随时跳回已解锁的任意起点）',
+    unlockAfterEndless: (s) => `通 ∞${s} 解锁`,
+    unlockAfterStory: (lv) => `通关第 ${lv} 关即可解锁`,
+    statBestRecord: '最高纪录',
+    statTotalStars: '累计星数',
+    statParCrowns: '精墨皇冠',
+    chapterStoryBtn: '章节剧情',
+    guideFull: '完整辅助线',
+    guideShort: '短程辅助线',
+    guideOff: '无辅助线',
+    guideShortFull: '辅助',
+    guideShortMid: '短辅',
+    guideShortOff: '无辅',
+    tipBridge: '星桥 [1] (按住Shift画直线)',
+    tipBounce: '弹力粉垫 [2]',
+    tipBoost: '薄荷加速道 [3]',
+    tipErase: '橡皮擦 [E] (右键速擦)',
+    tipUndo: '撤销 [Z]',
+    tipRedo: '重做 [Y]',
+    tipClear: '清空 [R]',
+    tipPlay: '发射 [Space]',
+    tipStop: '返回编辑 [Space]',
+    tipHint: '参考星轨提示 [H]',
+    tipMenu: '菜单 / 选关 / 装扮',
+    tipSettings: '设置 / 音效 / 语言',
+    tipSpeed: '飞行倍率 [F]',
+    winHeaderFinal: '★ 60关主线通关 · 彩虹归星! ★',
+    winHeaderChapter: '★ 章节试炼通关 · 寻回圣物! ★',
+    winHeaderMaster: '★ 大师试炼通关! ★',
+    winHeaderPerfect: '★ 满星皇冠完美! ★',
+    winHeaderDaily: '每日神图通关!',
+    winHeaderNormal: '星轨着陆成功!',
+    failTitleCrystal: '撞到紫晶石啦!',
+    failTitleBounds: '飞出彩虹云海啦!',
+    failHintUndo: '保留画线继续微调，或一键撤销上一笔',
+    failHintRetry: '换个角度画线，再试一次吧！',
+    btnNext: '下一关',
+    btnEpilogue: '章节尾声',
+    btnFinale: '终章庆典',
+    btnEnterEndless: '进入无限',
+    btnReplay: '重玩',
+    btnLevels: '选关',
+    btnSaveMenu: '存档/菜单',
+    btnMicroEdit: '继续微调',
+    btnUndoKey: '撤销 [Z]',
+    btnClearKey: '清空 [R]',
+    badgeNewBest: '★ 新纪录!',
+    badgeZeroInk: '零墨顺滑',
+    badgeGraze: '擦晶高手',
+    badgeWarp: '星门穿梭',
+    badgeCloud: '粉云腾跃',
+    badgeParArtist: '精省画师',
+    settingsTitle: '偏好与画质设置',
+    settingsBgm: '背景音乐 BGM',
+    settingsSfx: '互动音效 SFX',
+    settingsShake: '动态镜头微震',
+    settingsHaptics: '移动端/手柄震动',
+    settingsQuality: '渲染画质档位',
+    settingsLanguage: '界面语言 Language',
+    settingsReset: '重置本地存档',
+    settingsResetConfirm: '再次点击确认重置!',
+    settingsOn: '开启',
+    settingsOff: '关闭',
+    qualityAuto: '自动',
+    qualityHigh: '高',
+    qualityMedium: '中',
+    qualityLow: '低',
+    wardrobeHeading: '星云小云团 · 披风与主题装扮',
+    achievementsHeading: '星海成就勋章',
+    equippedTag: '已穿戴',
+    equipBtn: '切换装扮',
+    achievementUnlocked: '成就达成!',
+    ddaHintNudge: '卡关了？点右上角小灯泡 [H] 可查看参考弧线',
+    storyBtnStart: '启程出发',
+    storyBtnNext: '踏入下一章',
+    storyBtnEndless: '开启无限星途',
+    trialPill: '试炼',
+    unlockedText: '已解锁',
+    lockedText: '未解锁',
+};
+
+const EN_STRINGS: OrbitLocaleStrings = {
+    gameTitle: 'Rainbow Orbit Draw',
+    gameSubtitle: 'Sketch a rainbow bridge to guide Star-Cloud home',
+    titleGestureHint: 'Drag anywhere to draw · Space to launch',
+    modeEndless: 'Endless',
+    modeCampaign: '60 Story',
+    modeDaily: 'Daily',
+    modeWardrobe: 'Style & Awards',
+    autoSavedBadge: '✓ Auto-Saved · Safe to Exit Anytime',
+    continueEndless: (s) => `Continue Stage ∞${s}`,
+    newRunRestart: 'New Seed from #1',
+    saveExit: '← Save & Exit',
+    milestoneHeading: 'Milestone Fast-Travel (Jump back to any unlocked tier)',
+    unlockAfterEndless: (s) => `Clear ∞${s}`,
+    unlockAfterStory: (lv) => `Clear Stage ${lv} to unlock`,
+    statBestRecord: 'Best Stage',
+    statTotalStars: 'Total Stars',
+    statParCrowns: 'PAR Crowns',
+    chapterStoryBtn: 'Story',
+    guideFull: 'Full Sightline',
+    guideShort: 'Short Sightline',
+    guideOff: 'Pure Intuition',
+    guideShortFull: 'Guide',
+    guideShortMid: 'Short',
+    guideShortOff: 'No Aid',
+    tipBridge: 'Star Bridge [1] (Hold Shift = Ruler)',
+    tipBounce: 'Pink Trampoline [2]',
+    tipBoost: 'Mint Boost Rail [3]',
+    tipErase: 'Eraser [E] (RMB Quick Erase)',
+    tipUndo: 'Undo [Z]',
+    tipRedo: 'Redo [Y]',
+    tipClear: 'Clear [R]',
+    tipPlay: 'Launch [Space]',
+    tipStop: 'Edit [Space]',
+    tipHint: 'Blueprint Hint [H]',
+    tipMenu: 'Menu / Atlas / Style',
+    tipSettings: 'Settings / Audio / Lang',
+    tipSpeed: 'Flight Speed [F]',
+    winHeaderFinal: '★ 60-Stage Campaign Cleared! ★',
+    winHeaderChapter: '★ Chapter Trial Cleared! ★',
+    winHeaderMaster: '★ Master Trial Cleared! ★',
+    winHeaderPerfect: '★ Perfect 3-Star Crown! ★',
+    winHeaderDaily: 'Daily Challenge Cleared!',
+    winHeaderNormal: 'Orbit Landing Complete!',
+    failTitleCrystal: 'Bumped an Amethyst!',
+    failTitleBounds: 'Drifted Beyond the Clouds!',
+    failHintUndo: 'Keep tweaking strokes or Undo [Z] last line',
+    failHintRetry: 'Try a fresh arc angle and launch again!',
+    btnNext: 'Next',
+    btnEpilogue: 'Epilogue',
+    btnFinale: 'Finale',
+    btnEnterEndless: 'Endless',
+    btnReplay: 'Replay',
+    btnLevels: 'Levels',
+    btnSaveMenu: 'Hub',
+    btnMicroEdit: 'Tweak',
+    btnUndoKey: 'Undo [Z]',
+    btnClearKey: 'Clear [R]',
+    badgeNewBest: '★ New Best!',
+    badgeZeroInk: 'Zero-Ink Zen',
+    badgeGraze: 'Crystal Graze',
+    badgeWarp: 'Warp Master',
+    badgeCloud: 'Cloud Vault',
+    badgeParArtist: 'PAR Artist',
+    settingsTitle: 'Preferences & Quality',
+    settingsBgm: 'Music Volume (BGM)',
+    settingsSfx: 'Effects Volume (SFX)',
+    settingsShake: 'Camera Micro-Shake',
+    settingsHaptics: 'Touch / Gamepad Haptics',
+    settingsQuality: 'Visual Quality Tier',
+    settingsLanguage: 'Language / 语言',
+    settingsReset: 'Reset Local Save',
+    settingsResetConfirm: 'Click Again to Confirm!',
+    settingsOn: 'ON',
+    settingsOff: 'OFF',
+    qualityAuto: 'Auto',
+    qualityHigh: 'High',
+    qualityMedium: 'Med',
+    qualityLow: 'Low',
+    wardrobeHeading: 'Star-Cloud Wizard · Cape & Trail Themes',
+    achievementsHeading: 'Celestial Achievements',
+    equippedTag: 'Equipped',
+    equipBtn: 'Equip',
+    achievementUnlocked: 'Achievement Unlocked!',
+    ddaHintNudge: 'Stuck? Tap the top-right Lightbulb [H] for a hint arc',
+    storyBtnStart: 'Set Sail',
+    storyBtnNext: 'Next Chapter',
+    storyBtnEndless: 'Enter Endless',
+    trialPill: 'Trial',
+    unlockedText: 'Unlocked',
+    lockedText: 'Locked',
+};
+
+export function getOrbitStrings(lang: OrbitLang): OrbitLocaleStrings {
+    return lang === 'en' ? EN_STRINGS : ZH_STRINGS;
+}

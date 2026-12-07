@@ -1,0 +1,7 @@
+// Add inside android/app/build.gradle dependencies {} for TapSDK v4 release signing:
+dependencies {
+    implementation 'com.taptap.sdk:tap-core:4.5.0'
+    implementation 'com.taptap.sdk:tap-login:4.5.0'
+    implementation 'com.taptap.sdk:tap-achievement:4.5.0'
+    implementation 'com.taptap.sdk:tap-compliance:4.5.0'
+}

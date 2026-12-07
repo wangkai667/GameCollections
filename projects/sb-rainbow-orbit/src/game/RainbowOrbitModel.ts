@@ -135,6 +135,8 @@ export interface InkStroke {
     wobbleNx?: number;
     wobbleNy?: number;
     wobbleCenterT?: number;
+    /** Round 21: Wet-ink drying glaze shimmer countdown (0.48s -> 0) on newly drawn strokes */
+    dryTimer?: number;
 }
 
 export interface OrbitLevelSpec {
@@ -812,6 +814,29 @@ export class RainbowOrbitModel {
         }
     }
 
+    /** Resets all campaign, endless & daily progress cleanly (invoked from 2-click Settings Reset). */
+    public resetAllProgress(): void {
+        this.bestStars = ORBIT_LEVELS.map(() => 0);
+        this.bestParMastery = ORBIT_LEVELS.map(() => false);
+        this.highestUnlockedLevel = 0;
+        this.seenChapterStories = ORBIT_CHAPTERS.map(() => false);
+        this.bestEndlessStage = 0;
+        this.currentEndlessStage = 1;
+        this.endlessRunSeedOffset = 0;
+        this.endlessTotalStars = 0;
+        this.endlessTotalCrowns = 0;
+        this.endlessClearedStages = 0;
+        this.dailyCompletedDates = [];
+        try {
+            if (typeof localStorage !== 'undefined') {
+                localStorage.removeItem(STORAGE_KEY);
+            }
+        } catch {
+            // ignore storage failures
+        }
+        this._saveProgress();
+    }
+
     public loadLevel(idx: number, keepStrokes = false): void {
         this.playMode = 'campaign';
         this.customSpec = null;
@@ -1081,11 +1106,14 @@ export class RainbowOrbitModel {
         return true;
     }
 
-    /** Advances purely visual per-stroke bounce flash & elastic plucked-string springs. */
+    /** Advances purely visual per-stroke bounce flash, wet-ink drying glaze & elastic plucked-string springs. */
     public stepStrokeSprings(dt: number): void {
         for (const st of this.strokes) {
             if (st.bounceFlash && st.bounceFlash > 0) {
                 st.bounceFlash = Math.max(0, st.bounceFlash - dt * 3.8);
+            }
+            if (st.dryTimer && st.dryTimer > 0) {
+                st.dryTimer = Math.max(0, st.dryTimer - dt);
             }
             if (st.wobbleAmp && st.wobbleAmp > 0) {
                 const freq = st.kind === 'bounce' ? 38 : st.kind === 'boost' ? 31 : 28;
@@ -1711,9 +1739,10 @@ export class RainbowOrbitModel {
                 }
             }
 
-            // 5. Collectible Floating Stars — checked BEFORE goal capture so stars adjacent to the goal always count!
+            // 5. Collectible Floating Stars — checked BEFORE goal capture + Round 12 high-speed player-favored magnet (+5px above 460 px/s)!
+            const starPickR = ORBIT_BALL_RADIUS + (spd > 460 ? 31 : 26);
             for (const st of this.stars) {
-                if (!st.collected && Math.hypot(b.x - st.x, b.y - st.y) < ORBIT_BALL_RADIUS + 26) {
+                if (!st.collected && Math.hypot(b.x - st.x, b.y - st.y) < starPickR) {
                     st.collected = true;
                     starPicked = true;
                 }
@@ -2036,10 +2065,14 @@ export class RainbowOrbitAudio {
     public muted = false;
     private _ctx: AudioContext | null = null;
     private _masterBus: GainNode | null = null;
+    private _bgmGain: GainNode | null = null;
+    private _bgmDuckGain: GainNode | null = null;
     private _bgmFilter: BiquadFilterNode | null = null;
     private _compressor: DynamicsCompressorNode | null = null;
     private _noiseBuf: AudioBuffer | null = null;
     private readonly _bank = new SfxBank<OrbitSfxKey>(ORBIT_SFX_MANIFEST);
+    private _bgmVolume = 0.85;
+    private _sfxVolume = 0.95;
     private _bgmState: OrbitBgmState = 'edit';
     private _appliedBgmState: OrbitBgmState | null = null;
     private _bgmLoopPending = false;
@@ -2054,6 +2087,10 @@ export class RainbowOrbitAudio {
     private _winLockCooldown = 0;
     private _floraCooldown = 0;
     private _aeroCooldown = 0;
+    private _crystalHumCooldown = 0;
+    private _goalHumCooldown = 0;
+    private _harmonyCooldown = 0;
+    private _harmonyStep = 0;
     private _rollHarpStep = 0;
 
     constructor() {
@@ -2094,6 +2131,57 @@ export class RainbowOrbitAudio {
         }
     }
 
+    /** Round 18: Independent BGM & SFX volume controls (0..1) routed cleanly before master limiter. */
+    public setVolumes(bgmVol: number, sfxVol: number): void {
+        this._bgmVolume = Math.max(0, Math.min(1, Number.isFinite(bgmVol) ? bgmVol : 0.85));
+        this._sfxVolume = Math.max(0, Math.min(1, Number.isFinite(sfxVol) ? sfxVol : 0.95));
+        if (this._ctx) {
+            const now = this._ctx.currentTime;
+            if (this._masterBus) {
+                try {
+                    this._masterBus.gain.setTargetAtTime(0.88 * this._sfxVolume, now, 0.03);
+                } catch {
+                    this._masterBus.gain.value = 0.88 * this._sfxVolume;
+                }
+            }
+            if (this._bgmGain) {
+                try {
+                    this._bgmGain.gain.setTargetAtTime(0.88 * this._bgmVolume, now, 0.04);
+                } catch {
+                    this._bgmGain.gain.value = 0.88 * this._bgmVolume;
+                }
+            }
+        }
+    }
+
+    /** Round 16: Sidechain BGM Ducking (20ms dip -> hold -> 220ms smooth release) + optional brief muffle for crystal crashes! */
+    public duckBgm(depth = 0.48, holdSec = 0.12, muffleHz = 0): void {
+        if (this.muted || !this._ctx || !this._bgmDuckGain) return;
+        const now = this._ctx.currentTime;
+        const clamped = Math.max(0.18, Math.min(0.92, depth));
+        try {
+            this._bgmDuckGain.gain.cancelScheduledValues(now);
+            this._bgmDuckGain.gain.setValueAtTime(Math.max(0.15, this._bgmDuckGain.gain.value), now);
+            this._bgmDuckGain.gain.linearRampToValueAtTime(clamped, now + 0.02);
+            this._bgmDuckGain.gain.setValueAtTime(clamped, now + 0.02 + Math.max(0.03, holdSec));
+            this._bgmDuckGain.gain.linearRampToValueAtTime(1.0, now + 0.02 + Math.max(0.03, holdSec) + 0.22);
+        } catch {
+            // ignore WebAudio scheduling errors
+        }
+        if (muffleHz > 0 && this._bgmFilter) {
+            const restoreHz = this._getBgmCutoff(this._bgmState);
+            try {
+                this._bgmFilter.frequency.cancelScheduledValues(now);
+                this._bgmFilter.frequency.setValueAtTime(Math.max(400, this._bgmFilter.frequency.value), now);
+                this._bgmFilter.frequency.exponentialRampToValueAtTime(Math.max(420, muffleHz), now + 0.025);
+                this._bgmFilter.frequency.setValueAtTime(Math.max(420, muffleHz), now + 0.025 + Math.max(0.08, holdSec));
+                this._bgmFilter.frequency.exponentialRampToValueAtTime(restoreHz, now + 0.025 + Math.max(0.08, holdSec) + 0.28);
+            } catch {
+                // ignore
+            }
+        }
+    }
+
     /** Gently muffles BGM into a dreamy lowpass wash during celebratory slow-mo beats! */
     public setSlowMoFilter(active: boolean): void {
         if (this._slowMoActive === active) return;
@@ -2104,17 +2192,29 @@ export class RainbowOrbitAudio {
     private _ensureBgmBus(): AudioNode | null {
         const master = this._ensureMasterBus();
         if (!master || !this._ctx) return null;
-        if (this._bgmFilter) return this._bgmFilter;
+        if (this._bgmDuckGain) return this._bgmDuckGain;
+        const outTarget: AudioNode = this._compressor ?? this._ctx.destination;
+        const bgmGain = this._ctx.createGain();
+        bgmGain.gain.value = 0.88 * this._bgmVolume;
+        bgmGain.connect(outTarget);
+        this._bgmGain = bgmGain;
+
+        const duck = this._ctx.createGain();
+        duck.gain.value = 1.0;
+
         if (typeof this._ctx.createBiquadFilter === 'function') {
             const flt = this._ctx.createBiquadFilter();
             flt.type = 'lowpass';
             flt.frequency.value = this._getBgmCutoff(this._bgmState);
             flt.Q.value = 0.7;
-            flt.connect(master);
+            duck.connect(flt);
+            flt.connect(bgmGain);
             this._bgmFilter = flt;
-            return flt;
+        } else {
+            duck.connect(bgmGain);
         }
-        return master;
+        this._bgmDuckGain = duck;
+        return duck;
     }
 
     /** Optional gentle stereo panning (-0.65..+0.65) for spatialized 2D world SFX! */
@@ -2144,28 +2244,42 @@ export class RainbowOrbitAudio {
 
     public unlock(): void {
         if (this.muted) return;
-        const g = globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+        const g = globalThis as {
+            AudioContext?: typeof AudioContext;
+            webkitAudioContext?: typeof AudioContext;
+            wx?: { createWebAudioContext?: () => AudioContext };
+        };
         const Ctx = g.AudioContext ?? g.webkitAudioContext;
-        if (!Ctx) return;
         if (!this._ctx) {
-            this._ctx = new Ctx();
+            if (Ctx) {
+                this._ctx = new Ctx();
+            } else if (g.wx?.createWebAudioContext) {
+                this._ctx = g.wx.createWebAudioContext();
+            } else {
+                return;
+            }
             this._ensureMasterBus();
             const createdCtx = this._ctx;
-            createdCtx.onstatechange = () => {
-                if (this.muted || this._ctx !== createdCtx || createdCtx.state !== 'running') return;
-                this._bank.decodeAll(createdCtx);
-                this._reassertBgm();
-            };
+            try {
+                createdCtx.onstatechange = () => {
+                    if (this.muted || this._ctx !== createdCtx || createdCtx.state !== 'running') return;
+                    this._bank.decodeAll(createdCtx);
+                    this._reassertBgm();
+                };
+            } catch {
+                // ignore if read-only in MiniGame WebAudio
+            }
         }
         const ctx = this._ctx;
-        if (ctx.state !== 'running') {
-            ctx.resume()
-                .then(() => {
+        if (ctx.state !== 'running' && typeof ctx.resume === 'function') {
+            const p = ctx.resume();
+            if (p && typeof p.then === 'function') {
+                p.then(() => {
                     if (this.muted || this._ctx !== ctx || ctx.state !== 'running') return;
                     this._bank.decodeAll(ctx);
                     this._reassertBgm();
-                })
-                .catch(() => {});
+                }).catch(() => {});
+            }
         }
         this._bank.decodeAll(ctx);
         if (this._bgmState !== 'muted') {
@@ -2224,17 +2338,19 @@ export class RainbowOrbitAudio {
             this._ctx = null;
         }
         this._bgmFilter = null;
+        this._bgmDuckGain = null;
+        this._bgmGain = null;
         this._masterBus = null;
         this._compressor = null;
         this._noiseBuf = null;
     }
 
-    /** Lazy master soft-limiter bus: GainNode(0.88) -> DynamicsCompressorNode(-14dB, knee 18, ratio 4) -> destination. */
+    /** Lazy master soft-limiter bus: SFX GainNode(0.88 * sfxVol) -> DynamicsCompressorNode(-14dB, knee 18, ratio 4) -> destination. */
     private _ensureMasterBus(): AudioNode | null {
         if (!this._ctx) return null;
         if (this._masterBus) return this._masterBus;
         const master = this._ctx.createGain();
-        master.gain.value = 0.88;
+        master.gain.value = 0.88 * this._sfxVolume;
         if (typeof this._ctx.createDynamicsCompressor === 'function') {
             const comp = this._ctx.createDynamicsCompressor();
             comp.threshold.value = -14;
@@ -2276,6 +2392,9 @@ export class RainbowOrbitAudio {
         if (this._winLockCooldown > 0) this._winLockCooldown = Math.max(0, this._winLockCooldown - dt);
         if (this._floraCooldown > 0) this._floraCooldown = Math.max(0, this._floraCooldown - dt);
         if (this._aeroCooldown > 0) this._aeroCooldown = Math.max(0, this._aeroCooldown - dt);
+        if (this._crystalHumCooldown > 0) this._crystalHumCooldown = Math.max(0, this._crystalHumCooldown - dt);
+        if (this._goalHumCooldown > 0) this._goalHumCooldown = Math.max(0, this._goalHumCooldown - dt);
+        if (this._harmonyCooldown > 0) this._harmonyCooldown = Math.max(0, this._harmonyCooldown - dt);
 
         // Resilient BGM catch-up if orb_bgm.m4a finished fetching/decoding after initial unlock
         if (!this.muted && this._ctx && this._ctx.state === 'running' && this._bgmState !== 'muted' && !this._bank.isLoopPlaying()) {
@@ -2290,6 +2409,109 @@ export class RainbowOrbitAudio {
         } else {
             this._bgmRetryAccum = 0;
         }
+    }
+
+    /** Round 17: Dynamic flight harmonic bell pulse escalating smoothly as collected stars climb 1 -> 2 -> 3! */
+    public playFlightHarmonyStep(collectedStars: number, pan = 0): void {
+        if (this.muted || !this._ctx || collectedStars <= 0 || this._harmonyCooldown > 0) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        this._harmonyCooldown = collectedStars >= 3 ? 0.34 : collectedStars === 2 ? 0.44 : 0.58;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const scales: readonly number[][] = [
+            [523.25, 659.25, 783.99],
+            [659.25, 783.99, 987.77, 1046.5],
+            [783.99, 987.77, 1174.66, 1318.51, 1567.98],
+        ];
+        const notes = scales[Math.min(2, Math.max(0, collectedStars - 1))];
+        const f = notes[this._harmonyStep % notes.length] * (0.985 + Math.random() * 0.03);
+        this._harmonyStep = (this._harmonyStep + 1) % notes.length;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.008, now + 0.24);
+        const peak = (0.015 + collectedStars * 0.007) * Math.max(0.25, this._bgmVolume);
+        g.gain.setValueAtTime(0.0005, now);
+        g.gain.linearRampToValueAtTime(peak, now + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0004, now + 0.26);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.28);
+    }
+
+    /** Round 19: Delicate crystalline resonance warning when Buddy approaches dangerously near an amethyst crystal! */
+    public playCrystalHum(intensity: number, pan = 0): void {
+        if (this.muted || !this._ctx || this._crystalHumCooldown > 0 || intensity < 0.32) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        this._crystalHumCooldown = 0.22;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const norm = Math.max(0, Math.min(1, (intensity - 0.32) / 0.68));
+        const base = 1380 + norm * 420;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(base, now);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.06, now + 0.14);
+        g.gain.setValueAtTime(0.0006, now);
+        g.gain.linearRampToValueAtTime(0.016 + norm * 0.022, now + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + 0.16);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.17);
+    }
+
+    /** Round 19: Warm sunlit major-9th halo swell when Buddy glides into the Sunny Goal Planet gravity well! */
+    public playGoalHaloHum(intensity: number, pan = 0): void {
+        if (this.muted || !this._ctx || this._goalHumCooldown > 0 || intensity < 0.25) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        this._goalHumCooldown = 0.42;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const norm = Math.max(0, Math.min(1, intensity));
+        for (const f of [523.25, 659.25, 1174.66]) {
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now);
+            g.gain.setValueAtTime(0.0005, now);
+            g.gain.linearRampToValueAtTime(0.011 + norm * 0.014, now + 0.06);
+            g.gain.exponentialRampToValueAtTime(0.0004, now + 0.34);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(now);
+            osc.stop(now + 0.36);
+        }
+    }
+
+    /** Crisp milestone chime when a commercial Achievement unlocks in the corner banner! */
+    public playAchievementChime(): void {
+        if (this.muted || !this._ctx) return;
+        const out = this._ensureMasterBus();
+        if (!out) return;
+        const now = this._ctx.currentTime;
+        const notes = [659.25, 880.0, 1174.66, 1567.98];
+        notes.forEach((f, idx) => {
+            if (!this._ctx) return;
+            const t = now + idx * 0.042;
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = idx >= 2 ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(idx === 3 ? 0.11 : 0.08, t + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + (idx === 3 ? 0.38 : 0.22));
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 0.4);
+        });
     }
 
     /** Delicate speed-reactive ceramic marble rolling glaze while Buddy glides on ramps or painted bridges! */
@@ -2659,7 +2881,7 @@ export class RainbowOrbitAudio {
         const out = this._routePan(master, pan);
         const norm = Math.max(0, Math.min(1, (impactSpeed - 120) / 520));
         const chainSemis = [0, 2, 4, 7, 9, 12];
-        const chainMult = Math.pow(2, chainSemis[Math.min(chainSemis.length - 1, Math.max(0, chainIdx))] / 12);
+        const chainMult = Math.pow(2, chainSemis[Math.min(chainSemis.length - 1, Math.max(0, chainIdx))] / 12) * (0.96 + Math.random() * 0.08);
         const now = this._ctx.currentTime;
 
         const playedSample = this._bank.play(this._ctx, out, 'orb_boing', 0.42 + norm * 0.14, (0.82 + norm * 0.14) * chainMult, 0.03);
@@ -3115,7 +3337,7 @@ export class RainbowOrbitAudio {
         const out = this._routePan(master, pan);
         const norm = Math.max(0, Math.min(1, (impactSpeed - 100) / 520));
         const chainSemis = [0, 2, 4, 7, 9, 12];
-        const chainMult = Math.pow(2, chainSemis[Math.min(chainSemis.length - 1, Math.max(0, chainIdx))] / 12);
+        const chainMult = Math.pow(2, chainSemis[Math.min(chainSemis.length - 1, Math.max(0, chainIdx))] / 12) * (0.96 + Math.random() * 0.08);
         const baseFreq = (350 + norm * 290 + (Math.random() - 0.5) * 20) * chainMult;
         const vol = 0.075 + norm * 0.075;
         const now = this._ctx.currentTime;
@@ -3140,9 +3362,10 @@ export class RainbowOrbitAudio {
         const out = this._routePan(master, pan);
         const norm = Math.max(0, Math.min(1, (impactSpeed - 120) / 520));
         const chainSemis = [0, 2, 4, 7, 9, 12];
-        const chainMult = Math.pow(2, chainSemis[Math.min(chainSemis.length - 1, Math.max(0, chainIdx))] / 12);
+        const chainMult = Math.pow(2, chainSemis[Math.min(chainSemis.length - 1, Math.max(0, chainIdx))] / 12) * (0.96 + Math.random() * 0.08);
         const now = this._ctx.currentTime;
 
+        this.duckBgm(0.54, 0.11);
         const playedSample = this._bank.play(this._ctx, out, 'orb_boing', 0.46 + norm * 0.16, Math.min(1.65, (0.92 + norm * 0.2) * chainMult), 0.04);
         const synthScale = playedSample ? 0.38 : 1.0;
 
@@ -3281,6 +3504,7 @@ export class RainbowOrbitAudio {
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
 
+        this.duckBgm(0.36, 0.18, 620);
         // 1. Descending comic bonk
         const bonk = this._ctx.createOscillator();
         const bg = this._ctx.createGain();
@@ -3395,6 +3619,7 @@ export class RainbowOrbitAudio {
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
 
+        this.duckBgm(0.52, 0.12);
         const playedSample = this._bank.play(this._ctx, out, 'orb_warp', 0.52, 1.0, 0.04);
         const synthScale = playedSample ? 0.35 : 1.0;
 
@@ -3453,6 +3678,7 @@ export class RainbowOrbitAudio {
         if (!out) return;
         const now = this._ctx.currentTime;
 
+        this.duckBgm(0.44, 0.24);
         const playedSample = this._bank.play(this._ctx, out, 'orb_victory', 0.58, 1.0, 0.015);
         const synthScale = playedSample ? 0.32 : 1.0;
 

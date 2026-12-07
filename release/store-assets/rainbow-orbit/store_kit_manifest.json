@@ -1,0 +1,20 @@
+{
+  "slug": "rainbow-orbit",
+  "mode": "100% Pure Single-Player Offline (Zero Backend Server Required)",
+  "generatedAt": "2026-12-07T02:35:45.231Z",
+  "steamAssets": [
+    "steam_header_460x215.png",
+    "steam_main_616x353.png",
+    "steam_hero_1920x620.png",
+    "steam_logo_1280x400.png",
+    "steam_library_600x900.png",
+    "steam_store_copy_zh_en.md"
+  ],
+  "taptapAssets": [
+    "taptap_icon_512x512.png",
+    "taptap_banner_1920x1080.png",
+    "taptap_portrait_1080x1920.png",
+    "taptap_store_copy_zh.md"
+  ],
+  "screenshotsCount": 7
+}

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>彩虹引力画线 — Rainbow Orbit Draw</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #BFE3FF;
+      font-family: system-ui, -apple-system, 'PingFang SC', 'Noto Sans SC', sans-serif;
+      touch-action: none; user-select: none; overscroll-behavior: none;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+  </style>
+  <script>
+    window.__TAPTAP_CONFIG__ = {"clientId":"TAPTAP_CLIENT_ORBIT_PLACEHOLDER","slug":"rainbow-orbit","defaultName":"STAR_CLOUD"};
+  </script>
+  <script src="./taptap-bridge.js"></script>
+</head>
+<body>
+  <script src="./libs/laya.core.js"></script>
+  <script src="./libs/laya.webgl_2D.js"></script>
+  
+  <script src="./bundle.js"></script>
+  <script>
+    Laya.Config.useRetinalCanvas = true;
+    Laya.Config.isAntialias = true;
+    Laya.Config.defaultFont = /Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif';
+    if (Laya.TextRenderConfig) {
+      Laya.TextRenderConfig.maxFontScale = 4;
+      Laya.TextRenderConfig.scaleFontWithCtx = true;
+    }
+    Laya.init({
+      designWidth: window.innerWidth,
+      designHeight: window.innerHeight,
+      scaleMode: Laya.Stage.SCALE_FULL,
+      alignH: Laya.Stage.ALIGN_CENTER,
+      alignV: Laya.Stage.ALIGN_MIDDLE,
+      screenMode: Laya.Stage.SCREEN_HORIZONTAL,
+      backgroundColor: '#BFE3FF'
+    }).then(function () {
+      if (Laya.Browser && Laya.Browser.canvas && Laya.Browser.canvas.source) {
+        Laya.Browser.canvas.source.lang = document.documentElement.lang || 'zh-CN';
+      }
+      if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
+        Laya.TextRenderConfig.scaleFontWithCtx = false;
+        Laya.TextRenderConfig.fontScale = 2;
+      }
+      if (typeof window.__BOOT_LAYA_GAME__ === 'function') {
+        window.__BOOT_LAYA_GAME__();
+      }
+    }).catch(function (err) {
+      console.error('LayaAir TapTap boot error:', err);
+    });
+  </script>
+</body>
+</html>

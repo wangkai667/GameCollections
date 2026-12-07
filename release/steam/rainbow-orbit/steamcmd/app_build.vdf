@@ -1,0 +1,13 @@
+"appbuild"
+{
+  "appid" "480"
+  "desc" "RainbowOrbitDraw Commercial Release Build"
+  "buildoutput" "../steam_output"
+  "contentroot" "../dist_electron"
+  "setlive" "beta"
+  "depots"
+  {
+    "485" "depot_build_win.vdf"
+    "486" "depot_build_linux.vdf"
+  }
+}

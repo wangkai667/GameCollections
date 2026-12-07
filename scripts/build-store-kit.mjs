@@ -5,6 +5,7 @@ import path from 'node:path';
 const ROOT = process.cwd();
 const OUT_ROOT = path.join(ROOT, 'release', 'store-assets');
 const ARTIFACT_SHOTS_DIR = '/Users/kaiwang/.gemini/antigravity-cli/brain/8f1b0761-9f67-4cd2-b046-d84913fa8c96';
+const ORBIT_SHOTS_DIR = '/Users/kaiwang/.gemini/antigravity-cli/brain/25b23f2b-c86e-40da-9556-cd9a96215c86/scratch/final';
 
 console.log('[build-store-kit] Composing official Steam & TapTap visual assets via CoreGraphics...');
 execFileSync('swift', ['-module-cache-path', '/tmp/swift-mod-cache', path.join(ROOT, 'scripts', 'compose-store-art.swift')], {
@@ -85,11 +86,46 @@ const zrTapTapCopy = `# 《暗夜街区双枪》(Midnight Rescue) — TapTap 商
 5. **离线 3D 幽灵竞速 & S1 免费战令**：复制粘贴幽灵码就能在单机里和好友全息分身同屏冲刺，每日 3 悬赏轻松解锁 15 级战令与 \`S1 巅峰主宰\` 称号。
 `;
 
+const orbitSteamCopy = `# RAINBOW ORBIT DRAW / 《彩虹引力画线》 — Steam & TapTap 商业上架文案包（纯单机离线版）
+
+## 1. 短简介（Short Description · <= 300 字符）
+- **中文**：手绘童话风粉彩物理画线解谜！用星桥、粉红弹垫与薄荷加速 3 种魔法画笔勾勒弧线，引领戴着星空尖帽的「星云小云团」借助星球引力弹弓、虫洞星门、风场与激光开关安全着陆。收录 60 关 5 大童话章节、求解器验证的无限星途、每日全球同种挑战、4 套披风主题装扮与 12 项成就！
+- **English**: A cozy pastel storybook physics draw-puzzler! Sketch starlight bridges, pink trampolines, and mint boost rails to guide Star-Cloud home across gravity planets, wormholes, wind streams, and prism gates. Includes 60 handcrafted story stages across 5 chapters, solver-verified Endless Journey, Daily Global Seeds, 4 unlockable outfits, 12 achievements, and full ZH/EN + Gamepad support!
+
+## 2. 长简介（About This Game）
+### ✦ 一笔画彩虹，带星云小云团回家
+- **三种手感截然不同的魔法画笔**：靛蓝星桥（支持 \`Shift\` 精准直线角度尺与双端磁吸续接）、弹性粉红弹垫（弹起动态音阶连跳）、薄荷加速轨道（极速冲刺风速线）。
+- **会呼吸的童话星海**：16 节点软体果冻 + 11 节点物理彩虹披风的「星云小云团」，搭配会追踪眼神与害羞的表情星球、可压弯的斜坡花草、5 大天空生态与治愈马林巴原声音乐。
+- **海量纯单机内容（零服务器 · 秒启动）**：
+  - **60 关 5 章童话剧情**：从晨光彩虹到星河盛典，寻回 5 件星光圣物，前 6 关平滑引导，第 7 关起纯物理直觉挑战！
+  - **无限星途（∞1..∞）**：5 阶难度曲线 + 9 大机关原型，每一关均通过内置确定性物理求解器实时验证 100% 可通关，随时自动存档退出。
+  - **每日全球同种神图**：全球玩家同日同种挑战，零辅助线考验真功夫！
+  - **4 套披风主题装扮 + 12 项成就 + S+/S/A/B 评价蜡封**：通过收集星星与精墨皇冠免费解锁全部装扮，零内购零逼氪。
+- **跨端完美适配**：支持鼠标 / 触控笔 / 手机指尖抬笔防遮挡 / Steam Deck & Xbox 手柄操作，内置 1×/2× 疾速飞行倍速、完整音量/震动/画质/中英切换设置与 3 档 FPS 稳帧自动守护。
+
+## 3. 推荐标签与配置
+- **标签**：休闲 (Casual) · 解谜 (Puzzle) · 物理 (Physics) · 治愈 (Cozy) · 手绘 (Hand-drawn) · 单人 (Singleplayer) · 支持控制器 (Controller)
+- **包体体积**：核心仅约 **1.0 MB**（Web / 微信小游戏 / TapTap / Steam 皆可极速秒开，低配设备稳帧 60fps）。
+`;
+
+const orbitTapTapCopy = `# 《彩虹引力画线》(Rainbow Orbit Draw) — TapTap / 微信小游戏上架文案
+
+## 一句话卖点
+**治愈系手绘物理画线！一笔勾勒彩虹星桥 × 引力弹弓 × 虫洞 × 60关剧情 + 求解器无尽星途 + 4套免费星云披风**
+
+## 核心特色
+1. **单指画线 · 指尖抬笔防遮挡**：专为手机/平板优化的触控画笔与双端磁吸续接，画完即发射，支持 1×/2× 飞行倍速，碎片时间随时畅玩一局！
+2. **软萌星云小云团 & 4 套免费装扮**：飘逸的物理彩虹披风、13 种俏皮微表情，集星免费解锁「樱云甜梦」「极光薄荷」「圣星金冕」主题！
+3. **60 关 5 大童话章节 + 无限神图**：内置物理求解器保证每一关无尽地图 100% 有解；另有每日全球同种挑战与 12 项成就勋章。
+4. **纯单机零逼氪 · 仅 1 MB 极速秒开**：内置 3 档画质自动稳帧，中英双语一键切换，支持手柄与触控震动反馈。
+`;
+
 const kits = [
   {
     slug: 'arena-grapple-3d',
     steamCopy: afpsSteamCopy,
     taptapCopy: afpsTapTapCopy,
+    shotsDir: ARTIFACT_SHOTS_DIR,
     shots: [
       's11_afps_title_en.png',
       's10_afps_mirage.png',
@@ -102,12 +138,28 @@ const kits = [
     slug: 'midnight-rescue',
     steamCopy: zrSteamCopy,
     taptapCopy: zrTapTapCopy,
+    shotsDir: ARTIFACT_SHOTS_DIR,
     shots: [
       's11_zr_title_en.png',
       's10_zr_driller.png',
       's12_zr_ghost.png',
       's12_zr_pass_zh.png',
       's9_zr_range.png',
+    ],
+  },
+  {
+    slug: 'rainbow-orbit',
+    steamCopy: orbitSteamCopy,
+    taptapCopy: orbitTapTapCopy,
+    shotsDir: ORBIT_SHOTS_DIR,
+    shots: [
+      'title.png',
+      'l2_draw.png',
+      'l8_portal.png',
+      'hub.png',
+      'wardrobe.png',
+      'win.png',
+      'en_hub.png',
     ],
   },
 ];
@@ -120,7 +172,7 @@ for (const k of kits) {
   fs.writeFileSync(path.join(dir, 'taptap_store_copy_zh.md'), k.taptapCopy, 'utf8');
   let copied = 0;
   for (const s of k.shots) {
-    const src = path.join(ARTIFACT_SHOTS_DIR, s);
+    const src = path.join(k.shotsDir, s);
     if (fs.existsSync(src)) {
       fs.copyFileSync(src, path.join(shotDir, s));
       copied++;
