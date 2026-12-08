@@ -20,6 +20,7 @@ import {
 } from './OrbitCampaignLevels';
 import { ORBIT_PLAYGROUND_LEVELS } from './OrbitPlaygroundLevels';
 import { ORBIT_CARNIVAL_LEVELS } from './OrbitCarnivalLevels';
+import { ORBIT_MECHANICS_LEVELS } from './OrbitMechanicsLevels';
 import type { OrbitStyleGrade } from './OrbitCosmetics';
 
 export { ORBIT_CHAPTERS, getOrbitChapterForLevel, type OrbitChapterSpec };
@@ -239,6 +240,76 @@ export interface InkStroke {
     clutchTriggered?: boolean;
 }
 
+/** Dynamic Pivot Seesaw Plank — tilts under real torque from Buddy, Twin Buddy & Rolling Boulders! */
+export interface PhysicsSeesaw {
+    x: number;
+    y: number;
+    w: number;
+    h?: number;
+    initialAngle?: number;
+    maxAngle?: number;
+    restoring?: number;
+    color?: string;
+}
+
+/** Physics Rolling Stone Boulder — rolls on platforms/strokes/seesaws, opens switches & shatters fragile crystals! */
+export interface RollingBoulder {
+    x: number;
+    y: number;
+    radius: number;
+    vx?: number;
+    vy?: number;
+    mass?: number;
+    color?: string;
+}
+
+/** Dual-Cloud Escort Partner ("一桥两用" shared-bridge puzzle mechanic) */
+export interface TwinBuddySpec {
+    x: number;
+    y: number;
+    launchVx?: number;
+    delaySec?: number;
+    color?: string;
+}
+
+export interface SeesawState {
+    angle: number;
+    angVel: number;
+}
+
+export interface BoulderState {
+    x: number;
+    y: number;
+    prevX: number;
+    prevY: number;
+    vx: number;
+    vy: number;
+    rot: number;
+    alive: boolean;
+    radius: number;
+    mass: number;
+    color: string;
+}
+
+export interface TwinBuddyState {
+    spawned: boolean;
+    alive: boolean;
+    captured: boolean;
+    delayLeft: number;
+    x: number;
+    y: number;
+    prevX: number;
+    prevY: number;
+    vx: number;
+    vy: number;
+    rot: number;
+    orbitAngle: number;
+    orbitRadius: number;
+    portalCooldown: number;
+    color: string;
+    trail: Vec2[];
+}
+
 export interface OrbitLevelSpec {
     id: number;
     name: string;
@@ -261,6 +332,9 @@ export interface OrbitLevelSpec {
     cannons?: readonly StarCannon[];
     splitters?: readonly PrismSplitter[];
     bombs?: readonly StarBomb[];
+    seesaws?: readonly PhysicsSeesaw[];
+    boulders?: readonly RollingBoulder[];
+    twin?: TwinBuddySpec;
     stars: readonly Vec2[];
 }
 
@@ -481,6 +555,7 @@ export const ORBIT_LEVELS: readonly OrbitLevelSpec[] = [
     ...ORBIT_EXTRA_CAMPAIGN_LEVELS,
     ...ORBIT_PLAYGROUND_LEVELS,
     ...ORBIT_CARNIVAL_LEVELS,
+    ...ORBIT_MECHANICS_LEVELS,
 ];
 
 export interface BallState {
@@ -723,6 +798,10 @@ export class RainbowOrbitModel {
     public stallAnchorX = 0;
     public stallAnchorY = 0;
     public confinedTimer = 0;
+    public seesawStates: SeesawState[] = [];
+    public boulderStates: BoulderState[] = [];
+    public twinState: TwinBuddyState | null = null;
+    public heroWaitingForTwin = false;
 
     private readonly _persistProgress: boolean;
     private _undoHistory: InkStroke[][] = [];
@@ -1245,6 +1324,44 @@ export class RainbowOrbitModel {
         this.magnetLastAngle = 0;
         this.magnetHasLastAngle = false;
         this.magnetLoopRewarded = false;
+        this.seesawStates = (sp.seesaws ?? []).map((sw) => ({
+            angle: sw.initialAngle ?? 0,
+            angVel: 0,
+        }));
+        this.boulderStates = (sp.boulders ?? []).map((bd) => ({
+            x: bd.x,
+            y: bd.y,
+            prevX: bd.x,
+            prevY: bd.y,
+            vx: bd.vx ?? 0,
+            vy: bd.vy ?? 0,
+            rot: 0,
+            alive: true,
+            radius: bd.radius,
+            mass: bd.mass ?? 1.6,
+            color: bd.color ?? '#64748B',
+        }));
+        this.heroWaitingForTwin = false;
+        this.twinState = sp.twin
+            ? {
+                  spawned: (sp.twin.delaySec ?? 0.55) <= 0,
+                  alive: true,
+                  captured: false,
+                  delayLeft: Math.max(0, sp.twin.delaySec ?? 0.55),
+                  x: sp.twin.x,
+                  y: sp.twin.y,
+                  prevX: sp.twin.x,
+                  prevY: sp.twin.y,
+                  vx: (sp.twin.delaySec ?? 0.55) <= 0 ? (sp.twin.launchVx ?? sp.launchVx ?? 32) : 0,
+                  vy: 0,
+                  rot: 0,
+                  orbitAngle: 0,
+                  orbitRadius: 80,
+                  portalCooldown: 0,
+                  color: sp.twin.color ?? '#F472B6',
+                  trail: [],
+              }
+            : null;
         for (const st of this.strokes) {
             st.bounceFlash = 0;
             st.wobbleAmp = 0;
@@ -1513,6 +1630,25 @@ export class RainbowOrbitModel {
         return -1;
     }
 
+    /** Returns percentage of base ink budget spent by player strokes (0..100). */
+    public getInkUsedPct(): number {
+        const budget = Math.max(1, this.spec.inkBudget);
+        let used = 0;
+        for (const st of this.strokes) {
+            if (!st.isLiveRescue) used += st.cost;
+        }
+        return Math.max(0, Math.min(100, Math.round((used / budget) * 100)));
+    }
+
+    /** True when the player cleared with 3/3 stars using at most ONE non-rescue stroke (One-Stroke Master!). */
+    public isOneStrokeClear(): boolean {
+        let count = 0;
+        for (const st of this.strokes) {
+            if (!st.isLiveRescue) count++;
+        }
+        return count <= 1 && this.getCollectedStarCount() >= Math.max(1, this.stars.length);
+    }
+
     public eraseNear(x: number, y: number, radius = 28): boolean {
         if (this.simulating) return false;
         const idx = this.findStrokeIndexNear(x, y, radius);
@@ -1522,6 +1658,237 @@ export class RainbowOrbitModel {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Precision partial segment eraser: carves out ONLY the region inside `(x, y, radius)`,
+     * splitting long bridges into clean surviving sub-strokes and refunding exact erased ink!
+     */
+    public eraseSegmentNear(x: number, y: number, radius = 28, pushUndo = true): boolean {
+        if (this.simulating) return false;
+        const r2 = radius * radius;
+        let changed = false;
+        const nextStrokes: InkStroke[] = [];
+        let undoPushed = false;
+
+        const clipSegmentOutsideCircle = (a: Vec2, b: Vec2): [Vec2, Vec2][] => {
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const len2 = dx * dx + dy * dy;
+            if (len2 < 1e-6) {
+                const da2 = (a.x - x) * (a.x - x) + (a.y - y) * (a.y - y);
+                return da2 > r2 ? [[a, b]] : [];
+            }
+            const fx = a.x - x;
+            const fy = a.y - y;
+            const B = 2 * (fx * dx + fy * dy);
+            const C = fx * fx + fy * fy - r2;
+            const disc = B * B - 4 * len2 * C;
+            if (disc <= 0) {
+                return C > 0 ? [[a, b]] : [];
+            }
+            const sq = Math.sqrt(disc);
+            const t1 = (-B - sq) / (2 * len2);
+            const t2 = (-B + sq) / (2 * len2);
+            if (t2 <= 0 || t1 >= 1) {
+                return [[a, b]];
+            }
+            const out: [Vec2, Vec2][] = [];
+            if (t1 > 0.001) {
+                out.push([a, { x: a.x + dx * t1, y: a.y + dy * t1 }]);
+            }
+            if (t2 < 0.999) {
+                out.push([{ x: a.x + dx * t2, y: a.y + dy * t2 }, b]);
+            }
+            return out;
+        };
+
+        for (let i = 0; i < this.strokes.length; i++) {
+            const st = this.strokes[i];
+            const pts = st.points;
+            let hitThisStroke = false;
+            for (let j = 0; j < pts.length - 1; j++) {
+                if (pointToSegmentDistanceInto(x, y, pts[j].x, pts[j].y, pts[j + 1].x, pts[j + 1].y, this._segOut).dist <= radius) {
+                    hitThisStroke = true;
+                    break;
+                }
+            }
+            if (!hitThisStroke) {
+                nextStrokes.push(st);
+                continue;
+            }
+            if (pushUndo && !undoPushed) {
+                this._pushUndoSnapshot();
+                undoPushed = true;
+            }
+            changed = true;
+            const pieces: Vec2[][] = [];
+            let cur: Vec2[] = [];
+            for (let j = 0; j < pts.length - 1; j++) {
+                const kept = clipSegmentOutsideCircle(pts[j], pts[j + 1]);
+                if (kept.length === 0) {
+                    if (cur.length >= 2) pieces.push(cur);
+                    cur = [];
+                } else {
+                    for (let k = 0; k < kept.length; k++) {
+                        const [p0, p1] = kept[k];
+                        if (cur.length === 0) {
+                            cur.push({ x: p0.x, y: p0.y }, { x: p1.x, y: p1.y });
+                        } else {
+                            const tail = cur[cur.length - 1];
+                            if (Math.hypot(p0.x - tail.x, p0.y - tail.y) <= 2.5) {
+                                if (Math.hypot(p1.x - tail.x, p1.y - tail.y) > 0.5) {
+                                    cur.push({ x: p1.x, y: p1.y });
+                                }
+                            } else {
+                                if (cur.length >= 2) pieces.push(cur);
+                                cur = [{ x: p0.x, y: p0.y }, { x: p1.x, y: p1.y }];
+                            }
+                        }
+                    }
+                }
+            }
+            if (cur.length >= 2) pieces.push(cur);
+
+            const mult = INK_COST_MULT[st.kind];
+            for (const piece of pieces) {
+                let len = 0;
+                for (let j = 1; j < piece.length; j++) {
+                    len += Math.hypot(piece[j].x - piece[j - 1].x, piece[j].y - piece[j - 1].y);
+                }
+                if (len >= 22) {
+                    nextStrokes.push({
+                        points: piece,
+                        kind: st.kind,
+                        color: st.color,
+                        length: len,
+                        cost: len * mult,
+                        isLive: st.isLive,
+                        isLiveRescue: st.isLiveRescue,
+                        createdSimTime: st.createdSimTime,
+                    });
+                }
+            }
+        }
+        if (changed) {
+            this.strokes = nextStrokes;
+        }
+        return changed;
+    }
+
+    /**
+     * QuickShape hold-to-snap: snaps a freehand stroke cleanly into a razor-straight bridge/ramp
+     * or silky quadratic arc while respecting ink budget and Buddy's collision-free safety zone.
+     */
+    public trySnapStrokeQuickShape(
+        stroke: InkStroke,
+        safeCenter: Vec2,
+        safeRadius: number
+    ): { kind: 'line' | 'arc'; signedBulge: number } | null {
+        const pts = stroke.points;
+        if (pts.length < 4 || stroke.length < 42) return null;
+        const p0 = pts[0];
+        const p1 = pts[pts.length - 1];
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const chordLen = Math.hypot(dx, dy);
+        if (chordLen < 34) return null;
+        const ux = dx / chordLen;
+        const uy = dy / chordLen;
+        const nx = -uy;
+        const ny = ux;
+
+        let maxAbsDev = 0;
+        let peakSignedDev = 0;
+        let posCount = 0;
+        let negCount = 0;
+        for (let i = 1; i < pts.length - 1; i++) {
+            const rx = pts[i].x - p0.x;
+            const ry = pts[i].y - p0.y;
+            const signedD = rx * nx + ry * ny;
+            const absD = Math.abs(signedD);
+            if (absD > maxAbsDev) {
+                maxAbsDev = absD;
+                peakSignedDev = signedD;
+            }
+            if (signedD > 3) posCount++;
+            else if (signedD < -3) negCount++;
+        }
+
+        const devRatio = maxAbsDev / chordLen;
+        let shapeKind: 'line' | 'arc' | null = null;
+        let signedBulge = 0;
+        if (devRatio <= 0.145) {
+            shapeKind = 'line';
+            signedBulge = 0;
+        } else if (devRatio <= 0.44) {
+            const totalSide = posCount + negCount;
+            const domRatio = totalSide > 0 ? Math.max(posCount, negCount) / totalSide : 0;
+            if (domRatio >= 0.72) {
+                shapeKind = 'arc';
+                signedBulge = peakSignedDev;
+            }
+        }
+        if (!shapeKind) return null;
+
+        const mult = INK_COST_MULT[stroke.kind];
+        const budgetWithoutThis = Math.max(stroke.cost, this.getRemainingInk() + stroke.cost);
+        const built = this.buildQuickShapePoints(p0, p1, shapeKind, signedBulge);
+        const newCost = built.length * mult;
+        if (newCost > budgetWithoutThis + 0.5) return null;
+        for (let i = 1; i < built.points.length; i++) {
+            const d = pointToSegmentDistance(
+                safeCenter.x,
+                safeCenter.y,
+                built.points[i - 1].x,
+                built.points[i - 1].y,
+                built.points[i].x,
+                built.points[i].y
+            ).dist;
+            if (d < safeRadius - 1.5) return null;
+        }
+        stroke.points = built.points;
+        stroke.length = built.length;
+        stroke.cost = Math.min(budgetWithoutThis, newCost);
+        return { kind: shapeKind, signedBulge };
+    }
+
+    /** Builds uniformly sampled points for a QuickShape straight bridge or silky quadratic arc. */
+    public buildQuickShapePoints(
+        p0: Vec2,
+        p1: Vec2,
+        kind: 'line' | 'arc',
+        signedBulge: number
+    ): { points: Vec2[]; length: number } {
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const chordLen = Math.max(1, Math.hypot(dx, dy));
+        const subSteps = Math.max(3, Math.ceil((chordLen + Math.abs(signedBulge) * 1.4) / 14));
+        const points: Vec2[] = [];
+        if (kind === 'line' || Math.abs(signedBulge) < 2) {
+            for (let s = 0; s <= subSteps; s++) {
+                const f = s / subSteps;
+                points.push({ x: p0.x + dx * f, y: p0.y + dy * f });
+            }
+        } else {
+            const nx = -dy / chordLen;
+            const ny = dx / chordLen;
+            const mx = (p0.x + p1.x) * 0.5 + nx * signedBulge * 1.9;
+            const my = (p0.y + p1.y) * 0.5 + ny * signedBulge * 1.9;
+            for (let s = 0; s <= subSteps; s++) {
+                const t = s / subSteps;
+                const u = 1 - t;
+                points.push({
+                    x: u * u * p0.x + 2 * u * t * mx + t * t * p1.x,
+                    y: u * u * p0.y + 2 * u * t * my + t * t * p1.y,
+                });
+            }
+        }
+        let length = 0;
+        for (let i = 1; i < points.length; i++) {
+            length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+        }
+        return { points, length };
     }
 
     public undoStroke(): boolean {
@@ -1813,6 +2180,10 @@ export class RainbowOrbitModel {
         shadow.activeCannonIdx = this.activeCannonIdx;
         shadow.cannonHoldTimer = this.cannonHoldTimer;
         shadow.cannonAngle = this.cannonAngle;
+        shadow.seesawStates = this.seesawStates.map((s) => ({ ...s }));
+        shadow.boulderStates = this.boulderStates.map((b) => ({ ...b }));
+        shadow.twinState = this.twinState ? { ...this.twinState, trail: [] } : null;
+        shadow.heroWaitingForTwin = this.heroWaitingForTwin;
 
         const points: Vec2[] = [{ x: shadow.ball.x, y: shadow.ball.y }];
         const bouncePoints: Vec2[] = [];
@@ -1983,6 +2354,102 @@ export class RainbowOrbitModel {
                 c.prevY = c.y;
             }
         }
+        for (const bd of this.boulderStates) {
+            if (bd.alive) {
+                bd.prevX = bd.x;
+                bd.prevY = bd.y;
+            }
+        }
+        if (this.twinState && this.twinState.alive) {
+            this.twinState.prevX = this.twinState.x;
+            this.twinState.prevY = this.twinState.y;
+        }
+
+        // Dual-Buddy Shared-Bridge: Hero already landed on Goal Planet & orbits happily while Twin Buddy glides home!
+        if (this.heroWaitingForTwin && this.twinState) {
+            const goalPl = sp.planets.find((p) => p.isGoal) ?? sp.planets[0];
+            if (goalPl) {
+                b.orbitAngle += dt * 4.4;
+                b.x = goalPl.x + Math.cos(b.orbitAngle) * b.orbitRadius;
+                b.y = goalPl.y + Math.sin(b.orbitAngle) * b.orbitRadius;
+            }
+            const refillFracWait = this.isHardStage() ? 0.09 : 0.14;
+            const skyGyWait = ORBIT_GRAVITY_Y * this.gravitySign;
+            for (let step = 0; step < ORBIT_PHYSICS_SUBSTEPS; step++) {
+                this.simTime += subDt;
+                this._stepSeesawsSubstep(subDt);
+                const bdEv = this._stepBouldersSubstep(subDt, skyGyWait);
+                if (bdEv.switchTriggered) {
+                    switchTriggered = true;
+                    switchPos = bdEv.switchPos ?? switchPos;
+                }
+                if (bdEv.crystalShattered) crystalShattered = bdEv.crystalShattered;
+                const twEv = this._stepTwinSubstep(subDt, skyGyWait, refillFracWait);
+                if (twEv.starPicked) starPicked = true;
+                if (twEv.starInkRefilled) starInkRefilled = true;
+                if (twEv.switchTriggered) {
+                    switchTriggered = true;
+                    switchPos = twEv.switchPos ?? switchPos;
+                }
+                if (twEv.crashed) {
+                    this.levelFailed = true;
+                    this.lastCrashPos = { x: this.twinState.x, y: this.twinState.y };
+                    return {
+                        bounced,
+                        bounceStrong,
+                        boosted,
+                        inWind,
+                        switchTriggered,
+                        switchPos,
+                        warped,
+                        crystalShattered,
+                        starPicked,
+                        starInkRefilled: starInkRefilled || undefined,
+                        won: false,
+                        crashed: true,
+                        crashReason: twEv.crashReason,
+                    };
+                }
+                if (this.twinState.captured && goalPl) {
+                    this.heroWaitingForTwin = false;
+                    this._finalizeVictory(goalPl, b.x, b.y);
+                    return {
+                        bounced,
+                        bounceStrong,
+                        boosted,
+                        inWind,
+                        switchTriggered,
+                        switchPos,
+                        warped,
+                        crystalShattered,
+                        starPicked,
+                        starInkRefilled: starInkRefilled || undefined,
+                        won: true,
+                        crashed: false,
+                    };
+                }
+            }
+            if (this.twinState.spawned && this.twinState.alive) {
+                this.twinState.trail.push({ x: this.twinState.x, y: this.twinState.y });
+                if (this.twinState.trail.length > 28) this.twinState.trail.shift();
+            }
+            this.stallTimer = 0;
+            this.confinedTimer = 0;
+            return {
+                bounced,
+                bounceStrong,
+                boosted,
+                inWind,
+                switchTriggered,
+                switchPos,
+                warped,
+                crystalShattered,
+                starPicked,
+                starInkRefilled: starInkRefilled || undefined,
+                won: false,
+                crashed: false,
+            };
+        }
 
         // If Buddy is snug inside a Star Cannon, sweep the barrel and auto-fire once autoFireDelay expires!
         if (this.activeCannonIdx >= 0 && sp.cannons?.[this.activeCannonIdx]) {
@@ -2133,6 +2600,34 @@ export class RainbowOrbitModel {
                         bouncedPlatIdx = pi;
                         if (!bounceStrong && !bouncedKind) bouncedKind = 'platform';
                     }
+                }
+            }
+
+            // 2a. Dynamic Pivot Seesaws (step angular torque spring + collide Hero with seesaws!)
+            this._stepSeesawsSubstep(subDt);
+            const hitSeesaw = this._collideBodyWithSeesaws(b, ORBIT_BALL_RADIUS, 1.0, subDt);
+            if (hitSeesaw.contact) {
+                stepHasContact = true;
+                stepContactNx = hitSeesaw.nx;
+                stepContactNy = hitSeesaw.ny;
+                const tanSpd = Math.abs(b.vx * -hitSeesaw.ny + b.vy * hitSeesaw.nx);
+                if (!rolling || tanSpd >= rollingSpeed) {
+                    rolling = true;
+                    rollingKind = 'platform';
+                    rollingSpeed = tanSpd;
+                    hasContactNormal = true;
+                    contactNx = hitSeesaw.nx;
+                    contactNy = hitSeesaw.ny;
+                }
+            }
+            if (hitSeesaw.hit) {
+                bounced = true;
+                if (hitSeesaw.impactSpeed >= bounceSpeed) {
+                    bounceSpeed = hitSeesaw.impactSpeed;
+                    hasBounceNormal = true;
+                    bounceNx = hitSeesaw.nx;
+                    bounceNy = hitSeesaw.ny;
+                    bouncedKind = 'platform';
                 }
             }
 
@@ -2759,6 +3254,17 @@ export class RainbowOrbitModel {
                 const dist = Math.hypot(dx, dy);
                 if (dist <= pl.radius + ORBIT_BALL_RADIUS) {
                     if (pl.isGoal) {
+                        if (this.twinState && !this.twinState.captured) {
+                            this.heroWaitingForTwin = true;
+                            b.captured = true;
+                            b.orbitAngle = Math.atan2(b.y - pl.y, b.x - pl.x);
+                            b.orbitRadius = pl.radius + ORBIT_BALL_RADIUS + 4;
+                            b.vx = 0;
+                            b.vy = 0;
+                            this.stallTimer = 0;
+                            this.confinedTimer = 0;
+                            break;
+                        }
                         this._finalizeVictory(pl, b.x, b.y);
                         return {
                             bounced,
@@ -3088,14 +3594,57 @@ export class RainbowOrbitModel {
                     crashed: false,
                 };
             }
+            // 7b. Step Physics Rolling Boulders (roll on platforms/seesaws/strokes, open switches & shatter breakable crystals!)
+            if (this.boulderStates.length > 0) {
+                const bdEv = this._stepBouldersSubstep(subDt, skyGy);
+                if (bdEv.switchTriggered) {
+                    switchTriggered = true;
+                    switchPos = bdEv.switchPos ?? switchPos;
+                }
+                if (bdEv.crystalShattered) crystalShattered = bdEv.crystalShattered;
+            }
+
+            // 7c. Step Dual-Buddy Escort Partner ("一桥两用")
+            if (this.twinState && !this.twinState.captured) {
+                const twEv = this._stepTwinSubstep(subDt, skyGy, refillFrac);
+                if (twEv.starPicked) starPicked = true;
+                if (twEv.starInkRefilled) starInkRefilled = true;
+                if (twEv.switchTriggered) {
+                    switchTriggered = true;
+                    switchPos = twEv.switchPos ?? switchPos;
+                }
+                if (twEv.crashed) {
+                    this.levelFailed = true;
+                    this.lastCrashPos = { x: this.twinState.x, y: this.twinState.y };
+                    return {
+                        bounced,
+                        bounceStrong,
+                        boosted,
+                        inWind,
+                        switchTriggered,
+                        switchPos,
+                        warped,
+                        crystalShattered,
+                        starPicked,
+                        starInkRefilled: starInkRefilled || undefined,
+                        won: false,
+                        crashed: true,
+                        crashReason: twEv.crashReason,
+                    };
+                }
+            }
         }
 
-        // Record lightweight clone trails once per frame
+        // Record lightweight clone & twin trails once per frame
         for (const c of this.clones) {
             if (c.active) {
                 c.trail.push({ x: c.x, y: c.y });
                 if (c.trail.length > 26) c.trail.shift();
             }
+        }
+        if (this.twinState && this.twinState.spawned && this.twinState.alive) {
+            this.twinState.trail.push({ x: this.twinState.x, y: this.twinState.y });
+            if (this.twinState.trail.length > 28) this.twinState.trail.shift();
         }
 
         // Gentle stalled-ball detection (speed < 18 px/s for >= 1.8s OR confined within 115px without progress for >= 3.2s)
@@ -3691,6 +4240,493 @@ export class RainbowOrbitModel {
             bombDetonated,
             crystalShattered,
         };
+    }
+
+    /** Generic circle-vs-OBB collision used by Seesaws, Rolling Boulders, and Twin Buddy. */
+    private _collideBodyWithOBB(
+        body: { x: number; y: number; vx: number; vy: number },
+        radius: number,
+        cx: number,
+        cy: number,
+        w: number,
+        h: number,
+        angle: number,
+        bouncy = false
+    ): { contact: boolean; hit: boolean; impactSpeed: number; nx: number; ny: number; localX: number } {
+        const cos = Math.cos(-angle);
+        const sin = Math.sin(-angle);
+        const dx = body.x - cx;
+        const dy = body.y - cy;
+        const lx = dx * cos - dy * sin;
+        const ly = dx * sin + dy * cos;
+        const hw = w * 0.5;
+        const hh = h * 0.5;
+        const clampedX = Math.max(-hw, Math.min(hw, lx));
+        const clampedY = Math.max(-hh, Math.min(hh, ly));
+        const dLx = lx - clampedX;
+        const dLy = ly - clampedY;
+        const dist = Math.hypot(dLx, dLy);
+        if (dist >= radius) {
+            return { contact: false, hit: false, impactSpeed: 0, nx: 0, ny: -1, localX: lx };
+        }
+        let lnx = 0;
+        let lny = -1;
+        let pen = 0;
+        if (dist > 0.0001) {
+            lnx = dLx / dist;
+            lny = dLy / dist;
+            pen = radius - dist;
+        } else {
+            const penX = hw - Math.abs(lx);
+            const penY = hh - Math.abs(ly);
+            if (penX < penY) {
+                lnx = lx >= 0 ? 1 : -1;
+                lny = 0;
+                pen = penX + radius;
+            } else {
+                lnx = 0;
+                lny = ly >= 0 ? 1 : -1;
+                pen = penY + radius;
+            }
+        }
+        const wCos = Math.cos(angle);
+        const wSin = Math.sin(angle);
+        const nx = lnx * wCos - lny * wSin;
+        const ny = lnx * wSin + lny * wCos;
+        body.x += nx * pen;
+        body.y += ny * pen;
+        const vn = body.vx * nx + body.vy * ny;
+        let imp = 0;
+        if (vn < 0) {
+            imp = Math.abs(vn);
+            const rest = bouncy ? 1.18 : imp <= 60 ? 0 : Math.min(0.2, ((imp - 60) / 90) * 0.2);
+            body.vx -= (1 + rest) * vn * nx;
+            body.vy -= (1 + rest) * vn * ny;
+            if (bouncy) {
+                body.vy = Math.min(body.vy, -540);
+                body.vx += 75;
+            }
+        }
+        return { contact: true, hit: bouncy || imp > 130, impactSpeed: imp, nx, ny, localX: clampedX };
+    }
+
+    private _stepSeesawsSubstep(subDt: number): void {
+        const seesaws = this.spec.seesaws;
+        if (!seesaws || seesaws.length === 0) return;
+        for (let i = 0; i < seesaws.length; i++) {
+            const sw = seesaws[i];
+            const st = this.seesawStates[i];
+            if (!st) continue;
+            const initAng = sw.initialAngle ?? 0;
+            const maxAng = sw.maxAngle ?? 0.48;
+            const stiff = sw.restoring ?? 1.0;
+            const alpha = -stiff * (st.angle - initAng) - 2.4 * st.angVel;
+            st.angVel += alpha * subDt;
+            st.angle += st.angVel * subDt;
+            if (st.angle > maxAng) {
+                st.angle = maxAng;
+                if (st.angVel > 0) st.angVel = 0;
+            } else if (st.angle < -maxAng) {
+                st.angle = -maxAng;
+                if (st.angVel < 0) st.angVel = 0;
+            }
+        }
+    }
+
+    private _collideBodyWithSeesaws(
+        body: { x: number; y: number; vx: number; vy: number },
+        radius: number,
+        mass: number,
+        subDt: number
+    ): { contact: boolean; hit: boolean; impactSpeed: number; nx: number; ny: number } {
+        const seesaws = this.spec.seesaws;
+        if (!seesaws || seesaws.length === 0) {
+            return { contact: false, hit: false, impactSpeed: 0, nx: 0, ny: -1 };
+        }
+        let anyContact = false;
+        let anyHit = false;
+        let maxImp = 0;
+        let outNx = 0;
+        let outNy = -1;
+        for (let i = 0; i < seesaws.length; i++) {
+            const sw = seesaws[i];
+            const st = this.seesawStates[i];
+            if (!st) continue;
+            const res = this._collideBodyWithOBB(body, radius, sw.x, sw.y, sw.w, sw.h ?? 20, st.angle, false);
+            if (res.contact) {
+                anyContact = true;
+                outNx = res.nx;
+                outNy = res.ny;
+                const onTopSign = res.ny < 0 ? 1 : -1;
+                const gravityTorque = (res.localX / Math.max(60, sw.w * 0.5)) * mass * 2.85 * onTopSign;
+                const impactTorque = (res.localX / Math.max(60, sw.w * 0.5)) * mass * Math.min(2.6, res.impactSpeed * 0.008) * onTopSign;
+                st.angVel = Math.max(-2.6, Math.min(2.6, st.angVel + (gravityTorque + impactTorque * 12) * subDt));
+                const surfVy = st.angVel * res.localX * Math.cos(st.angle);
+                const surfVx = -st.angVel * res.localX * Math.sin(st.angle);
+                body.vx += (surfVx - body.vx * 0.01) * 0.06;
+                body.vy += Math.min(0, surfVy) * 0.12;
+                if (res.hit) {
+                    anyHit = true;
+                    if (res.impactSpeed > maxImp) maxImp = res.impactSpeed;
+                }
+            }
+        }
+        return { contact: anyContact, hit: anyHit, impactSpeed: maxImp, nx: outNx, ny: outNy };
+    }
+
+    private _stepBouldersSubstep(
+        subDt: number,
+        skyGy: number
+    ): { switchTriggered: boolean; switchPos?: Vec2; crystalShattered?: { x: number; y: number; wasNormal: boolean } } {
+        let switchTriggered = false;
+        let switchPos: Vec2 | undefined;
+        let crystalShattered: { x: number; y: number; wasNormal: boolean } | undefined;
+        const sp = this.spec;
+        for (const bd of this.boulderStates) {
+            if (!bd.alive) continue;
+            bd.vy += skyGy * 1.05 * subDt;
+            const spd = Math.hypot(bd.vx, bd.vy);
+            if (spd > 820) {
+                bd.vx = (bd.vx / spd) * 820;
+                bd.vy = (bd.vy / spd) * 820;
+            }
+            bd.x += bd.vx * subDt;
+            bd.y += bd.vy * subDt;
+            bd.rot += (bd.vx / Math.max(10, bd.radius)) * subDt;
+
+            for (const plat of sp.platforms) {
+                this._collideBodyWithOBB(bd, bd.radius, plat.x, plat.y, plat.w, plat.h, plat.angle, Boolean(plat.bouncy));
+            }
+            this._collideBodyWithSeesaws(bd, bd.radius, bd.mass, subDt);
+
+            const minInkR = bd.radius + 6;
+            for (const st of this.strokes) {
+                const pts = st.points;
+                if (pts.length < 2) continue;
+                let bestDist = Infinity;
+                let bestCx = 0;
+                let bestCy = 0;
+                let bestX1 = 0;
+                let bestY1 = 0;
+                let bestX2 = 0;
+                let bestY2 = 0;
+                for (let i = 0; i < pts.length - 1; i++) {
+                    const hit = pointToSegmentDistanceInto(bd.x, bd.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, this._segOut);
+                    if (hit.dist < bestDist) {
+                        bestDist = hit.dist;
+                        bestCx = hit.cx;
+                        bestCy = hit.cy;
+                        bestX1 = pts[i].x;
+                        bestY1 = pts[i].y;
+                        bestX2 = pts[i + 1].x;
+                        bestY2 = pts[i + 1].y;
+                    }
+                }
+                if (bestDist < minInkR) {
+                    const segLen = Math.hypot(bestX2 - bestX1, bestY2 - bestY1) || 1;
+                    const tx = (bestX2 - bestX1) / segLen;
+                    const ty = (bestY2 - bestY1) / segLen;
+                    const nx = bestDist > 0.0001 ? (bd.x - bestCx) / bestDist : -ty;
+                    const ny = bestDist > 0.0001 ? (bd.y - bestCy) / bestDist : tx;
+                    bd.x = bestCx + nx * minInkR;
+                    bd.y = bestCy + ny * minInkR;
+                    const vn = bd.vx * nx + bd.vy * ny;
+                    if (vn < 0) {
+                        const rest = st.kind === 'bounce' ? 1.15 : 0.16;
+                        bd.vx -= (1 + rest) * vn * nx;
+                        bd.vy -= (1 + rest) * vn * ny;
+                    }
+                    if (st.kind === 'boost') {
+                        const curVt = bd.vx * tx + bd.vy * ty;
+                        if (curVt < 680) {
+                            bd.vx += tx * 980 * subDt;
+                            bd.vy += ty * 980 * subDt;
+                        }
+                    }
+                }
+            }
+
+            if (sp.gates) {
+                for (let gi = 0; gi < sp.gates.length; gi++) {
+                    const gt = sp.gates[gi];
+                    if (!this.gateUnlocked[gi]) {
+                        if (Math.hypot(bd.x - gt.switchPos.x, bd.y - gt.switchPos.y) <= gt.switchRadius + bd.radius + 4) {
+                            this.gateUnlocked[gi] = true;
+                            switchTriggered = true;
+                            switchPos = { x: gt.switchPos.x, y: gt.switchPos.y };
+                        }
+                    }
+                }
+            }
+
+            for (let ci = 0; ci < sp.crystals.length; ci++) {
+                if (this.brokenCrystals[ci]) continue;
+                const cr = sp.crystals[ci];
+                if (!cr.breakable) continue;
+                const cPos = getCrystalPosInto(cr, this.simTime, this._crysOut);
+                if (Math.hypot(bd.x - cPos.x, bd.y - cPos.y) <= cr.radius + bd.radius + 4) {
+                    this.brokenCrystals[ci] = true;
+                    crystalShattered = { x: cPos.x, y: cPos.y, wasNormal: false };
+                }
+            }
+
+            const b = this.ball;
+            if (b.alive && !b.captured) {
+                const dx = b.x - bd.x;
+                const dy = b.y - bd.y;
+                const d = Math.hypot(dx, dy);
+                const minD = ORBIT_BALL_RADIUS + bd.radius;
+                if (d < minD && d > 0.001) {
+                    const nx = dx / d;
+                    const ny = dy / d;
+                    const pen = minD - d;
+                    b.x += nx * pen * 0.65;
+                    b.y += ny * pen * 0.65;
+                    bd.x -= nx * pen * 0.35;
+                    bd.y -= ny * pen * 0.35;
+                    const rvn = (b.vx - bd.vx) * nx + (b.vy - bd.vy) * ny;
+                    if (rvn < 0) {
+                        const j = -1.15 * rvn;
+                        b.vx += j * 0.6 * nx;
+                        b.vy += j * 0.6 * ny;
+                        bd.vx -= j * 0.4 * nx;
+                        bd.vy -= j * 0.4 * ny;
+                    }
+                }
+            }
+
+            if (bd.x < -120 || bd.x > 1400 || bd.y < -140 || bd.y > 880) {
+                bd.alive = false;
+            }
+        }
+        return { switchTriggered, switchPos, crystalShattered };
+    }
+
+    private _stepTwinSubstep(
+        subDt: number,
+        skyGy: number,
+        refillFrac: number
+    ): {
+        starPicked: boolean;
+        starInkRefilled: boolean;
+        switchTriggered: boolean;
+        switchPos?: Vec2;
+        crashed: boolean;
+        crashReason?: 'crystal' | 'bounds';
+    } {
+        const tw = this.twinState;
+        const sp = this.spec;
+        if (!tw || !tw.alive || tw.captured) {
+            return { starPicked: false, starInkRefilled: false, switchTriggered: false, crashed: false };
+        }
+        if (!tw.spawned) {
+            tw.delayLeft -= subDt;
+            if (tw.delayLeft <= 0) {
+                tw.spawned = true;
+                tw.vx = sp.twin?.launchVx ?? sp.launchVx ?? 32;
+                tw.vy = 0;
+            }
+            return { starPicked: false, starInkRefilled: false, switchTriggered: false, crashed: false };
+        }
+
+        let starPicked = false;
+        let starInkRefilled = false;
+        let switchTriggered = false;
+        let switchPos: Vec2 | undefined;
+        if (tw.portalCooldown > 0) tw.portalCooldown = Math.max(0, tw.portalCooldown - subDt);
+
+        let ax = 0;
+        let ay = skyGy;
+        if (sp.winds) {
+            for (const wz of sp.winds) {
+                if (tw.x >= wz.x && tw.x <= wz.x + wz.w && tw.y >= wz.y && tw.y <= wz.y + wz.h) {
+                    ax += wz.fx;
+                    ay += wz.fy;
+                }
+            }
+        }
+        for (const pl of sp.planets) {
+            const dx = pl.x - tw.x;
+            const dy = pl.y - tw.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < pl.gravityRadius && dist > 1) {
+                const effDist = Math.max(dist, pl.radius + 14);
+                const falloff = 1 - Math.pow(dist / pl.gravityRadius, 1.8);
+                const accel = (pl.strength / (effDist * effDist)) * falloff;
+                ax += (dx / dist) * accel;
+                ay += (dy / dist) * accel;
+            }
+        }
+        tw.vx += ax * subDt;
+        tw.vy += ay * subDt;
+        const spd = Math.hypot(tw.vx, tw.vy);
+        if (spd > 960) {
+            tw.vx = (tw.vx / spd) * 960;
+            tw.vy = (tw.vy / spd) * 960;
+        }
+        tw.x += tw.vx * subDt;
+        tw.y += tw.vy * subDt;
+        tw.rot += (tw.vx / ORBIT_BALL_RADIUS) * subDt;
+
+        for (const plat of sp.platforms) {
+            this._collideBodyWithOBB(tw, ORBIT_BALL_RADIUS, plat.x, plat.y, plat.w, plat.h, plat.angle, Boolean(plat.bouncy));
+        }
+        this._collideBodyWithSeesaws(tw, ORBIT_BALL_RADIUS, 0.9, subDt);
+
+        if (sp.gates) {
+            for (let gi = 0; gi < sp.gates.length; gi++) {
+                const gt = sp.gates[gi];
+                if (!this.gateUnlocked[gi]) {
+                    if (Math.hypot(tw.x - gt.switchPos.x, tw.y - gt.switchPos.y) <= gt.switchRadius + ORBIT_BALL_RADIUS) {
+                        this.gateUnlocked[gi] = true;
+                        switchTriggered = true;
+                        switchPos = { x: gt.switchPos.x, y: gt.switchPos.y };
+                    } else {
+                        const hitG = pointToSegmentDistanceInto(tw.x, tw.y, gt.gateA.x, gt.gateA.y, gt.gateB.x, gt.gateB.y, this._segOut);
+                        const minR = ORBIT_BALL_RADIUS + 8;
+                        if (hitG.dist < minR && hitG.dist > 0.0001) {
+                            const nx = (tw.x - hitG.cx) / hitG.dist;
+                            const ny = (tw.y - hitG.cy) / hitG.dist;
+                            tw.x = hitG.cx + nx * minR;
+                            tw.y = hitG.cy + ny * minR;
+                            const vn = tw.vx * nx + tw.vy * ny;
+                            if (vn < 0) {
+                                tw.vx -= 1.82 * vn * nx;
+                                tw.vy -= 1.82 * vn * ny;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        const minInkR = ORBIT_BALL_RADIUS + 6;
+        for (const st of this.strokes) {
+            const pts = st.points;
+            if (pts.length < 2) continue;
+            let bestDist = Infinity;
+            let bestCx = 0;
+            let bestCy = 0;
+            let bestX1 = 0;
+            let bestY1 = 0;
+            let bestX2 = 0;
+            let bestY2 = 0;
+            for (let i = 0; i < pts.length - 1; i++) {
+                const hit = pointToSegmentDistanceInto(tw.x, tw.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, this._segOut);
+                if (hit.dist < bestDist) {
+                    bestDist = hit.dist;
+                    bestCx = hit.cx;
+                    bestCy = hit.cy;
+                    bestX1 = pts[i].x;
+                    bestY1 = pts[i].y;
+                    bestX2 = pts[i + 1].x;
+                    bestY2 = pts[i + 1].y;
+                }
+            }
+            if (bestDist < minInkR) {
+                const segLen = Math.hypot(bestX2 - bestX1, bestY2 - bestY1) || 1;
+                const tx = (bestX2 - bestX1) / segLen;
+                const ty = (bestY2 - bestY1) / segLen;
+                const nx = bestDist > 0.0001 ? (tw.x - bestCx) / bestDist : -ty;
+                const ny = bestDist > 0.0001 ? (tw.y - bestCy) / bestDist : tx;
+                tw.x = bestCx + nx * minInkR;
+                tw.y = bestCy + ny * minInkR;
+                const vn = tw.vx * nx + tw.vy * ny;
+                if (vn < 0) {
+                    const rest = st.kind === 'bounce' ? 1.32 : Math.abs(vn) <= 60 ? 0 : 0.24;
+                    tw.vx -= (1 + rest) * vn * nx;
+                    tw.vy -= (1 + rest) * vn * ny;
+                    if (st.kind === 'bounce') {
+                        const outVn = tw.vx * nx + tw.vy * ny;
+                        if (outVn < 500) {
+                            tw.vx += nx * (500 - outVn);
+                            tw.vy += ny * (500 - outVn);
+                        }
+                    }
+                }
+                if (st.kind === 'boost') {
+                    const curVt = tw.vx * tx + tw.vy * ty;
+                    if (curVt < 760) {
+                        tw.vx += tx * 1200 * subDt;
+                        tw.vy += ty * 1200 * subDt;
+                    }
+                }
+            }
+        }
+
+        if (sp.portals && tw.portalCooldown <= 0) {
+            for (const p of sp.portals) {
+                const hitA = Math.hypot(tw.x - p.a.x, tw.y - p.a.y) < p.radius + ORBIT_BALL_RADIUS * 0.55;
+                const hitB = !hitA && Math.hypot(tw.x - p.b.x, tw.y - p.b.y) < p.radius + ORBIT_BALL_RADIUS * 0.55;
+                if (hitA || hitB) {
+                    const dest = hitA ? p.b : p.a;
+                    const exitAngle = hitA ? p.exitAngleB : p.exitAngleA;
+                    const spdNow = Math.max(380, Math.hypot(tw.vx, tw.vy));
+                    const dirX = exitAngle !== undefined ? Math.cos(exitAngle) : tw.vx / (Math.hypot(tw.vx, tw.vy) || 1);
+                    const dirY = exitAngle !== undefined ? Math.sin(exitAngle) : tw.vy / (Math.hypot(tw.vx, tw.vy) || 1);
+                    tw.x = dest.x + dirX * (p.radius + ORBIT_BALL_RADIUS * 0.65);
+                    tw.y = dest.y + dirY * (p.radius + ORBIT_BALL_RADIUS * 0.65);
+                    tw.vx = dirX * spdNow;
+                    tw.vy = dirY * spdNow;
+                    tw.portalCooldown = 0.42;
+                    break;
+                }
+            }
+        }
+
+        for (const st of this.stars) {
+            if (!st.collected && Math.hypot(tw.x - st.x, tw.y - st.y) < ORBIT_BALL_RADIUS + 29) {
+                st.collected = true;
+                starPicked = true;
+                const refill = Math.round(sp.inkBudget * refillFrac);
+                if (refill > 0) {
+                    this.bonusInkEarned += refill;
+                    starInkRefilled = true;
+                }
+            }
+        }
+
+        for (const pl of sp.planets) {
+            const dx = pl.x - tw.x;
+            const dy = pl.y - tw.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist <= pl.radius + ORBIT_BALL_RADIUS) {
+                if (pl.isGoal) {
+                    tw.captured = true;
+                    tw.orbitAngle = Math.atan2(tw.y - pl.y, tw.x - pl.x);
+                    tw.orbitRadius = pl.radius + ORBIT_BALL_RADIUS + 4;
+                    tw.vx = 0;
+                    tw.vy = 0;
+                    return { starPicked, starInkRefilled, switchTriggered, switchPos, crashed: false };
+                }
+                const nx = dist > 0.0001 ? -dx / dist : 0;
+                const ny = dist > 0.0001 ? -dy / dist : -1;
+                tw.x = pl.x + nx * (pl.radius + ORBIT_BALL_RADIUS + 1);
+                tw.y = pl.y + ny * (pl.radius + ORBIT_BALL_RADIUS + 1);
+                const vn = tw.vx * nx + tw.vy * ny;
+                if (vn < 0) {
+                    const rest = pl.strength < 0 ? 1.18 : 0.72;
+                    tw.vx -= (1 + rest) * vn * nx;
+                    tw.vy -= (1 + rest) * vn * ny;
+                }
+            }
+        }
+
+        for (let ci = 0; ci < sp.crystals.length; ci++) {
+            if (this.brokenCrystals[ci]) continue;
+            const cr = sp.crystals[ci];
+            const cPos = getCrystalPosInto(cr, this.simTime, this._crysOut);
+            if (Math.hypot(tw.x - cPos.x, tw.y - cPos.y) < cr.radius * 0.8 + ORBIT_BALL_RADIUS * 0.84) {
+                tw.alive = false;
+                return { starPicked, starInkRefilled, switchTriggered, switchPos, crashed: true, crashReason: 'crystal' };
+            }
+        }
+
+        if (tw.x < -90 || tw.x > 1370 || tw.y < -120 || tw.y > 860) {
+            tw.alive = false;
+            return { starPicked, starInkRefilled, switchTriggered, switchPos, crashed: true, crashReason: 'bounds' };
+        }
+        return { starPicked, starInkRefilled, switchTriggered, switchPos, crashed: false };
     }
 
     private _resolveOBBForBody(plat: PlatformBlock, body: { x: number; y: number; vx: number; vy: number }): void {
@@ -4472,7 +5508,28 @@ export class RainbowOrbitAudio {
             return;
         }
 
-        // 'normal': Soft pastel harp / celesta whisper gliding smoothly up the pentatonic scale!
+        if (kind === 'magnet') {
+            // Crystalline celesta bell shimmer for Golden Magnet rail!
+            const baseF = 783.99 * semiMult * (1 + spdNorm * 0.03);
+            [1, 2.0].forEach((ratio, idx) => {
+                if (!this._ctx) return;
+                const osc = this._ctx.createOscillator();
+                const g = this._ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(baseF * ratio, now);
+                const peak = (idx === 0 ? 0.036 : 0.015) * synthScale;
+                g.gain.setValueAtTime(0.001, now);
+                g.gain.linearRampToValueAtTime(peak, now + 0.004);
+                g.gain.exponentialRampToValueAtTime(0.0008, now + (idx === 0 ? 0.13 : 0.075));
+                osc.connect(g);
+                g.connect(out);
+                osc.start(now);
+                osc.stop(now + 0.14);
+            });
+            return;
+        }
+
+        // 'normal': Soft pastel kalimba / paper-pencil whisper gliding smoothly up the pentatonic scale!
         const freq = 523.25 * semiMult;
         const fund = this._ctx.createOscillator();
         const fg = this._ctx.createGain();
@@ -4555,6 +5612,83 @@ export class RainbowOrbitAudio {
         cg.connect(out);
         chime.start(now + 0.012);
         chime.stop(now + 0.086);
+    }
+
+    /** Crisp wooden drafting-ruler click + open-fifth chime when QuickShape straightens a line or arc! */
+    public playQuickShapeSnap(pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+
+        const click = this._ctx.createOscillator();
+        const cg = this._ctx.createGain();
+        click.type = 'triangle';
+        click.frequency.setValueAtTime(420, now);
+        click.frequency.exponentialRampToValueAtTime(190, now + 0.022);
+        cg.gain.setValueAtTime(0.001, now);
+        cg.gain.linearRampToValueAtTime(0.068, now + 0.003);
+        cg.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
+        click.connect(cg);
+        cg.connect(out);
+        click.start(now);
+        click.stop(now + 0.032);
+
+        const bell = this._ctx.createOscillator();
+        const bg = this._ctx.createGain();
+        bell.type = 'sine';
+        bell.frequency.setValueAtTime(880, now + 0.008);
+        bell.frequency.setValueAtTime(1318.5, now + 0.032);
+        bg.gain.setValueAtTime(0.001, now + 0.008);
+        bg.gain.linearRampToValueAtTime(0.048, now + 0.014);
+        bg.gain.exponentialRampToValueAtTime(0.0008, now + 0.115);
+        bell.connect(bg);
+        bg.connect(out);
+        bell.start(now + 0.008);
+        bell.stop(now + 0.125);
+    }
+
+    /** Subtle warm wooden pivot tick when a Physics Seesaw tips past threshold. */
+    public playSeesawCreak(pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(165, now + 0.065);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.045, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.085);
+    }
+
+    /** Deep warm stone thump when a Rolling Boulder lands or shatters a fragile crystal. */
+    public playBoulderTap(pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(68, now + 0.09);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.082, now + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.105);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.115);
     }
 
     /** Shimmering open-fifth celesta bell ping rewarding a daring near-miss crystal graze (climbs pentatonically on combos)! */

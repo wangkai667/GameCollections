@@ -266,8 +266,8 @@ async function loadTsModule(relPath, outName) {
     getOrbitChapterForLevel,
     getCrystalPos,
   } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit');
-  assert.equal(ORBIT_LEVELS.length, 84, 'Must provide 84 levels (60 story + 12 Ch6 Playground + 12 Ch7 Mega Carnival)');
-  assert.equal(ORBIT_CHAPTERS.length, 7, 'Must define 7 illustrated chapters (5 Story + 2 Always-Unlocked Toy-Box/Carnival)');
+  assert.equal(ORBIT_LEVELS.length, 96, 'Must provide 96 levels (60 story + 12 Ch6 Playground + 12 Ch7 Mega Carnival + 12 Ch8 Pure Mechanics)');
+  assert.equal(ORBIT_CHAPTERS.length, 8, 'Must define 8 illustrated chapters (5 Story + 3 Always-Unlocked Playground/Carnival/Mechanics)');
   let mirroredCount = 0;
   for (let i = 0; i < ORBIT_LEVELS.length; i++) {
     const lv = ORBIT_LEVELS[i];
@@ -286,6 +286,7 @@ async function loadTsModule(relPath, outName) {
   }
   assert.equal(ORBIT_CHAPTERS[5].alwaysUnlocked, true, 'Chapter 6 Toy-Box Playground must be always unlocked by default');
   assert.equal(ORBIT_CHAPTERS[6].alwaysUnlocked, true, 'Chapter 7 Mega Carnival must be always unlocked by default');
+  assert.equal(ORBIT_CHAPTERS[7].alwaysUnlocked, true, 'Chapter 8 Pure Mechanics must be always unlocked by default');
   const sightCheck = new RainbowOrbitModel({ persistProgress: false });
   assert.equal(sightCheck.playMode, 'endless', 'Endless Journey must be default main playMode');
   // Stage 10 Inflection: Stages 1..6 full (320), 7..8 half (170), 9 short (90), Stage 10+ OFF (0) + Hourglass 3.0s -> 1.35s!
@@ -3891,6 +3892,126 @@ async function loadTsModule(relPath, outName) {
   assert.equal(computeOrbitStyleGrade({ stars: 2, parEarned: false, zeroInk: false, grazes: 0, warps: 0, bounces: 0, flightSec: 5.0, maxCombo: 6, usedHint: true }).grade, 'B', 'Hinted 2-star run with 56pts must NOT receive Carnival S promotion');
 
   console.log('[test-sandbox-3] PASS 12: 100x Fun Breakthroughs (Framework Feel/BGM, ZR 8/8 Evos, FPS Core-Eject Nuke, Mosquito Bloated/Props/ChargedPower, Orbit Clean PAR & Carnival Grade)');
+}
+
+// 13. PASS 13: sb-rainbow-orbit 5-Stage Pure Offline Single-Player Upgrades Verification
+{
+  const { RainbowOrbitModel, ORBIT_LEVELS, ORBIT_FIXED_DT } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit_p13_m');
+  const { getCampaignHintStroke } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts', 'test_orbit_p13_g');
+  const { encodeStrokesBlueprint, decodeStrokesBlueprint, encodeWorkshopLevel, decodeWorkshopLevel } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitBlueprintCodec.ts', 'test_orbit_p13_c');
+  const { OrbitMetaStore, computeOfflineInkPercentile } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitCosmetics.ts', 'test_orbit_p13_cos');
+
+  // 13A. Upgrade 1: QuickShape Straight/Arc Snap + Precision Partial Segment Eraser
+  const qm = new RainbowOrbitModel({ persistProgress: false });
+  qm.loadLevel(0);
+  const straightSt = qm.startStroke(300, 420, 'normal');
+  assert.ok(straightSt);
+  for (let i = 1; i <= 10; i++) qm.extendStroke(straightSt, 300 + i * 32, 420 + (i % 2 === 0 ? 3 : -3));
+  const snappedLine = qm.trySnapStrokeQuickShape(straightSt, qm.spec.ballStart, 30);
+  assert.equal(snappedLine?.kind, 'line', 'Slightly shaky straight stroke must QuickShape-snap to line');
+
+  const arcSt = qm.startStroke(300, 500, 'boost');
+  assert.ok(arcSt);
+  for (let i = 1; i <= 12; i++) {
+    const t = i / 12;
+    qm.extendStroke(arcSt, 300 + t * 300, 500 - Math.sin(t * Math.PI) * 65);
+  }
+  const snappedArc = qm.trySnapStrokeQuickShape(arcSt, qm.spec.ballStart, 30);
+  assert.equal(snappedArc?.kind, 'arc', 'Cleanly bowed freehand stroke must QuickShape-snap to smooth arc');
+
+  // Partial eraser carves out exact center of a long bridge & splits into 2 surviving pieces!
+  const em = new RainbowOrbitModel({ persistProgress: false });
+  em.loadLevel(0);
+  const longSt = em.startStroke(280, 420, 'normal');
+  assert.ok(longSt);
+  for (let i = 1; i <= 14; i++) em.extendStroke(longSt, 280 + i * 30, 420);
+  const costBeforeErase = em.strokes[0].cost;
+  const erasedMid = em.eraseSegmentNear(490, 420, 32, true);
+  assert.equal(erasedMid, true, 'eraseSegmentNear must carve middle of long stroke');
+  assert.equal(em.strokes.length, 2, 'Partial erase in middle must split stroke cleanly into 2 surviving pieces');
+  assert.ok(em.strokes[0].cost + em.strokes[1].cost < costBeforeErase - 40, 'Partial erase must refund exact erased ink');
+
+  // 13B. Upgrade 2: All 12/12 Chapter 8 Pure-Mechanics Levels (Seesaws, Rolling Boulders, Twin Buddies)
+  for (let idx = 84; idx < 96; idx++) {
+    // Non-freebie proof (no ink must never win)
+    const freeM = new RainbowOrbitModel({ persistProgress: false });
+    freeM.loadLevel(idx);
+    freeM.togglePlay();
+    for (let f = 0; f < 60 * 16; f++) {
+      freeM.stepPhysics(ORBIT_FIXED_DT);
+      if (freeM.levelWon || freeM.levelFailed) break;
+    }
+    assert.equal(freeM.levelWon, false, `Ch8 Lv${idx + 1} must NOT be a zero-ink freebie`);
+
+    // 3/3-star deterministic hint proof
+    const hm = new RainbowOrbitModel({ persistProgress: false });
+    hm.loadLevel(idx);
+    const hint = getCampaignHintStroke(idx);
+    assert.ok(hint && hint.points.length >= 2, `Ch8 Lv${idx + 1} must provide a valid hint stroke`);
+    const st = hm.startStroke(hint.points[0].x, hint.points[0].y, hint.kind);
+    assert.ok(st);
+    for (let i = 1; i < hint.points.length; i++) hm.extendStroke(st, hint.points[i].x, hint.points[i].y);
+    hm.smoothStroke(st);
+    hm.togglePlay();
+    for (let f = 0; f < 60 * 18; f++) {
+      hm.stepPhysics(ORBIT_FIXED_DT);
+      if (hm.levelWon || hm.levelFailed) break;
+    }
+    assert.equal(hm.levelWon, true, `Ch8 Lv${idx + 1} hint must deterministically WIN at 60Hz`);
+    assert.equal(hm.getCollectedStarCount(), 3, `Ch8 Lv${idx + 1} hint must earn 3/3 stars`);
+    assert.equal(hm.isOneStrokeClear(), true, `Ch8 Lv${idx + 1} hint must qualify for One-Stroke Master medal`);
+  }
+
+  // 13C. Upgrade 3: 100% Offline Blueprint (RO1-) & Workshop Level (ROL1-) Codecs + Local MetaStore
+  const bpCode = encodeStrokesBlueprint([straightSt, arcSt]);
+  assert.ok(bpCode.startsWith('RO1-'), 'Stroke blueprint code must start with RO1-');
+  const bpDecoded = decodeStrokesBlueprint(bpCode);
+  assert.ok(bpDecoded && bpDecoded.length === 2, 'Stroke blueprint must round-trip cleanly');
+  assert.equal(bpDecoded[1].kind, 'boost', 'Decoded stroke must preserve ink kind');
+  assert.equal(decodeStrokesBlueprint(`${bpCode}X`), null, 'Corrupted RO1 checksum must be rejected safely');
+
+  const ch8Sample = ORBIT_LEVELS[95];
+  const lvCode = encodeWorkshopLevel(ch8Sample);
+  assert.ok(lvCode.startsWith('ROL1-'), 'Workshop level code must start with ROL1-');
+  const lvDecoded = decodeWorkshopLevel(lvCode);
+  assert.ok(lvDecoded && lvDecoded.planets.some((p) => p.isGoal), 'Decoded Workshop level must preserve Goal Planet');
+  assert.ok(lvDecoded.seesaws && lvDecoded.seesaws.length === 1, 'Decoded Workshop level must preserve seesaws');
+  assert.ok(lvDecoded.boulders && lvDecoded.boulders.length === 1, 'Decoded Workshop level must preserve boulders');
+  assert.ok(lvDecoded.twin, 'Decoded Workshop level must preserve Twin Buddy');
+  assert.equal(decodeWorkshopLevel(`${lvCode}Z`), null, 'Corrupted ROL1 checksum must be rejected safely');
+
+  assert.ok(computeOfflineInkPercentile(20, 0.4) > computeOfflineInkPercentile(70, 0.4), 'Lower ink usage must rank higher offline percentile');
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = undefined;
+  const meta = new OrbitMetaStore();
+  const vRes = meta.recordOfflineVictory({
+    stageKey: 'c_84',
+    stars: 3,
+    inkUsedPct: 26,
+    parInkRatio: 0.42,
+    oneStroke: true,
+    blueprintCode: bpCode,
+    dailyDateKey: '2026-12-08',
+  });
+  assert.equal(vRes.isNewBestInk, true);
+  assert.ok(meta.oneStrokeStages.has('c_84'));
+  assert.equal(meta.bestBlueprints['c_84'], bpCode);
+  assert.equal(meta.dailyHistory.length, 1);
+  meta.saveCustomLevel({ id: 'ws_1', name: 'Test Craft', code: lvCode, verified: true, createdAt: Date.now() });
+  assert.equal(meta.customLevels.length, 1);
+  assert.equal(meta.customLevels[0].verified, true);
+  globalThis.localStorage = prevStorage;
+
+  // 13D. Strict Zero-Cloud / Zero-Network Offline Audit across entire sb-rainbow-orbit/src/
+  const orbitSrcDir = path.join(ROOT, 'projects', 'sb-rainbow-orbit', 'src', 'game');
+  const forbiddenRe = /\b(wx\.cloud|wx\.request|wx\.setUserCloudStorage|wx\.getOpenDataContext|XMLHttpRequest|WebSocket|fetch\s*\()/;
+  for (const fn of fs.readdirSync(orbitSrcDir)) {
+    if (!fn.endsWith('.ts')) continue;
+    const text = fs.readFileSync(path.join(orbitSrcDir, fn), 'utf8');
+    assert.equal(forbiddenRe.test(text), false, `Offline guarantee violated: ${fn} must NOT contain any network/cloud API calls!`);
+  }
+
+  console.log('[test-sandbox-3] PASS 13: sb-rainbow-orbit 5 Offline Upgrades (QuickShape/PartialErase, 12/12 Ch8 Pure Mechanics, RO1/ROL1 Codecs, Local Hall of Fame & Zero-Cloud Audit)');
 }
 
 console.log('[test-sandbox-3] ALL 6 VIDEO PROTOTYPE RECREATION TESTS PASSED!');

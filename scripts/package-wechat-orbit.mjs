@@ -14,7 +14,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, isMainModule } from './env.mjs';
+import { ROOT, isMainModule, loadEsbuild } from './env.mjs';
 import { buildSandbox3 } from './build-sandbox-3.mjs';
 
 const DIST_SANDBOX = path.join(ROOT, 'dist', 'sandbox', 'sb-rainbow-orbit');
@@ -82,12 +82,28 @@ export async function packageWeChatOrbit() {
     if (adapterSrc.includes(tabRaw)) adapterSrc = adapterSrc.replace(tabRaw, normTouchBlock);
     else if (adapterSrc.includes(tabRawCrLf)) adapterSrc = adapterSrc.replace(tabRawCrLf, normTouchBlock);
   }
-  fs.writeFileSync(path.join(OUT_DIR, 'weapp-adapter.js'), adapterSrc, 'utf8');
+  // Also fix weapp-adapter.js bug where wx.getSystemInfoSync().devicePixelRatio is undefined (WeChat returns .pixelRatio!)
+  adapterSrc = adapterSrc.replace(
+    'devicePixelRatio = _wx$getSystemInfoSync.devicePixelRatio;',
+    'devicePixelRatio = _wx$getSystemInfoSync.devicePixelRatio || _wx$getSystemInfoSync.pixelRatio || 2;'
+  );
+  const esbuild = loadEsbuild();
+  const writeMinifiedJs = async (srcText, outPath) => {
+    const res = await esbuild.transform(srcText, {
+      loader: 'js',
+      minify: true,
+      target: 'es2019',
+      legalComments: 'none',
+    });
+    fs.writeFileSync(outPath, res.code, 'utf8');
+  };
+  await writeMinifiedJs(adapterSrc, path.join(OUT_DIR, 'weapp-adapter.js'));
   for (const lib of ['laya.core.js', 'laya.webgl_2D.js']) {
-    fs.copyFileSync(path.join(DIST_LIBS, lib), path.join(OUT_DIR, 'libs', lib));
+    const libSrc = fs.readFileSync(path.join(DIST_LIBS, lib), 'utf8');
+    await writeMinifiedJs(libSrc, path.join(OUT_DIR, 'libs', lib));
   }
-  fs.copyFileSync(LAYA_WX_ADAPTER, path.join(OUT_DIR, 'libs', 'laya.adapter-weixin.js'));
-  fs.copyFileSync(path.join(DIST_SANDBOX, 'bundle.js'), path.join(OUT_DIR, 'bundle.js'));
+  await writeMinifiedJs(fs.readFileSync(LAYA_WX_ADAPTER, 'utf8'), path.join(OUT_DIR, 'libs', 'laya.adapter-weixin.js'));
+  await writeMinifiedJs(fs.readFileSync(path.join(DIST_SANDBOX, 'bundle.js'), 'utf8'), path.join(OUT_DIR, 'bundle.js'));
   copyDirRecursive(path.join(DIST_SANDBOX, 'assets'), path.join(OUT_DIR, 'assets'));
   if (fs.existsSync(SHARE_CARD_SRC)) {
     fs.mkdirSync(path.join(OUT_DIR, 'assets'), { recursive: true });
@@ -189,8 +205,10 @@ try {
   }
 } catch (_) {}
 
+// Always render at 100% NATIVE physical Retina DPR (3x/4x) + WebGL2 MSAA so mobile screens never suffer lossy upscaling!
 Laya.Config.useRetinalCanvas = true;
 Laya.Config.isAntialias = true;
+Laya.Config.useWebGL2 = true;
 if (Laya.TextRenderConfig) {
   Laya.TextRenderConfig.maxFontScale = 4;
   Laya.TextRenderConfig.scaleFontWithCtx = true;
@@ -205,28 +223,24 @@ Laya.init({
   screenMode: Laya.Stage.SCREEN_HORIZONTAL,
   backgroundColor: '#BFE3FF',
 }).then(function () {
-  // Cap Retina backing-store DPR (<= 2.0 High, dynamically lowered on Medium/Low) so 3x phones run locked 60 FPS!
+  // Ensure crisp native Retina canvas + text atlas density on 2x/3x/4x mobile screens (fix weapp-adapter missing devicePixelRatio)
   try {
-    var g = typeof globalThis !== 'undefined' ? globalThis : window;
-    if (typeof g.__ORBIT_DPR_CAP__ !== 'number') g.__ORBIT_DPR_CAP__ = 2.0;
-    if (Laya.PAL && Laya.PAL.browser && typeof Laya.PAL.browser.getPixelRatio === 'function' && !Laya.PAL.browser.__orbitDprWrapped) {
-      var origGetDpr = Laya.PAL.browser.getPixelRatio.bind(Laya.PAL.browser);
-      var rawDpr = origGetDpr() || 1;
-      Laya.PAL.browser.getPixelRatio = function () {
-        var r = origGetDpr() || 1;
-        var cap = typeof g.__ORBIT_DPR_CAP__ === 'number' ? g.__ORBIT_DPR_CAP__ : 2.0;
-        return Math.max(1, Math.min(r, cap));
-      };
-      Laya.PAL.browser.__orbitDprWrapped = true;
-      if (rawDpr > g.__ORBIT_DPR_CAP__ && Laya.stage && Laya.Browser) {
+    var nativeDpr = (info && info.pixelRatio) || (Laya.Browser && Laya.Browser.pixelRatio) || 2;
+    if (typeof window !== 'undefined' && (!window.devicePixelRatio || window.devicePixelRatio < nativeDpr)) {
+      window.devicePixelRatio = nativeDpr;
+    }
+    if (Laya.PAL && Laya.PAL.browser && Laya.PAL.browser._pixelRatio && Laya.PAL.browser._pixelRatio < nativeDpr) {
+      Laya.PAL.browser._pixelRatio = nativeDpr;
+      if (Laya.stage && Laya.Browser) {
         Laya.stage.setScreenSize(Laya.Browser.width, Laya.Browser.height);
       }
     }
+    var targetFontScale = Math.min(4, Math.max(2, Math.ceil(nativeDpr)));
+    if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < targetFontScale) {
+      Laya.TextRenderConfig.scaleFontWithCtx = false;
+      Laya.TextRenderConfig.fontScale = targetFontScale;
+    }
   } catch (_) {}
-  if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
-    Laya.TextRenderConfig.scaleFontWithCtx = false;
-    Laya.TextRenderConfig.fontScale = 2;
-  }
   if (typeof globalThis.__BOOT_LAYA_GAME__ === 'function') {
     globalThis.__BOOT_LAYA_GAME__();
   }

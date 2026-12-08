@@ -172,10 +172,32 @@ export const ORBIT_CHAPTERS: readonly OrbitChapterSpec[] = [
             '快去无尽星途第 10 关之后继续冲击更高连击与纪录，或者回放你的神级高光瞬间吧！',
         ],
     },
+    {
+        id: 7,
+        indexLabel: '第八章',
+        shortTab: '八·力学',
+        name: '第八章 · 力学奇思',
+        relicName: '天平星盘',
+        biomeIdx: 0,
+        startIdx: 84,
+        endIdx: 95,
+        previewSteps: 220,
+        accent: '#0EA5E9',
+        bgTint: '#F0F9FF',
+        alwaysUnlocked: true,
+        prologueLines: [
+            '欢迎来到免解锁直玩的「力学奇思」！杠杆跷跷板、滚石开闸与「一桥两用」双云团护送登场！',
+            '提示：画完停顿 0.3 秒可自动校直成直线或弧线，按住已画桥梁中段还能直接拉弯微调！',
+        ],
+        epilogueLines: [
+            '「天平星盘」归位！杠杆、滚石与双云团共桥皆在你一笔掌控之间！',
+            '快去「离线关卡工坊」自己设计奇思妙想的物理关卡，或挑战全关一笔大师吧！',
+        ],
+    },
 ];
 
 export function getOrbitChapterForLevel(levelIndex: number): OrbitChapterSpec {
-    const safe = Math.max(0, Math.min(83, Math.floor(levelIndex)));
+    const safe = Math.max(0, Math.min(95, Math.floor(levelIndex)));
     return ORBIT_CHAPTERS[Math.min(ORBIT_CHAPTERS.length - 1, Math.floor(safe / 12))];
 }
 

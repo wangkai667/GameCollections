@@ -26,6 +26,7 @@ import {
 import { ORBIT_EXTRA_CAMPAIGN_HINTS } from './OrbitCampaignLevels';
 import { ORBIT_PLAYGROUND_HINTS } from './OrbitPlaygroundLevels';
 import { ORBIT_CARNIVAL_HINTS } from './OrbitCarnivalLevels';
+import { ORBIT_MECHANICS_HINTS } from './OrbitMechanicsLevels';
 
 export type OrbitArchetype =
     | 'bridge_gap'
@@ -1401,7 +1402,19 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
     const cached = _campaignHintCache.get(idx);
     if (cached) return cached;
 
-    if (idx >= 72) {
+    if (idx >= 84) {
+        const bakedMech = ORBIT_MECHANICS_HINTS[idx - 84];
+        if (bakedMech) {
+            const copy: InkStroke = {
+                ...bakedMech,
+                points: bakedMech.points.map((p) => ({ x: p.x, y: p.y })),
+            };
+            _campaignHintCache.set(idx, copy);
+            return copy;
+        }
+    }
+
+    if (idx >= 72 && idx < 84) {
         const bakedCv = ORBIT_CARNIVAL_HINTS[idx - 72];
         if (bakedCv) {
             const copy: InkStroke = {

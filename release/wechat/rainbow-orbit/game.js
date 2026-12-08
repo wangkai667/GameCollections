@@ -59,8 +59,10 @@ try {
   }
 } catch (_) {}
 
+// Always render at 100% NATIVE physical Retina DPR (3x/4x) + WebGL2 MSAA so mobile screens never suffer lossy upscaling!
 Laya.Config.useRetinalCanvas = true;
 Laya.Config.isAntialias = true;
+Laya.Config.useWebGL2 = true;
 if (Laya.TextRenderConfig) {
   Laya.TextRenderConfig.maxFontScale = 4;
   Laya.TextRenderConfig.scaleFontWithCtx = true;
@@ -75,28 +77,24 @@ Laya.init({
   screenMode: Laya.Stage.SCREEN_HORIZONTAL,
   backgroundColor: '#BFE3FF',
 }).then(function () {
-  // Cap Retina backing-store DPR (<= 2.0 High, dynamically lowered on Medium/Low) so 3x phones run locked 60 FPS!
+  // Ensure crisp native Retina canvas + text atlas density on 2x/3x/4x mobile screens (fix weapp-adapter missing devicePixelRatio)
   try {
-    var g = typeof globalThis !== 'undefined' ? globalThis : window;
-    if (typeof g.__ORBIT_DPR_CAP__ !== 'number') g.__ORBIT_DPR_CAP__ = 2.0;
-    if (Laya.PAL && Laya.PAL.browser && typeof Laya.PAL.browser.getPixelRatio === 'function' && !Laya.PAL.browser.__orbitDprWrapped) {
-      var origGetDpr = Laya.PAL.browser.getPixelRatio.bind(Laya.PAL.browser);
-      var rawDpr = origGetDpr() || 1;
-      Laya.PAL.browser.getPixelRatio = function () {
-        var r = origGetDpr() || 1;
-        var cap = typeof g.__ORBIT_DPR_CAP__ === 'number' ? g.__ORBIT_DPR_CAP__ : 2.0;
-        return Math.max(1, Math.min(r, cap));
-      };
-      Laya.PAL.browser.__orbitDprWrapped = true;
-      if (rawDpr > g.__ORBIT_DPR_CAP__ && Laya.stage && Laya.Browser) {
+    var nativeDpr = (info && info.pixelRatio) || (Laya.Browser && Laya.Browser.pixelRatio) || 2;
+    if (typeof window !== 'undefined' && (!window.devicePixelRatio || window.devicePixelRatio < nativeDpr)) {
+      window.devicePixelRatio = nativeDpr;
+    }
+    if (Laya.PAL && Laya.PAL.browser && Laya.PAL.browser._pixelRatio && Laya.PAL.browser._pixelRatio < nativeDpr) {
+      Laya.PAL.browser._pixelRatio = nativeDpr;
+      if (Laya.stage && Laya.Browser) {
         Laya.stage.setScreenSize(Laya.Browser.width, Laya.Browser.height);
       }
     }
+    var targetFontScale = Math.min(4, Math.max(2, Math.ceil(nativeDpr)));
+    if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < targetFontScale) {
+      Laya.TextRenderConfig.scaleFontWithCtx = false;
+      Laya.TextRenderConfig.fontScale = targetFontScale;
+    }
   } catch (_) {}
-  if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
-    Laya.TextRenderConfig.scaleFontWithCtx = false;
-    Laya.TextRenderConfig.fontScale = 2;
-  }
   if (typeof globalThis.__BOOT_LAYA_GAME__ === 'function') {
     globalThis.__BOOT_LAYA_GAME__();
   }

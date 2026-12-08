@@ -334,16 +334,52 @@ export interface OrbitSettings {
     fastForward: 1 | 2;
 }
 
+export interface DailyOfflineRecord {
+    dateKey: string;
+    stars: number;
+    inkUsedPct: number;
+    oneStroke: boolean;
+}
+
+export interface OfflineCustomLevelSlot {
+    id: string;
+    name: string;
+    code: string;
+    verified: boolean;
+    createdAt: number;
+}
+
 export interface OrbitMetaSnapshot {
     themeId: BuddyThemeId;
     achievements: OrbitAchievementId[];
     settings: OrbitSettings;
+    bestInkUsedPct?: Record<string, number>;
+    oneStrokeStages?: string[];
+    bestBlueprints?: Record<string, string>;
+    dailyHistory?: DailyOfflineRecord[];
+    customLevels?: OfflineCustomLevelSlot[];
+}
+
+/**
+ * Pure 100% offline ink-efficiency percentile estimator (zero cloud/network calls).
+ * Maps ink used % relative to the stage's PAR target to an intuitive 50%..99% mastery percentile.
+ */
+export function computeOfflineInkPercentile(inkUsedPct: number, parInkRatio = 0.4): number {
+    const clampedUsed = Math.max(0, Math.min(100, inkUsedPct));
+    const parUsed = Math.max(15, Math.min(85, Math.round((1 - parInkRatio) * 100)));
+    if (clampedUsed <= parUsed * 0.35) return 99;
+    if (clampedUsed <= parUsed) {
+        const u = (parUsed - clampedUsed) / Math.max(1, parUsed * 0.65);
+        return Math.max(82, Math.min(98, Math.round(82 + u * 16)));
+    }
+    const over = (clampedUsed - parUsed) / Math.max(1, 100 - parUsed);
+    return Math.max(50, Math.min(81, Math.round(81 - over * 31)));
 }
 
 export const DEFAULT_ORBIT_SETTINGS: OrbitSettings = {
     bgmVolume: 0.85,
     sfxVolume: 0.95,
-    screenShake: true,
+    screenShake: false,
     haptics: true,
     quality: 'auto',
     language: 'zh',
@@ -356,6 +392,11 @@ export class OrbitMetaStore {
     public themeId: BuddyThemeId = 'classic';
     public unlockedAchievements: Set<OrbitAchievementId> = new Set();
     public settings: OrbitSettings = { ...DEFAULT_ORBIT_SETTINGS };
+    public bestInkUsedPct: Record<string, number> = {};
+    public oneStrokeStages: Set<string> = new Set();
+    public bestBlueprints: Record<string, string> = {};
+    public dailyHistory: DailyOfflineRecord[] = [];
+    public customLevels: OfflineCustomLevelSlot[] = [];
     private readonly _persist: boolean;
 
     constructor(persist = true) {
@@ -401,6 +442,35 @@ export class OrbitMetaStore {
                     this.settings.fastForward = s.fastForward;
                 }
             }
+            if (parsed.bestInkUsedPct && typeof parsed.bestInkUsedPct === 'object') {
+                this.bestInkUsedPct = {};
+                for (const [k, v] of Object.entries(parsed.bestInkUsedPct)) {
+                    if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) {
+                        this.bestInkUsedPct[k] = Math.round(v);
+                    }
+                }
+            }
+            if (Array.isArray(parsed.oneStrokeStages)) {
+                this.oneStrokeStages = new Set(parsed.oneStrokeStages.filter((x): x is string => typeof x === 'string'));
+            }
+            if (parsed.bestBlueprints && typeof parsed.bestBlueprints === 'object') {
+                this.bestBlueprints = {};
+                for (const [k, v] of Object.entries(parsed.bestBlueprints)) {
+                    if (typeof v === 'string' && v.startsWith('RO1-') && v.length <= 1024) {
+                        this.bestBlueprints[k] = v;
+                    }
+                }
+            }
+            if (Array.isArray(parsed.dailyHistory)) {
+                this.dailyHistory = parsed.dailyHistory
+                    .filter((d): d is DailyOfflineRecord => Boolean(d && typeof d.dateKey === 'string' && typeof d.stars === 'number'))
+                    .slice(0, 30);
+            }
+            if (Array.isArray(parsed.customLevels)) {
+                this.customLevels = parsed.customLevels
+                    .filter((c): c is OfflineCustomLevelSlot => Boolean(c && typeof c.id === 'string' && typeof c.code === 'string'))
+                    .slice(0, 12);
+            }
         } catch {
             // ignore storage parse failure
         }
@@ -414,11 +484,86 @@ export class OrbitMetaStore {
                 themeId: this.themeId,
                 achievements: Array.from(this.unlockedAchievements),
                 settings: this.settings,
+                bestInkUsedPct: this.bestInkUsedPct,
+                oneStrokeStages: Array.from(this.oneStrokeStages),
+                bestBlueprints: this.bestBlueprints,
+                dailyHistory: this.dailyHistory.slice(0, 30),
+                customLevels: this.customLevels.slice(0, 12),
             };
             localStorage.setItem(META_STORAGE_KEY, JSON.stringify(payload));
         } catch {
             // ignore storage quota errors
         }
+    }
+
+    /** Records an offline stage victory: personal-best ink %, One-Stroke medal, blueprint replay & daily history. */
+    public recordOfflineVictory(input: {
+        stageKey: string;
+        stars: number;
+        inkUsedPct: number;
+        parInkRatio?: number;
+        oneStroke: boolean;
+        blueprintCode?: string | null;
+        dailyDateKey?: string | null;
+    }): { isNewBestInk: boolean; isNewOneStroke: boolean; percentile: number } {
+        const used = Math.max(0, Math.min(100, Math.round(input.inkUsedPct)));
+        const prevBest = this.bestInkUsedPct[input.stageKey];
+        const isNewBestInk = prevBest === undefined || used < prevBest;
+        if (isNewBestInk) {
+            this.bestInkUsedPct[input.stageKey] = used;
+            if (input.blueprintCode) {
+                this.bestBlueprints[input.stageKey] = input.blueprintCode;
+            }
+        } else if (input.blueprintCode && !this.bestBlueprints[input.stageKey]) {
+            this.bestBlueprints[input.stageKey] = input.blueprintCode;
+        }
+        const isNewOneStroke = input.oneStroke && !this.oneStrokeStages.has(input.stageKey);
+        if (input.oneStroke) {
+            this.oneStrokeStages.add(input.stageKey);
+        }
+        if (input.dailyDateKey) {
+            const idx = this.dailyHistory.findIndex((d) => d.dateKey === input.dailyDateKey);
+            const rec: DailyOfflineRecord = {
+                dateKey: input.dailyDateKey,
+                stars: Math.max(1, Math.min(3, input.stars)),
+                inkUsedPct: used,
+                oneStroke: input.oneStroke,
+            };
+            if (idx >= 0) {
+                const old = this.dailyHistory[idx];
+                this.dailyHistory[idx] = {
+                    dateKey: old.dateKey,
+                    stars: Math.max(old.stars, rec.stars),
+                    inkUsedPct: Math.min(old.inkUsedPct, rec.inkUsedPct),
+                    oneStroke: old.oneStroke || rec.oneStroke,
+                };
+            } else {
+                this.dailyHistory.unshift(rec);
+                if (this.dailyHistory.length > 30) this.dailyHistory.length = 30;
+            }
+        }
+        this.save();
+        return {
+            isNewBestInk,
+            isNewOneStroke,
+            percentile: computeOfflineInkPercentile(used, input.parInkRatio ?? 0.4),
+        };
+    }
+
+    public saveCustomLevel(slot: OfflineCustomLevelSlot): void {
+        const idx = this.customLevels.findIndex((c) => c.id === slot.id);
+        if (idx >= 0) {
+            this.customLevels[idx] = slot;
+        } else {
+            this.customLevels.unshift(slot);
+            if (this.customLevels.length > 12) this.customLevels.length = 12;
+        }
+        this.save();
+    }
+
+    public deleteCustomLevel(id: string): void {
+        this.customLevels = this.customLevels.filter((c) => c.id !== id);
+        this.save();
     }
 
     public unlockAchievement(id: OrbitAchievementId): OrbitAchievementSpec | null {
@@ -442,6 +587,11 @@ export class OrbitMetaStore {
         this.themeId = 'classic';
         this.unlockedAchievements.clear();
         this.settings = { ...DEFAULT_ORBIT_SETTINGS };
+        this.bestInkUsedPct = {};
+        this.oneStrokeStages.clear();
+        this.bestBlueprints = {};
+        this.dailyHistory = [];
+        this.customLevels = [];
         this.save();
     }
 }
