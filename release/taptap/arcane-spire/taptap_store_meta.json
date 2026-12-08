@@ -2,11 +2,16 @@
   "platform": "TapTap Android",
   "packageName": "com.flagship.arcanespire.taptap",
   "appName": "星穹魔塔",
-  "orientation": "sensorLandscape",
+  "orientation": "portrait",
   "controls": [
-    "dual_virtual_stick_touch",
-    "bluetooth_xbox_ps_controller"
+    "single_hand_portrait_touch",
+    "landscape_tablet_touch"
   ],
+  "monetizationModel": "Pure IAA (Voluntary Rewarded Video Only, Zero IAP)",
+  "noLicenseFastLaunchEligible": true,
+  "cadpaAgeRating": "8+",
+  "privacyConsentGate": true,
+  "gachaDropRateDisclosure": true,
   "minSdkVersion": 24,
   "targetSdkVersion": 34,
   "openglEsVersion": "3.0",
@@ -14,16 +19,25 @@
     "TapLogin",
     "TapAchievement",
     "TapCompliance",
-    "TapCloudSave"
+    "TapCloudSave",
+    "TapADN_RewardedVideo"
   ],
   "achievements": [
     "first_wave_5",
     "boss_slayer_1",
     "boss_slayer_10",
+    "boss_slayer_50",
     "world_2_unlock",
     "world_3_unlock",
+    "world_4_unlock",
     "skill_tree_5",
+    "skill_tree_20",
+    "workshop_20",
     "rune_collector_5",
+    "rune_collector_12",
+    "evolution_first",
+    "daily_challenger",
+    "boss_rush_clear",
     "wave_25_survivor"
   ],
   "antiAddictionCompliance": true,

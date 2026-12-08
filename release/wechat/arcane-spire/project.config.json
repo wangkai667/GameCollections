@@ -1,0 +1,16 @@
+{
+  "description": "星穹魔塔 — 9:16 竖屏真 3D 单塔肉鸽放置塔防微信小游戏 (纯 IAA)",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "compileHotReLoad": false,
+    "ignoreUploadUnusedFiles": true
+  },
+  "compileType": "game",
+  "libVersion": "latest",
+  "appid": "touristappid",
+  "projectname": "arcane-spire-3d"
+}

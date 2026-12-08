@@ -272,12 +272,17 @@ export interface ITapTapNativeApi {
     isLoggedIn?(): boolean;
     isAntiAddictionVerified?(): boolean;
     isGamepadConnected?(): boolean;
+    getPreferredOrientation?(): 'portrait' | 'landscape';
+    initAfterPrivacyConsent?(): void;
+    showRewardAd?(placement: string): Promise<boolean>;
+    trackEvent?(name: string, payloadJson: string): void;
     cloudSave?(key: string, payloadJson: string): boolean;
     cloudLoad?(key: string): string | null;
     unlockAchievement?(achId: string): boolean;
     submitLeaderboard?(boardId: string, score: number): boolean;
     vibrate?(durationMs: number, intensity?: number): void;
     lockLandscape?(): void;
+    lockOrientation?(mode: 'portrait' | 'landscape'): void;
     showPrivacyCompliance?(): void;
 }
 
@@ -311,9 +316,14 @@ export function createCommercialBridge(): ISteamTapTapBridge {
     const tap = g.__TAPTAP_SDK__;
     const sdkChannel: 'steam' | 'taptap' | 'web' = steam ? 'steam' : tap ? 'taptap' : 'web';
 
-    if (tap && typeof tap.lockLandscape === 'function') {
+    if (tap) {
         try {
-            tap.lockLandscape();
+            const pref = typeof tap.getPreferredOrientation === 'function' ? tap.getPreferredOrientation() : 'landscape';
+            if (typeof tap.lockOrientation === 'function') {
+                tap.lockOrientation(pref);
+            } else if (pref !== 'portrait' && typeof tap.lockLandscape === 'function') {
+                tap.lockLandscape();
+            }
         } catch {
             // ignore non-fatal orientation lock rejection on desktop emulators
         }

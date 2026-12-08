@@ -4146,5 +4146,205 @@ async function loadTsModule(relPath, outName) {
   console.log(`[test-sandbox-3] PASS 14: sb-rainbow-orbit Scheme B Balance (2.45x Boost, Uphill Anti-Escalator, ${constrainedCampaignCount}/96 Constrained Campaign + ${t3ConstrainedCount}/16 T3+ Endless, Overspeed Skim & Pure-Physics Mastery)`);
 }
 
+// 15. PASS 15: sb-zombie-rescue Escape-from-Duckov Tactical Extraction Gunplay Suite
+{
+  const {
+    ZombieRescueModel,
+    ZR_FIXED_DT,
+    ZR_STREET_PROPS,
+    ZR_ACTIVE_RELOAD_MIN,
+    ZR_ACTIVE_RELOAD_MAX,
+    ZR_ADS_BLOOM_CAP,
+    ZR_PERFECT_RELOAD_SHOTS,
+    ZR_LOOT_EXTRACT_MULT,
+  } = await loadTsModule('projects/sb-zombie-rescue/src/game/ZombieRescueModel.ts', 'test_zr_duckov');
+  const { ZR_WEAPONS } = await loadTsModule('projects/sb-zombie-rescue/src/game/ZombieRescueConfig.ts', 'test_zr_duckov_cfg');
+  let seed15 = 20261208;
+  const rng = () => ((seed15 = (seed15 * 16807) % 2147483647) - 1) / 2147483646;
+
+  // 15A. All 8 weapons carry tactical magSize, reloadSec, bloomPerShot & noiseRadius
+  for (const w of Object.values(ZR_WEAPONS)) {
+    assert.ok(w.magSize >= 4 && w.reloadSec >= 0.9 && w.bloomPerShot > 0 && w.noiseRadius >= 6, `Weapon ${w.id} missing Duckov tactical ballistics`);
+  }
+
+  // 15B. Magazine Depletion, Auto-Reload & Active Reload Sweet-Spot Instant Refill + Hot Rounds!
+  const zr = new ZombieRescueModel();
+  zr.startRun(rng, { districtIndex: 0, weaponId: 'soul_revolver', campaignMode: true });
+  assert.equal(zr.magMax, 6, 'Soul Revolver must hold 6-chamber cylinder');
+  assert.equal(zr.magAmmo, 6);
+  // Fire 1 shot -> mag drops to 5
+  const s1 = zr.step(
+    ZR_FIXED_DT,
+    { moveX: 0, moveZ: 0, aimX: zr.px + 5, aimZ: zr.pz, fireHeld: true, novaPressed: false, dashPressed: false },
+    rng
+  );
+  assert.equal(s1.fired, true);
+  assert.equal(zr.magAmmo, 5, 'Firing 1 chamber must decrement magAmmo to 5');
+
+  // Dry-fire on forced 0 ammo triggers dryFired & starts reload seamlessly
+  zr.magAmmo = 0;
+  zr.fireCooldown = 0;
+  const dryEv = zr.step(
+    ZR_FIXED_DT,
+    { moveX: 0, moveZ: 0, aimX: zr.px + 5, aimZ: zr.pz, fireHeld: true, novaPressed: false, dashPressed: false },
+    rng
+  );
+  assert.equal(dryEv.dryFired, true, 'Firing on empty mag must emit dryFired click');
+  assert.equal(zr.reloading, true, 'Empty mag must auto-start tactical reload');
+
+  // Advance reload right into the Gold Sweet-Spot [54%..78%] and snap [R] -> Instant Perfect Reload!
+  let reachedSweet = false;
+  for (let k = 0; k < 120; k++) {
+    zr.step(
+      ZR_FIXED_DT,
+      { moveX: 0, moveZ: 0, aimX: zr.px + 5, aimZ: zr.pz, fireHeld: false, novaPressed: false, dashPressed: false },
+      rng
+    );
+    if (zr.reloading && zr.reloadProgress >= ZR_ACTIVE_RELOAD_MIN + 0.04 && zr.reloadProgress <= ZR_ACTIVE_RELOAD_MAX - 0.04) {
+      reachedSweet = true;
+      break;
+    }
+  }
+  assert.equal(reachedSweet, true, 'Reload progress must enter Active Reload Gold Sweet-Spot');
+  const perfEv = zr.step(
+    ZR_FIXED_DT,
+    { moveX: 0, moveZ: 0, aimX: zr.px + 5, aimZ: zr.pz, fireHeld: false, novaPressed: false, dashPressed: false, reloadPressed: true },
+    rng
+  );
+  assert.equal(perfEv.reloadEvent, 'perfect', 'Pressing [R] inside sweet-spot must trigger Perfect Reload');
+  assert.equal(zr.reloading, false, 'Perfect Reload must immediately finish reloading');
+  assert.equal(zr.magAmmo, 6, 'Perfect Reload must fully refill magazine');
+  assert.equal(zr.perfectReloadShotsLeft, ZR_PERFECT_RELOAD_SHOTS, 'Perfect Reload must empower next 4 hot rounds');
+
+  // 15C. Dynamic Aim Bloom (Sprint widens vs RMB ADS tightens) & Precision Headshot Crit!
+  zr.startRun(rng, { districtIndex: 0, weaponId: 'akimbo_9mm', campaignMode: true });
+  zr.zombies.length = 0;
+  for (let k = 0; k < 25; k++) {
+    zr.step(
+      ZR_FIXED_DT,
+      { moveX: 1, moveZ: 0, aimX: zr.px + 6, aimZ: zr.pz, fireHeld: false, novaPressed: false, dashPressed: false, sprintHeld: true },
+      rng
+    );
+  }
+  const sprintBloom = zr.aimBloom;
+  const stamAfterSprint = zr.stamina;
+  assert.ok(stamAfterSprint < 95, `Tactical sprint must consume stamina (got ${stamAfterSprint.toFixed(1)})`);
+  assert.ok(sprintBloom > 0.35, `Sprinting must widen dynamic aimBloom (got ${sprintBloom.toFixed(2)})`);
+
+  // Hold RMB ADS -> bloom rapidly tightens <= ZR_ADS_BLOOM_CAP & stamina regenerates cleanly
+  for (let k = 0; k < 45; k++) {
+    zr.step(
+      ZR_FIXED_DT,
+      { moveX: 0, moveZ: 0, aimX: zr.px + 6, aimZ: zr.pz, fireHeld: false, novaPressed: false, dashPressed: false, adsHeld: true },
+      rng
+    );
+  }
+  assert.equal(zr.adsActive, true, 'Holding RMB must activate tactical ADS');
+  assert.ok(zr.aimBloom <= ZR_ADS_BLOOM_CAP, `RMB ADS must tighten aimBloom <= ${ZR_ADS_BLOOM_CAP} (got ${zr.aimBloom.toFixed(3)})`);
+  assert.ok(zr.stamina > stamAfterSprint, 'Releasing sprint must regenerate stamina');
+
+  // Aim directly at enemy core while ADS-locked -> Precision Headshot!
+  const hsTarget = {
+    id: 7771,
+    kind: 'brute',
+    alive: true,
+    x: zr.px + 4.5,
+    z: zr.pz,
+    vx: 0,
+    vz: 0,
+    yaw: -Math.PI * 0.5,
+    hp: 300,
+    maxHp: 300,
+    radius: 0.92,
+    speed: 0.1,
+    flashTimer: 0,
+    hitRecoilTimer: 0,
+    shieldBroken: false,
+    actionTimer: 0,
+    alerted: true,
+  };
+  zr.zombies = [hsTarget];
+  zr.fireCooldown = 0;
+  let sawHeadshot = false;
+  for (let k = 0; k < 14; k++) {
+    const hsEv = zr.step(
+      ZR_FIXED_DT,
+      { moveX: 0, moveZ: 0, aimX: hsTarget.x, aimZ: hsTarget.z, fireHeld: k === 0, novaPressed: false, dashPressed: false, adsHeld: true },
+      rng
+    );
+    if (hsEv.hits.some((h) => h.headshot)) {
+      sawHeadshot = true;
+      break;
+    }
+  }
+  assert.equal(sawHeadshot, true, 'RMB ADS center-mass hit must trigger Duckov Precision Headshot');
+
+  // 15D. Cover Brace Detection & Damage Mitigation (-35% acid/ranged hit)
+  const carProp = ZR_STREET_PROPS.find((p) => p.kind === 'car');
+  assert.ok(carProp);
+  zr.hitstopTimer = 0;
+  zr.px = carProp.x + carProp.sx * 0.5 + 0.85;
+  zr.pz = carProp.z;
+  zr.step(ZR_FIXED_DT, { moveX: 0, moveZ: 0, aimX: zr.px + 4, aimZ: zr.pz, fireHeld: false, novaPressed: false, dashPressed: false }, rng);
+  assert.equal(zr.inCover, true, 'Standing beside a parked SUV must activate Cover Brace');
+  zr.hp = 100;
+  zr.hurtInvulnTimer = 0;
+  zr.acidPools.push({ id: 9001, x: zr.px, z: zr.pz, radius: 2.2, life: 4, maxLife: 4, armTimer: 0, armMaxTimer: 0.55 });
+  zr.step(ZR_FIXED_DT, { moveX: 0, moveZ: 0, aimX: zr.px + 4, aimZ: zr.pz, fireHeld: false, novaPressed: false, dashPressed: false }, rng);
+  assert.equal(zr.hp, 95, 'Cover Brace must mitigate 8-dmg acid hit by 35% to 5 dmg (100 -> 95 HP)');
+
+  // 15E. Acoustic Gunfire Alert: Quiet Void Chakram (7m) vs Loud Sawed Shotgun (19m)
+  zr.startRun(rng, { districtIndex: 0, weaponId: 'void_chakram', campaignMode: true });
+  zr.zombies = [{
+    id: 7772,
+    kind: 'shambler',
+    alive: true,
+    x: zr.px + 14.5,
+    z: zr.pz,
+    vx: 0,
+    vz: 0,
+    yaw: 0,
+    hp: 60,
+    maxHp: 60,
+    radius: 0.56,
+    speed: 3.0,
+    flashTimer: 0,
+    hitRecoilTimer: 0,
+    shieldBroken: false,
+    actionTimer: 0,
+    alerted: false,
+    alertPingTimer: 0,
+  }];
+  zr.fireCooldown = 0;
+  const quietEv = zr.step(ZR_FIXED_DT, { moveX: 0, moveZ: 0, aimX: zr.px, aimZ: zr.pz - 5, fireHeld: true, novaPressed: false, dashPressed: false }, rng);
+  assert.equal(quietEv.zombiesAlerted.length, 0, 'Silent Void Chakram (7m) must not alert distant 14.5m patrol');
+  assert.equal(zr.zombies[0].alerted, false);
+
+  zr.setRangeWeapon('sawed_shotgun');
+  zr.fireCooldown = 0;
+  const loudEv = zr.step(ZR_FIXED_DT, { moveX: 0, moveZ: 0, aimX: zr.px, aimZ: zr.pz - 5, fireHeld: true, novaPressed: false, dashPressed: false }, rng);
+  assert.equal(loudEv.zombiesAlerted.length, 1, 'Loud Sawed Shotgun (19m) must alert distant 14.5m patrol');
+  assert.equal(zr.zombies[0].alerted, true);
+  assert.ok((zr.zombies[0].alertPingTimer ?? 0) > 0, 'Alerted zombie must show overhead ! alert ping timer');
+
+  // 15F. Extraction Loot Pack & Safe Pocket Economy (Extract x1.45 vs Defeat Keeps Safe Pocket!)
+  zr.startRun(rng, { districtIndex: 0, weaponId: 'akimbo_9mm', campaignMode: true });
+  zr.lootDrops.push(
+    { id: 9101, x: zr.px + 0.5, z: zr.pz, tier: 'tech', label: '战术芯片', credits: 28, life: 20, collected: false },
+    { id: 9102, x: zr.px + 0.6, z: zr.pz, tier: 'relic', label: '机密黑匣', credits: 110, life: 20, collected: false }
+  );
+  const lootEv = zr.step(ZR_FIXED_DT, { moveX: 0, moveZ: 0, aimX: zr.px + 4, aimZ: zr.pz, fireHeld: false, novaPressed: false, dashPressed: false }, rng);
+  assert.equal(lootEv.lootPicked.length, 2, 'Walking over tactical loot bags must collect both items');
+  assert.equal(zr.lootBagCount, 2);
+  assert.equal(zr.lootBagValue, 138);
+  assert.equal(zr.safePocketValue, 110, 'Safe Pocket must automatically secure the single highest-value relic (110c)');
+  const winPay = zr.computeInsurancePayout(true);
+  const losePay = zr.computeInsurancePayout(false);
+  assert.equal(winPay.lootBonus, Math.round(138 * ZR_LOOT_EXTRACT_MULT), 'Live extraction must pay 1.45x backpack loot bonus');
+  assert.equal(losePay.safePocketKept, 110, 'Defeat must still preserve Safe Pocket guaranteed payout (+110c)');
+  assert.ok(losePay.totalCredits >= 125, 'Defeat total credits must include Safe Pocket return');
+
+  console.log('[test-sandbox-3] PASS 15: sb-zombie-rescue Duckov Tactical Extraction Gunplay (Mag/Active Reload, Dynamic Bloom/ADS Headshot, Stamina Sprint, Cover Brace, Acoustic Alert & Safe Pocket Loot)');
+}
 
 console.log('[test-sandbox-3] ALL 6 VIDEO PROTOTYPE RECREATION TESTS PASSED!');

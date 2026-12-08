@@ -162,6 +162,7 @@ export class MageTowerVfx {
 
     private _fpsSmooth = 60;
     private _fpsEvalTimer = 0;
+    private _tierCooldown = 0;
     private _trailSpawnAccum = 0;
 
     constructor(scene: Laya.Scene3D) {
@@ -627,17 +628,27 @@ export class MageTowerVfx {
         projectiles: ReadonlyArray<{ x: number; y: number; z: number; isCrit: boolean; fromEnemy: boolean }>,
         orbs: ReadonlyArray<{ x: number; z: number }>
     ): void {
-        // R34: Auto QualityGuard FPS monitor
+        // R34: Auto QualityGuard FPS monitor with 10s anti-oscillation hysteresis
         if (dt > 0.001 && dt < 0.2) {
             const instFps = 1 / dt;
             this._fpsSmooth += (instFps - this._fpsSmooth) * 0.06;
             if (this.qualityMode === 'auto') {
+                if (this._tierCooldown > 0) this._tierCooldown -= dt;
                 this._fpsEvalTimer += dt;
-                if (this._fpsEvalTimer >= 2.0) {
+                if (this._fpsEvalTimer >= 2.0 && this._tierCooldown <= 0) {
                     this._fpsEvalTimer = 0;
-                    if (this._fpsSmooth < 38) this.qualityTier = 'low';
-                    else if (this._fpsSmooth < 50) this.qualityTier = 'medium';
-                    else this.qualityTier = 'high';
+                    const prev = this.qualityTier;
+                    if (prev === 'high' && this._fpsSmooth < 48) {
+                        this.qualityTier = this._fpsSmooth < 36 ? 'low' : 'medium';
+                    } else if (prev === 'medium') {
+                        if (this._fpsSmooth < 36) this.qualityTier = 'low';
+                        else if (this._fpsSmooth > 55) this.qualityTier = 'high';
+                    } else if (prev === 'low' && this._fpsSmooth > 48) {
+                        this.qualityTier = 'medium';
+                    }
+                    if (this.qualityTier !== prev) {
+                        this._tierCooldown = 10.0;
+                    }
                 }
             } else {
                 this.qualityTier = this.qualityMode;

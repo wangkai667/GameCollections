@@ -12,12 +12,16 @@ const { regClass } = Laya;
 function resolvePlatformAdapter(): IPlatformAdapter {
     const g = globalThis as {
         wx?: unknown;
+        tt?: unknown;
         __TAPTAP_SDK__?: unknown;
         __STEAMWORKS__?: unknown;
+        __WX_AD_UNITS__?: Partial<Record<'run_double' | 'boss_continue' | 'overdrive_trial', string>>;
     };
     if (typeof g.__STEAMWORKS__ !== 'undefined') return new SteamAdapter();
     if (typeof g.__TAPTAP_SDK__ !== 'undefined') return new TapAdapter();
-    if (typeof g.wx !== 'undefined') return new WeChatAdapter();
+    if (typeof g.wx !== 'undefined' || typeof g.tt !== 'undefined') {
+        return new WeChatAdapter(g.__WX_AD_UNITS__ ?? {});
+    }
     return new WebMockAdapter('minigame-iaa');
 }
 

@@ -1,0 +1,10 @@
+{
+  "miniprogramRoot": "./",
+  "projectname": "arcane-spire-3d-tt",
+  "appid": "tt_arcane_spire_placeholder",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "minified": true
+  }
+}

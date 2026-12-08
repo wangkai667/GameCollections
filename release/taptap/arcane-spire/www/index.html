@@ -17,7 +17,7 @@
     }
   </style>
   <script>
-    window.__TAPTAP_CONFIG__ = {"clientId":"TAPTAP_CLIENT_ARCANESPIRE_PLACEHOLDER","slug":"arcane-spire","defaultName":"TAPTAP_MAGE"};
+    window.__TAPTAP_CONFIG__ = {"clientId":"TAPTAP_CLIENT_ARCANESPIRE_PLACEHOLDER","slug":"arcane-spire","defaultName":"TAPTAP_MAGE","orientation":"portrait","pureIaa":true};
   </script>
   <script src="./taptap-bridge.js"></script>
 </head>
@@ -31,6 +31,7 @@
   <script>
     Laya.Config.useRetinalCanvas = true;
     Laya.Config.isAntialias = true;
+    Laya.Config.useWebGL2 = true;
     Laya.Config.defaultFont = /Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif';
     if (Laya.TextRenderConfig) {
       Laya.TextRenderConfig.maxFontScale = 4;
@@ -42,7 +43,7 @@
       scaleMode: Laya.Stage.SCALE_FULL,
       alignH: Laya.Stage.ALIGN_CENTER,
       alignV: Laya.Stage.ALIGN_MIDDLE,
-      screenMode: Laya.Stage.SCREEN_HORIZONTAL,
+      screenMode: Laya.Stage.SCREEN_VERTICAL,
       backgroundColor: '#0E1525'
     }).then(function () {
       if (Laya.Browser && Laya.Browser.canvas && Laya.Browser.canvas.source) {

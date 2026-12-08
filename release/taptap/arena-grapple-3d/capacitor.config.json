@@ -12,7 +12,9 @@
   "plugins": {
     "TapSdk": {
       "clientId": "TAPTAP_CLIENT_AFPS_PLACEHOLDER",
+      "orientation": "landscape",
       "landscapeLocked": true,
+      "delayInitUntilPrivacyConsent": true,
       "complianceEnabled": true
     }
   }

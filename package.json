@@ -18,7 +18,8 @@
     "package:steam": "node scripts/package-steam.mjs",
     "package:taptap": "node scripts/package-taptap.mjs",
     "package:wechat:orbit": "node scripts/package-wechat-orbit.mjs",
-    "package:all": "node scripts/package-steam.mjs && node scripts/package-taptap.mjs && node scripts/package-wechat-orbit.mjs",
+    "package:wechat:spire": "node scripts/package-wechat-spire.mjs",
+    "package:all": "node scripts/package-steam.mjs && node scripts/package-taptap.mjs && node scripts/package-wechat-orbit.mjs && node scripts/package-wechat-spire.mjs",
     "build:store-kit": "node scripts/build-store-kit.mjs",
     "preview": "node scripts/serve-dist.mjs"
   },

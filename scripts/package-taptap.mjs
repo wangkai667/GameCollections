@@ -28,6 +28,7 @@ const TAPTAP_TARGETS = [
   {
     srcId: 'sb-mage-tower',
     slug: 'arcane-spire',
+    orientation: 'portrait',
     appId: 'com.flagship.arcanespire.taptap',
     clientId: process.env.TAPTAP_CLIENT_ID_MAGE || 'TAPTAP_CLIENT_ARCANESPIRE_PLACEHOLDER',
     appName: '星穹魔塔',
@@ -35,7 +36,27 @@ const TAPTAP_TARGETS = [
     bg: '#0E1525',
     accent: '#D4AF6A',
     defaultPlayer: 'TAPTAP_MAGE',
-    achievements: ['first_wave_5', 'boss_slayer_1', 'boss_slayer_10', 'world_2_unlock', 'world_3_unlock', 'skill_tree_5', 'rune_collector_5', 'wave_25_survivor'],
+    pureIaa: true,
+    cadpaAgeRating: '8+',
+    controls: ['single_hand_portrait_touch', 'landscape_tablet_touch'],
+    achievements: [
+      'first_wave_5',
+      'boss_slayer_1',
+      'boss_slayer_10',
+      'boss_slayer_50',
+      'world_2_unlock',
+      'world_3_unlock',
+      'world_4_unlock',
+      'skill_tree_5',
+      'skill_tree_20',
+      'workshop_20',
+      'rune_collector_5',
+      'rune_collector_12',
+      'evolution_first',
+      'daily_challenger',
+      'boss_rush_clear',
+      'wave_25_survivor',
+    ],
   },
   {
     srcId: 'sb-arena-fps',
@@ -102,6 +123,7 @@ function copyDirRecursive(src, dst) {
 }
 
 function makeStandaloneTapTapHtml(target) {
+  const isPortrait = target.orientation === 'portrait';
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -121,7 +143,13 @@ function makeStandaloneTapTapHtml(target) {
     }
   </style>
   <script>
-    window.__TAPTAP_CONFIG__ = ${JSON.stringify({ clientId: target.clientId, slug: target.slug, defaultName: target.defaultPlayer })};
+    window.__TAPTAP_CONFIG__ = ${JSON.stringify({
+      clientId: target.clientId,
+      slug: target.slug,
+      defaultName: target.defaultPlayer,
+      orientation: isPortrait ? 'portrait' : 'landscape',
+      pureIaa: Boolean(target.pureIaa),
+    })};
   </script>
   <script src="./taptap-bridge.js"></script>
 </head>
@@ -133,6 +161,7 @@ function makeStandaloneTapTapHtml(target) {
   <script>
     Laya.Config.useRetinalCanvas = true;
     Laya.Config.isAntialias = true;
+    Laya.Config.useWebGL2 = true;
     Laya.Config.defaultFont = /Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif';
     if (Laya.TextRenderConfig) {
       Laya.TextRenderConfig.maxFontScale = 4;
@@ -144,7 +173,7 @@ function makeStandaloneTapTapHtml(target) {
       scaleMode: Laya.Stage.SCALE_FULL,
       alignH: Laya.Stage.ALIGN_CENTER,
       alignV: Laya.Stage.ALIGN_MIDDLE,
-      screenMode: Laya.Stage.SCREEN_HORIZONTAL,
+      screenMode: ${isPortrait ? 'Laya.Stage.SCREEN_VERTICAL' : 'Laya.Stage.SCREEN_HORIZONTAL'},
       backgroundColor: '${target.bg}'
     }).then(function () {
       if (Laya.Browser && Laya.Browser.canvas && Laya.Browser.canvas.source) {
@@ -167,13 +196,14 @@ function makeStandaloneTapTapHtml(target) {
 }
 
 function makeAndroidManifest(target) {
+  const isPortrait = target.orientation === 'portrait';
   return `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${target.appId}">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Dual Touchscreen + Bluetooth/USB Gamepad Controller Support for TapTap Mobile & Handhelds -->
+    <!-- ${isPortrait ? 'Single-Hand Portrait Touchscreen + Tablet Support for TapTap Pure IAA Release' : 'Dual Touchscreen + Bluetooth/USB Gamepad Controller Support for TapTap Mobile & Handhelds'} -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
@@ -189,7 +219,8 @@ function makeAndroidManifest(target) {
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="sensorLandscape">
+            android:resizeableActivity="${isPortrait ? 'false' : 'true'}"
+            android:screenOrientation="${isPortrait ? 'portrait' : 'sensorLandscape'}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -201,12 +232,15 @@ function makeAndroidManifest(target) {
 }
 
 function makeTapSdkGradleSnippet() {
-  return `// Add inside android/app/build.gradle dependencies {} for TapSDK v4 release signing:
+  return `// Add inside android/app/build.gradle dependencies {} for TapSDK v4 + TapADN Pure IAA release signing:
+// IMPORTANT: Keep all SDK initialization deferred until TapSdkPlugin.initAfterPrivacyConsent() is called!
 dependencies {
     implementation 'com.taptap.sdk:tap-core:4.5.0'
     implementation 'com.taptap.sdk:tap-login:4.5.0'
     implementation 'com.taptap.sdk:tap-achievement:4.5.0'
     implementation 'com.taptap.sdk:tap-compliance:4.5.0'
+    // Pure IAA Rewarded Video Ad SDK (TapADN / TopOn — uncomment & configure MediaID/AdUnitIDs):
+    // implementation 'com.taptap.sdk:tap-adn:3.16.0'
 }
 `;
 }
@@ -255,7 +289,9 @@ export async function packageTapTap() {
       plugins: {
         TapSdk: {
           clientId: t.clientId,
-          landscapeLocked: true,
+          orientation: t.orientation || 'landscape',
+          landscapeLocked: t.orientation !== 'portrait',
+          delayInitUntilPrivacyConsent: true,
           complianceEnabled: true,
         },
       },
@@ -270,12 +306,19 @@ export async function packageTapTap() {
       platform: 'TapTap Android',
       packageName: t.appId,
       appName: t.appName,
-      orientation: 'sensorLandscape',
+      orientation: t.orientation === 'portrait' ? 'portrait' : 'sensorLandscape',
       controls: t.controls || ['dual_virtual_stick_touch', 'bluetooth_xbox_ps_controller'],
+      monetizationModel: t.pureIaa ? 'Pure IAA (Voluntary Rewarded Video Only, Zero IAP)' : 'Standard',
+      noLicenseFastLaunchEligible: Boolean(t.pureIaa),
+      cadpaAgeRating: t.cadpaAgeRating || '12+',
+      privacyConsentGate: Boolean(t.pureIaa),
+      gachaDropRateDisclosure: Boolean(t.pureIaa),
       minSdkVersion: 24,
       targetSdkVersion: 34,
       openglEsVersion: '3.0',
-      tapSdkModules: ['TapLogin', 'TapAchievement', 'TapCompliance', 'TapCloudSave'],
+      tapSdkModules: t.pureIaa
+        ? ['TapLogin', 'TapAchievement', 'TapCompliance', 'TapCloudSave', 'TapADN_RewardedVideo']
+        : ['TapLogin', 'TapAchievement', 'TapCompliance', 'TapCloudSave'],
       achievements: t.achievements,
       antiAddictionCompliance: true,
       bilingualSupport: ['zh-CN', 'en-US'],

@@ -5,20 +5,27 @@ import {
     RewardAdPlacement,
 } from '../../interfaces/IPlatformAdapter';
 
-interface WxMiniGameApi {
+interface MiniGameRewardAd {
+    show: () => Promise<void>;
+    load: () => Promise<void>;
+    onClose: (cb: (res?: { isEnded?: boolean }) => void) => void;
+    offClose?: (cb: (res?: { isEnded?: boolean }) => void) => void;
+    onError?: (cb: (err?: unknown) => void) => void;
+    offError?: (cb: (err?: unknown) => void) => void;
+}
+
+interface MiniGameRuntimeApi {
     getStorageSync?: (key: string) => string;
     setStorageSync?: (key: string, value: string) => void;
     removeStorageSync?: (key: string) => void;
     vibrateShort?: (opts: { type?: 'light' | 'medium' | 'heavy' }) => void;
-    createRewardedVideoAd?: (opts: { adUnitId: string }) => {
-        show: () => Promise<void>;
-        load: () => Promise<void>;
-        onClose: (cb: (res?: { isEnded?: boolean }) => void) => void;
-        offClose: (cb: (res?: { isEnded?: boolean }) => void) => void;
-    };
+    createRewardedVideoAd?: (opts: { adUnitId: string }) => MiniGameRewardAd;
 }
 
-declare const wx: WxMiniGameApi | undefined;
+function getMiniGameRuntime(): MiniGameRuntimeApi | undefined {
+    const g = globalThis as { wx?: MiniGameRuntimeApi; tt?: MiniGameRuntimeApi };
+    return g.wx ?? g.tt;
+}
 
 export class WeChatAdapter implements IPlatformAdapter {
     public readonly kind: PlatformKind = 'wechat';
@@ -27,6 +34,7 @@ export class WeChatAdapter implements IPlatformAdapter {
     public readonly supportsHaptics = true;
 
     private readonly _adUnitIds: Partial<Record<RewardAdPlacement, string>>;
+    private readonly _adCache = new Map<string, MiniGameRewardAd>();
 
     constructor(adUnitIds: Partial<Record<RewardAdPlacement, string>> = {}) {
         this._adUnitIds = adUnitIds;
@@ -34,8 +42,9 @@ export class WeChatAdapter implements IPlatformAdapter {
 
     public getStorage(key: string): string | null {
         try {
-            if (typeof wx !== 'undefined' && wx.getStorageSync) {
-                const raw = wx.getStorageSync(key);
+            const rt = getMiniGameRuntime();
+            if (rt && rt.getStorageSync) {
+                const raw = rt.getStorageSync(key);
                 return raw ? String(raw) : null;
             }
         } catch {
@@ -46,8 +55,9 @@ export class WeChatAdapter implements IPlatformAdapter {
 
     public setStorage(key: string, value: string): void {
         try {
-            if (typeof wx !== 'undefined' && wx.setStorageSync) {
-                wx.setStorageSync(key, value);
+            const rt = getMiniGameRuntime();
+            if (rt && rt.setStorageSync) {
+                rt.setStorageSync(key, value);
             }
         } catch {
             // ignore
@@ -56,8 +66,9 @@ export class WeChatAdapter implements IPlatformAdapter {
 
     public removeStorage(key: string): void {
         try {
-            if (typeof wx !== 'undefined' && wx.removeStorageSync) {
-                wx.removeStorageSync(key);
+            const rt = getMiniGameRuntime();
+            if (rt && rt.removeStorageSync) {
+                rt.removeStorageSync(key);
             }
         } catch {
             // ignore
@@ -66,34 +77,58 @@ export class WeChatAdapter implements IPlatformAdapter {
 
     public async showRewardAd(placement: RewardAdPlacement): Promise<boolean> {
         const adUnitId = this._adUnitIds[placement];
-        if (typeof wx === 'undefined' || !wx.createRewardedVideoAd || !adUnitId) {
+        const rt = getMiniGameRuntime();
+        // Dev preview / staging fallback when no real ad unit is bound yet
+        if (!rt || !rt.createRewardedVideoAd || !adUnitId || adUnitId.startsWith('PLACEHOLDER')) {
             return true;
         }
-        const ad = wx.createRewardedVideoAd({ adUnitId });
+        let ad = this._adCache.get(adUnitId);
+        if (!ad) {
+            ad = rt.createRewardedVideoAd({ adUnitId });
+            this._adCache.set(adUnitId, ad);
+        }
         return new Promise<boolean>((resolve) => {
-            const onClose = (res?: { isEnded?: boolean }) => {
-                ad.offClose(onClose);
-                resolve(res ? Boolean(res.isEnded) : true);
+            let settled = false;
+            const finish = (rewarded: boolean) => {
+                if (settled) return;
+                settled = true;
+                try {
+                    ad!.offClose?.(onClose);
+                    ad!.offError?.(onError);
+                } catch {
+                    // ignore
+                }
+                resolve(rewarded);
             };
-            ad.onClose(onClose);
-            ad.show().catch(() => {
-                ad.load()
-                    .then(() => ad.show())
-                    .catch(() => {
-                        ad.offClose(onClose);
-                        resolve(false);
-                    });
+            const onClose = (res?: { isEnded?: boolean }) => {
+                // WeChat/Douyin return { isEnded: true } only when user finishes full rewarded video
+                finish(res ? Boolean(res.isEnded) : false);
+            };
+            const onError = () => {
+                finish(false);
+            };
+            ad!.onClose(onClose);
+            ad!.onError?.(onError);
+            ad!.show().catch(() => {
+                ad!.load()
+                    .then(() => ad!.show())
+                    .catch(() => finish(false));
             });
         });
     }
 
     public vibrateShort(style: 'light' | 'medium' | 'heavy' = 'light'): void {
-        if (typeof wx !== 'undefined' && wx.vibrateShort) {
-            wx.vibrateShort({ type: style });
+        try {
+            const rt = getMiniGameRuntime();
+            if (rt && rt.vibrateShort) {
+                rt.vibrateShort({ type: style });
+            }
+        } catch {
+            // ignore
         }
     }
 
     public unlockAchievement(_id: string): void {
-        // Optional WeChat openData achievement hook
+        // Optional WeChat/Douyin OpenData achievement hook
     }
 }

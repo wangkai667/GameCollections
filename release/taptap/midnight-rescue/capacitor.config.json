@@ -12,7 +12,9 @@
   "plugins": {
     "TapSdk": {
       "clientId": "TAPTAP_CLIENT_ZR_PLACEHOLDER",
+      "orientation": "landscape",
       "landscapeLocked": true,
+      "delayInitUntilPrivacyConsent": true,
       "complianceEnabled": true
     }
   }

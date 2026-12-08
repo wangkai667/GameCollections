@@ -1,7 +1,10 @@
-// Add inside android/app/build.gradle dependencies {} for TapSDK v4 release signing:
+// Add inside android/app/build.gradle dependencies {} for TapSDK v4 + TapADN Pure IAA release signing:
+// IMPORTANT: Keep all SDK initialization deferred until TapSdkPlugin.initAfterPrivacyConsent() is called!
 dependencies {
     implementation 'com.taptap.sdk:tap-core:4.5.0'
     implementation 'com.taptap.sdk:tap-login:4.5.0'
     implementation 'com.taptap.sdk:tap-achievement:4.5.0'
     implementation 'com.taptap.sdk:tap-compliance:4.5.0'
+    // Pure IAA Rewarded Video Ad SDK (TapADN / TopOn — uncomment & configure MediaID/AdUnitIDs):
+    // implementation 'com.taptap.sdk:tap-adn:3.16.0'
 }

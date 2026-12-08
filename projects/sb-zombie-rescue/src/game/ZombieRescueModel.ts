@@ -102,6 +102,43 @@ export const ZR_EXTRACT_X = 0;
 export const ZR_EXTRACT_Z = -0.5;
 export const ZR_EXTRACT_RADIUS = 2.85;
 
+// Duckov-style Tactical Extraction Gunplay Constants (Zero magic numbers)
+export const ZR_ACTIVE_RELOAD_MIN = 0.54;
+export const ZR_ACTIVE_RELOAD_MAX = 0.78;
+export const ZR_PERFECT_RELOAD_BUFF_SEC = 3.2;
+export const ZR_PERFECT_RELOAD_SHOTS = 4;
+export const ZR_PERFECT_RELOAD_DMG_MULT = 1.28;
+export const ZR_ADS_SPEED_MULT = 0.68;
+export const ZR_ADS_SPREAD_MULT = 0.34;
+export const ZR_ADS_BLOOM_CAP = 0.24;
+export const ZR_SPRINT_SPEED_MULT = 1.34;
+export const ZR_RELOAD_SPEED_MULT = 0.84;
+export const ZR_STAMINA_MAX = 100;
+export const ZR_STAMINA_SPRINT_DRAIN = 26;
+export const ZR_STAMINA_DASH_COST = 28;
+export const ZR_STAMINA_REGEN_RATE = 34;
+export const ZR_STAMINA_REGEN_DELAY = 0.45;
+export const ZR_COVER_BRACE_DIST = 1.65;
+export const ZR_COVER_DMG_MULT = 0.65;
+export const ZR_HEADSHOT_BLOOM_THRESH = 0.34;
+export const ZR_HEADSHOT_CORE_RATIO = 0.72;
+export const ZR_HEADSHOT_DMG_MULT = 1.65;
+export const ZR_LOOT_PICKUP_RADIUS = 2.45;
+export const ZR_LOOT_EXTRACT_MULT = 1.45;
+
+export type ZrLootTier = 'tech' | 'mod' | 'relic';
+
+export interface ZrLootDrop {
+    id: number;
+    x: number;
+    z: number;
+    tier: ZrLootTier;
+    label: string;
+    credits: number;
+    life: number;
+    collected: boolean;
+}
+
 export interface StreetProp {
     id: string;
     kind: 'car' | 'house';
@@ -147,6 +184,8 @@ export interface ZombieEntity {
     meleeWindupTimer?: number;
     meleeWindupMax?: number;
     meleeCooldown?: number;
+    alerted?: boolean;
+    alertPingTimer?: number;
 }
 
 export interface ZrAcidPool {
@@ -220,6 +259,9 @@ export interface ZrBullet {
     life: number;
     active: boolean;
     zeroCollateral?: boolean;
+    aimedBloom?: number;
+    adsShot?: boolean;
+    perfectReload?: boolean;
 }
 
 export interface ZrInput {
@@ -235,6 +277,9 @@ export interface ZrInput {
     cryoPressed?: boolean;
     wingmanPressed?: boolean;
     branchTogglePressed?: boolean;
+    adsHeld?: boolean;
+    sprintHeld?: boolean;
+    reloadPressed?: boolean;
 }
 
 export interface ZrConvoyVan {
@@ -359,6 +404,7 @@ export interface ZrHitEvent {
     combo: number;
     knockbackPower?: number;
     overkill?: boolean;
+    headshot?: boolean;
 }
 
 export interface ZrInsurancePayout {
@@ -368,6 +414,8 @@ export interface ZrInsurancePayout {
     collateralPenaltyPct: number;
     vipMultiplier: number;
     contractMultiplier?: number;
+    lootBonus?: number;
+    safePocketKept?: number;
     totalCredits: number;
     vipSaved: boolean;
 }
@@ -438,6 +486,12 @@ export interface ZrStepEvents {
     won: boolean;
     lost: boolean;
     failReason: 'hp' | 'time' | 'collateral' | null;
+    // Duckov tactical gunplay & extraction events
+    dryFired: boolean;
+    reloadEvent: 'start' | 'mag_in' | 'complete' | 'perfect' | 'fumble' | null;
+    lootPicked: { x: number; z: number; tier: ZrLootTier; label: string; credits: number; securedInPocket: boolean }[];
+    zombiesAlerted: { x: number; z: number }[];
+    footstepTick: 'walk' | 'sprint' | null;
 }
 
 export const ZR_STREET_PROPS: readonly StreetProp[] = [
@@ -566,6 +620,36 @@ export class ZombieRescueModel {
     public soulEnergy = 19;
     public novaWaveRadius = 0;
     public novaWaveLife = 0;
+
+    // Duckov Tactical Extraction Shooter state (Magazine, Active Reload, Dynamic Bloom, ADS, Stamina, Cover Brace, Loot Pack + Safe Pocket)
+    public magAmmo = 18;
+    public magMax = 18;
+    public reloading = false;
+    public reloadTimer = 0;
+    public reloadDuration = 1.15;
+    public reloadProgress = 0;
+    public activeReloadAttempted = false;
+    private _reloadMagInEmitted = false;
+    public perfectReloadTimer = 0;
+    public perfectReloadShotsLeft = 0;
+    public aimBloom = 0.05;
+    public adsActive = false;
+    public adsBlend = 0;
+    public stamina = ZR_STAMINA_MAX;
+    public maxStamina = ZR_STAMINA_MAX;
+    public sprinting = false;
+    private _staminaRegenDelay = 0;
+    private _footstepAccum = 0;
+    public inCover = false;
+    public coverPropId: string | null = null;
+    public lootDrops: ZrLootDrop[] = [];
+    public lootBagCount = 0;
+    public lootBagValue = 0;
+    public safePocketValue = 0;
+    public safePocketLabel = '';
+    public headshotKills = 0;
+    private _reloadBuffer = 0;
+    private _dryFireSfxCooldown = 0;
 
     // game-feel-polish states
     public combo = 0;
@@ -786,6 +870,27 @@ export class ZombieRescueModel {
         this.fireCooldown = 0;
         this.muzzleSide = 1;
         this.shotCounter = 0;
+        this._syncMagToWeapon();
+        this.perfectReloadTimer = 0;
+        this.perfectReloadShotsLeft = 0;
+        this.aimBloom = 0.05;
+        this.adsActive = false;
+        this.adsBlend = 0;
+        this.stamina = ZR_STAMINA_MAX;
+        this.maxStamina = ZR_STAMINA_MAX;
+        this.sprinting = false;
+        this._staminaRegenDelay = 0;
+        this._footstepAccum = 0;
+        this.inCover = false;
+        this.coverPropId = null;
+        this.lootDrops = [];
+        this.lootBagCount = 0;
+        this.lootBagValue = 0;
+        this.safePocketValue = 0;
+        this.safePocketLabel = '';
+        this.headshotKills = 0;
+        this._reloadBuffer = 0;
+        this._dryFireSfxCooldown = 0;
         this.novaWaveRadius = 0;
         this.novaWaveLife = 0;
         this.combo = 0;
@@ -1301,10 +1406,131 @@ export class ZombieRescueModel {
     public setRangeWeapon(wid: ZrWeaponId): void {
         if (!ZR_WEAPONS[wid]) return;
         this.weaponId = wid;
+        this._syncMagToWeapon();
         if (this.rangeSuperBuild) {
             this._applySuperBuildBoonsForWeapon(wid);
         }
         this.activeEvolution = this.getActiveEvolution();
+    }
+
+    private _syncMagToWeapon(): void {
+        const wSpec = ZR_WEAPONS[this.weaponId];
+        this.magMax = wSpec.magSize;
+        this.magAmmo = wSpec.magSize;
+        this.reloading = false;
+        this.reloadTimer = 0;
+        this.reloadDuration = wSpec.reloadSec;
+        this.reloadProgress = 0;
+        this.activeReloadAttempted = false;
+        this._reloadMagInEmitted = false;
+    }
+
+    private _startReload(ev: ZrStepEvents): void {
+        if (this.reloading) return;
+        const wSpec = ZR_WEAPONS[this.weaponId];
+        const fireRateBoost = 1 + this.getBoonStacks('fire_rate_up') * 0.12 + (this.overdriveTimer > 0 ? 0.2 : 0);
+        this.reloading = true;
+        this.reloadDuration = Math.max(0.55, wSpec.reloadSec / fireRateBoost);
+        this.reloadTimer = this.reloadDuration;
+        this.reloadProgress = 0;
+        this.activeReloadAttempted = false;
+        this._reloadMagInEmitted = false;
+        ev.reloadEvent = 'start';
+    }
+
+    private _completePerfectReload(ev: ZrStepEvents): void {
+        this.magAmmo = this.magMax;
+        this.reloading = false;
+        this.reloadTimer = 0;
+        this.reloadProgress = 0;
+        this.activeReloadAttempted = false;
+        this._reloadMagInEmitted = false;
+        this.perfectReloadTimer = ZR_PERFECT_RELOAD_BUFF_SEC;
+        this.perfectReloadShotsLeft = ZR_PERFECT_RELOAD_SHOTS;
+        this.aimBloom = Math.min(this.aimBloom, 0.04);
+        ev.reloadEvent = 'perfect';
+    }
+
+    private _updateCoverBrace(): void {
+        let bestDistSq = ZR_COVER_BRACE_DIST * ZR_COVER_BRACE_DIST;
+        let foundId: string | null = null;
+        for (let i = 0; i < this.streetProps.length; i++) {
+            const pr = this.streetProps[i];
+            const hx = pr.sx * 0.5;
+            const hz = pr.sz * 0.5;
+            const dx = this.px - pr.x;
+            const dz = this.pz - pr.z;
+            let lx = dx;
+            let lz = dz;
+            if (Math.abs(pr.rotY) > 0.001) {
+                const rad = (pr.rotY * Math.PI) / 180;
+                const c = Math.cos(rad);
+                const s = Math.sin(rad);
+                lx = dx * c - dz * s;
+                lz = dx * s + dz * c;
+            }
+            const cx = Math.max(-hx, Math.min(hx, lx));
+            const cz = Math.max(-hz, Math.min(hz, lz));
+            const dSq = (lx - cx) * (lx - cx) + (lz - cz) * (lz - cz);
+            if (dSq <= bestDistSq) {
+                bestDistSq = dSq;
+                foundId = pr.id;
+            }
+        }
+        this.inCover = foundId !== null;
+        this.coverPropId = foundId;
+    }
+
+    private _maybeDropLoot(x: number, z: number, kind: ZombieKind | 'boss' | 'crate', rng: () => number): void {
+        if (this.rangeMode) return;
+        let dropChance = 0.14;
+        if (kind === 'boss' || kind === 'crate' || kind === 'brute') dropChance = 1.0;
+        else if (kind === 'shield' || kind === 'bomber' || kind === 'spitter' || kind === 'howler' || kind === 'stalker') dropChance = 0.65;
+        if (rng() > dropChance) return;
+
+        const r = rng();
+        let tier: ZrLootTier = 'tech';
+        if (kind === 'boss' || (kind === 'brute' && r > 0.45) || (kind === 'crate' && r > 0.5) || r > 0.88) {
+            tier = 'relic';
+        } else if (kind === 'crate' || kind === 'brute' || kind === 'shield' || kind === 'stalker' || r > 0.52) {
+            tier = 'mod';
+        }
+        const meta: Record<ZrLootTier, { label: string; credits: number }> = {
+            tech: { label: '战术芯片', credits: 28 },
+            mod: { label: '精密枪管', credits: 55 },
+            relic: { label: '机密黑匣', credits: 110 },
+        };
+        if (this.lootDrops.length >= 14) {
+            const idx = this.lootDrops.findIndex((d) => d.collected);
+            if (idx >= 0) this.lootDrops.splice(idx, 1);
+            else this.lootDrops.shift();
+        }
+        this.lootDrops.push({
+            id: this._nextId++,
+            x: Math.max(-ZR_WORLD_HALF_X + 2.0, Math.min(ZR_WORLD_HALF_X - 2.0, x + (rng() - 0.5) * 0.7)),
+            z: Math.max(-8.4, Math.min(8.4, z + (rng() - 0.5) * 0.7)),
+            tier,
+            label: meta[tier].label,
+            credits: meta[tier].credits,
+            life: 28.0,
+            collected: false,
+        });
+    }
+
+    private _emitGunfireAlert(radius: number, ev: ZrStepEvents): void {
+        if (this.rangeMode) return;
+        const rSq = radius * radius;
+        for (let i = 0; i < this.zombies.length; i++) {
+            const z = this.zombies[i];
+            if (!z.alive || z.alerted) continue;
+            const dx = z.x - this.px;
+            const dz = z.z - this.pz;
+            if (dx * dx + dz * dz <= rSq) {
+                z.alerted = true;
+                z.alertPingTimer = 0.85;
+                ev.zombiesAlerted.push({ x: z.x, z: z.z });
+            }
+        }
     }
 
     public cycleRangeOperator(): ZrOperatorSpec {
@@ -1481,7 +1707,9 @@ export class ZombieRescueModel {
             (1 - effectivePenaltyPct / 100) *
             vipMultiplier *
             contractMultiplier;
-        const totalCredits = Math.max(cleared ? 35 : 15, Math.round(raw));
+        const lootBonus = cleared ? Math.round(this.lootBagValue * ZR_LOOT_EXTRACT_MULT) : 0;
+        const safePocketKept = cleared ? 0 : this.safePocketValue;
+        const totalCredits = Math.max(cleared ? 35 : 15, Math.round(raw)) + lootBonus + safePocketKept;
         return {
             districtIndex: this.districtIndex,
             baseReward,
@@ -1489,6 +1717,8 @@ export class ZombieRescueModel {
             collateralPenaltyPct: effectivePenaltyPct,
             vipMultiplier,
             contractMultiplier: Number(contractMultiplier.toFixed(2)),
+            lootBonus,
+            safePocketKept,
             totalCredits,
             vipSaved: this.vipSaved,
         };
@@ -1720,6 +1950,8 @@ export class ZombieRescueModel {
             hitRecoilTimer: 0,
             shieldBroken: false,
             actionTimer: kind === 'stalker' ? 2.6 : kind === 'spitter' ? 1.8 : kind === 'howler' ? 2.2 : 0,
+            alerted: this.rangeMode || this.overtimeActive || Math.hypot(x - this.px, z - this.pz) <= 11.5,
+            alertPingTimer: 0,
         });
     }
 
@@ -2106,6 +2338,11 @@ export class ZombieRescueModel {
             won: false,
             lost: false,
             failReason: null,
+            dryFired: false,
+            reloadEvent: null,
+            lootPicked: [],
+            zombiesAlerted: [],
+            footstepTick: null,
         };
         if (this.finished || this.pendingDraft) return ev;
         if (this._pendingEvoAwakened) {
@@ -2128,6 +2365,8 @@ export class ZombieRescueModel {
         else if (this._wingmanBuffer > 0) this._wingmanBuffer = Math.max(0, this._wingmanBuffer - dt);
         if (input.branchTogglePressed) this._branchBuffer = ZR_INPUT_BUFFER_SEC;
         else if (this._branchBuffer > 0) this._branchBuffer = Math.max(0, this._branchBuffer - dt);
+        if (input.reloadPressed) this._reloadBuffer = ZR_INPUT_BUFFER_SEC;
+        else if (this._reloadBuffer > 0) this._reloadBuffer = Math.max(0, this._reloadBuffer - dt);
 
         const aimDx = input.aimX - this.px;
         const aimDz = input.aimZ - this.pz;
@@ -2178,6 +2417,46 @@ export class ZombieRescueModel {
         if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
         if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
         if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+        if (this._dryFireSfxCooldown > 0) this._dryFireSfxCooldown = Math.max(0, this._dryFireSfxCooldown - dt);
+        if (this.perfectReloadTimer > 0) {
+            this.perfectReloadTimer = Math.max(0, this.perfectReloadTimer - dt);
+            if (this.perfectReloadTimer === 0) this.perfectReloadShotsLeft = 0;
+        }
+        // Tactical Reload progression + Gears/Duckov Active Reload Gold Sweet-Spot [54%..78%]!
+        if (this.reloading) {
+            const wantActiveSnap = this._reloadBuffer > 0 || Boolean(input.firePressed);
+            if (wantActiveSnap && !this.activeReloadAttempted && this.reloadProgress >= 0.14) {
+                this._reloadBuffer = 0;
+                this._fireBuffer = 0;
+                if (this.reloadProgress >= ZR_ACTIVE_RELOAD_MIN && this.reloadProgress <= ZR_ACTIVE_RELOAD_MAX) {
+                    this._completePerfectReload(ev);
+                } else {
+                    this.activeReloadAttempted = true;
+                    this.reloadTimer += 0.22;
+                    this.reloadDuration += 0.22;
+                    ev.reloadEvent = 'fumble';
+                }
+            }
+            if (this.reloading) {
+                this.reloadTimer = Math.max(0, this.reloadTimer - dt);
+                this.reloadProgress = Math.max(0, Math.min(1, 1 - this.reloadTimer / Math.max(0.05, this.reloadDuration)));
+                if (!this._reloadMagInEmitted && this.reloadProgress >= 0.45) {
+                    this._reloadMagInEmitted = true;
+                    if (!ev.reloadEvent) ev.reloadEvent = 'mag_in';
+                }
+                if (this.reloadTimer <= 0) {
+                    this.magAmmo = this.magMax;
+                    this.reloading = false;
+                    this.reloadProgress = 0;
+                    this.activeReloadAttempted = false;
+                    this._reloadMagInEmitted = false;
+                    ev.reloadEvent = 'complete';
+                }
+            }
+        } else if (this._reloadBuffer > 0 && this.magAmmo < this.magMax) {
+            this._reloadBuffer = 0;
+            this._startReload(ev);
+        }
         if (this.novaWaveLife > 0) this.novaWaveLife = Math.max(0, this.novaWaveLife - dt);
         if (this.gutsCooldown > 0) this.gutsCooldown = Math.max(0, this.gutsCooldown - dt);
         if (this.breatherTimer > 0) this.breatherTimer = Math.max(0, this.breatherTimer - dt);
@@ -2219,8 +2498,11 @@ export class ZombieRescueModel {
         }
         if (this._dashBuffer > 0 && this.dashCooldown <= 0) {
             this._dashBuffer = 0;
+            const staminaOk = this.stamina >= 15;
+            this.stamina = Math.max(0, this.stamina - ZR_STAMINA_DASH_COST);
+            this._staminaRegenDelay = ZR_STAMINA_REGEN_DELAY;
             this.dashTimer = 0.17;
-            this.dashCooldown = this.dashMaxCooldown;
+            this.dashCooldown = staminaOk ? this.dashMaxCooldown : this.dashMaxCooldown * 1.15;
             this.dashIframeTimer = Math.max(this.dashIframeTimer, ZR_DASH_IFRAME_SEC);
             this._phaseDodgeRewardedThisDash = false;
             this._dashTaggedIds.clear();
@@ -2282,6 +2564,24 @@ export class ZombieRescueModel {
                 }
             }
         }
+        // Duckov Tactical Stamina Sprint + RMB Precision ADS + Live Cover Brace + Dynamic Recoil Bloom!
+        this.adsActive = Boolean(input.adsHeld && !this.reloading && this.dashTimer <= 0);
+        const adsRate = dt * 11.5;
+        this.adsBlend += ((this.adsActive ? 1 : 0) - this.adsBlend) * Math.min(1, adsRate);
+        const wantSprint = Boolean(input.sprintHeld && ml > 0.1 && !this.adsActive && !this.reloading && this.dashTimer <= 0 && this.stamina > 2);
+        if (wantSprint) {
+            this.sprinting = true;
+            this.stamina = Math.max(0, this.stamina - ZR_STAMINA_SPRINT_DRAIN * dt);
+            this._staminaRegenDelay = ZR_STAMINA_REGEN_DELAY;
+        } else {
+            this.sprinting = false;
+            if (this._staminaRegenDelay > 0) {
+                this._staminaRegenDelay = Math.max(0, this._staminaRegenDelay - dt);
+            } else if (this.stamina < this.maxStamina) {
+                const restMult = ml < 0.1 ? 1.35 : 1.0;
+                this.stamina = Math.min(this.maxStamina, this.stamina + ZR_STAMINA_REGEN_RATE * restMult * dt);
+            }
+        }
         if (this.dashTimer <= 0) {
             const custPlayerSpd = this.customMode && this.customConfig ? CUSTOM_SPD_MULTS[this.customConfig.speedTier] ?? 1.0 : 1.0;
             const adrenalineMult =
@@ -2293,11 +2593,19 @@ export class ZombieRescueModel {
                           : 1.08
                     : 1.0;
             const overdriveSpdMult = this.overdriveTimer > 0 ? 1.12 : 1.0;
+            const tacticalMoveMult = this.adsActive
+                ? ZR_ADS_SPEED_MULT
+                : this.reloading
+                  ? ZR_RELOAD_SPEED_MULT
+                  : this.sprinting
+                    ? ZR_SPRINT_SPEED_MULT
+                    : 1.0;
             const maxSpd =
                 9.8 *
                 speedMult *
                 adrenalineMult *
                 overdriveSpdMult *
+                tacticalMoveMult *
                 this.getOperatorSpec().moveSpeedMult *
                 this.relicMods.moveSpeedMult *
                 custPlayerSpd;
@@ -2308,6 +2616,65 @@ export class ZombieRescueModel {
         this.px = Math.max(-ZR_WORLD_HALF_X + 1.5, Math.min(ZR_WORLD_HALF_X - 1.5, this.px + this.vx * dt));
         this.pz = Math.max(-9.2, Math.min(9.2, this.pz + this.vz * dt));
         this._pushOutProps(this, 0.70);
+        this._updateCoverBrace();
+
+        // Tactile footstep cadence + live dynamic aimBloom settling
+        const curMoveSpd = Math.hypot(this.vx, this.vz);
+        if (this.dashTimer <= 0 && curMoveSpd > 2.2) {
+            this._footstepAccum += dt * (this.sprinting ? 3.5 : 2.35);
+            if (this._footstepAccum >= 1) {
+                this._footstepAccum -= 1;
+                ev.footstepTick = this.sprinting ? 'sprint' : 'walk';
+            }
+        } else {
+            this._footstepAccum = 0.65;
+        }
+        const moveRatio = Math.min(1, curMoveSpd / 10.2);
+        let targetBloomFloor = this.adsActive ? 0.02 : this.sprinting ? 0.56 : 0.05 + moveRatio * 0.24;
+        if (this.inCover) targetBloomFloor *= 0.65;
+        if (this.aimBloom > targetBloomFloor) {
+            const settleRate = this.adsActive ? 5.6 : this.inCover ? 4.2 : 3.0;
+            this.aimBloom = Math.max(targetBloomFloor, this.aimBloom - settleRate * dt);
+        } else {
+            this.aimBloom = Math.min(targetBloomFloor, this.aimBloom + 5.2 * dt);
+        }
+        if (this.adsActive && this.aimBloom > ZR_ADS_BLOOM_CAP) {
+            this.aimBloom = Math.max(ZR_ADS_BLOOM_CAP, this.aimBloom - 7.5 * dt);
+        }
+
+        // Tactical Extraction Loot Drops: auto-pickup into Extraction Backpack & auto-secure highest relic into Safe Pocket!
+        for (let li = this.lootDrops.length - 1; li >= 0; li--) {
+            const ld = this.lootDrops[li];
+            if (ld.collected) {
+                this.lootDrops.splice(li, 1);
+                continue;
+            }
+            ld.life -= dt;
+            if (ld.life <= 0) {
+                this.lootDrops.splice(li, 1);
+                continue;
+            }
+            if (Math.hypot(this.px - ld.x, this.pz - ld.z) <= ZR_LOOT_PICKUP_RADIUS) {
+                ld.collected = true;
+                this.lootBagCount++;
+                this.lootBagValue += ld.credits;
+                let securedInPocket = false;
+                if (ld.credits > this.safePocketValue) {
+                    this.safePocketValue = ld.credits;
+                    this.safePocketLabel = ld.label;
+                    securedInPocket = true;
+                }
+                ev.lootPicked.push({
+                    x: ld.x,
+                    z: ld.z,
+                    tier: ld.tier,
+                    label: ld.label,
+                    credits: ld.credits,
+                    securedInPocket,
+                });
+                this.lootDrops.splice(li, 1);
+            }
+        }
 
         // Tactical Phase-Cut Dash Execution: dashing directly through zombies breaks shields, staggers & shaves Dash CD!
         if (this.dashTimer > 0 && this.dashIframeTimer > 0) {
@@ -2509,111 +2876,155 @@ export class ZombieRescueModel {
             evoFireMult;
         const effectiveFireRate = (wSpec.fireRate * (branch.fireRateMult ?? 1.0)) / fireRateBonus;
         if ((input.fireHeld || this._fireBuffer > 0) && this.fireCooldown <= 0) {
-            this._fireBuffer = 0;
-            this.fireCooldown = effectiveFireRate;
-            this.muzzleSide = this.muzzleSide === 1 ? -1 : 1;
-            this.shotCounter++;
-            const isFlashDraw = this._postDashCritTimer > 0;
-            ev.fired = true;
-            ev.flashDrawFired = isFlashDraw;
-            ev.muzzleSide = this.muzzleSide;
-
-            const fwdX = Math.sin(this.yaw);
-            const fwdZ = Math.cos(this.yaw);
-            // Laya right-handed coords: local +X maps to world (+fwdZ, 0, -fwdX)
-            const rightX = fwdZ;
-            const rightZ = -fwdX;
-            const bx = this.px + fwdX * 0.72 + rightX * (0.34 * this.muzzleSide);
-            const bz = this.pz + fwdZ * 0.72 + rightZ * (0.34 * this.muzzleSide);
-            // Close-range convergence: deflect bullet vector from barrel (bx, bz) toward (aimX, aimZ) when cursor > 1.35m (clamped ±18°)
-            let baseDirX = fwdX;
-            let baseDirZ = fwdZ;
-            const cursorDist = Math.hypot(input.aimX - this.px, input.aimZ - this.pz);
-            if (cursorDist > ZR_CONVERGE_MIN_DIST) {
-                const cdx = input.aimX - bx;
-                const cdz = input.aimZ - bz;
-                if (Math.hypot(cdx, cdz) > 0.1) {
-                    const convYaw = Math.atan2(cdx, cdz);
-                    const delta = Math.atan2(Math.sin(convYaw - this.yaw), Math.cos(convYaw - this.yaw));
-                    const clamped = Math.max(-ZR_CONVERGE_MAX_RAD, Math.min(ZR_CONVERGE_MAX_RAD, delta));
-                    const shotYaw = this.yaw + clamped;
-                    baseDirX = Math.sin(shotYaw);
-                    baseDirZ = Math.cos(shotYaw);
+            if (this.reloading) {
+                this._fireBuffer = 0;
+            } else if (this.magAmmo <= 0) {
+                this._fireBuffer = 0;
+                if (this._dryFireSfxCooldown <= 0) {
+                    this._dryFireSfxCooldown = 0.25;
+                    ev.dryFired = true;
                 }
-            }
-            const zeroCollStacks = this.getBoonStacks('zero_coll_crit');
-            const extraCritChance =
-                (zeroCollStacks > 0 && this.collateralPercent < 15 ? zeroCollStacks * 0.35 : 0) +
-                (this.collateralPercent < 15 ? this.relicMods.cleanCritChanceBonus : 0);
-            const critMult =
-                (1.5 +
-                    (zeroCollStacks > 0 && this.collateralPercent < 15 ? zeroCollStacks * 0.25 : 0) +
-                    (evo?.id === 'evo_judgment' ? 0.45 : evo?.id === 'evo_phantom' ? 0.5 : 0) +
-                    (branch.extraCritMult ?? 0) +
-                    (this.operatorId === 'reaper' ? 0.3 : 0)) *
-                (cupMods ? cupMods.critBonusMult : 1.0);
-            const pierceTotal =
-                wSpec.pierce +
-                this.getBoonStacks('pierce_round') +
-                (branch.extraPierce ?? 0) +
-                this.relicMods.extraPierce +
-                (this.operatorId === 'reaper' ? 1 : 0) +
-                (this.overdriveTimer > 0 ? 1 : 0) +
-                (evo?.id === 'evo_judgment' ? 2 : evo?.id === 'evo_reaper' ? 3 : 0);
-            const basePellets = branch.pelletsOverride ?? wSpec.pellets;
-            const pelletCount =
-                evo?.id === 'evo_hellfire'
-                    ? 7
-                    : evo?.id === 'evo_tempest' || evo?.id === 'evo_phantom'
-                      ? Math.max(2, basePellets + 1)
-                      : basePellets;
-            const effSpread = branch.spreadOverride ?? wSpec.spread;
-            const baseBounces = (wSpec.autoRicochet ?? 0) + (branch.extraBounces ?? 0) + (evo?.id === 'evo_phantom' ? 3 : 0);
+                this._startReload(ev);
+            } else {
+                this._fireBuffer = 0;
+                this.fireCooldown = effectiveFireRate;
+                // Overdrive grants free bottomless chamber rounds; standard play consumes magazine cleanly!
+                if (this.overdriveTimer <= 0) {
+                    this.magAmmo = Math.max(0, this.magAmmo - 1);
+                }
+                const usedPerfectReload = this.perfectReloadShotsLeft > 0;
+                if (usedPerfectReload) {
+                    this.perfectReloadShotsLeft = Math.max(0, this.perfectReloadShotsLeft - 1);
+                    if (this.perfectReloadShotsLeft === 0) this.perfectReloadTimer = 0;
+                }
+                this.muzzleSide = this.muzzleSide === 1 ? -1 : 1;
+                this.shotCounter++;
+                const isFlashDraw = this._postDashCritTimer > 0;
+                ev.fired = true;
+                ev.flashDrawFired = isFlashDraw;
+                ev.muzzleSide = this.muzzleSide;
+                this._emitGunfireAlert(wSpec.noiseRadius, ev);
 
-            for (let p = 0; p < pelletCount; p++) {
-                const spread = (rng() - 0.5) * effSpread * 2;
-                const c = Math.cos(spread);
-                const s = Math.sin(spread);
-                const dirX = baseDirX * c - baseDirZ * s;
-                const dirZ = baseDirX * s + baseDirZ * c;
-                const crit =
-                    this._postDashCritTimer > 0 ||
-                    this.shotCounter % 5 === 0 ||
-                    (extraCritChance > 0 && rng() < extraCritChance);
-                const comboBonus = 1 + Math.min(0.45 + this.relicMods.comboCapBonus, this.combo * 0.015);
-                const cupDmgMult = cupMods ? cupMods.playerDmgMult : 1.0;
-                const custDmgMult = this.customMode && this.customConfig ? CUSTOM_DMG_MULTS[this.customConfig.playerDmgTier] ?? 1.0 : 1.0;
-                const overdriveDmgMult = this.overdriveTimer > 0 ? 1.2 : 1.0;
-                const dmg = Math.round(
-                    wSpec.damage *
-                        (branch.damageMult ?? 1.0) *
-                        dmgBoonMult *
-                        overdriveDmgMult *
-                        cupDmgMult *
-                        custDmgMult *
-                        this.encounterDmgMult *
-                        this.relicMods.allDmgMult *
-                        (crit ? critMult : 1.0) *
-                        comboBonus
-                );
-                this.bullets.push({
-                    id: this._nextId++,
-                    x: bx,
-                    z: bz,
-                    prevX: bx,
-                    prevZ: bz,
-                    vx: dirX * wSpec.bulletSpeed,
-                    vz: dirZ * wSpec.bulletSpeed,
-                    damage: dmg,
-                    crit,
-                    flashDraw: isFlashDraw,
-                    pierceLeft: pierceTotal,
-                    bounced: false,
-                    bouncesLeft: baseBounces,
-                    hitIds: [],
-                    life: wSpec.id === 'sawed_shotgun' && !branch.pelletsOverride ? 0.45 : baseBounces > 0 ? 1.45 : 0.95,
-                    active: true,
-                });
+                const shotBloomSnap = this.aimBloom;
+                const bloomKick =
+                    wSpec.bloomPerShot *
+                    (this.adsActive ? 0.42 : 1.0) *
+                    (this.inCover ? 0.68 : 1.0) *
+                    (usedPerfectReload ? 0.55 : 1.0);
+                this.aimBloom = Math.min(this.adsActive ? ZR_ADS_BLOOM_CAP : 1.0, this.aimBloom + bloomKick);
+
+                const fwdX = Math.sin(this.yaw);
+                const fwdZ = Math.cos(this.yaw);
+                // Laya right-handed coords: local +X maps to world (+fwdZ, 0, -fwdX)
+                const rightX = fwdZ;
+                const rightZ = -fwdX;
+                const bx = this.px + fwdX * 0.72 + rightX * (0.34 * this.muzzleSide);
+                const bz = this.pz + fwdZ * 0.72 + rightZ * (0.34 * this.muzzleSide);
+                // Close-range convergence: deflect bullet vector from barrel (bx, bz) toward (aimX, aimZ) when cursor > 1.35m (clamped ±18°)
+                let baseDirX = fwdX;
+                let baseDirZ = fwdZ;
+                const cursorDist = Math.hypot(input.aimX - this.px, input.aimZ - this.pz);
+                if (cursorDist > ZR_CONVERGE_MIN_DIST) {
+                    const cdx = input.aimX - bx;
+                    const cdz = input.aimZ - bz;
+                    if (Math.hypot(cdx, cdz) > 0.1) {
+                        const convYaw = Math.atan2(cdx, cdz);
+                        const delta = Math.atan2(Math.sin(convYaw - this.yaw), Math.cos(convYaw - this.yaw));
+                        const clamped = Math.max(-ZR_CONVERGE_MAX_RAD, Math.min(ZR_CONVERGE_MAX_RAD, delta));
+                        const shotYaw = this.yaw + clamped;
+                        baseDirX = Math.sin(shotYaw);
+                        baseDirZ = Math.cos(shotYaw);
+                    }
+                }
+                const zeroCollStacks = this.getBoonStacks('zero_coll_crit');
+                const extraCritChance =
+                    (zeroCollStacks > 0 && this.collateralPercent < 15 ? zeroCollStacks * 0.35 : 0) +
+                    (this.collateralPercent < 15 ? this.relicMods.cleanCritChanceBonus : 0);
+                const critMult =
+                    (1.5 +
+                        (zeroCollStacks > 0 && this.collateralPercent < 15 ? zeroCollStacks * 0.25 : 0) +
+                        (evo?.id === 'evo_judgment' ? 0.45 : evo?.id === 'evo_phantom' ? 0.5 : 0) +
+                        (branch.extraCritMult ?? 0) +
+                        (this.operatorId === 'reaper' ? 0.3 : 0)) *
+                    (cupMods ? cupMods.critBonusMult : 1.0);
+                const pierceTotal =
+                    wSpec.pierce +
+                    this.getBoonStacks('pierce_round') +
+                    (branch.extraPierce ?? 0) +
+                    this.relicMods.extraPierce +
+                    (this.operatorId === 'reaper' ? 1 : 0) +
+                    (this.overdriveTimer > 0 ? 1 : 0) +
+                    (evo?.id === 'evo_judgment' ? 2 : evo?.id === 'evo_reaper' ? 3 : 0);
+                const basePellets = branch.pelletsOverride ?? wSpec.pellets;
+                const pelletCount =
+                    evo?.id === 'evo_hellfire'
+                        ? 7
+                        : evo?.id === 'evo_tempest' || evo?.id === 'evo_phantom'
+                          ? Math.max(2, basePellets + 1)
+                          : basePellets;
+                const effSpread = branch.spreadOverride ?? wSpec.spread;
+                const bloomSpreadScale =
+                    (0.32 + shotBloomSnap * 1.35) *
+                    (this.adsActive ? ZR_ADS_SPREAD_MULT : 1.0) *
+                    (this.inCover ? 0.72 : 1.0);
+                const finalSpread =
+                    pelletCount > 1 ? Math.max(effSpread * 0.62, effSpread * bloomSpreadScale) : effSpread * bloomSpreadScale;
+                const baseBounces = (wSpec.autoRicochet ?? 0) + (branch.extraBounces ?? 0) + (evo?.id === 'evo_phantom' ? 3 : 0);
+
+                for (let p = 0; p < pelletCount; p++) {
+                    const spread = (rng() - 0.5) * finalSpread * 2;
+                    const c = Math.cos(spread);
+                    const s = Math.sin(spread);
+                    const dirX = baseDirX * c - baseDirZ * s;
+                    const dirZ = baseDirX * s + baseDirZ * c;
+                    const crit =
+                        this._postDashCritTimer > 0 ||
+                        this.shotCounter % 5 === 0 ||
+                        (extraCritChance > 0 && rng() < extraCritChance);
+                    const comboBonus = 1 + Math.min(0.45 + this.relicMods.comboCapBonus, this.combo * 0.015);
+                    const cupDmgMult = cupMods ? cupMods.playerDmgMult : 1.0;
+                    const custDmgMult = this.customMode && this.customConfig ? CUSTOM_DMG_MULTS[this.customConfig.playerDmgTier] ?? 1.0 : 1.0;
+                    const overdriveDmgMult = this.overdriveTimer > 0 ? 1.2 : 1.0;
+                    const perfectReloadMult = usedPerfectReload ? ZR_PERFECT_RELOAD_DMG_MULT : 1.0;
+                    const dmg = Math.round(
+                        wSpec.damage *
+                            (branch.damageMult ?? 1.0) *
+                            dmgBoonMult *
+                            overdriveDmgMult *
+                            perfectReloadMult *
+                            cupDmgMult *
+                            custDmgMult *
+                            this.encounterDmgMult *
+                            this.relicMods.allDmgMult *
+                            (crit ? critMult : 1.0) *
+                            comboBonus
+                    );
+                    this.bullets.push({
+                        id: this._nextId++,
+                        x: bx,
+                        z: bz,
+                        prevX: bx,
+                        prevZ: bz,
+                        vx: dirX * wSpec.bulletSpeed,
+                        vz: dirZ * wSpec.bulletSpeed,
+                        damage: dmg,
+                        crit,
+                        flashDraw: isFlashDraw,
+                        pierceLeft: pierceTotal,
+                        bounced: false,
+                        bouncesLeft: baseBounces,
+                        hitIds: [],
+                        life: wSpec.id === 'sawed_shotgun' && !branch.pelletsOverride ? 0.45 : baseBounces > 0 ? 1.45 : 0.95,
+                        active: true,
+                        aimedBloom: shotBloomSnap,
+                        adsShot: this.adsActive,
+                        perfectReload: usedPerfectReload,
+                    });
+                }
+                // Auto-start reload seamlessly when last chamber round leaves magazine so mobile & continuous fire never jam!
+                if (this.magAmmo <= 0) {
+                    this._startReload(ev);
+                }
             }
         }
 
@@ -2684,9 +3095,13 @@ export class ZombieRescueModel {
                     const nx = b.vx / spdLen;
                     const nz = b.vz / spdLen;
 
-                    // Riot Shield Zombie frontal 75% deflection vs Backstab 1.45x Crit!
+                    // Riot Shield Zombie frontal 75% deflection vs Backstab 1.45x Crit + Duckov Precision Headshot Weakspot!
                     let blocked = false;
                     let finalDmg = b.damage;
+                    if (!z.alerted) {
+                        z.alerted = true;
+                        z.alertPingTimer = 0.75;
+                    }
                     const zFwdX = Math.sin(z.yaw);
                     const zFwdZ = Math.cos(z.yaw);
                     const dot = nx * zFwdX + nz * zFwdZ;
@@ -2698,6 +3113,15 @@ export class ZombieRescueModel {
                             blocked = true;
                             finalDmg = Math.max(4, Math.round(b.damage * 0.25));
                         }
+                    }
+                    const relX = z.x - b.prevX;
+                    const relZ = z.z - b.prevZ;
+                    const perpDist = Math.abs(relX * nz - relZ * nx);
+                    const coreHitR = z.radius * ZR_HEADSHOT_CORE_RATIO;
+                    const tightAim = Boolean(b.adsShot || (b.aimedBloom !== undefined && b.aimedBloom <= ZR_HEADSHOT_BLOOM_THRESH));
+                    const isHeadshot = !blocked && tightAim && perpDist <= coreHitR;
+                    if (isHeadshot) {
+                        finalDmg = Math.round(finalDmg * (b.crit ? 1.28 : ZR_HEADSHOT_DMG_MULT));
                     }
                     if (backstab && !blocked) {
                         finalDmg = Math.round(finalDmg * 1.45);
@@ -2859,6 +3283,8 @@ export class ZombieRescueModel {
                     if (kill) {
                         z.alive = false;
                         this.kills++;
+                        if (isHeadshot) this.headshotKills++;
+                        this._maybeDropLoot(z.x, z.z, z.kind, rng);
                         const rawEnergy = (z.kind === 'brute' ? 5 : z.kind === 'shield' ? 3 : 1) + soulMagStacks + (branch.killBonusSoul ?? 0);
                         const energyGain = Math.max(1, Math.round(rawEnergy * this.relicMods.soulGainMult));
                         this.soulEnergy = Math.min(99, this.soulEnergy + energyGain);
@@ -2943,11 +3369,13 @@ export class ZombieRescueModel {
                             this._triggerBomberExplosion(z.x, z.z, ev, rng, 0);
                             if (this._checkCollateralFail(ev)) return ev;
                         }
-                    } else if (b.crit && !blocked) {
+                    } else if ((b.crit || isHeadshot) && !blocked) {
                         if (wSpec.id === 'soul_revolver') {
                             ev.hitstopSec = Math.max(ev.hitstopSec, 0.04);
                         } else if (wSpec.id === 'sawed_shotgun' && Math.hypot(z.x - this.px, z.z - this.pz) <= 4.2) {
                             ev.hitstopSec = Math.max(ev.hitstopSec, 0.05);
+                        } else if (isHeadshot) {
+                            ev.hitstopSec = Math.max(ev.hitstopSec, 0.026);
                         }
                     }
 
@@ -3159,13 +3587,14 @@ export class ZombieRescueModel {
                         z: z.z,
                         dmg: finalDmg,
                         kill,
-                        crit: b.crit && !blocked,
+                        crit: (b.crit || isHeadshot) && !blocked,
                         blocked,
                         knockX: nx,
                         knockZ: nz,
                         combo: this.combo,
                         knockbackPower: kbForce,
                         overkill,
+                        headshot: isHeadshot,
                     });
 
                     // Void Chakram Auto-Ricochet Boomerang Homing onto next unhit zombie!
@@ -3523,6 +3952,7 @@ export class ZombieRescueModel {
             if ((z.burnTimer ?? 0) > 0) z.burnTimer = Math.max(0, (z.burnTimer ?? 0) - dt);
             if ((z.frenzyTimer ?? 0) > 0) z.frenzyTimer = Math.max(0, (z.frenzyTimer ?? 0) - dt);
             if ((z.elementalCd ?? 0) > 0) z.elementalCd = Math.max(0, (z.elementalCd ?? 0) - dt);
+            if ((z.alertPingTimer ?? 0) > 0) z.alertPingTimer = Math.max(0, (z.alertPingTimer ?? 0) - dt);
 
             if (this.rangeMode) {
                 const home = this._rangeHomes.get(z.id);
@@ -3538,6 +3968,12 @@ export class ZombieRescueModel {
             const dx = this.px - z.x;
             const dz = this.pz - z.z;
             const dist = Math.hypot(dx, dz) || 1;
+            const detectR = this.sprinting ? 13.5 : 10.5;
+            if (!z.alerted && (dist <= detectR || this.carAlarms.length > 0 || this.overtimeActive)) {
+                z.alerted = true;
+                z.alertPingTimer = 0.85;
+                ev.zombiesAlerted.push({ x: z.x, z: z.z });
+            }
             // Car Alarm Decoy Lure: nearby zombies within 12m (not already biting the player!) swarm the blaring alarmed vehicle!
             let moveDx = dx;
             let moveDz = dz;
@@ -3582,12 +4018,14 @@ export class ZombieRescueModel {
                 }
             }
             const frenzyMult = (z.frenzyTimer ?? 0) > 0 ? 1.28 : 1.0;
+            const alertSpdMult = z.alerted === false ? 0.48 : 1.0;
             const desiredSpd =
                 (z.hitRecoilTimer > 0 ? 0.3 * z.speed : z.speed * this.ddaFactor * (this.overtimeActive ? 1.15 : 1.0)) *
                 frostMult *
                 cryoSlow *
                 frenzyMult *
                 cupSpdMult *
+                alertSpdMult *
                 (z.kind === 'spitter' && dist < 9.5 && dist > 4.2 ? 0.25 : 1.0);
             const damp = z.hitRecoilTimer > 0 ? 11 : 6;
             z.vx += ((moveDx / moveDist) * desiredSpd + sepX - z.vx) * Math.min(1, dt * damp);
@@ -3987,7 +4425,7 @@ export class ZombieRescueModel {
         for (let hi = 0; hi < ev.hits.length; hi++) {
             const h = ev.hits[hi];
             if (!h.blocked && h.dmg > 0) {
-                this.dpsMeter.recordHit(h.dmg, { crit: h.crit, headshot: h.crit, kill: h.kill });
+                this.dpsMeter.recordHit(h.dmg, { crit: h.crit, headshot: Boolean(h.headshot || h.crit), kill: h.kill });
                 if (this.rangeMode && !this._rangeDummyEngaged) {
                     this._rangeDummyEngaged = true;
                     this.rangeDummyTimer = 0;
@@ -4398,6 +4836,8 @@ export class ZombieRescueModel {
             ev.hitstopSec = Math.max(ev.hitstopSec, ZR_HITSTOP_HEAVY_SEC * 1.3);
             this.bonusCredits += 140;
             this.soulEnergy = Math.min(99, this.soulEnergy + 20);
+            this._maybeDropLoot(b.x - 0.8, b.z, 'boss', rng);
+            this._maybeDropLoot(b.x + 0.8, b.z, 'boss', rng);
             this._addWeeklyScore(1200);
             if (this.rangeMode) {
                 this._rangeBossRespawnTimer = 1.4;
@@ -4575,6 +5015,8 @@ export class ZombieRescueModel {
                     this.soulEnergy = Math.min(99, this.soulEnergy + 12);
                     this.overdriveTimer = Math.max(this.overdriveTimer, 6.5);
                     this.overdriveMaxDuration = Math.max(this.overdriveMaxDuration, 6.5);
+                    this._maybeDropLoot(this.supplyCrate.x - 0.6, this.supplyCrate.z, 'crate', rng);
+                    this._maybeDropLoot(this.supplyCrate.x + 0.6, this.supplyCrate.z, 'crate', rng);
                     ev.crateClaimed = { x: this.supplyCrate.x, z: this.supplyCrate.z };
                 }
             } else {
@@ -4881,6 +5323,9 @@ export class ZombieRescueModel {
         this._phaseDodgeRewardedThisDash = true;
         this.soulEnergy = Math.min(99, this.soulEnergy + 4);
         this._postDashCritTimer = Math.max(this._postDashCritTimer, ZR_PERFECT_DODGE_CRIT_SEC);
+        if (this.reloading || this.magAmmo < this.magMax) {
+            this._completePerfectReload(ev);
+        }
         ev.perfectPhaseDodge = { x: this.px, z: this.pz };
         ev.hitstopSec = Math.max(ev.hitstopSec, 0.028);
     }
@@ -4993,7 +5438,8 @@ export class ZombieRescueModel {
             ev.playerHurtAngle = Math.atan2(srcX - this.px, srcZ - this.pz);
         }
         const prevRatio = this.hp / this.maxHp;
-        const dmg = prevRatio <= 0.22 ? Math.max(1, Math.round(rawDmg * 0.72)) : rawDmg;
+        const coverMitigated = this.inCover ? Math.max(1, Math.round(rawDmg * ZR_COVER_DMG_MULT)) : rawDmg;
+        const dmg = prevRatio <= 0.22 ? Math.max(1, Math.round(coverMitigated * 0.72)) : coverMitigated;
         if (this.hp - dmg <= 0 && prevRatio > ZR_GUTS_MIN_HP_RATIO && this.gutsCooldown <= 0) {
             this.hp = 1;
             this.gutsCooldown = ZR_GUTS_COOLDOWN_SEC;
@@ -6233,5 +6679,184 @@ export class ZombieRescueAudio {
         g.connect(dest);
         osc.start(t);
         osc.stop(t + 0.07);
+    }
+
+    /** Crisp metallic Escape-from-Duckov / CS-grade Headshot Dink (high-clarity steel bell ping + crisp crack)! */
+    public playHeadshotDink(pan?: number): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        const dest = this._destWithPan(this._masterFilter, pan);
+        const j = 0.97 + Math.random() * 0.06;
+
+        const bell1 = this._ctx.createOscillator();
+        const g1 = this._ctx.createGain();
+        bell1.type = 'triangle';
+        bell1.frequency.setValueAtTime(3420 * j, t);
+        bell1.frequency.exponentialRampToValueAtTime(2740 * j, t + 0.085);
+        g1.gain.setValueAtTime(0.145, t);
+        g1.gain.exponentialRampToValueAtTime(0.0008, t + 0.095);
+        bell1.connect(g1);
+        g1.connect(dest);
+        bell1.start(t);
+        bell1.stop(t + 0.105);
+
+        const bell2 = this._ctx.createOscillator();
+        const g2 = this._ctx.createGain();
+        bell2.type = 'sine';
+        bell2.frequency.setValueAtTime(5180 * j, t + 0.008);
+        bell2.frequency.exponentialRampToValueAtTime(4460 * j, t + 0.078);
+        g2.gain.setValueAtTime(0.095, t + 0.008);
+        g2.gain.exponentialRampToValueAtTime(0.0008, t + 0.09);
+        bell2.connect(g2);
+        g2.connect(dest);
+        bell2.start(t + 0.008);
+        bell2.stop(t + 0.098);
+    }
+
+    /** Crisp empty-magazine dry-fire hammer click! */
+    public playDryFire(): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(1750, t);
+        osc.frequency.exponentialRampToValueAtTime(620, t + 0.022);
+        g.gain.setValueAtTime(0.082, t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + 0.028);
+        osc.connect(g);
+        g.connect(this._masterFilter);
+        osc.start(t);
+        osc.stop(t + 0.032);
+    }
+
+    /** 3-stage tactical mechanical reload SFX + Gears/Duckov Perfect Reload golden harmonic lock! */
+    public playReloadStage(stage: 'start' | 'mag_in' | 'complete' | 'perfect' | 'fumble'): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        const dest = this._masterFilter;
+
+        if (stage === 'start') {
+            // Mag release click + slide drop
+            const o = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(1180, t);
+            o.frequency.exponentialRampToValueAtTime(460, t + 0.048);
+            g.gain.setValueAtTime(0.075, t);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.056);
+            o.connect(g);
+            g.connect(dest);
+            o.start(t);
+            o.stop(t + 0.06);
+        } else if (stage === 'mag_in') {
+            // Solid mag lock-in snap
+            const o = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            o.type = 'square';
+            o.frequency.setValueAtTime(520, t);
+            o.frequency.exponentialRampToValueAtTime(1420, t + 0.035);
+            g.gain.setValueAtTime(0.072, t);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.045);
+            o.connect(g);
+            g.connect(dest);
+            o.start(t);
+            o.stop(t + 0.05);
+        } else if (stage === 'fumble') {
+            // Muted dull metallic clunk
+            const o = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            o.type = 'sawtooth';
+            o.frequency.setValueAtTime(250, t);
+            o.frequency.exponentialRampToValueAtTime(115, t + 0.09);
+            g.gain.setValueAtTime(0.078, t);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.1);
+            o.connect(g);
+            g.connect(dest);
+            o.start(t);
+            o.stop(t + 0.11);
+        } else {
+            // Crisp steel bolt-rack slide lock ('complete' or 'perfect')
+            const b1 = this._ctx.createOscillator();
+            const bg1 = this._ctx.createGain();
+            b1.type = 'triangle';
+            b1.frequency.setValueAtTime(1480, t);
+            b1.frequency.exponentialRampToValueAtTime(2680, t + 0.036);
+            bg1.gain.setValueAtTime(0.095, t);
+            bg1.gain.exponentialRampToValueAtTime(0.0008, t + 0.046);
+            b1.connect(bg1);
+            bg1.connect(dest);
+            b1.start(t);
+            b1.stop(t + 0.052);
+
+            const b2 = this._ctx.createOscillator();
+            const bg2 = this._ctx.createGain();
+            b2.type = 'square';
+            b2.frequency.setValueAtTime(2150, t + 0.042);
+            b2.frequency.exponentialRampToValueAtTime(1620, t + 0.082);
+            bg2.gain.setValueAtTime(0.072, t + 0.042);
+            bg2.gain.exponentialRampToValueAtTime(0.0008, t + 0.09);
+            b2.connect(bg2);
+            bg2.connect(dest);
+            b2.start(t + 0.042);
+            b2.stop(t + 0.098);
+
+            if (stage === 'perfect') {
+                const notes = [880, 1318.5, 1760];
+                for (let i = 0; i < notes.length; i++) {
+                    const ch = this._ctx.createOscillator();
+                    const cg = this._ctx.createGain();
+                    ch.type = 'sine';
+                    const st = t + 0.03 + i * 0.032;
+                    ch.frequency.setValueAtTime(notes[i], st);
+                    cg.gain.setValueAtTime(0.085, st);
+                    cg.gain.exponentialRampToValueAtTime(0.0008, st + 0.18);
+                    ch.connect(cg);
+                    cg.connect(dest);
+                    ch.start(st);
+                    ch.stop(st + 0.19);
+                }
+            }
+        }
+    }
+
+    /** Tactile Extraction Loot Bag pickup chime (scales with tech / mod / relic rarity)! */
+    public playLootPickup(tier: ZrLootTier): void {
+        if (this.muted || !this._ctx || !this._masterFilter) return;
+        const t = this._ctx.currentTime;
+        const notes = tier === 'relic' ? [659.25, 987.77, 1318.51, 1760] : tier === 'mod' ? [587.33, 880, 1174.66] : [523.25, 783.99];
+        for (let i = 0; i < notes.length; i++) {
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = i === 0 ? 'triangle' : 'sine';
+            const st = t + i * 0.035;
+            osc.frequency.setValueAtTime(notes[i], st);
+            g.gain.setValueAtTime(tier === 'relic' ? 0.095 : 0.072, st);
+            g.gain.exponentialRampToValueAtTime(0.0008, st + 0.15);
+            osc.connect(g);
+            g.connect(this._masterFilter);
+            osc.start(st);
+            osc.stop(st + 0.16);
+        }
+    }
+
+    /** Subtle damp asphalt tactical boot footstep! */
+    public playFootstep(sprinting: boolean): void {
+        if (this.muted || !this._ctx || !this._masterFilter || !this._noiseBuf) return;
+        const t = this._ctx.currentTime;
+        const src = this._ctx.createBufferSource();
+        src.buffer = this._noiseBuf;
+        const bp = this._ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(sprinting ? 1150 : 780, t);
+        bp.Q.value = 1.4;
+        const g = this._ctx.createGain();
+        g.gain.setValueAtTime(sprinting ? 0.036 : 0.02, t);
+        g.gain.exponentialRampToValueAtTime(0.0006, t + 0.042);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(this._masterFilter);
+        src.start(t);
+        src.stop(t + 0.048);
     }
 }

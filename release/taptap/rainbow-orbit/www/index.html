@@ -17,7 +17,7 @@
     }
   </style>
   <script>
-    window.__TAPTAP_CONFIG__ = {"clientId":"TAPTAP_CLIENT_ORBIT_PLACEHOLDER","slug":"rainbow-orbit","defaultName":"STAR_CLOUD"};
+    window.__TAPTAP_CONFIG__ = {"clientId":"TAPTAP_CLIENT_ORBIT_PLACEHOLDER","slug":"rainbow-orbit","defaultName":"STAR_CLOUD","orientation":"landscape","pureIaa":false};
   </script>
   <script src="./taptap-bridge.js"></script>
 </head>
@@ -29,6 +29,7 @@
   <script>
     Laya.Config.useRetinalCanvas = true;
     Laya.Config.isAntialias = true;
+    Laya.Config.useWebGL2 = true;
     Laya.Config.defaultFont = /Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif';
     if (Laya.TextRenderConfig) {
       Laya.TextRenderConfig.maxFontScale = 4;

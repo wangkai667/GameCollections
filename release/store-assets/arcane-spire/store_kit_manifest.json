@@ -1,0 +1,25 @@
+{
+  "slug": "arcane-spire",
+  "titleZh": "星穹魔塔",
+  "titleEn": "Arcane Spire: Idle Defense",
+  "monetization": "Pure IAA (Voluntary Rewarded Video Only, Zero IAP)",
+  "primaryOrientation": "9:16 Single-Hand Portrait (Responsive 16:9 Landscape Supported)",
+  "targetPlatforms": [
+    "TapTap Android (No-License Pure IAA)",
+    "WeChat MiniGame",
+    "Douyin MiniGame"
+  ],
+  "generatedAt": "2026-12-08T09:28:38.626309+00:00",
+  "assets": [
+    "taptap_icon_512x512.png",
+    "icon_1024x1024.png",
+    "icon_144x144.png",
+    "taptap_portrait_1080x1920.png",
+    "taptap_banner_1920x1080.png",
+    "wechat_share_500x400.jpg",
+    "taptap_store_copy_zh.md",
+    "wechat_douyin_store_copy_zh.md",
+    "compliance_checklist.md"
+  ],
+  "screenshotsCount": 8
+}

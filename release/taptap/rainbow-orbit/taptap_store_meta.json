@@ -8,6 +8,11 @@
     "stylus_pen",
     "bluetooth_xbox_ps_controller"
   ],
+  "monetizationModel": "Standard",
+  "noLicenseFastLaunchEligible": false,
+  "cadpaAgeRating": "12+",
+  "privacyConsentGate": false,
+  "gachaDropRateDisclosure": false,
   "minSdkVersion": 24,
   "targetSdkVersion": 34,
   "openglEsVersion": "3.0",

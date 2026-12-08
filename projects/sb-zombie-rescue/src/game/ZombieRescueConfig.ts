@@ -349,6 +349,10 @@ export interface ZrWeaponSpec {
     desc: string;
     dmgRating: number;
     spdRating: number;
+    magSize: number;
+    reloadSec: number;
+    bloomPerShot: number;
+    noiseRadius: number;
     specialTag?: string;
     chainTargets?: number;
     aoeRadius?: number;
@@ -508,6 +512,10 @@ export const ZR_WEAPONS: Record<ZrWeaponId, ZrWeaponSpec> = {
         desc: '均衡双枪连射，稳健控场',
         dmgRating: 3,
         spdRating: 4,
+        magSize: 18,
+        reloadSec: 1.15,
+        bloomPerShot: 0.14,
+        noiseRadius: 13.5,
     },
     twin_smg: {
         id: 'twin_smg',
@@ -526,6 +534,10 @@ export const ZR_WEAPONS: Record<ZrWeaponId, ZrWeaponSpec> = {
         desc: '极速弹幕倾泻，疯狂叠连击',
         dmgRating: 2,
         spdRating: 5,
+        magSize: 32,
+        reloadSec: 1.35,
+        bloomPerShot: 0.10,
+        noiseRadius: 14.5,
     },
     soul_revolver: {
         id: 'soul_revolver',
@@ -544,6 +556,10 @@ export const ZR_WEAPONS: Record<ZrWeaponId, ZrWeaponSpec> = {
         desc: '高伤穿透1体，车体误伤减半',
         dmgRating: 5,
         spdRating: 2,
+        magSize: 6,
+        reloadSec: 1.25,
+        bloomPerShot: 0.26,
+        noiseRadius: 17.5,
         specialTag: '穿透',
     },
     sawed_shotgun: {
@@ -563,6 +579,10 @@ export const ZR_WEAPONS: Record<ZrWeaponId, ZrWeaponSpec> = {
         desc: '5弹片扇形重击退，近身清潮',
         dmgRating: 5,
         spdRating: 2,
+        magSize: 4,
+        reloadSec: 1.45,
+        bloomPerShot: 0.34,
+        noiseRadius: 19.0,
         specialTag: '×5',
     },
     arc_taser: {
@@ -582,6 +602,10 @@ export const ZR_WEAPONS: Record<ZrWeaponId, ZrWeaponSpec> = {
         desc: '命中连锁电击3体并破盾，超低误伤',
         dmgRating: 4,
         spdRating: 4,
+        magSize: 12,
+        reloadSec: 1.10,
+        bloomPerShot: 0.12,
+        noiseRadius: 9.0,
         specialTag: '⚡×3',
         chainTargets: 2,
     },
@@ -602,6 +626,10 @@ export const ZR_WEAPONS: Record<ZrWeaponId, ZrWeaponSpec> = {
         desc: '3.4m 范围魂能爆破，重击退破盾',
         dmgRating: 5,
         spdRating: 2,
+        magSize: 5,
+        reloadSec: 1.55,
+        bloomPerShot: 0.28,
+        noiseRadius: 20.0,
         specialTag: '3.4m',
         aoeRadius: 3.4,
     },
@@ -622,6 +650,10 @@ export const ZR_WEAPONS: Record<ZrWeaponId, ZrWeaponSpec> = {
         desc: '零误伤穿透冰晶，减速并在击杀时碎冰爆破',
         dmgRating: 4,
         spdRating: 4,
+        magSize: 16,
+        reloadSec: 1.20,
+        bloomPerShot: 0.08,
+        noiseRadius: 8.5,
         specialTag: '❄穿2',
         cryoChill: true,
     },
@@ -642,6 +674,10 @@ export const ZR_WEAPONS: Record<ZrWeaponId, ZrWeaponSpec> = {
         desc: '自动在3名丧尸间回旋弹射，极低车体误伤',
         dmgRating: 4,
         spdRating: 4,
+        magSize: 8,
+        reloadSec: 1.05,
+        bloomPerShot: 0.10,
+        noiseRadius: 7.0,
         specialTag: '✦弹×3',
         autoRicochet: 3,
     },

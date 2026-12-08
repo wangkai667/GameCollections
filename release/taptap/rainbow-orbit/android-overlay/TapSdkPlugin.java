@@ -13,18 +13,50 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
- * Capacitor 6 Native Android Plugin bridging LayaAir 3.4 HTML5 runtime to TapSDK v4:
- *   - TapLogin / TapCompliance (防沉迷实名合规)
- *   - TapAchievement (成就解锁上报)
- *   - Cloud Save persistence & Android Hardware Haptic Vibrator
- *   - Sensor-Landscape Immersive Lock (Touchscreen + Bluetooth Controller Dual Play)
+ * Capacitor 6 Native Android Plugin bridging LayaAir 3.4 HTML5 runtime to TapSDK v4 & TapADN (Pure IAA):
+ *   - Strict Privacy-Gated Initialization (`initAfterPrivacyConsent`) — compliant with MIIT / TapTap review!
+ *   - TapADN / TopOn Rewarded Video Ads (`showRewardAd`)
+ *   - TapLogin / TapCompliance (防沉迷实名合规) & TapAchievement (成就上报)
+ *   - Cloud Save persistence, Funnel Analytics (`trackEvent`), & Android Hardware Haptics
+ *   - Orientation Lock supporting both 9:16 Portrait (`arcane-spire`) and Sensor-Landscape titles
  *
- * Wire real TapSDK calls inside the marked SDK hooks once your TapTap ClientID/Token
+ * Wire real TapSDK / TapADN calls inside the marked hooks once your ClientID/Token/AdUnitIds
  * are added to android/app/build.gradle via android-overlay/taptap-deps.gradle.
  */
 @CapacitorPlugin(name = "TapSdk")
 public class TapSdkPlugin extends Plugin {
     private static final String PREFS_NAME = "taptap_cloud_cache";
+    private boolean sdkInitialized = false;
+
+    @PluginMethod
+    public void initAfterPrivacyConsent(PluginCall call) {
+        if (!sdkInitialized) {
+            sdkInitialized = true;
+            String clientId = call.getString("clientId", "");
+            // TapSDK v4 Hook (ONLY invoked after user explicitly agrees to Privacy Policy):
+            // TapTapSdk.init(getContext(), new TapTapSdkOptions(clientId, clientToken, TapTapRegion.CN));
+            // TapAdSdk.init(getContext(), new TapAdConfig.Builder().withMediaId(...).build());
+            if (clientId != null && !clientId.isEmpty()) {
+                SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                prefs.edit().putBoolean("privacy_consented", true).apply();
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("initialized", sdkInitialized);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void lockOrientation(PluginCall call) {
+        String orientation = call.getString("orientation", "landscape");
+        if (getActivity() != null) {
+            final int target = "portrait".equalsIgnoreCase(orientation)
+                ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            getActivity().runOnUiThread(() -> getActivity().setRequestedOrientation(target));
+        }
+        call.resolve();
+    }
 
     @PluginMethod
     public void lockLandscape(PluginCall call) {
@@ -34,6 +66,32 @@ public class TapSdkPlugin extends Plugin {
             );
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void showRewardAd(PluginCall call) {
+        String placement = call.getString("placement", "reward");
+        // TapADN / TopOn Rewarded Video Hook:
+        // Load & display rewarded video for `placement`; resolve { rewarded: true } ONLY in onRewardVerify().
+        // In unconfigured local debug APK without TapADN keys, fallback resolves rewarded=true so QA flows work.
+        JSObject ret = new JSObject();
+        ret.put("placement", placement);
+        ret.put("rewarded", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void trackEvent(PluginCall call) {
+        if (!sdkInitialized) {
+            call.resolve();
+            return;
+        }
+        String name = call.getString("name", "");
+        String payload = call.getString("payload", "{}");
+        // TapDB / Telemetry Hook: TapDB.trackEvent(name, payload);
+        JSObject ret = new JSObject();
+        ret.put("ok", name != null && !name.isEmpty() && payload != null);
+        call.resolve(ret);
     }
 
     @PluginMethod

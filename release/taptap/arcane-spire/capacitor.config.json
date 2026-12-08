@@ -12,7 +12,9 @@
   "plugins": {
     "TapSdk": {
       "clientId": "TAPTAP_CLIENT_ARCANESPIRE_PLACEHOLDER",
-      "landscapeLocked": true,
+      "orientation": "portrait",
+      "landscapeLocked": false,
+      "delayInitUntilPrivacyConsent": true,
       "complianceEnabled": true
     }
   }

@@ -1,14 +1,13 @@
 /**
- * Commercial Fantasy Audio Engine for 《星穹魔塔 / Arcane Spire》 (Phase 2 R11–R20).
+ * Commercial Fantasy Audio Engine for 《星穹魔塔 / Arcane Spire》 v2.0.
  *
  * Features:
- * - Loads & plays local ComfyUI-generated AI audio assets (`ace_step_v1_3.5b` orchestral BGM
- *   + 10 `stable-audio-open-1.0` magic/combat/UI SFX) via shared zero-dependency `SfxBank`
- * - Preserves procedural WebAudio synthesizer as seamless offline / pre-decode / headless fallback
- * - Rising pentatonic kill-streak pitch curve on `mt_kill.m4a` (capped for pleasant ear fatigue)
- * - Polyphonic micro pitch-jitter to prevent robotic sound repetition
- * - Sidechain BGM ducking on Solar Meteor / Boss War-Horn Roar
- * - Dynamic lowpass muffle sweep (520Hz -> 16kHz) when castle tower takes damage
+ * - Loads local AI-generated orchestral BGM + 10 combat/UI SFX (supports both Web/TapTap `./assets/audio/`
+ *   and WeChat MiniGame subpackage `subpackages/audio/` path automatically!)
+ * - Seamless procedural WebAudio fallback before audio decode or while subpackage loads
+ * - Automatic background suspend/resume on `visibilitychange`, `pagehide`, `wx.onHide`/`wx.onShow`
+ * - Dynamic lowpass muffle on tower hit, sidechain ducking on Meteor/Boss Roar, Low-HP heartbeat,
+ *   Overdrive synth arp layer, Evolution heroic fanfare & Treasure chime!
  */
 
 import { SfxBank } from '../framework/mvp/SfxBank';
@@ -28,26 +27,30 @@ type MtSfxKey =
     | 'upgrade'
     | 'ui_click';
 
-const MT_AUDIO_MANIFEST: Record<MtSfxKey, string> = {
-    bgm: './assets/audio/spire_bgm.m4a',
-    cast: './assets/audio/mt_cast.m4a',
-    meteor: './assets/audio/mt_meteor.m4a',
-    frost: './assets/audio/mt_frost.m4a',
-    flame: './assets/audio/mt_flame.m4a',
-    lightning: './assets/audio/mt_lightning.m4a',
-    kill: './assets/audio/mt_kill.m4a',
-    tower_hit: './assets/audio/mt_tower_hit.m4a',
-    boss_roar: './assets/audio/mt_boss_roar.m4a',
-    upgrade: './assets/audio/mt_upgrade.m4a',
-    ui_click: './assets/audio/mt_ui_click.m4a',
-};
+function buildAudioManifest(): Record<MtSfxKey, string> {
+    const base =
+        ((globalThis as { __MT_ASSET_BASE_AUDIO__?: string }).__MT_ASSET_BASE_AUDIO__ || './assets/audio').replace(/\/$/, '');
+    return {
+        bgm: `${base}/spire_bgm.m4a`,
+        cast: `${base}/mt_cast.m4a`,
+        meteor: `${base}/mt_meteor.m4a`,
+        frost: `${base}/mt_frost.m4a`,
+        flame: `${base}/mt_flame.m4a`,
+        lightning: `${base}/mt_lightning.m4a`,
+        kill: `${base}/mt_kill.m4a`,
+        tower_hit: `${base}/mt_tower_hit.m4a`,
+        boss_roar: `${base}/mt_boss_roar.m4a`,
+        upgrade: `${base}/mt_upgrade.m4a`,
+        ui_click: `${base}/mt_ui_click.m4a`,
+    };
+}
 
 export class MageTowerAudio {
     public muted = false;
     public bgmVolume = 0.75;
     public sfxVolume = 0.85;
 
-    private readonly _bank = new SfxBank<MtSfxKey>(MT_AUDIO_MANIFEST);
+    private _bank = new SfxBank<MtSfxKey>(buildAudioManifest());
     private _ctx: AudioContext | null = null;
     private _master: GainNode | null = null;
     private _sfxBus: GainNode | null = null;
@@ -60,6 +63,7 @@ export class MageTowerAudio {
     private _arpStep = 0;
     private _muffleTimer = 0;
     private _duckTimer = 0;
+    private _backgroundSuspended = false;
     private _lastShootMs = 0;
     private _lastKillMs = 0;
     private _lastLightningMs = 0;
@@ -67,13 +71,79 @@ export class MageTowerAudio {
     private _lastShatterMs = 0;
     private _lastCritMs = 0;
 
-    /** Kick off non-blocking background fetch on title load so SFX/BGM are hot on first tap. */
+    private _onVisChange: (() => void) | null = null;
+    private _onPageHide: (() => void) | null = null;
+    private _onPageShow: (() => void) | null = null;
+
+    constructor() {
+        this._bindLifecycleHooks();
+    }
+
+    /** Re-initialize sample bank after WeChat/Douyin audio subpackage finishes loading! */
+    public reloadSubpackageBank(): void {
+        this._bank = new SfxBank<MtSfxKey>(buildAudioManifest());
+        this._bank.prefetch();
+        if (this._ctx) this._bank.decodeAll(this._ctx);
+    }
+
+    private _bindLifecycleHooks(): void {
+        if (typeof document !== 'undefined') {
+            this._onVisChange = () => {
+                if (document.hidden) this.suspendForBackground();
+                else this.resumeFromBackground();
+            };
+            document.addEventListener('visibilitychange', this._onVisChange);
+        }
+        if (typeof window !== 'undefined') {
+            this._onPageHide = () => this.suspendForBackground();
+            this._onPageShow = () => this.resumeFromBackground();
+            window.addEventListener('pagehide', this._onPageHide);
+            window.addEventListener('pageshow', this._onPageShow);
+        }
+        try {
+            const g = globalThis as {
+                wx?: { onHide?: (cb: () => void) => void; onShow?: (cb: () => void) => void };
+                tt?: { onHide?: (cb: () => void) => void; onShow?: (cb: () => void) => void };
+            };
+            const mini = g.wx || g.tt;
+            mini?.onHide?.(() => this.suspendForBackground());
+            mini?.onShow?.(() => this.resumeFromBackground());
+        } catch {
+            // optional mini-game lifecycle hook
+        }
+    }
+
+    public suspendForBackground(): void {
+        this._backgroundSuspended = true;
+        if (this._ctx && this._ctx.state === 'running') {
+            this._ctx.suspend().catch(() => {});
+        }
+    }
+
+    public resumeFromBackground(): void {
+        this._backgroundSuspended = false;
+        if (!this.muted && this._ctx && this._ctx.state === 'suspended') {
+            this._ctx.resume().catch(() => {});
+        }
+    }
+
+    public dispose(): void {
+        if (typeof document !== 'undefined' && this._onVisChange) {
+            document.removeEventListener('visibilitychange', this._onVisChange);
+        }
+        if (typeof window !== 'undefined') {
+            if (this._onPageHide) window.removeEventListener('pagehide', this._onPageHide);
+            if (this._onPageShow) window.removeEventListener('pageshow', this._onPageShow);
+        }
+        this._bank.stopLoop(this._ctx, 0.05);
+    }
+
     public prefetch(): void {
         this._bank.prefetch();
     }
 
     private _ensureCtx(): AudioContext | null {
-        if (this.muted || typeof window === 'undefined') return null;
+        if (this.muted || this._backgroundSuspended || typeof window === 'undefined') return null;
         if (!this._ctx) {
             const Ctor =
                 window.AudioContext ||
@@ -125,7 +195,6 @@ export class MageTowerAudio {
         }
     }
 
-    /** Sidechain duck BGM smoothly during heavy Ultimates or Boss War-Horn Roar. */
     private _duckBgm(durationSec: number, depth = 0.32): void {
         if (!this._ctx || !this._bgmGain) return;
         this._duckTimer = Math.max(this._duckTimer, durationSec);
@@ -141,30 +210,28 @@ export class MageTowerAudio {
         hpRatio = 1,
         overdriveOrStreak = false
     ): void {
-        if (this.muted || this.bgmVolume <= 0.01) {
+        if (this.muted || this._backgroundSuspended || this.bgmVolume <= 0.01) {
             if (this._bank.isLoopPlaying()) this._bank.stopLoop(this._ctx, 0.12);
             return;
         }
         if (!this._ctx || !this._bgmFilter || !this._bgmGain || this._ctx.state !== 'running') return;
 
-        // Recover lowpass muffle after tower damage
+        // Subtle Lobby warm filter vs crisp Battle filter
+        const targetCutoff = this._muffleTimer > 0 ? 520 : activePlay ? 16000 : 4800;
         if (this._muffleTimer > 0) {
             this._muffleTimer = Math.max(0, this._muffleTimer - dt);
-            if (this._muffleTimer <= 0) {
-                this._bgmFilter.frequency.setTargetAtTime(16000, this._ctx.currentTime, 0.09);
-            }
         }
+        this._bgmFilter.frequency.setTargetAtTime(targetCutoff, this._ctx.currentTime, 0.12);
 
-        // Recover sidechain BGM ducking smoothly
         if (this._duckTimer > 0) {
             this._duckTimer = Math.max(0, this._duckTimer - dt);
             if (this._duckTimer <= 0) {
-                const targetGain = 0.38 * this.bgmVolume * (bossAlive ? 1.12 : activePlay ? 1.0 : 0.72);
+                const targetGain = 0.38 * this.bgmVolume * (bossAlive ? 1.15 : activePlay ? 1.0 : 0.68);
                 this._bgmGain.gain.setTargetAtTime(targetGain, this._ctx.currentTime, 0.16);
             }
         }
 
-        // Dynamic Layer 1: Low-HP 62Hz Lub-Dub Heartbeat when castle HP < 25%
+        // Dynamic Layer 1: Low-HP 62Hz Heartbeat
         if (activePlay && hpRatio > 0 && hpRatio < 0.25 && this._master) {
             this._heartbeatTimer -= dt;
             if (this._heartbeatTimer <= 0) {
@@ -194,21 +261,23 @@ export class MageTowerAudio {
             this._heartbeatTimer = Math.min(this._heartbeatTimer, 0.15);
         }
 
-        // Dynamic Layer 2: Overdrive / 10+ Kill-Streak Shimmering Synth Arp Pulse
-        if (activePlay && overdriveOrStreak) {
+        // Dynamic Layer 2: Overdrive / Boss Intensity Arp Pulse
+        if (activePlay && (overdriveOrStreak || bossAlive)) {
             this._arpTimer -= dt;
             if (this._arpTimer <= 0) {
-                this._arpTimer = 0.145;
-                const arpNotes = [587.33, 698.46, 880.0, 1046.5, 1174.66, 880.0, 698.46, 1318.51];
+                this._arpTimer = bossAlive ? 0.165 : 0.145;
+                const arpNotes = bossAlive
+                    ? [293.66, 349.23, 440.0, 523.25, 440.0, 392.0, 349.23, 329.63]
+                    : [587.33, 698.46, 880.0, 1046.5, 1174.66, 880.0, 698.46, 1318.51];
                 const f = arpNotes[this._arpStep % arpNotes.length];
                 this._arpStep = (this._arpStep + 1) % arpNotes.length;
                 const t = this._ctx.currentTime;
                 const osc = this._ctx.createOscillator();
                 const g = this._ctx.createGain();
-                osc.type = 'triangle';
+                osc.type = bossAlive ? 'sawtooth' : 'triangle';
                 osc.frequency.setValueAtTime(f, t);
                 g.gain.setValueAtTime(0.0001, t);
-                g.gain.linearRampToValueAtTime(0.055, t + 0.012);
+                g.gain.linearRampToValueAtTime(bossAlive ? 0.036 : 0.052, t + 0.012);
                 g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
                 osc.connect(g);
                 g.connect(this._bgmFilter);
@@ -217,14 +286,13 @@ export class MageTowerAudio {
             }
         }
 
-        // Prefer ComfyUI ACE-Step orchestral fantasy BGM loop whenever decoded!
-        const loopGain = bossAlive ? 0.56 : activePlay ? 0.46 : 0.30;
+        const loopGain = bossAlive ? 0.56 : activePlay ? 0.46 : 0.28;
         if (this._bank.has('bgm')) {
             this._bank.playLoop(this._ctx, this._bgmFilter, 'bgm', loopGain, 0.45);
             return;
         }
 
-        // Seamless procedural D-minor fantasy harp/bell arpeggio fallback while BGM streams
+        // Procedural D-minor fantasy arpeggio fallback while BGM decodes
         const stepDur = bossAlive ? 0.19 : activePlay ? 0.24 : 0.34;
         this._bgmTimer -= dt;
         if (this._bgmTimer > 0) return;
@@ -241,7 +309,7 @@ export class MageTowerAudio {
         osc.type = bossAlive ? 'sawtooth' : 'triangle';
         osc.frequency.setValueAtTime(freq, now);
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(bossAlive ? 0.09 : 0.065, now + 0.018);
+        g.gain.linearRampToValueAtTime(bossAlive ? 0.085 : 0.06, now + 0.018);
         g.gain.exponentialRampToValueAtTime(0.0001, now + stepDur * 1.45);
         osc.connect(g);
         g.connect(this._bgmFilter);
@@ -253,14 +321,13 @@ export class MageTowerAudio {
             const bg = this._ctx.createGain();
             bass.type = 'sine';
             bass.frequency.setValueAtTime(bossAlive ? 73.42 : 110.0, now);
-            bg.gain.setValueAtTime(0.14, now);
+            bg.gain.setValueAtTime(0.13, now);
             bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
             bass.connect(bg);
             bg.connect(this._bgmFilter);
             bass.start(now);
             bass.stop(now + 0.24);
         }
-
         this._bgmStep = (this._bgmStep + 1) % 64;
     }
 
@@ -295,7 +362,6 @@ export class MageTowerAudio {
         const ctx = this._ensureCtx();
         if (!ctx || !this._sfxBus) return;
         const semi = PENTATONIC_SEMITONES[Math.min(PENTATONIC_SEMITONES.length - 1, Math.max(0, streak - 1))];
-        // Gentle musical pitch rise on kill streaks (+0 to +7 semitones mapped onto sample playbackRate)
         const sampleRate = Math.pow(2, (semi * 0.42) / 12);
         if (this._bank.play(ctx, this._sfxBus, 'kill', 0.44, sampleRate, 0.04)) return;
 
@@ -364,18 +430,6 @@ export class MageTowerAudio {
         sg.connect(this._sfxBus);
         sub.start(t);
         sub.stop(t + 0.31);
-
-        const hi = ctx.createOscillator();
-        const hg = ctx.createGain();
-        hi.type = 'sawtooth';
-        hi.frequency.setValueAtTime(980, t);
-        hi.frequency.exponentialRampToValueAtTime(220, t + 0.18);
-        hg.gain.setValueAtTime(0.11, t);
-        hg.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
-        hi.connect(hg);
-        hg.connect(this._sfxBus);
-        hi.start(t);
-        hi.stop(t + 0.20);
     }
 
     public playFrostDome(): void {
@@ -408,13 +462,10 @@ export class MageTowerAudio {
         this._lastHitMs = nowMs;
         const ctx = this._ensureCtx();
         if (!ctx || !this._sfxBus) return;
-        const t = ctx.currentTime;
-        if (this._bgmFilter) {
-            this._bgmFilter.frequency.setValueAtTime(520, t);
-            this._muffleTimer = 0.30;
-        }
+        this._muffleTimer = 0.30;
         if (this._bank.play(ctx, this._sfxBus, 'tower_hit', 0.62, 0.96, 0.07)) return;
 
+        const t = ctx.currentTime;
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sawtooth';
@@ -446,6 +497,28 @@ export class MageTowerAudio {
             g.connect(this._sfxBus!);
             osc.start(t + idx * 0.04);
             osc.stop(t + idx * 0.04 + 0.15);
+        });
+    }
+
+    public playEvolutionFanfare(): void {
+        if (this.sfxVolume <= 0.01) return;
+        const ctx = this._ensureCtx();
+        if (!ctx || !this._sfxBus) return;
+        this._duckBgm(0.85, 0.25);
+        const t = ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+        notes.forEach((f, i) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = i >= 4 ? 'sawtooth' : 'triangle';
+            const st = t + i * 0.055;
+            osc.frequency.setValueAtTime(f, st);
+            g.gain.setValueAtTime(i >= 4 ? 0.09 : 0.15, st);
+            g.gain.exponentialRampToValueAtTime(0.0008, st + 0.34);
+            osc.connect(g);
+            g.connect(this._sfxBus!);
+            osc.start(st);
+            osc.stop(st + 0.36);
         });
     }
 
@@ -481,7 +554,6 @@ export class MageTowerAudio {
         this._duckBgm(0.32, 0.55);
 
         const t = ctx.currentTime;
-        // Low impact snap
         const sub = ctx.createOscillator();
         const sg = ctx.createGain();
         sub.type = 'sine';
@@ -494,7 +566,6 @@ export class MageTowerAudio {
         sub.start(t);
         sub.stop(t + 0.18);
 
-        // Crystalline multi-shard chime burst
         const freqs = [2180, 2940, 3680];
         for (let i = 0; i < freqs.length; i++) {
             const osc = ctx.createOscillator();
@@ -519,20 +590,6 @@ export class MageTowerAudio {
         this._duckBgm(0.65, 0.28);
 
         const t = ctx.currentTime;
-        // Deep resonant barrier anchor
-        const bass = ctx.createOscillator();
-        const bg = ctx.createGain();
-        bass.type = 'sine';
-        bass.frequency.setValueAtTime(110, t);
-        bass.frequency.exponentialRampToValueAtTime(55, t + 0.36);
-        bg.gain.setValueAtTime(0.32, t);
-        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
-        bass.connect(bg);
-        bg.connect(this._sfxBus);
-        bass.start(t);
-        bass.stop(t + 0.4);
-
-        // Heroic ascending protective chord
         const notes = [440, 659.25, 880, 1318.51];
         for (let i = 0; i < notes.length; i++) {
             const osc = ctx.createOscillator();
@@ -572,7 +629,6 @@ export class MageTowerAudio {
         }
     }
 
-    /** Dual-layer 90Hz punch body + 3.2kHz crisp crack for satisfying critical hits. */
     public playCritCrack(): void {
         if (this.sfxVolume <= 0.01) return;
         const nowMs = Date.now();
@@ -582,7 +638,6 @@ export class MageTowerAudio {
         if (!ctx || !this._sfxBus) return;
 
         const t = ctx.currentTime;
-        // Layer 1: 90Hz punch body
         const body = ctx.createOscillator();
         const bg = ctx.createGain();
         body.type = 'sine';
@@ -595,7 +650,6 @@ export class MageTowerAudio {
         body.start(t);
         body.stop(t + 0.088);
 
-        // Layer 2: 3.2kHz high-frequency crack transient
         const crack = ctx.createOscillator();
         const cg = ctx.createGain();
         crack.type = 'square';
