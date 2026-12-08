@@ -397,7 +397,7 @@ async function loadTsModule(relPath, outName) {
 
   // Pink Bounce Ink vs Indigo Normal Ink upward restitution test
   const bounceOrb = new RainbowOrbitModel();
-  bounceOrb.loadLevel(1);
+  bounceOrb.loadLevel(3); // Lv 4: Pink Bounce Trampoline (allows normal & bounce)
   bounceOrb.setBrush('bounce');
   const pad = bounceOrb.startStroke(420, 420);
   assert.ok(pad);
@@ -3215,7 +3215,7 @@ async function loadTsModule(relPath, outName) {
 
     // H. Rainbow Orbit Masterpiece Round: Unified Undoable Erase/Clear + Redo + Bounce Material Telemetry
     const omHist = new OrbitPolish({ persistProgress: false });
-    omHist.loadLevel(1);
+    omHist.loadLevel(3); // Lv 4 allows normal & bounce brushes
     const sA = omHist.startStroke(380, 380, 'normal');
     assert.ok(sA);
     omHist.extendStroke(sA, 500, 380);
@@ -3521,7 +3521,7 @@ async function loadTsModule(relPath, outName) {
 
     // B. Live Mid-Flight Bullet-Time Drawing + Star-Refill Ink + Mid-Flight Preview + Clutch Save!
     const liveM = new ToyModel({ persistProgress: false });
-    liveM.loadLevel(1);
+    liveM.loadLevel(3); // Lv 4 allows bounce mid-flight rescue stroke
     liveM.launch();
     for (let s = 0; s < 105; s++) liveM.stepPhysics(TOY_DT);
     assert.equal(liveM.startStroke(380, 380, 'bounce', false), null, 'Normal startStroke must reject while simulating');
@@ -3676,7 +3676,7 @@ async function loadTsModule(relPath, outName) {
     assert.ok(TOY_INK_MULT.boost >= 1.55 && TOY_INK_MULT.magnet >= 1.7 && TOY_INK_MULT.normal === 1.0, 'Brush ink cost ladder must prevent cheap Boost highway cheese');
     const cheeseM = new ToyModel({ persistProgress: false });
     cheeseM.enableGutsShield = false;
-    cheeseM.loadLevel(1);
+    cheeseM.loadLevel(2); // Lv 3 allows Mint Boost ink
     const chSt = cheeseM.startStroke(280, 410, 'boost');
     for (let x = 320; x <= 760; x += 40) cheeseM.extendStroke(chSt, x, 415);
     cheeseM.launch();
@@ -3689,7 +3689,7 @@ async function loadTsModule(relPath, outName) {
 
     // Touch-Sensitivity & R19 Short-Pad Stabilizer Regression Proof
     const touchM = new ToyModel({ persistProgress: false });
-    touchM.loadLevel(1);
+    touchM.loadLevel(3); // Lv 4 allows Pink Bounce pads
     const shortSt = touchM.startStroke(500, 520, 'bounce');
     assert.ok(shortSt, 'startStroke must create bounce stroke cleanly');
     assert.equal(touchM.extendStroke(shortSt, 505, 520), true, '5px short touch flick must extend stroke immediately');
@@ -4013,5 +4013,138 @@ async function loadTsModule(relPath, outName) {
 
   console.log('[test-sandbox-3] PASS 13: sb-rainbow-orbit 5 Offline Upgrades (QuickShape/PartialErase, 12/12 Ch8 Pure Mechanics, RO1/ROL1 Codecs, Local Hall of Fame & Zero-Cloud Audit)');
 }
+
+// 14. PASS 14: sb-rainbow-orbit Scheme B Boost Balance, Uphill Anti-Escalator, Brush Constraints & Overspeed Skim
+{
+  const {
+    RainbowOrbitModel,
+    ORBIT_LEVELS,
+    ORBIT_FIXED_DT,
+    INK_COST_MULT,
+    computeBoostSlopeEfficiency,
+  } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit_p14_m');
+  const {
+    generateSolvedOrbitLevel,
+    getCampaignHintStroke,
+  } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts', 'test_orbit_p14_g');
+
+  // 14A. Ink economy & Uphill Boost Anti-Escalator curve
+  assert.equal(INK_COST_MULT.boost, 2.45, 'Boost ink multiplier must be tightened to 2.45x');
+  assert.equal(INK_COST_MULT.magnet, 2.25, 'Magnet ink multiplier must be tightened to 2.25x');
+  assert.equal(computeBoostSlopeEfficiency(0), 1.0, 'Flat boost must deliver 100% thrust');
+  assert.equal(computeBoostSlopeEfficiency(0.45), 1.0, 'Downhill boost must deliver 100% thrust');
+  const gentleEff = computeBoostSlopeEfficiency(-0.2588); // 15 deg uphill
+  assert.ok(gentleEff > 0.35 && gentleEff < 0.7, `Gentle 15° uphill boost must attenuate smoothly (got ${gentleEff})`);
+  assert.equal(computeBoostSlopeEfficiency(-0.58), 0, 'Steep >=34° uphill boost must deliver 0 thrust');
+
+  // Steep 45-degree boost elevator must NOT climb upward to a high Goal Planet
+  const steepM = new RainbowOrbitModel({ persistProgress: false });
+  steepM.loadCustomSpec({
+    id: 999,
+    name: 'SteepBoostAntiEscalator',
+    hint: '',
+    ballStart: { x: 250, y: 500 },
+    inkBudget: 2500,
+    platforms: [{ x: 250, y: 550, w: 180, h: 40, angle: 0.05, color: '#8A7BFF', sideColor: '#6957E5' }],
+    planets: [{ x: 950, y: 120, radius: 55, gravityRadius: 180, strength: 12000000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' }],
+    crystals: [],
+    stars: [],
+  });
+  const steepSt = steepM.startStroke(330, 548, 'boost');
+  assert.ok(steepSt, 'Steep test stroke must start');
+  for (let k = 1; k <= 20; k++) steepM.extendStroke(steepSt, 330 + k * 20, 548 - k * 20);
+  steepM.launch();
+  let steepWon = false;
+  let minYReached = 500;
+  for (let f = 0; f < 300; f++) {
+    const r = steepM.stepPhysics(ORBIT_FIXED_DT);
+    if (steepM.ball.y < minYReached) minYReached = steepM.ball.y;
+    if (r.won) { steepWon = true; break; }
+    if (r.crashed) break;
+  }
+  assert.equal(steepWon, false, '45° steep uphill Boost must NEVER act as a vertical elevator');
+  assert.ok(minYReached >= 460, `45° uphill Boost must not climb vertically (minY=${minYReached})`);
+
+  // 14B. Per-level brush constraints (`allowedInks`) & Pure-Physics Clear mastery
+  const lockM = new RainbowOrbitModel({ persistProgress: false });
+  lockM.setBrush('boost');
+  lockM.loadLevel(1); // Lv 2: allowedInks = ['normal']
+  assert.equal(lockM.inkKind, 'normal', 'Loading constrained stage must auto-switch away from disallowed Boost brush');
+  assert.equal(lockM.isInkAllowed('normal'), true);
+  assert.equal(lockM.isInkAllowed('boost'), false, 'Lv 2 must disallow boost');
+  assert.equal(lockM.startStroke(400, 380, 'boost'), null, 'startStroke must reject disallowed brush kind');
+  lockM.setBrush('boost');
+  assert.equal(lockM.inkKind, 'normal', 'setBrush must ignore disallowed brush');
+  const lv2Badge = lockM.getConstraintBadge();
+  assert.ok(lv2Badge && lv2Badge.zh === '纯彩虹桥', 'Lv 2 must display 纯彩虹桥 constraint badge');
+
+  lockM.loadLevel(84); // Lv 85: allowedInks = ['normal']
+  const lv85Hint = getCampaignHintStroke(84);
+  assert.ok(lv85Hint && lv85Hint.kind === 'normal');
+  const s85 = lockM.startStroke(lv85Hint.points[0].x, lv85Hint.points[0].y, 'normal');
+  for (let k = 1; k < lv85Hint.points.length; k++) lockM.extendStroke(s85, lv85Hint.points[k].x, lv85Hint.points[k].y);
+  lockM.launch();
+  for (let f = 0; f < 420; f++) {
+    const ev = lockM.stepPhysics(ORBIT_FIXED_DT);
+    if (ev.won || ev.crashed) break;
+  }
+  assert.equal(lockM.levelWon, true, 'Lv 85 pure normal hint must win');
+  assert.equal(lockM.isPurePhysicsClear(), true, '3/3-star pure normal clear must award Pure Physics mastery');
+
+  // 14C. Goal Planet Overspeed Rim Skim under reckless Boost-rail velocity
+  const skimM = new RainbowOrbitModel({ persistProgress: false });
+  skimM.loadCustomSpec({
+    id: 998,
+    name: 'OverspeedSkimProof',
+    hint: '',
+    ballStart: { x: 200, y: 300 },
+    inkBudget: 2000,
+    platforms: [],
+    planets: [{ x: 640, y: 368, radius: 55, gravityRadius: 120, strength: 2000000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' }],
+    crystals: [],
+    stars: [],
+  });
+  skimM.launch();
+  skimM.ball.x = 585;
+  skimM.ball.y = 304;
+  skimM.ball.vx = 720;
+  skimM.ball.vy = 20;
+  skimM.boostMomentumTimer = 1.2;
+  let sawOverspeed = false;
+  for (let f = 0; f < 30; f++) {
+    const ev = skimM.stepPhysics(ORBIT_FIXED_DT);
+    if (ev.goalOverspeed) { sawOverspeed = true; break; }
+    if (ev.won) break;
+  }
+  assert.equal(sawOverspeed, true, 'High-speed Boost grazing outer Goal Planet rim must emit goalOverspeed deflection');
+
+  // 14D. Endless T3+ deterministic brush constraints + 100% 60Hz solvability
+  let t3ConstrainedCount = 0;
+  for (let st = 10; st <= 25; st++) {
+    const gen = generateSolvedOrbitLevel(20260401 + st * 997, st);
+    if (gen.spec.allowedInks) t3ConstrainedCount++;
+    const em = new RainbowOrbitModel({ persistProgress: false });
+    em.loadCustomSpec(gen.spec);
+    assert.equal(em.isInkAllowed(gen.solution.kind), true, `Endless #${st} verified solution brush must satisfy allowedInks`);
+    assert.ok(gen.solution.cost <= gen.spec.inkBudget + 1, `Endless #${st} solution cost must fit inkBudget`);
+    const es = em.startStroke(gen.solution.points[0].x, gen.solution.points[0].y, gen.solution.kind);
+    assert.ok(es, `Endless #${st} solution stroke must start cleanly`);
+    for (let k = 1; k < gen.solution.points.length; k++) em.extendStroke(es, gen.solution.points[k].x, gen.solution.points[k].y);
+    em.launch();
+    let eWon = false;
+    for (let f = 0; f < 420; f++) {
+      const ev = em.stepPhysics(ORBIT_FIXED_DT);
+      if (ev.won) { eWon = true; break; }
+      if (ev.crashed) break;
+    }
+    assert.equal(eWon, true, `Endless #${st} must remain 60Hz deterministically winnable under Scheme B`);
+  }
+  assert.ok(t3ConstrainedCount >= 4, `Endless T3+ stages must include brush-constrained challenges (got ${t3ConstrainedCount}/16)`);
+  const constrainedCampaignCount = ORBIT_LEVELS.filter((lv) => Boolean(lv.allowedInks)).length;
+  assert.ok(constrainedCampaignCount >= 30, `Campaign must include >=30 pure-physics constrained levels (got ${constrainedCampaignCount})`);
+
+  console.log(`[test-sandbox-3] PASS 14: sb-rainbow-orbit Scheme B Balance (2.45x Boost, Uphill Anti-Escalator, ${constrainedCampaignCount}/96 Constrained Campaign + ${t3ConstrainedCount}/16 T3+ Endless, Overspeed Skim & Pure-Physics Mastery)`);
+}
+
 
 console.log('[test-sandbox-3] ALL 6 VIDEO PROTOTYPE RECREATION TESTS PASSED!');

@@ -127,8 +127,8 @@ export const ORBIT_CARNIVAL_LEVELS: readonly OrbitLevelSpec[] = [
         name: '第 77 关 · 倒悬双星磁轨',
         hint: '重力反转冲上云顶，穿过分身棱镜并用 [4] 星磁过山车倒挂领航！',
         ballStart: { x: 185, y: 385 },
-        inkBudget: 1250,
-        parInkRatio: 0.28,
+        inkBudget: 1520,
+        parInkRatio: 0.25,
         platforms: [
             { x: 185, y: 443, w: 190, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
@@ -211,8 +211,8 @@ export const ORBIT_CARNIVAL_LEVELS: readonly OrbitLevelSpec[] = [
         name: '第 80 关 · 磁轨星爆飞车',
         hint: '用 [4] 琥珀星磁笔画出大弧度云霄飞车轨道，翻越高墙后引爆星辰爆弹冲刺！',
         ballStart: { x: 185, y: 435 },
-        inkBudget: 1450,
-        parInkRatio: 0.24,
+        inkBudget: 1620,
+        parInkRatio: 0.22,
         platforms: [
             { x: 185, y: 493, w: 190, h: 46, angle: 0.08, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
@@ -365,7 +365,7 @@ function makeHintStroke(
     for (let i = 1; i < points.length; i++) {
         length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
     }
-    const mult = kind === 'magnet' ? 1.75 : kind === 'boost' ? 1.6 : kind === 'bounce' ? 1.15 : 1.0;
+    const mult = kind === 'magnet' ? 2.25 : kind === 'boost' ? 2.45 : kind === 'bounce' ? 1.15 : 1.0;
     const color =
         kind === 'normal' ? '#6366F1' : kind === 'bounce' ? '#EC4899' : kind === 'boost' ? '#14B8A6' : '#F59E0B';
     return { points, kind, color, length, cost: length * mult };
@@ -392,12 +392,12 @@ function quadPts(
 export const ORBIT_CARNIVAL_HINTS: readonly (InkStroke | null)[] = [
     // Lv 73: Smooth boost chute into Twin-Buddy Prism Splitter -> upper/lower stars -> Goal!
     makeHintStroke(quadPts({ x: 270, y: 382 }, { x: 400, y: 405 }, { x: 510, y: 365 }, 14), 'boost'),
-    // Lv 74: Boost bridge straight into StarBomb Vault -> BOOM shatters crystal wall -> Goal!
-    makeHintStroke(quadPts({ x: 270, y: 422 }, { x: 425, y: 438 }, { x: 565, y: 380 }, 14), 'boost'),
+    // Lv 74: Elastic bridge straight into StarBomb Vault -> BOOM shatters crystal wall -> Goal!
+    makeHintStroke(quadPts({ x: 270, y: 422 }, { x: 425, y: 438 }, { x: 565, y: 380 }, 14), 'bounce'),
     // Lv 75: Ramp into Triple Splitter -> Pinball symphony + Boost Ring -> Goal!
     makeHintStroke(quadPts({ x: 270, y: 338 }, { x: 375, y: 378 }, { x: 462, y: 356 }, 12), 'boost'),
-    // Lv 76: Ramp into Domino StarBomb #1 -> Triple Chain Reaction -> Goal!
-    makeHintStroke(quadPts({ x: 270, y: 416 }, { x: 375, y: 428 }, { x: 472, y: 386 }, 12), 'boost'),
+    // Lv 76: Short surgical boost strip into Domino StarBomb #1 -> Triple Chain Reaction -> Goal!
+    makeHintStroke(quadPts({ x: 287, y: 418 }, { x: 339, y: 418 }, { x: 390, y: 412 }, 8), 'boost'),
     // Lv 77: Anti-grav Magnet Coaster along ceiling through Splitter -> Goal!
     makeHintStroke(quadPts({ x: 345, y: 185 }, { x: 650, y: 168 }, { x: 960, y: 192 }, 16), 'magnet'),
     // Lv 78: Normal funnel into Star Cannon -> fires directly into StarBomb Fortress!

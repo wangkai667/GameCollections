@@ -18,8 +18,8 @@ const MECH_INK_COLORS: Record<InkKind, string> = {
 const MECH_INK_MULT: Record<InkKind, number> = {
     normal: 1.0,
     bounce: 1.15,
-    boost: 1.6,
-    magnet: 1.75,
+    boost: 2.45,
+    magnet: 2.25,
 };
 
 function makeLineHint(
@@ -47,6 +47,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '把云团引向木质跷跷板左端，体重会让跷跷板缓缓向右倾倒形成天桥！',
         ballStart: { x: 185, y: 235 },
         inkBudget: 950,
+        allowedInks: ['normal'],
         parInkRatio: 0.42,
         platforms: [
             { x: 185, y: 295, w: 185, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -69,6 +70,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '先借第一块跷跷板向右滑落，画一道短过渡桥接上第二块跷跷板！',
         ballStart: { x: 175, y: 195 },
         inkBudget: 920,
+        allowedInks: ['normal', 'bounce'],
         parInkRatio: 0.4,
         platforms: [
             { x: 175, y: 253, w: 175, h: 44, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -117,6 +119,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '借跷跷板滑下蓄速，再在中央晶墙前画粉红弹力垫一跃而过！',
         ballStart: { x: 175, y: 205 },
         inkBudget: 950,
+        allowedInks: ['normal', 'bounce'],
         parInkRatio: 0.36,
         platforms: [
             { x: 175, y: 263, w: 175, h: 44, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -140,6 +143,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '画一条线把上方滚石引入菱形开关解锁激光门，同时接住云团直通太阳星！',
         ballStart: { x: 185, y: 235 },
         inkBudget: 1050,
+        allowedInks: ['normal', 'bounce'],
         parInkRatio: 0.34,
         platforms: [
             { x: 185, y: 295, w: 185, h: 46, angle: 0.12, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -166,6 +170,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '沉重滚石可以轻松撞碎裂纹水晶！先引滚石开路，再让云团紧随穿过！',
         ballStart: { x: 180, y: 255 },
         inkBudget: 1050,
+        allowedInks: ['normal', 'bounce'],
         parInkRatio: 0.36,
         platforms: [
             { x: 180, y: 315, w: 180, h: 46, angle: 0.12, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -191,6 +196,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '滚石会稳稳压下跷跷板右端，趁跷跷板搭平顺着木板直接冲向终点！',
         ballStart: { x: 180, y: 290 },
         inkBudget: 1000,
+        allowedInks: ['normal', 'bounce'],
         parInkRatio: 0.36,
         platforms: [
             { x: 180, y: 350, w: 180, h: 46, angle: 0.12, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -217,6 +223,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '两颗滚石分头出发，一颗破晶一颗开闸，用一条长桥把云团平稳送回家！',
         ballStart: { x: 180, y: 265 },
         inkBudget: 1050,
+        allowedInks: ['normal', 'bounce'],
         parInkRatio: 0.34,
         platforms: [
             { x: 180, y: 325, w: 180, h: 46, angle: 0.12, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -245,6 +252,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         ballStart: { x: 205, y: 255 },
         twin: { x: 205, y: 255, delaySec: 0.65, launchVx: 32, color: '#F472B6' },
         inkBudget: 950,
+        allowedInks: ['normal'],
         parInkRatio: 0.4,
         platforms: [
             { x: 205, y: 315, w: 205, h: 48, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -286,6 +294,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         ballStart: { x: 190, y: 255 },
         twin: { x: 190, y: 255, delaySec: 0.72, launchVx: 32, color: '#F472B6' },
         inkBudget: 1020,
+        allowedInks: ['normal', 'bounce'],
         parInkRatio: 0.36,
         platforms: [
             { x: 190, y: 315, w: 190, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -309,6 +318,7 @@ export const ORBIT_MECHANICS_LEVELS: readonly OrbitLevelSpec[] = [
         ballStart: { x: 185, y: 255 },
         twin: { x: 185, y: 255, delaySec: 0.7, launchVx: 32, color: '#F472B6' },
         inkBudget: 1100,
+        allowedInks: ['normal', 'bounce'],
         parInkRatio: 0.34,
         platforms: [
             { x: 185, y: 315, w: 185, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
@@ -353,8 +363,8 @@ export const ORBIT_MECHANICS_HINTS: readonly InkStroke[] = [
     makeLineHint([{ x: 270, y: 355 }, { x: 595, y: 395 }, { x: 895, y: 385 }], 'normal'),
     // Lv 93
     makeLineHint([{ x: 300, y: 348 }, { x: 605, y: 418 }, { x: 875, y: 428 }], 'normal'),
-    // Lv 94
-    makeLineHint([{ x: 275, y: 500 }, { x: 590, y: 482 }, { x: 890, y: 405 }], 'boost'),
+    // Lv 94 (surgical boost strip within 2.45x economy!)
+    makeLineHint([{ x: 275, y: 500 }, { x: 495, y: 474 }, { x: 715, y: 417 }], 'boost'),
     // Lv 95
     makeLineHint([{ x: 285, y: 345 }, { x: 565, y: 418 }, { x: 880, y: 415 }], 'normal'),
     // Lv 96

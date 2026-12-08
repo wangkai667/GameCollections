@@ -46,8 +46,8 @@ export const ORBIT_PLAYGROUND_LEVELS: readonly OrbitLevelSpec[] = [
         name: '第 62 关 · 倒悬彩虹天',
         hint: '落入青色「重力反转环」后重力朝天！在头顶画一道倒挂彩虹桥或星磁轨护送小云团吧！',
         ballStart: { x: 195, y: 375 },
-        inkBudget: 1200,
-        parInkRatio: 0.3,
+        inkBudget: 1400,
+        parInkRatio: 0.28,
         platforms: [
             { x: 195, y: 433, w: 195, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
@@ -70,8 +70,8 @@ export const ORBIT_PLAYGROUND_LEVELS: readonly OrbitLevelSpec[] = [
         name: '第 63 关 · 云霄磁轨环',
         hint: '选第 [4] 支琥珀「星磁过山车笔」！画一条大弧度过山车磁轨，小云团会牢牢吸在轨道上翻越晶墙！',
         ballStart: { x: 190, y: 445 },
-        inkBudget: 1420,
-        parInkRatio: 0.25,
+        inkBudget: 1760,
+        parInkRatio: 0.22,
         platforms: [
             { x: 190, y: 503, w: 195, h: 46, angle: 0.08, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
@@ -257,8 +257,8 @@ export const ORBIT_PLAYGROUND_LEVELS: readonly OrbitLevelSpec[] = [
         name: '第 70 关 · 磁轨反重绕星',
         hint: '反转重力后用琥珀星磁笔画出贴顶过山车轨，绕过粉星排斥场直扑终点！',
         ballStart: { x: 185, y: 400 },
-        inkBudget: 1320,
-        parInkRatio: 0.28,
+        inkBudget: 1480,
+        parInkRatio: 0.26,
         platforms: [
             { x: 185, y: 458, w: 185, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
@@ -357,7 +357,7 @@ export const ORBIT_PLAYGROUND_HINTS: readonly InkStroke[] = [
         kind: 'magnet',
         color: '#F59E0B',
         length: 568,
-        cost: 807,
+        cost: 1278,
     },
     // Lv 63: Amber Magnet Coaster sweeping up & over the crystal wall!
     {
@@ -374,7 +374,7 @@ export const ORBIT_PLAYGROUND_HINTS: readonly InkStroke[] = [
         kind: 'magnet',
         color: '#F59E0B',
         length: 710,
-        cost: 1008,
+        cost: 1598,
     },
     // Lv 64: Feed into Star Cannon -> Boost Ring -> Goal!
     {
@@ -390,7 +390,7 @@ export const ORBIT_PLAYGROUND_HINTS: readonly InkStroke[] = [
         kind: 'boost',
         color: '#14B8A6',
         length: 234,
-        cost: 269,
+        cost: 573,
     },
     // Lv 66: Sweep smoothly over Bumper right-shoulder -> Boost Ring -> Goal!
     {
@@ -411,7 +411,7 @@ export const ORBIT_PLAYGROUND_HINTS: readonly InkStroke[] = [
         kind: 'magnet',
         color: '#F59E0B',
         length: 444,
-        cost: 630,
+        cost: 999,
     },
     // Lv 68: Guide into Wormhole Portal A -> Pinball chamber!
     {
@@ -441,7 +441,7 @@ export const ORBIT_PLAYGROUND_HINTS: readonly InkStroke[] = [
         kind: 'magnet',
         color: '#F59E0B',
         length: 595,
-        cost: 845,
+        cost: 1339,
     },
     // Lv 71: Feed into Star Cannon #1 -> Cannon #2 -> Boost Ring -> Goal!
     {
@@ -449,7 +449,7 @@ export const ORBIT_PLAYGROUND_HINTS: readonly InkStroke[] = [
         kind: 'boost',
         color: '#14B8A6',
         length: 190,
-        cost: 219,
+        cost: 466,
     },
     // Lv 72: Feed onto Bumper right-shoulder -> Star Cannon -> Boost Ring -> Fragile Smash -> Goal!
     {

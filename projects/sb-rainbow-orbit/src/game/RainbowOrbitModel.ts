@@ -46,11 +46,24 @@ export const INK_COLORS: Record<InkKind, string> = {
 export const INK_COST_MULT: Record<InkKind, number> = {
     normal: 1.0,
     bounce: 1.15,
-    boost: 1.6,
-    magnet: 1.75,
+    boost: 2.45,
+    magnet: 2.25,
 };
 /** Max Overdrive energy earnable purely from riding player-drawn Boost/Magnet ink (shatters fragile crystals >=0.42, cannot cheese normal purple crystals >=0.92!) */
 export const ORBIT_INK_OVERDRIVE_CAP = 0.55;
+
+/**
+ * Uphill Boost Anti-Escalator Curve (Scheme B):
+ * Flat / downhill boost pads deliver 100% crisp impulse; gentle uphill ramps (8°..34°) taper smoothly;
+ * steep uphill walls (>= 34°, ty <= -0.56) drop to 0 thrust so Boost can NEVER act as a vertical elevator!
+ */
+export function computeBoostSlopeEfficiency(ty: number): number {
+    const uphillSin = Math.max(0, -ty);
+    if (uphillSin <= 0.14) return 1.0;
+    if (uphillSin >= 0.56) return 0;
+    const u = (uphillSin - 0.14) / 0.42;
+    return Math.max(0.1, (1 - u) * (1 - u));
+}
 
 export interface Vec2 {
     x: number;
@@ -318,6 +331,8 @@ export interface OrbitLevelSpec {
     /** Optional initial horizontal launch impulse (defaults to +32; negative for right-to-left stages) */
     launchVx?: number;
     inkBudget: number;
+    /** Optional per-level brush restriction (e.g. ['normal'] or ['normal', 'bounce']) for pure-physics puzzle challenges! */
+    allowedInks?: readonly InkKind[];
     /** Optional per-level PAR remaining-ink ratio (defaults to ORBIT_PAR_INK_RATIO = 0.40) */
     parInkRatio?: number;
     platforms: readonly PlatformBlock[];
@@ -360,6 +375,7 @@ const ORBIT_BASE_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '选 [1] 彩虹桥在断崖间画一道顺滑弧线，把小蓝送进太阳星！',
         ballStart: { x: 290, y: 270 },
         inkBudget: 950,
+        allowedInks: ['normal'],
         platforms: [
             { x: 275, y: 340, w: 250, h: 58, angle: 0.12, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
@@ -390,6 +406,7 @@ const ORBIT_BASE_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '选 [2] 弹力粉在水晶墙前画一小段蹦床线，高高弹跃障碍墙！',
         ballStart: { x: 210, y: 245 },
         inkBudget: 950,
+        allowedInks: ['normal', 'bounce'],
         platforms: [
             { x: 210, y: 306, w: 210, h: 48, angle: 0.16, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
@@ -424,6 +441,7 @@ const ORBIT_BASE_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '粉色厚云弹性极高！画个短引流坡落上云朵，直接跃过晶石墙！',
         ballStart: { x: 215, y: 235 },
         inkBudget: 950,
+        allowedInks: ['normal', 'bounce'],
         platforms: [
             { x: 215, y: 296, w: 210, h: 48, angle: 0.16, color: '#8A7BFF', sideColor: '#6957E5' },
             { x: 525, y: 535, w: 210, h: 44, angle: -0.06, color: '#F9A8D4', sideColor: '#EC4899', bouncy: true },
@@ -472,6 +490,7 @@ const ORBIT_BASE_LEVELS: readonly OrbitLevelSpec[] = [
         hint: '紫水晶墙挡住了去路！把小蓝引导进左侧梦幻虫洞，直接穿墙飞抵太阳星！',
         ballStart: { x: 205, y: 235 },
         inkBudget: 950,
+        allowedInks: ['normal', 'bounce'],
         platforms: [
             { x: 205, y: 296, w: 200, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
@@ -626,6 +645,8 @@ export interface StepPhysicsResult {
     closeCallPos?: Vec2;
     starPicked: boolean;
     starInkRefilled?: boolean;
+    /** Emitted when Buddy skims Goal Planet outer rim way too fast (> 650 px/s) instead of entering orbit cleanly! */
+    goalOverspeed?: boolean;
     won: boolean;
     crashed: boolean;
     crashReason?: 'crystal' | 'bounds';
@@ -770,6 +791,8 @@ export class RainbowOrbitModel {
     public starHopCharges = 1;
     public readonly maxStarHopCharges = 2;
     public starHopCooldown = 0;
+    /** Tracks recent player-drawn Boost-ink propulsion (sec) so Goal overspeed skim specifically punishes reckless Boost strafing without penalizing cannons/bombs/clouds! */
+    public boostMomentumTimer = 0;
     public comboCount = 0;
     public maxCombo = 0;
     public comboTimer = 0;
@@ -1215,6 +1238,9 @@ export class RainbowOrbitModel {
         }
         this.resetBall(false);
         this.stars = sp.stars.map((p) => ({ x: p.x, y: p.y, collected: false }));
+        if (!this.isInkAllowed(this.inkKind)) {
+            this.inkKind = sp.allowedInks?.[0] ?? 'normal';
+        }
     }
 
     public loadCustomSpec(
@@ -1243,6 +1269,9 @@ export class RainbowOrbitModel {
         this.lastCrashPos = null;
         this.resetBall(false);
         this.stars = spec.stars.map((p) => ({ x: p.x, y: p.y, collected: false }));
+        if (!this.isInkAllowed(this.inkKind)) {
+            this.inkKind = spec.allowedInks?.[0] ?? 'normal';
+        }
     }
 
     public clearStrokes(recordUndo = false): void {
@@ -1313,6 +1342,7 @@ export class RainbowOrbitModel {
         }
         this.starHopCharges = 1;
         this.starHopCooldown = 0;
+        this.boostMomentumTimer = 0;
         this.comboCount = 0;
         this.maxCombo = 0;
         this.comboTimer = 0;
@@ -1553,7 +1583,40 @@ export class RainbowOrbitModel {
         return Math.max(0, this.spec.inkBudget + this.bonusInkEarned - this.getUsedInk());
     }
 
+    /** Returns true when `kind` is permitted by the current stage's optional `allowedInks` constraint. */
+    public isInkAllowed(kind: InkKind): boolean {
+        const allowed = this.spec.allowedInks;
+        if (!allowed || allowed.length === 0) return true;
+        return allowed.includes(kind);
+    }
+
+    /** Compact HUD rule badge when the current stage locks Boost / special brushes. */
+    public getConstraintBadge(): { zh: string; en: string; accent: string; bg: string } | null {
+        const allowed = this.spec.allowedInks;
+        if (!allowed || allowed.length === 0 || allowed.length >= 4) return null;
+        if (allowed.length === 1 && allowed[0] === 'normal') {
+            return { zh: '纯彩虹桥', en: 'BRIDGE ONLY', accent: '#4338CA', bg: '#EEF2FF' };
+        }
+        if (!allowed.includes('boost') && !allowed.includes('magnet')) {
+            return { zh: '禁加速·纯物理', en: 'NO BOOST', accent: '#BE185D', bg: '#FDF2F8' };
+        }
+        if (!allowed.includes('boost')) {
+            return { zh: '禁加速带', en: 'NO BOOST', accent: '#0F766E', bg: '#F0FDFA' };
+        }
+        return null;
+    }
+
+    /** True when player cleared 3/3 stars using ONLY pure physics brushes (normal/bounce — zero boost/magnet!). */
+    public isPurePhysicsClear(): boolean {
+        if (this.getCollectedStarCount() < Math.max(1, this.stars.length)) return false;
+        for (const st of this.strokes) {
+            if (st.kind === 'boost' || st.kind === 'magnet') return false;
+        }
+        return true;
+    }
+
     public setBrush(kind: InkKind): void {
+        if (!this.isInkAllowed(kind)) return;
         this.inkKind = kind;
         this.tool = 'draw';
     }
@@ -1562,8 +1625,11 @@ export class RainbowOrbitModel {
         if ((this.simulating && !allowMidFlight) || this.levelWon || this.levelFailed || this.getRemainingInk() < 12) {
             return null;
         }
-        this._pushUndoSnapshot();
         const kind = kindOverride ?? this.inkKind;
+        if (!this.isInkAllowed(kind)) {
+            return null;
+        }
+        this._pushUndoSnapshot();
         const isLive = this.simulating && allowMidFlight;
         if (isLive) this.usedLiveDrawThisRun = true;
         const stroke: InkStroke = {
@@ -2316,6 +2382,7 @@ export class RainbowOrbitModel {
         let closeCallPos: Vec2 | undefined;
         let starPicked = false;
         let starInkRefilled = false;
+        let goalOverspeed = false;
         const recordTrick = (label: string, pts: number) => {
             const res = this.registerTrick(label, pts);
             trickLabel = label;
@@ -2325,6 +2392,7 @@ export class RainbowOrbitModel {
         const sp = this.spec;
 
         if (this.starHopCooldown > 0) this.starHopCooldown = Math.max(0, this.starHopCooldown - dt);
+        if (this.boostMomentumTimer > 0) this.boostMomentumTimer = Math.max(0, this.boostMomentumTimer - dt);
         if (this.comboTimer > 0) {
             this.comboTimer = Math.max(0, this.comboTimer - dt);
             if (this.comboTimer <= 0) this.comboCount = 0;
@@ -2899,25 +2967,29 @@ export class RainbowOrbitModel {
                             bouncedKind = 'bounce_ink';
                             if (impact > bounceSpeed) bounceSpeed = impact;
                         } else if (st.kind === 'boost') {
-                            // Velocity-threshold restitution so Buddy hugs curved Mint Boost rails without micro-skipping!
+                            // Scheme B: Uphill-attenuated surgical Boost launch pad (cannot act as a steep vertical elevator!)
                             const restitution = impact <= 50 ? 0 : Math.min(0.16, ((impact - 50) / 100) * 0.16);
                             b.vx -= (1 + restitution) * vn * nx;
                             b.vy -= (1 + restitution) * vn * ny;
-                            const vt = b.vx * tx + b.vy * ty;
-                            const targetVt = Math.max(540, vt + 150);
-                            b.vx += tx * (targetVt - vt) * 0.45;
-                            b.vy += ty * (targetVt - vt) * 0.45;
-                            st.bounceFlash = 0.65;
+                            const slopeEff = computeBoostSlopeEfficiency(ty);
+                            if (slopeEff > 0.05) {
+                                const vt = b.vx * tx + b.vy * ty;
+                                const targetVt = Math.max(390 * slopeEff + 120, vt + 105 * slopeEff);
+                                b.vx += tx * (targetVt - vt) * (0.36 * slopeEff);
+                                b.vy += ty * (targetVt - vt) * (0.36 * slopeEff);
+                                boosted = true;
+                                this.boostMomentumTimer = 1.45;
+                            }
+                            st.bounceFlash = slopeEff > 0.05 ? 0.65 : 0.25;
                             st.wobbleAmp = Math.max(st.wobbleAmp ?? 0, 5.2);
                             st.wobbleNx = -nx;
                             st.wobbleNy = -ny;
                             st.wobbleCenterT = centerT;
-                            boosted = true;
                             stepHasContact = true;
                             stepContactNx = nx;
                             stepContactNy = ny;
                             rolling = true;
-                            rollingKind = 'boost';
+                            rollingKind = slopeEff > 0.05 ? 'boost' : 'normal';
                             rollingSpeed = Math.abs(b.vx * -ny + b.vy * nx);
                             hasContactNormal = true;
                             contactNx = nx;
@@ -2962,23 +3034,26 @@ export class RainbowOrbitModel {
                             }
                         }
                     } else if (st.kind === 'boost') {
-                        // Continuous tangential propulsion while gliding on Mint Boost ink (high-speed exit rewards measured rail length!)
+                        // Scheme B: Measured tangential boost with uphill slope attenuation (zero rocket climb on steep walls!)
+                        const slopeEff = computeBoostSlopeEfficiency(ty);
                         const curBoostVt = b.vx * tx + b.vy * ty;
-                        if (curBoostVt < 780) {
-                            b.vx += tx * 1220 * subDt;
-                            b.vy += ty * 1220 * subDt;
+                        const maxBoostVt = 420 + 220 * slopeEff;
+                        if (slopeEff > 0.05 && curBoostVt < maxBoostVt) {
+                            b.vx += tx * (860 * slopeEff) * subDt;
+                            b.vy += ty * (860 * slopeEff) * subDt;
+                            boosted = true;
+                            this.boostMomentumTimer = 1.45;
                         }
-                        st.bounceFlash = Math.max(st.bounceFlash ?? 0, 0.35);
+                        st.bounceFlash = Math.max(st.bounceFlash ?? 0, slopeEff > 0.05 ? 0.35 : 0.12);
                         st.wobbleAmp = Math.max(st.wobbleAmp ?? 0, 3.4);
                         st.wobbleNx = -nx;
                         st.wobbleNy = -ny;
                         st.wobbleCenterT = centerT;
-                        boosted = true;
                         stepHasContact = true;
                         stepContactNx = nx;
                         stepContactNy = ny;
                         rolling = true;
-                        rollingKind = 'boost';
+                        rollingKind = slopeEff > 0.05 ? 'boost' : 'normal';
                         rollingSpeed = Math.abs(b.vx * -ny + b.vy * nx);
                         hasContactNormal = true;
                         contactNx = nx;
@@ -3254,6 +3329,24 @@ export class RainbowOrbitModel {
                 const dist = Math.hypot(dx, dy);
                 if (dist <= pl.radius + ORBIT_BALL_RADIUS) {
                     if (pl.isGoal) {
+                        // Scheme B: Goal Planet Overspeed Rim Skim — reckless Boost-rail strafing past outer rim deflects tangentially,
+                        // while pure physics / Star Cannons / StarBombs / Boost Rings / dead-center bullseyes capture fairly!
+                        const arrSpd = Math.hypot(b.vx, b.vy);
+                        const rx = dist > 0.001 ? -dx / dist : 0;
+                        const ry = dist > 0.001 ? -dy / dist : -1;
+                        const radialFrac = Math.abs(b.vx * rx + b.vy * ry) / Math.max(1, arrSpd);
+                        if (this.boostMomentumTimer > 0 && arrSpd > 620 && radialFrac < 0.68) {
+                            b.x = pl.x + rx * (pl.radius + ORBIT_BALL_RADIUS + 2);
+                            b.y = pl.y + ry * (pl.radius + ORBIT_BALL_RADIUS + 2);
+                            const gvn = b.vx * rx + b.vy * ry;
+                            if (gvn < 0) {
+                                b.vx -= 1.55 * gvn * rx;
+                                b.vy -= 1.55 * gvn * ry;
+                            }
+                            bounced = true;
+                            goalOverspeed = true;
+                            continue;
+                        }
                         if (this.twinState && !this.twinState.captured) {
                             this.heroWaitingForTwin = true;
                             b.captured = true;
@@ -3711,6 +3804,7 @@ export class RainbowOrbitModel {
             closeCallPos,
             starPicked,
             starInkRefilled: starInkRefilled || undefined,
+            goalOverspeed: goalOverspeed || undefined,
             won: false,
             crashed: false,
         };
@@ -4100,10 +4194,13 @@ export class RainbowOrbitModel {
                             }
                         }
                         if (st.kind === 'boost' || st.kind === 'magnet') {
-                            const vt = c.vx * bestTx + c.vy * bestTy;
-                            const dirS = st.kind === 'magnet' && vt < -35 ? -1 : 1;
-                            c.vx += bestTx * dirS * 900 * subDt;
-                            c.vy += bestTy * dirS * 900 * subDt;
+                            const slopeEff = st.kind === 'boost' ? computeBoostSlopeEfficiency(bestTy) : 1.0;
+                            if (slopeEff > 0.05) {
+                                const vt = c.vx * bestTx + c.vy * bestTy;
+                                const dirS = st.kind === 'magnet' && vt < -35 ? -1 : 1;
+                                c.vx += bestTx * dirS * (840 * slopeEff) * subDt;
+                                c.vy += bestTy * dirS * (840 * slopeEff) * subDt;
+                            }
                             st.bounceFlash = Math.max(st.bounceFlash ?? 0, 0.35);
                         }
                     }
@@ -4437,10 +4534,11 @@ export class RainbowOrbitModel {
                         bd.vy -= (1 + rest) * vn * ny;
                     }
                     if (st.kind === 'boost') {
+                        const slopeEff = computeBoostSlopeEfficiency(ty);
                         const curVt = bd.vx * tx + bd.vy * ty;
-                        if (curVt < 680) {
-                            bd.vx += tx * 980 * subDt;
-                            bd.vy += ty * 980 * subDt;
+                        if (slopeEff > 0.05 && curVt < 420 + 200 * slopeEff) {
+                            bd.vx += tx * (840 * slopeEff) * subDt;
+                            bd.vy += ty * (840 * slopeEff) * subDt;
                         }
                     }
                 }
@@ -4645,10 +4743,11 @@ export class RainbowOrbitModel {
                     }
                 }
                 if (st.kind === 'boost') {
+                    const slopeEff = computeBoostSlopeEfficiency(ty);
                     const curVt = tw.vx * tx + tw.vy * ty;
-                    if (curVt < 760) {
-                        tw.vx += tx * 1200 * subDt;
-                        tw.vy += ty * 1200 * subDt;
+                    if (slopeEff > 0.05 && curVt < 420 + 220 * slopeEff) {
+                        tw.vx += tx * (860 * slopeEff) * subDt;
+                        tw.vy += ty * (860 * slopeEff) * subDt;
                     }
                 }
             }

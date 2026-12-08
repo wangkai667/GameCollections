@@ -913,6 +913,8 @@ function buildArchetypeLayout(
         for (const endY of [swY + 14, swY - 22, swY - 58]) {
             const p0 = { x: 288, y: startY + 72 };
             const p1 = { x: swX + 112, y: endY };
+            candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 24 }, p1, 14, 'normal'));
+            candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 34 }, p1, 14, 'normal'));
             candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 24 }, p1, 14, 'boost'));
         }
     } else if (archetype === 'pinball_cascade') {
@@ -962,6 +964,7 @@ function buildArchetypeLayout(
             crystals.push({ x: 830, y: 455, radius: 30, ampY: 42, speed: cSpd, phase: rng() * 5 });
         }
         for (const ceilY of [145, 165, 190]) {
+            candidates.push(makeQuadArc({ x: flipX - 10, y: ceilY }, { x: 660, y: ceilY - 8 }, { x: goalX - 110, y: goalY - 10 }, 14, 'normal'));
             candidates.push(makeQuadArc({ x: flipX - 10, y: ceilY }, { x: 660, y: ceilY - 10 }, { x: goalX - 110, y: goalY - 12 }, 14, 'magnet'));
             candidates.push(makeQuadArc({ x: flipX - 10, y: ceilY }, { x: 660, y: ceilY }, { x: goalX - 110, y: goalY - 8 }, 14, 'boost'));
         }
@@ -1062,6 +1065,7 @@ function buildArchetypeLayout(
         for (const dy of [-18, 6, 26]) {
             const p0 = { x: 270, y: startY + 68 };
             const p1 = { x: ringX - 18, y: ringY + dy };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 }, p1, 12, 'normal'));
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 }, p1, 12, 'boost'));
         }
     } else {
@@ -1099,6 +1103,8 @@ function buildArchetypeLayout(
         for (const endY of [swY + 18, swY - 25, swY - 60]) {
             const p0 = { x: 298, y: startY + 72 };
             const p1 = { x: swX + 115, y: endY };
+            candidates.push(makeQuadArc(p0, { x: swX - 25, y: swY + 26 }, p1, 14, 'normal'));
+            candidates.push(makeQuadArc(p0, { x: swX - 25, y: swY + 38 }, p1, 14, 'normal'));
             candidates.push(makeQuadArc(p0, { x: swX - 25, y: swY + 26 }, p1, 14, 'boost'));
         }
     }
@@ -1308,7 +1314,7 @@ export function generateSolvedOrbitLevel(
                 (v.switches > 0 ? 35 : 0) +
                 (v.winds > 0 ? 22 : 0) +
                 (v.bounces > 0 ? 18 : 0) +
-                (v.boosts > 0 ? 15 : 0);
+                (cand.kind === 'normal' ? 16 : cand.kind === 'bounce' ? 18 : 0);
             const inkScore = Math.max(0, 30 - cand.cost * 0.03);
             const score = timeScore + mechScore + inkScore;
             if (score > bestScore) {
@@ -1324,7 +1330,7 @@ export function generateSolvedOrbitLevel(
             const minHumanMargin = Math.ceil(bestStroke.cost * 1.18);
             const calibratedBudget = Math.max(
                 Math.max(640, minHumanMargin),
-                Math.min(1480, Math.round(bestStroke.cost / diff.inkUsageRatio))
+                Math.min(1320, Math.round(bestStroke.cost / diff.inkUsageRatio))
             );
             const customHint =
                 isMainEndless && displayId >= 1 && displayId <= ENDLESS_ONBOARD_HINTS.length
@@ -1346,6 +1352,19 @@ export function generateSolvedOrbitLevel(
                     finalSpec = mirrored.spec;
                     finalStroke = mirrored.stroke;
                 }
+            }
+            // Scheme B: On ~50% of T3+ Endless (stage >= 10) & Daily stages whose verified solution is pure physics,
+            // lock Boost/Magnet so players truly flex bridges, bounce arcs, gravity slingshots & mechanics!
+            const canConstrain =
+                ((isMainEndless && displayId >= 10) || displayId === 99) &&
+                (finalStroke.kind === 'normal' || finalStroke.kind === 'bounce') &&
+                ((dailyMix >>> 2) % 2) === 0;
+            if (canConstrain) {
+                const allowedInks: readonly InkKind[] =
+                    finalStroke.kind === 'normal' && ((dailyMix >>> 3) % 3) === 0
+                        ? ['normal']
+                        : ['normal', 'bounce'];
+                finalSpec = { ...finalSpec, allowedInks };
             }
             const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
             return {
@@ -1463,7 +1482,8 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
             cands.push(makeQuadArc({ x: 390, y: 372 }, { x: 615, y: 400 + dip }, { x: 830, y: 432 }, 14, 'normal'));
         }
     } else if (idx === 2) {
-        // L3: Mint Boost uphill ramp
+        // L3: Surgical Mint Boost uphill launch ramp (Scheme B: punchy strip fits tight 2.45x boost budget!)
+        cands.push(makeQuadArc({ x: 365, y: 497 }, { x: 519, y: 447 }, { x: 666, y: 386 }, 12, 'boost'));
         for (const drop of [15, -10, -35]) {
             for (const endY of [295, 325, 355]) {
                 cands.push(makeQuadArc({ x: 325, y: 508 }, { x: 605, y: 420 + drop }, { x: 840, y: endY }, 14, 'boost'));
@@ -1488,10 +1508,11 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
             }
         }
     } else if (idx === 4) {
-        // L5: Gravity Slingshot under attract planet
+        // L5: Gravity Slingshot under attract planet (short surgical boost or pure normal arc)
+        cands.push(makeQuadArc({ x: 403, y: 491 }, { x: 550, y: 461 }, { x: 685, y: 429 }, 12, 'boost'));
         for (const ctrlY of [450, 420, 395, 475]) {
-            cands.push(makeQuadArc({ x: 365, y: 498 }, { x: 635, y: ctrlY }, { x: 840, y: 385 }, 14, 'boost'));
             cands.push(makeQuadArc({ x: 365, y: 498 }, { x: 635, y: ctrlY }, { x: 840, y: 385 }, 14, 'normal'));
+            cands.push(makeQuadArc({ x: 365, y: 498 }, { x: 635, y: ctrlY }, { x: 840, y: 385 }, 14, 'boost'));
         }
     } else if (idx === 5) {
         // L6: Guide chute onto bouncy pink cloud -> wind updraft -> goal!
@@ -1500,6 +1521,8 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
         cands.push(makeQuadArc({ x: 318, y: 332 }, { x: 380, y: 350 }, { x: 420, y: 480 }, 12, 'normal'));
     } else if (idx === 6) {
         // L7: Sweep under repel planet to trigger Diamond Switch Orb and shoot through unlocked gate!
+        cands.push(makeQuadArc({ x: 400, y: 381 }, { x: 610, y: 530 }, { x: 780, y: 504 }, 14, 'boost'));
+        cands.push(makeQuadArc({ x: 375, y: 365 }, { x: 595, y: 545 }, { x: 790, y: 505 }, 14, 'boost'));
         for (const ctrlY of [535, 560, 585]) {
             for (const endY of [500, 530, 470]) {
                 cands.push(makeQuadArc({ x: 345, y: 335 }, { x: 565, y: ctrlY }, { x: 810, y: endY }, 16, 'boost'));
@@ -1513,10 +1536,11 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
             cands.push(makeQuadArc({ x: 300, y: 325 }, { x: 382, y: 375 + dip }, { x: 462, y: 442 }, 12, 'boost'));
         }
     } else if (idx === 8) {
-        // L9: Patrol timing run through moving crystals via fast boost bridge!
-        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 520, y: 520 }, { x: 950, y: 440 }, 16, 'boost'));
+        // L9: Patrol timing run through moving crystals via clean pure-physics bridge!
+        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 590, y: 395 }, { x: 880, y: 440 }, 16, 'normal'));
         cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 520, y: 470 }, { x: 950, y: 390 }, 16, 'bounce'));
         cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 620, y: 470 }, { x: 820, y: 440 }, 16, 'bounce'));
+        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 520, y: 520 }, { x: 950, y: 440 }, 16, 'boost'));
     } else {
         // L10: Finale — ride wind into Wormhole Portal A -> Portal B -> Goal!
         for (const ctrlY of [535, 555, 515]) {
@@ -1528,10 +1552,12 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
     let best: InkStroke | null = null;
     let bestScore = -1;
     for (const cand of cands) {
+        if (spec.allowedInks && !spec.allowedInks.includes(cand.kind)) continue;
         if (cand.cost > spec.inkBudget) continue;
         const v = simulateCandidate(spec, [cand], 340);
         if (!v.won) continue;
-        const score = v.stars * 40 - cand.cost * 0.02 + (v.steps < 280 ? 10 : 0);
+        const pureBonus = cand.kind === 'normal' || cand.kind === 'bounce' ? 12 : 0;
+        const score = v.stars * 40 + pureBonus - cand.cost * 0.02 + (v.steps < 280 ? 10 : 0);
         if (score > bestScore) {
             bestScore = score;
             best = cand;
