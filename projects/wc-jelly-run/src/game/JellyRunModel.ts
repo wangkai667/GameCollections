@@ -367,6 +367,8 @@ export class JellyRunModel {
  */
 export class JellyAudio {
     private _ctx: AudioContext | null = null;
+    private _bgmFilter: BiquadFilterNode | null = null;
+    private _bgmBusGain: GainNode | null = null;
     private _noiseBuf: AudioBuffer | null = null;
     private _muted = false;
     private _bgmState: JellyBgmState = 'ready';
@@ -421,8 +423,66 @@ export class JellyAudio {
         this._applyBgm(this._ctx, eff, false);
     }
 
+    private _ensureBgmBus(ctx: AudioContext): AudioNode {
+        if (!this._bgmFilter || !this._bgmBusGain) {
+            if (typeof ctx.createBiquadFilter === 'function' && typeof ctx.createGain === 'function') {
+                this._bgmFilter = ctx.createBiquadFilter();
+                this._bgmFilter.type = 'lowpass';
+                this._bgmFilter.frequency.value = 16000;
+                this._bgmBusGain = ctx.createGain();
+                this._bgmBusGain.gain.value = 1.0;
+                this._bgmFilter.connect(this._bgmBusGain);
+                this._bgmBusGain.connect(ctx.destination);
+            }
+        }
+        return this._bgmFilter ?? ctx.destination;
+    }
+
+    private _syncLoopPlaybackRate(ctx: AudioContext, eff: Exclude<JellyBgmState, 'muted'>): void {
+        const src = (this._bank as unknown as { _activeLoopSrc?: AudioBufferSourceNode | null })._activeLoopSrc;
+        if (!src || !src.playbackRate) return;
+        const targetRate = eff === 'fever' ? 1.06 : 1.0;
+        try {
+            src.playbackRate.setTargetAtTime(targetRate, ctx.currentTime, 0.14);
+        } catch {
+            // Ignore on restricted WebAudio implementations
+        }
+    }
+
+    /** Brief 520Hz lowpass muffle dip on hit / div2 / cliff / guts save with smooth recovery! */
+    public dipBgmLowpass(durationSec = 0.28): void {
+        if (!this._ctx || !this._bgmFilter) return;
+        const now = this._ctx.currentTime;
+        try {
+            const f = this._bgmFilter.frequency;
+            f.cancelScheduledValues(now);
+            f.setValueAtTime(520, now);
+            f.setTargetAtTime(16000, now + durationSec, 0.12);
+        } catch {
+            // Safe ignore
+        }
+    }
+
+    /** Sidechain duck BGM smoothly on >=1024 milestone fanfares and finish climax slams! */
+    public duckBgm(durationSec = 0.45, depth = 0.35): void {
+        if (!this._ctx || !this._bgmBusGain) return;
+        const now = this._ctx.currentTime;
+        try {
+            const g = this._bgmBusGain.gain;
+            g.cancelScheduledValues(now);
+            g.setValueAtTime(Math.max(0.05, g.value), now);
+            g.linearRampToValueAtTime(depth, now + 0.035);
+            g.setTargetAtTime(1.0, now + durationSec, 0.16);
+        } catch {
+            // Safe ignore
+        }
+    }
+
     private _applyBgm(ctx: AudioContext, eff: Exclude<JellyBgmState, 'muted'>, force = false): void {
         const playing = this._bank.isLoopPlaying();
+        if (playing) {
+            this._syncLoopPlaybackRate(ctx, eff);
+        }
         if (!force && this._appliedBgmState === eff && playing) return;
         const gain = eff === 'fever' ? 0.32 : eff === 'run' ? 0.25 : 0.15;
         const fade = eff === 'fever' ? 0.22 : 0.35;
@@ -439,8 +499,10 @@ export class JellyAudio {
             return;
         }
         if (!force && this._pendingBgmState === eff) return;
-        const started = this._bank.playLoop(ctx, ctx.destination, 'jelly_bgm', gain, fade);
+        const dest = this._ensureBgmBus(ctx);
+        const started = this._bank.playLoop(ctx, dest, 'jelly_bgm', gain, fade);
         if (started) {
+            this._syncLoopPlaybackRate(ctx, eff);
             this._appliedBgmState = eff;
             this._pendingBgmState = null;
         } else {
@@ -493,6 +555,8 @@ export class JellyAudio {
                 // Ignore
             }
             this._ctx = null;
+            this._bgmFilter = null;
+            this._bgmBusGain = null;
             this._noiseBuf = null;
         }
     }
@@ -516,6 +580,8 @@ export class JellyAudio {
         if (this._muted || typeof window === 'undefined') return null;
         if (this._ctx && this._ctx.state === 'closed') {
             this._ctx = null;
+            this._bgmFilter = null;
+            this._bgmBusGain = null;
             this._noiseBuf = null;
             this._appliedBgmState = null;
             this._pendingBgmState = null;
@@ -800,6 +866,7 @@ export class JellyAudio {
         this.vibrate('heavy');
         const ctx = this._ensure();
         if (!ctx) return;
+        if (tier >= 4) this.duckBgm(0.38, 0.42);
         const now = ctx.currentTime;
         const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1318.51];
         const f = scale[Math.min(scale.length - 1, Math.max(0, tier))];
@@ -814,9 +881,41 @@ export class JellyAudio {
         this.vibrate('medium');
         const ctx = this._ensure();
         if (!ctx) return;
+        this.dipBgmLowpass(0.28);
         const now = ctx.currentTime;
         this._tone(ctx, 'sawtooth', 195, 62, now, 0.18, 0.13);
         this._tone(ctx, 'sine', 150, 52, now, 0.16, 0.15);
+    }
+
+    /** Crisp dual-chime purchase sound for Shop skins & permanent upgrades. */
+    public playShopBuy(): void {
+        this.vibrate('light');
+        const ctx = this._ensure();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        this._tone(ctx, 'triangle', 783.99, 792, now, 0.11, 0.14);
+        this._tone(ctx, 'sine', 1174.66, 1190, now + 0.065, 0.22, 0.15);
+        this._tone(ctx, 'sine', 1567.98, 1585, now + 0.08, 0.2, 0.075);
+    }
+
+    /** Ascending crystalline shatter burst for Candy-Glass Boss Wall Gauntlet smashes! */
+    public playGlassShatter(wallIdx: number): void {
+        this.vibrate('heavy');
+        const ctx = this._ensure();
+        if (!ctx) return;
+        this.duckBgm(0.32, 0.45);
+        const now = ctx.currentTime;
+        const semis = [0, 2, 4, 7, 12];
+        const semi = semis[Math.max(0, Math.min(semis.length - 1, wallIdx))];
+        const root = 659.25 * Math.pow(2, semi / 12);
+        // Punchy glass-break sub impact
+        this._tone(ctx, 'sine', 190, 62, now, 0.14, 0.2);
+        // Filtered crystal crack noise burst
+        this._playFilteredNoise(ctx, now, 0.11, 4200, 1.4, 0.14);
+        // Ascending sparkling sugar-glass chime shards
+        this._tone(ctx, 'triangle', root, root * 1.03, now + 0.01, 0.24, 0.14);
+        this._tone(ctx, 'sine', root * 1.5, root * 1.53, now + 0.032, 0.22, 0.1);
+        this._tone(ctx, 'sine', root * 2.0, root * 2.04, now + 0.058, 0.28, 0.085);
     }
 
     /** Ascending harmonic fanfare chord scaling up the 2048 milestone ladder (128 → 4096)! */
@@ -825,6 +924,7 @@ export class JellyAudio {
         this.vibrate(milestoneVal >= 1024 ? 'heavy' : 'medium');
         const ctx = this._ensure();
         if (!ctx) return;
+        if (milestoneVal >= 1024) this.duckBgm(0.55, 0.35);
         const now = ctx.currentTime;
         const tier = Math.max(0, Math.min(5, Math.round(Math.log2(Math.max(128, milestoneVal))) - 7));
         const semitoneSteps = [0, 2, 4, 5, 7, 12];

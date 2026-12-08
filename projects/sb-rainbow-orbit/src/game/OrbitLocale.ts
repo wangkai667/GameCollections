@@ -25,11 +25,39 @@ export interface OrbitLocaleStrings {
     statParCrowns: string;
     chapterStoryBtn: string;
     guideFull: string;
+    guideHalf: string;
     guideShort: string;
     guideOff: string;
     guideShortFull: string;
     guideShortMid: string;
     guideShortOff: string;
+    endlessHeroTitle: (stage: number) => string;
+    endlessGuideRule: string;
+    tierNames: readonly [string, string, string, string, string];
+    menuEndlessTip: (stage: number) => string;
+    menuCampaignTip: (stars: number, total: number) => string;
+    menuDailyTip: (dateKey: string, done: boolean) => string;
+    menuLevelLockedToast: (prevLevel: number) => string;
+    menuMilestoneLockedToast: (prevStage: number) => string;
+    menuExitSavedToast: (stage: number) => string;
+    chapterFreePlayNote: string;
+    chapterIntroGuideNote: string;
+    chapterHardModeNote: string;
+    chapterBannerLine: (name: string, relic: string, recovered: boolean, guide: string, cleared: number) => string;
+    storyGrandFinaleHeader: string;
+    storyRelicHeader: (relic: string) => string;
+    storySightCh1: string;
+    storySightHard: string;
+    storySubFinale: (stars: number, totalStars: number, crowns: number, totalStages: number) => string;
+    storySubEpilogue: (idx: number, relic: string) => string;
+    storySubPrologue: (startLv: number, endLv: number, relic: string, sight: string) => string;
+    endlessStage10Toast: string;
+    endlessMasterToast: (stage: number, tier: number, tierName: string, arch: string) => string;
+    endlessTierUpToast: (stage: number, tier: number, tierName: string, arch: string) => string;
+    endlessNormalToast: (stage: number, tier: number, tierName: string, arch: string, guide: string) => string;
+    dailyToast: (weekday: string, tier: number, tierName: string, arch: string) => string;
+    achTooltipUnlocked: string;
+    achTooltipLocked: string;
     tipBridge: string;
     tipBounce: string;
     tipBoost: string;
@@ -119,11 +147,41 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     statParCrowns: '精墨皇冠',
     chapterStoryBtn: '章节剧情',
     guideFull: '完整辅助线',
+    guideHalf: '半程辅助线',
     guideShort: '短程辅助线',
     guideOff: '无辅助线',
     guideShortFull: '辅助',
     guideShortMid: '短辅',
     guideShortOff: '无辅',
+    endlessHeroTitle: (s) => `无尽星途 · 当前第 ∞${s} 关`,
+    endlessGuideRule: '1–6关完整辅助 · 7–8关半程 · 9关短程 · ∞10+关闭辅助线',
+    tierNames: ['新星', '漫游', '秘境', '星渊', '宗师'],
+    menuEndlessTip: (s) => `无尽星途主线 · 当前 ∞${s} · 自动存档`,
+    menuCampaignTip: (st, tot) => `${tot / 3}关剧情图鉴 · ★ ${st}/${tot}`,
+    menuDailyTip: (d, done) => `每日神图 · ${d} · ${done ? '已完成' : '待挑战'}`,
+    menuLevelLockedToast: (lv) => `通关第 ${lv} 关即可解锁`,
+    menuMilestoneLockedToast: (s) => `通关第 ∞${s} 关即可解锁此节点`,
+    menuExitSavedToast: (s) => `已自动保存至第 ∞${s} 关，随时可安全关闭页面`,
+    chapterFreePlayNote: '免解锁直玩 · 全物理新机关!',
+    chapterIntroGuideNote: '1–6完整 · 7–8半程 · 9短程 · 10+关闭',
+    chapterHardModeNote: '无辅助线挑战 · 1.35s 子弹时间',
+    chapterBannerLine: (name, relic, rec, guide, cleared) =>
+        `${name}   ·   圣物「${relic}」${rec ? ' ✓' : ''}   ·   ${guide}   ·   已通 ${cleared}/12`,
+    storyGrandFinaleHeader: '★ 84关主线全通关 · 彩虹归星 ★',
+    storyRelicHeader: (relic) => `★ 圣物寻回 · ${relic} ★`,
+    storySightCh1: '1–6完整 · 7–9递减 · 10+纯直觉',
+    storySightHard: '无辅助线 · 纯物理直觉',
+    storySubFinale: (stars, totalStars, crowns, totalStages) =>
+        `总星数 ★ ${stars}/${totalStars}   ·   皇冠 ${crowns}/${totalStages}   ·   五件星光圣物集齐`,
+    storySubEpilogue: (idx, relic) => `已点亮第 ${idx}/5 件星光圣物「${relic}」`,
+    storySubPrologue: (s, e, relic, sight) => `第 ${s}-${e} 关   ·   圣物「${relic}」   ·   ${sight}`,
+    endlessStage10Toast: '★ 第10关难度升级 · 辅助线关闭 · 真烧脑画线开始!',
+    endlessMasterToast: (s, t, tn, arch) => `★ 大师试炼 · ∞${s} · T${t} ${tn} · ${arch}`,
+    endlessTierUpToast: (s, t, tn, arch) => `阶位晋升 · ∞${s} · T${t} ${tn} · ${arch}`,
+    endlessNormalToast: (s, t, tn, arch, guide) => `∞${s} · T${t} ${tn} · ${arch} · ${guide}`,
+    dailyToast: (wd, t, tn, arch) => `每日神图 · ${wd} · T${t} ${tn}${arch ? ` · ${arch}` : ''}`,
+    achTooltipUnlocked: '已达成',
+    achTooltipLocked: '未解锁',
     tipBridge: '星桥 [1]（最省墨·按住Shift画直线）',
     tipBounce: '弹力粉垫 [2]（1.15×墨·高抛越障）',
     tipBoost: '薄荷加速道 [3]（1.6×墨·短程助推）',
@@ -213,11 +271,41 @@ const EN_STRINGS: OrbitLocaleStrings = {
     statParCrowns: 'PAR Crowns',
     chapterStoryBtn: 'Story',
     guideFull: 'Full Sightline',
+    guideHalf: 'Half Sightline',
     guideShort: 'Short Sightline',
     guideOff: 'Pure Intuition',
     guideShortFull: 'Guide',
     guideShortMid: 'Short',
     guideShortOff: 'No Aid',
+    endlessHeroTitle: (s) => `Endless Orbit · Stage ∞${s}`,
+    endlessGuideRule: 'Stages 1–6 Full · 7–8 Half · 9 Short · ∞10+ Sightline OFF',
+    tierNames: ['Nova', 'Drift', 'Nebula', 'Abyss', 'Grandmaster'],
+    menuEndlessTip: (s) => `Endless Journey · Stage ∞${s} · Auto-Saved`,
+    menuCampaignTip: (st, tot) => `${tot / 3}-Stage Atlas · ★ ${st}/${tot}`,
+    menuDailyTip: (d, done) => `Daily Global Seed · ${d} · ${done ? 'Cleared' : 'Ready'}`,
+    menuLevelLockedToast: (lv) => `Clear Stage ${lv} to unlock`,
+    menuMilestoneLockedToast: (s) => `Clear Endless ∞${s} to unlock`,
+    menuExitSavedToast: (s) => `Progress auto-saved at ∞${s} — safe to close anytime`,
+    chapterFreePlayNote: 'Unlocked from Start · Full Toy-Box Physics!',
+    chapterIntroGuideNote: '1–6 Full · 7–8 Half · 9 Short · 10+ OFF',
+    chapterHardModeNote: 'No Sightline · Tight 1.35s Bullet-Time',
+    chapterBannerLine: (name, relic, rec, guide, cleared) =>
+        `${name}  ·  Relic: ${relic}${rec ? ' ✓' : ''}  ·  ${guide}  ·  ${cleared}/12`,
+    storyGrandFinaleHeader: '★ 84-Stage Odyssey Complete · Starlight Restored ★',
+    storyRelicHeader: (relic) => `★ Relic Recovered · ${relic} ★`,
+    storySightCh1: '1–6 Full · 7–9 Short · 10+ Pure Intuition',
+    storySightHard: 'No Sightline · Pure Physics Intuition',
+    storySubFinale: (stars, totalStars, crowns, totalStages) =>
+        `Stars ★ ${stars}/${totalStars}  ·  Crowns ${crowns}/${totalStages}  ·  All 5 Relics`,
+    storySubEpilogue: (idx, relic) => `Relic ${idx}/5 Recovered · ${relic}`,
+    storySubPrologue: (s, e, relic, sight) => `Stages ${s}-${e}  ·  Relic: ${relic}  ·  ${sight}`,
+    endlessStage10Toast: '★ Stage ∞10 Inflection · Sightline OFF · True Mastery Begins!',
+    endlessMasterToast: (s, t, tn, arch) => `★ Master Trial · ∞${s} · T${t} ${tn} · ${arch}`,
+    endlessTierUpToast: (s, t, tn, arch) => `Tier Up · ∞${s} · T${t} ${tn} · ${arch}`,
+    endlessNormalToast: (s, t, tn, arch, guide) => `∞${s} · T${t} ${tn} · ${arch} · ${guide}`,
+    dailyToast: (wd, t, tn, arch) => `Daily Challenge · ${wd} · T${t} ${tn}${arch ? ` · ${arch}` : ''}`,
+    achTooltipUnlocked: 'Unlocked',
+    achTooltipLocked: 'Locked',
     tipBridge: 'Star Bridge [1] (1× Ink · Shift = Ruler)',
     tipBounce: 'Pink Trampoline [2] (1.15× Ink)',
     tipBoost: 'Mint Boost Rail [3] (1.6× Ink · Short Kicker)',

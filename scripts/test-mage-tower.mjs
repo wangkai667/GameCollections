@@ -491,4 +491,53 @@ assert.equal(MT_BOONS.length, 12, 'Should define 12 roguelite boons');
   assert.equal(Math.round(mA.dmgFromSpells), Math.round(mB.dmgFromSpells), 'Deterministic seeded runs must yield identical Spell Damage');
 }
 
-console.log('[test-mage-tower] ALL 9 DETERMINISTIC VERIFICATION & BALANCE STRESS SUITES PASSED (0 failures)!');
+// 10. 100x Fun Polish Suite: 4Hz Silent Burn, Thermal Shatter, Wave 2 Starter Boon & 2x Tap-Smite Boss Guard Break
+{
+  const rng = makeDetRng(8848);
+  const profile = createDefaultMtProfile(1_700_000_000_000);
+  profile.skillLevels.flame_ring = 2;
+  profile.skillLevels.frost_dome = 2;
+  profile.skillLevels.sky_meteor = 2;
+  profile.skillLevels.chain_nova = 2;
+  const m = new MageTowerModel();
+  m.startRun(profile, 0, rng);
+
+  // 4Hz silent burn tick must NOT pin flashTimer/hitSquash on burning enemies
+  m.enemies.push({
+    id: 9901, kind: 'golem', x: 6.5, z: 0, prevX: 6.5, prevZ: 0, vx: 0, vz: 0, yawRad: 0,
+    hp: 4000, maxHp: 4000, speed: 0.2, damage: 5, radius: 0.7, attackRange: 2.0,
+    attackCd: 1.5, attackTimer: 1.0, attackWindup: 0.4, goldReward: 10, soulReward: 2,
+    flashTimer: 0, hitSquash: 0, chillTimer: 0, burnTimer: 2.0, orbHitCd: 0,
+    phase2: false, elite: false, bossSlamCounter: 0, bossSlamWindup: 0, alive: true, wobblePhase: 0,
+  });
+  const bTarget = m.enemies[m.enemies.length - 1];
+  const hp0 = bTarget.hp;
+  for (let i = 0; i < 20; i++) m.step(MT_FIXED_DT, profile, rng);
+  assert.ok(bTarget.hp < hp0, '4Hz burn cadence must deal DoT damage');
+  assert.equal(bTarget.flashTimer, 0, 'Silent burn ticks must NOT bleach enemy flashTimer');
+  assert.equal(bTarget.hitSquash, 0, 'Silent burn ticks must NOT pin enemy hitSquash');
+
+  // 2x Tap-Smite cracks Boss Slam windup guard
+  m.enemies.length = 0;
+  m.enemies.push({
+    id: 9902, kind: 'boss', x: 2.5, z: 0, prevX: 2.5, prevZ: 0, vx: 0, vz: 0, yawRad: 0,
+    hp: 9000, maxHp: 9000, speed: 0.5, damage: 10, radius: 1.2, attackRange: 3.0,
+    attackCd: 1.5, attackTimer: 1.0, attackWindup: 0.5, goldReward: 20, soulReward: 10,
+    flashTimer: 0, hitSquash: 0, chillTimer: 0, burnTimer: 0, orbHitCd: 0,
+    phase2: false, elite: false, bossSlamCounter: 3, bossSlamWindup: 0.8, alive: true, wobblePhase: 0,
+  });
+  m.manualSmiteCd = 0;
+  m.castManualSmiteAt(2.5, 0, profile, rng);
+  m.manualSmiteCd = 0;
+  m.castManualSmiteAt(2.5, 0, profile, rng);
+  assert.equal(m.enemies[0].bossSlamWindup, 0, '2x Tap-Smite must crack Boss Slam windup guard');
+
+  // Thermal Shatter when Sky Meteor hits a chilled enemy
+  m.enemies[0].chillTimer = 3.0;
+  m.ultMeteorCd = 0;
+  m.events.length = 0;
+  assert.equal(m.castUltMeteor(rng), true);
+  assert.ok(m.events.some((ev) => ev.type === 'shatter'), 'Meteor hitting chilled target must trigger Thermal Shatter event');
+}
+
+console.log('[test-mage-tower] ALL 10 DETERMINISTIC VERIFICATION & BALANCE STRESS SUITES PASSED (0 failures)!');

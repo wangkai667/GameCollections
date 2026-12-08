@@ -285,6 +285,9 @@ export interface OrbitStyleEvalInput {
     bounces: number;
     warps: number;
     zeroInk: boolean;
+    trickScore?: number;
+    maxCombo?: number;
+    usedHint?: boolean;
 }
 
 export interface OrbitStyleGradeResult {
@@ -304,12 +307,16 @@ export function computeOrbitStyleGrade(input: OrbitStyleEvalInput): OrbitStyleGr
     if (input.bounces >= 2) score += 6;
     if (input.flightSec > 0 && input.flightSec <= 3.0) score += 8;
     else if (input.flightSec <= 4.5) score += 4;
+    if (typeof input.trickScore === 'number' && input.trickScore > 0) {
+        score += Math.min(12, Math.floor(input.trickScore / 180));
+    }
 
+    const carnivalComboPromo = !input.usedHint && input.stars >= 2 && (input.maxCombo ?? 0) >= 5;
     if (input.stars >= 3 && input.parEarned && score >= 106) {
         return { grade: 'S+', score, accent: '#B45309', fill: '#FEF08A', rim: '#F59E0B' };
     }
-    if (score >= 92) {
-        return { grade: 'S', score, accent: '#7C3AED', fill: '#EDE9FE', rim: '#8B5CF6' };
+    if (score >= 92 || carnivalComboPromo) {
+        return { grade: 'S', score: Math.max(score, carnivalComboPromo ? 92 : score), accent: '#7C3AED', fill: '#EDE9FE', rim: '#8B5CF6' };
     }
     if (score >= 66) {
         return { grade: 'A', score, accent: '#047857', fill: '#D1FAE5', rim: '#10B981' };

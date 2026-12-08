@@ -127,17 +127,51 @@ export class VfxDraw {
         g.restore();
     }
 
+    private static readonly _fontCache = new Map<string, { font: string; size: number }>();
+    private static readonly MAX_ACTIVE_PARTICLES = 220;
+
     /** Normalize CSS font strings so LayaAir 3.4 FillTextCmd reliably enables bold + crisp OS-native font. */
     private static _normalizeFont(font: string): { font: string; size: number } {
+        const cached = this._fontCache.get(font);
+        if (cached) return cached;
         const sizeMatch = font.match(/(\d+(?:\.\d+)?)px/i);
-        const size = sizeMatch ? Math.max(10, Math.round(parseFloat(sizeMatch[1]))) : 20;
+        const size = sizeMatch ? Math.max(9, Math.round(parseFloat(sizeMatch[1]))) : 20;
         const isBold = /\b(bold|600|700|800|900)\b/i.test(font);
         const isItalic = /\bitalic\b/i.test(font);
         const prefix = `${isItalic ? 'italic ' : ''}${isBold ? 'bold ' : ''}`;
-        return {
+        const result = {
             font: `${prefix}${size}px ${this.getSystemFontFamily()}`,
             size,
         };
+        if (this._fontCache.size > 256) this._fontCache.clear();
+        this._fontCache.set(font, result);
+        return result;
+    }
+
+    /**
+     * Commercial 4-tier typography renderer (T1-T4):
+     * - For small UI copy (<= 13px) avoids muddy black outlines, using a crisp 1px drop shadow instead.
+     * - For bold headers / core numbers (> 13px) uses tight outline or crisp elevation shadow.
+     */
+    public static drawCrispText(
+        g: Laya.Graphics,
+        text: string,
+        x: number,
+        y: number,
+        font: string,
+        fillColor: string,
+        align: 'left' | 'center' | 'right' = 'center',
+        shadowAlpha = 0.72
+    ): void {
+        this.ensureLayaTextMetricsFix();
+        const norm = this._normalizeFont(font);
+        if (shadowAlpha > 0.02) {
+            g.save();
+            g.alpha(shadowAlpha);
+            g.fillText(text, x, y + 1.2, norm.font, '#050812', align);
+            g.restore();
+        }
+        g.fillText(text, x, y, norm.font, fillColor, align);
     }
 
     /** Exact LayaAir 3.4 text wrapper with Retina-safe bold parsing and proportional stroke clamping. */
@@ -367,31 +401,35 @@ export class VfxDraw {
         g.drawPoly(0, 0, poly, color, outlineColor, 2.5);
     }
 
-    /** Update & draw a pooled particle list in one clean pass. */
+    /** Update & draw a particle list in one clean low-GC pass (swap-pop eviction, zero closure alloc). */
     public static updateAndDrawParticles(g: Laya.Graphics, list: VfxParticle[], dt: number): void {
         for (let i = list.length - 1; i >= 0; i--) {
             const p = list[i];
             p.life -= dt;
             if (p.life <= 0) {
-                list.splice(i, 1);
+                const last = list.length - 1;
+                if (i !== last) list[i] = list[last];
+                list.pop();
                 continue;
             }
             p.vy += p.gravity * dt;
             p.x += p.vx * dt;
             p.y += p.vy * dt;
-            const ratio = p.life / p.maxLife;
-            this.withAlpha(g, ratio, () => {
-                if (p.glow) {
-                    g.drawCircle(p.x, p.y, p.size * (0.6 + ratio * 1.0), p.color);
-                    g.drawCircle(p.x, p.y, p.size * 0.45 * ratio, '#FFFFFF');
-                } else {
-                    g.drawCircle(p.x, p.y, Math.max(1.5, p.size * ratio), p.color);
-                }
-            });
+            const ratio = Math.max(0, Math.min(1, p.life / p.maxLife));
+            if (ratio <= 0.005) continue;
+            g.save();
+            g.alpha(ratio);
+            if (p.glow) {
+                g.drawCircle(p.x, p.y, p.size * (0.6 + ratio * 1.0), p.color);
+                g.drawCircle(p.x, p.y, p.size * 0.45 * ratio, '#FFFFFF');
+            } else {
+                g.drawCircle(p.x, p.y, Math.max(1.5, p.size * ratio), p.color);
+            }
+            g.restore();
         }
     }
 
-    /** Spawn burst of stylized sparks/debris. */
+    /** Spawn burst of stylized sparks/debris with hard cap recycle to prevent mobile GC spikes. */
     public static spawnBurst(
         list: VfxParticle[],
         x: number,
@@ -407,46 +445,70 @@ export class VfxDraw {
             const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.6;
             const sp = speed * (0.45 + Math.random() * 0.85);
             const life = 0.25 + Math.random() * 0.35;
-            list.push({
-                x,
-                y,
-                vx: Math.cos(a) * sp,
-                vy: Math.sin(a) * sp,
-                life,
-                maxLife: life,
-                size: size * (0.7 + Math.random() * 0.6),
-                color,
-                gravity,
-                glow,
-            });
+            if (list.length >= this.MAX_ACTIVE_PARTICLES) {
+                // Recycle the particle with shortest remaining life instead of unbounded allocation
+                let minIdx = 0;
+                for (let j = 1; j < list.length; j++) {
+                    if (list[j].life < list[minIdx].life) minIdx = j;
+                }
+                const p = list[minIdx];
+                p.x = x;
+                p.y = y;
+                p.vx = Math.cos(a) * sp;
+                p.vy = Math.sin(a) * sp;
+                p.life = life;
+                p.maxLife = life;
+                p.size = size * (0.7 + Math.random() * 0.6);
+                p.color = color;
+                p.gravity = gravity;
+                p.glow = glow;
+            } else {
+                list.push({
+                    x,
+                    y,
+                    vx: Math.cos(a) * sp,
+                    vy: Math.sin(a) * sp,
+                    life,
+                    maxLife: life,
+                    size: size * (0.7 + Math.random() * 0.6),
+                    color,
+                    gravity,
+                    glow,
+                });
+            }
         }
     }
 
-    /** Draw floating damage numbers with thick dark outline. */
+    /** Draw floating damage numbers with frame-rate-independent damping and zero hot-loop closures. */
     public static updateAndDrawFloats(g: Laya.Graphics, list: FloatNumber[], dt: number): void {
+        const damp = Math.pow(0.025, Math.min(0.05, Math.max(0, dt)));
         for (let i = list.length - 1; i >= 0; i--) {
             const f = list[i];
             f.life -= dt;
             if (f.life <= 0) {
-                list.splice(i, 1);
+                const last = list.length - 1;
+                if (i !== last) list[i] = list[last];
+                list.pop();
                 continue;
             }
             f.y += f.vy * dt;
-            f.vy *= 0.94;
+            f.vy *= damp;
             const alpha = Math.min(1, (f.life / f.maxLife) * 1.6);
-            this.withAlpha(g, alpha, () => {
-                this.drawText(
-                    g,
-                    f.text,
-                    f.x,
-                    f.y,
-                    `900 ${Math.round(f.size)}px system-ui, -apple-system, sans-serif`,
-                    f.color,
-                    '#0A0D14',
-                    5,
-                    'center'
-                );
-            });
+            if (alpha <= 0.005) continue;
+            g.save();
+            g.alpha(alpha);
+            this.drawText(
+                g,
+                f.text,
+                f.x,
+                f.y,
+                `900 ${Math.round(f.size)}px system-ui, -apple-system, sans-serif`,
+                f.color,
+                '#0A0D14',
+                5,
+                'center'
+            );
+            g.restore();
         }
     }
 

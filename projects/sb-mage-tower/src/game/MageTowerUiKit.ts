@@ -223,12 +223,21 @@ export class MtUiDraw {
             g.drawPath(x, y + 5, chamferPath(w, h, cut), { fillStyle: '#04070F' });
         });
 
-        // Layer 2: Multi-step vertical obsidian body
+        // Layer 2: Smooth multi-band vertical obsidian depth (no harsh midpoint seam)
         VfxDraw.withAlpha(g, alpha, () => {
             g.drawPath(x, y, chamferPath(w, h, cut), { fillStyle: fillBot });
-            const topH = Math.max(8, h * 0.48);
-            g.drawPath(x + 1, y + 1, chamferPath(w - 2, topH, Math.max(2, cut - 1), Math.max(2, cut - 1), 0, 0), {
-                fillStyle: fillTop,
+            const cIn = Math.max(2, cut - 1);
+            const band76 = Math.max(8, h * 0.76);
+            const band50 = Math.max(6, h * 0.50);
+            const band24 = Math.max(4, h * 0.24);
+            VfxDraw.withAlpha(g, 0.42, () => {
+                g.drawPath(x + 1, y + 1, chamferPath(w - 2, band76, cIn, cIn, 0, 0), { fillStyle: fillTop });
+            });
+            VfxDraw.withAlpha(g, 0.58, () => {
+                g.drawPath(x + 1, y + 1, chamferPath(w - 2, band50, cIn, cIn, 0, 0), { fillStyle: fillTop });
+            });
+            VfxDraw.withAlpha(g, 0.08, () => {
+                g.drawPath(x + 1, y + 1, chamferPath(w - 2, band24, cIn, cIn, 0, 0), { fillStyle: '#E2E8F0' });
             });
         });
 
@@ -363,14 +372,22 @@ export class MtUiDraw {
                     fillStyle: '#FFFFFF',
                 });
             });
-            // Subtle animated sheen sweep for primary/iaa buttons
-            if ((variant === 'primary' || variant === 'iaa') && opts?.time !== undefined) {
+            // Tilted diagonal sheen sweep for primary/iaa/gold CTA buttons
+            if ((variant === 'primary' || variant === 'iaa' || variant === 'gold') && opts?.time !== undefined) {
                 const phase = (opts.time * 0.55) % 2.4;
                 if (phase < 1.0) {
-                    const sx = bx + cut + (w - cut * 2 - 22) * phase;
-                    VfxDraw.withAlpha(g, 0.24 * (1 - Math.abs(phase - 0.5) * 2), () => {
-                        g.drawRect(sx, by + 2, 18, h - 4, '#FFFFFF');
-                    });
+                    const skew = Math.min(18, h * 0.38);
+                    const bandW = Math.min(26, Math.max(14, w * 0.14));
+                    const rawX = bx - skew + (w + skew * 2 - bandW) * phase;
+                    const xTopL = Math.max(bx + cut, Math.min(bx + w - cut, rawX + skew * 0.5));
+                    const xTopR = Math.max(xTopL, Math.min(bx + w - cut, rawX + skew * 0.5 + bandW));
+                    const xBotL = Math.max(bx + cut, Math.min(bx + w - cut, rawX - skew * 0.5));
+                    const xBotR = Math.max(xBotL, Math.min(bx + w - cut, rawX - skew * 0.5 + bandW));
+                    if (xTopR - xTopL > 2 || xBotR - xBotL > 2) {
+                        VfxDraw.withAlpha(g, 0.26 * Math.sin(phase * Math.PI), () => {
+                            g.drawPoly(0, 0, [xTopL, by + 2, xTopR, by + 2, xBotR, by + h - 2, xBotL, by + h - 2], '#FFFFFF');
+                        });
+                    }
                 }
             }
         }
@@ -477,7 +494,7 @@ export class MtUiDraw {
         }
 
         if (opts?.label) {
-            VfxDraw.drawText(g, opts.label, x + w * 0.5, y + (h - 12) * 0.5 - 1, 'bold 11.5px', '#FFFFFF', '#070B14', 1.5, 'center');
+            VfxDraw.drawCrispText(g, opts.label, x + w * 0.5, y + (h - 12) * 0.5 - 1, 'bold 11.5px', '#FFFFFF', 'center', 0.82);
         }
     }
 
@@ -535,6 +552,46 @@ export class MtUiDraw {
             phaseMarker50: true,
             label: hpLabel,
         });
+    }
+
+    /** Boss Slam Counterplay Cast Bar docked 8px below Winged Boss Bar when bossSlamWindup > 0. */
+    public static drawBossSlamBar(
+        g: Laya.Graphics,
+        cx: number,
+        y: number,
+        w: number,
+        castRatio: number,
+        smiteHits: number,
+        time: number
+    ): void {
+        const x = cx - w * 0.5;
+        const h = 24;
+        const clamped = Math.max(0, Math.min(1, castRatio));
+        const pulse = 0.5 + 0.5 * Math.sin(time * 16);
+
+        g.drawPath(
+            x,
+            y,
+            chamferPath(w, h, 6),
+            { fillStyle: '#2A0A14' },
+            { strokeStyle: pulse > 0.5 ? '#FDE047' : '#F43F5E', lineWidth: 1.6 }
+        );
+        const fillW = Math.max(4, (w - 6) * clamped);
+        g.drawPath(x + 3, y + 3, chamferPath(fillW, h - 6, 4), { fillStyle: '#E11D48' });
+        VfxDraw.withAlpha(g, 0.35 + pulse * 0.25, () => {
+            g.drawRect(x + 5, y + 3.5, Math.max(2, fillW - 4), 4, '#FDE047');
+        });
+
+        // Two Tap-Smite guard-break diamond pips on right
+        for (let i = 0; i < 2; i++) {
+            const px = x + w - 28 + i * 14;
+            const py = y + h * 0.5;
+            const cracked = i < smiteHits;
+            g.drawPoly(px, py, [0, -5, 5, 0, 0, 5, -5, 0], cracked ? '#38BDF8' : '#0F172A', '#FDE047', 1.2);
+        }
+
+        const label = `⚠ 重锤蓄力! [E]冰盾打断 · 点击首领破招 (${Math.min(2, smiteHits)}/2)`;
+        VfxDraw.drawCrispText(g, label, cx - 16, y + 5, 'bold 11px', '#FEF08A', 'center', 0.85);
     }
 
     /** Unified Obsidian-Gold Resource Pill with rolling counter pop bounce (R38). */

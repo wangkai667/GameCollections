@@ -537,9 +537,10 @@ export class MageTowerVfx {
         slot.mat.albedoColor = Scene3DHelper.hexColor('#FFFFFF', 0.85);
     }
 
-    public spawnFrostShardBurst(count = 14): void {
+    public spawnFrostShardBurst(count = 14, originX = 0, originZ = 0): void {
         const n = this.qualityTier === 'low' ? Math.ceil(count * 0.4) : this.qualityTier === 'medium' ? Math.ceil(count * 0.7) : count;
         this._astrolabePulse = 1.0;
+        const ringRad = originX === 0 && originZ === 0 ? 1.4 : 0.45;
         for (let i = 0; i < n; i++) {
             const slot = this._iceShards[this._shardCursor];
             this._shardCursor = (this._shardCursor + 1) % this._iceShards.length;
@@ -553,7 +554,7 @@ export class MageTowerVfx {
             slot.maxLife = 0.45 + Math.random() * 0.25;
             slot.life = slot.maxLife;
             slot.node.active = true;
-            this._tmpV1.setValue(Math.cos(a) * 1.4, 1.3, Math.sin(a) * 1.4);
+            this._tmpV1.setValue(originX + Math.cos(a) * ringRad, 1.3, originZ + Math.sin(a) * ringRad);
             slot.node.transform.localPosition = this._tmpV1;
         }
     }

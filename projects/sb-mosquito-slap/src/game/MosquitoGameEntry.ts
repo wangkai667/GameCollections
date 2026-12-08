@@ -9,6 +9,7 @@ import {
     UiIcons,
     UiKit,
     UiMicroAudio,
+    UiRarityTier,
 } from '../framework/mvp/UiKit';
 import { VfxDraw } from '../framework/mvp/VfxDraw';
 import { TextureAtlasManager } from '../framework/resource/TextureAtlasManager';
@@ -39,6 +40,7 @@ import {
     NIGHT_MUTATORS,
     NIGHT_SPECS,
     NightMutatorId,
+    RoomPropEntity,
     SLAP_WEAPONS,
     SlapWeaponId,
     STUDY_LAMP_X,
@@ -57,6 +59,7 @@ interface SplatMark {
     age: number;
     isQueen: boolean;
     weapon: SlapWeaponId;
+    bloated?: boolean;
 }
 
 interface SparkDot {
@@ -295,6 +298,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _zoomPivotHold = 0;
     private _modalAnim = 0;
     private _modalElapsed = 0;
+    private _gearModalOpen = false;
+    private _gearModalAnim = 0;
+    private _feverHiHatTimer = 0;
+    private _feverHiHatStep = 0;
     private _nightBannerTimer = 0;
     private _gradeStampPlayed = false;
 
@@ -574,6 +581,11 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 return;
             }
             if (e.code === 'KeyP' || e.code === 'Escape') {
+                if (this._gearModalOpen) {
+                    this._gearModalOpen = false;
+                    this._uiSfx.playClickPop(0.88);
+                    return;
+                }
                 if (this._phase === 'play' && this._victoryDelay <= 0) this._setPhase('pause');
                 else if (this._phase === 'pause') this._setPhase('play');
                 return;
@@ -849,6 +861,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
         this._phase = next;
         this._modalAnim = 0;
         this._modalElapsed = 0;
+        this._gearModalOpen = false;
+        this._gearModalAnim = 0;
         this._gradeStampPlayed = false;
         this._ui.setPressed(null);
         this._setUiHover(null);
@@ -988,6 +1002,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
         for (const fd of this._feverTrailDots) fd.active = false;
         this._feverTrailDistAccum = 0;
         this._feverAmbientTimer = 0;
+        this._feverHiHatTimer = 0;
+        this._feverHiHatStep = 0;
         this._prevFeverHandX = W * 0.5;
         this._prevFeverHandY = H - 165;
         this._vp?.setShake(0, 0);
@@ -1109,13 +1125,36 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
     }
 
+    private _hitTestGearModal(px: number, py: number): string | null {
+        const mw = 580;
+        const mh = 398;
+        const mx = W * 0.5 - mw * 0.5;
+        const my = H * 0.5 - mh * 0.5;
+        if (Math.hypot(px - (mx + mw - 28), py - (my + 28)) <= 22) return 'gear_close';
+        const cardW = 258;
+        const cardH = 128;
+        const gapX = 16;
+        const gapY = 14;
+        const startX = W * 0.5 - cardW - gapX * 0.5;
+        const startY = my + 82;
+        for (let gi = 0; gi < MOSQ_GEAR_SPECS.length; gi++) {
+            const col = gi % 2;
+            const row = Math.floor(gi / 2);
+            const gx = startX + col * (cardW + gapX);
+            const gy = startY + row * (cardH + gapY);
+            if (VfxDraw.hitRect(px, py, gx, gy, cardW, cardH)) return `gear_${MOSQ_GEAR_SPECS[gi].id}`;
+        }
+        if (!VfxDraw.hitRect(px, py, mx, my, mw, mh)) return 'gear_close';
+        return 'gear_panel';
+    }
+
     private _hitTestUi(px: number, py: number): string | null {
+        if (this._gearModalOpen && (this._phase === 'title' || this._phase === 'result')) {
+            return this._hitTestGearModal(px, py);
+        }
         if (this._phase === 'title') {
             if (Math.hypot(px - TITLE_SOUND_CX, py - TITLE_SOUND_CY) <= 24) return 'sound_btn';
-            for (let gi = 0; gi < MOSQ_GEAR_SPECS.length; gi++) {
-                const gx = W * 0.5 - 326 + gi * 166;
-                if (VfxDraw.hitRect(px, py, gx, 464, 156, 46)) return `gear_${MOSQ_GEAR_SPECS[gi].id}`;
-            }
+            if (VfxDraw.hitRect(px, py, W - 242, 18, 168, 44)) return 'title_gear_btn';
             for (let i = 0; i < NIGHT_SPECS.length; i++) {
                 const bx = TITLE_ROW_X0 + i * (TITLE_BTN_W + TITLE_BTN_GAP);
                 if (VfxDraw.hitRect(px, py, bx, TITLE_ROW_Y, TITLE_BTN_W, TITLE_BTN_H)) return `night_${i}`;
@@ -1140,8 +1179,9 @@ export class MosquitoGameEntry extends BaseGameEntry {
             return null;
         }
         if (this._phase === 'result') {
-            if (VfxDraw.hitRect(px, py, W * 0.5 - 144, 468, 200, 58)) return 'res_primary';
-            if (Math.hypot(px - (W * 0.5 + 104), py - 497) <= 32) return 'res_menu';
+            if (VfxDraw.hitRect(px, py, W * 0.5 - 196, 486, 178, 54)) return 'res_primary';
+            if (VfxDraw.hitRect(px, py, W * 0.5 - 6, 486, 126, 54)) return 'res_gear';
+            if (VfxDraw.hitRect(px, py, W * 0.5 + 130, 486, 68, 54)) return 'res_menu';
             return null;
         }
 
@@ -1166,8 +1206,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
         if (Math.hypot(px - CLAP_CX, py - CLAP_CY) <= 34) return 'clap_btn';
         if (VfxDraw.hitRect(px, py, 82, H - 64, 98, 42)) return 'snap_study';
         if (VfxDraw.hitRect(px, py, W - 118, H - 64, 98, 42)) return 'snap_dining';
-        if (VfxDraw.hitRect(px, py, 10, H * 0.5 - 34, 118, 44)) return 'radar_left';
-        if (VfxDraw.hitRect(px, py, W - 128, H * 0.5 - 34, 118, 44)) return 'radar_right';
+        if (VfxDraw.hitRect(px, py, 0, H * 0.5 - 38, 96, 76)) return 'radar_left';
+        if (VfxDraw.hitRect(px, py, W - 96, H * 0.5 - 38, 96, 76)) return 'radar_right';
         return null;
     }
 
@@ -1218,21 +1258,35 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._unlockAudio();
         }
 
-        if (this._phase === 'title') {
-            if (hit === 'sound_btn') {
-                this._toggleSoundAction(TITLE_SOUND_CX, TITLE_SOUND_CY);
+        if (this._gearModalOpen && (this._phase === 'title' || this._phase === 'result')) {
+            if (hit === 'gear_close') {
+                this._gearModalOpen = false;
+                this._uiSfx.playClickPop(0.88);
                 return;
             }
             if (hit && hit.startsWith('gear_')) {
                 const gid = hit.slice(5) as MosqGearId;
                 const r = this._model.buyGearUpgrade(gid);
                 if (r.ok) {
-                    this._ui.triggerPop(hit, pt.x, pt.y, LAMP_BRIGHT, 28);
-                    this._uiSfx.playClickPop(1.24);
+                    this._ui.triggerPop(hit, pt.x, pt.y, LAMP_BRIGHT, 30);
+                    this._uiSfx.playStarPop(2);
                 } else {
                     this._ui.triggerReject(hit);
                     this._uiSfx.playReject();
                 }
+            }
+            return;
+        }
+
+        if (this._phase === 'title') {
+            if (hit === 'sound_btn') {
+                this._toggleSoundAction(TITLE_SOUND_CX, TITLE_SOUND_CY);
+                return;
+            }
+            if (hit === 'title_gear_btn') {
+                this._gearModalOpen = true;
+                this._ui.triggerPop('title_gear_btn', pt.x, pt.y, LAMP_BRIGHT, 28);
+                this._uiSfx.playClickPop(1.16);
                 return;
             }
             if (hit === 'night_endless') {
@@ -1287,6 +1341,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
             if (hit === 'res_primary') {
                 this._uiSfx.playClickPop(1.15);
                 this._handleResultPrimary();
+            } else if (hit === 'res_gear') {
+                this._gearModalOpen = true;
+                this._ui.triggerPop('res_gear', pt.x, pt.y, LAMP_BRIGHT, 28);
+                this._uiSfx.playClickPop(1.18);
             } else if (hit === 'res_menu') {
                 this._uiSfx.playClickPop(0.9);
                 this._resetToTitleShowcase();
@@ -1408,6 +1466,9 @@ export class MosquitoGameEntry extends BaseGameEntry {
         if (this._phase !== 'play') {
             this._modalAnim = Math.min(1, this._modalAnim + dt * 3.4);
             this._modalElapsed += dt;
+            const gTarget = this._gearModalOpen ? 1 : 0;
+            this._gearModalAnim += (gTarget - this._gearModalAnim) * Math.min(1, dt * 14);
+            if (!this._gearModalOpen && this._gearModalAnim < 0.01) this._gearModalAnim = 0;
             if (this._phase === 'result' && this._modalAnim > 0.55 && !this._gradeStampPlayed) {
                 this._gradeStampPlayed = true;
                 this._uiSfx.playStarPop(this._wonNight ? 2 : 0);
@@ -1663,6 +1724,15 @@ export class MosquitoGameEntry extends BaseGameEntry {
                     'reticle'
                 );
             }
+            // Rhythmic 138-BPM hi-hat percussion pulse driving Clap Fever frenzy tempo!
+            this._feverHiHatTimer -= dt;
+            if (this._feverHiHatTimer <= 0) {
+                this._feverHiHatTimer = 0.217;
+                this._sfx.playFeverHiHat((this._feverHiHatStep & 1) === 0);
+                this._feverHiHatStep++;
+            }
+        } else {
+            this._feverHiHatTimer = 0;
         }
         this._prevFeverHandX = curHandX;
         this._prevFeverHandY = curHandY;
@@ -1891,7 +1961,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
         if (this._slapBuffer > 0 && this._slapCooldown <= 0 && this._model.handStunTimer <= 0) {
             this._slapBuffer = 0;
             const w = SLAP_WEAPONS[this._model.weapon];
-            this._slapCooldown = w.cooldown;
+            this._slapCooldown = this._model.getEffectiveCooldown(this._model.weapon);
             this._slapAnim = 1.0;
             this._slapImpactX = this._reticleX;
             this._slapImpactY = this._reticleY;
@@ -1907,16 +1977,22 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
             this._slapSmear = Math.max(0.55, Math.min(1, swipeSpd / 850));
 
-            // 55ms coyote hit-frame forgiveness when a darting mosquito just slipped off the crosshair edge
-            const slapAim = this._applyCoyoteHitForgiveness(aimWorldX, aimWorldY);
             const chargeRatio = this._pendingChargeRatio;
             this._pendingChargeRatio = 0;
+            // 55ms coyote hit-frame forgiveness using unified effective radius (including Gear Shop + Charge!)
+            const slapAim = this._applyCoyoteHitForgiveness(aimWorldX, aimWorldY, chargeRatio);
             const res = this._model.performSlap(slapAim.x, slapAim.y, chargeRatio);
+            if (res.cooldownRefund > 0) {
+                this._slapCooldown *= Math.max(0.15, 1 - res.cooldownRefund);
+            }
             const killedQueen = res.kills.some((k) => k.kind === 'queen');
             const isDramatic = res.counterKill || res.counterParry || killedQueen;
             this._lastSlapHit = res.hits.length > 0;
-            this._lastSlapCounter = res.counterKill || res.counterParry;
+            this._lastSlapCounter = res.counterKill || res.counterParry || res.chargedPower;
 
+            if (res.chargedPower && !res.prickedCactus) {
+                this._sfx.playChargedThunder(this._model.weapon);
+            }
             if (res.silentKill && !res.counterKill && res.chainArcs.length === 0) {
                 this._sfx.playSilentThwip(res.comboAfter);
             } else if (res.hits.length === 0 && res.shockedCampers > 0 && !res.prickedCactus) {
@@ -1931,15 +2007,22 @@ export class MosquitoGameEntry extends BaseGameEntry {
                     res.kills.length > 0
                 );
             }
+            if (res.bloatedPopped) {
+                this._sfx.playBloatedPop();
+            }
+            if (res.propHit) {
+                this._sfx.playGlassClatter(res.propShattered);
+            }
 
-            // Weighted spring-damped directional camera recoil: Hands (3) < Zapper (6) < Book (10) < Boss/Counter (14)
-            const recoilMag = isDramatic
+            // Weighted spring-damped directional camera recoil (1.45x boost on Charged Thunder-Clap!)
+            const baseRecoilMag = isDramatic
                 ? 14
                 : this._model.weapon === 'book'
                   ? 10
                   : this._model.weapon === 'zapper'
                     ? 6
                     : 3;
+            const recoilMag = baseRecoilMag * (res.chargedPower && !res.prickedCactus ? 1.45 : 1.0);
             const rDirX = Math.abs(this._lastSwipeDirX) + Math.abs(this._lastSwipeDirY) > 0.1 ? this._lastSwipeDirX : 0;
             const rDirY = Math.abs(this._lastSwipeDirX) + Math.abs(this._lastSwipeDirY) > 0.1 ? this._lastSwipeDirY : 1;
             this._applyRecoil(rDirX * recoilMag, rDirY * recoilMag);
@@ -1948,19 +2031,64 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 this._sfx.playNeighborThump();
                 this._spawnNeighborWallBangs();
             }
-            this._shake = isDramatic
-                ? 12
-                : res.kills.length > 0
-                  ? 9
-                  : res.noiseScatter
-                    ? 9
-                    : res.hits.length === 0 && res.shockedCampers > 0
-                      ? 8.5
-                      : res.prickedCactus
-                        ? 8
-                        : this._model.weapon === 'book'
-                          ? 7
-                          : 3;
+            this._shake = res.chargedPower && !res.prickedCactus
+                ? 14
+                : isDramatic
+                  ? 12
+                  : res.bloatedPopped
+                    ? 11
+                    : res.kills.length > 0
+                      ? 9
+                      : res.noiseScatter || res.propShattered
+                        ? 9.5
+                        : res.hits.length === 0 && res.shockedCampers > 0
+                          ? 8.5
+                          : res.prickedCactus
+                            ? 8
+                            : this._model.weapon === 'book'
+                              ? 7
+                              : 3;
+
+            // Visceral Charged Thunder-Clap Feedback: 105ms hitstop + radial thunder-ring + comic "⚡惊雷拍!" starburst!
+            if (res.chargedPower && !res.prickedCactus) {
+                const effR = this._model.getEffectiveSlapRadius(this._model.weapon, chargeRatio);
+                this._hitStop = Math.max(this._hitStop, 0.105);
+                this._goldEdgeFlash = Math.max(this._goldEdgeFlash, 0.048);
+                this._zoom = Math.max(this._zoom, 1.085);
+                this._zoomPivotX = slapAim.x;
+                this._zoomPivotY = slapAim.y;
+                this._zoomPivotHold = Math.max(this._zoomPivotHold, 0.36);
+                this._spawnImpactRing(slapAim.x, slapAim.y, '#FACC15', Math.round(effR * 1.75), 5.0);
+                this._spawnImpactRing(slapAim.x, slapAim.y, '#FEF9C3', Math.round(effR * 1.15), 3.2);
+                this._spawnComicBurst(slapAim.x, slapAim.y);
+                this._spawnSparks(slapAim.x, slapAim.y, '#FDE047', 16, 'star');
+                this._spawnSparks(slapAim.x, slapAim.y, this._model.weapon === 'zapper' ? '#38BDF8' : '#FB923C', 14, 'streak');
+                this._spawnFloatingPop(slapAim.x, slapAim.y - 42, '⚡惊雷拍!', '#FDE047', 30);
+            }
+
+            // Interactive Slapstick Room Prop hit/shatter burst feedback!
+            if (res.propHit) {
+                const hitProp = this._model.props.find((p) => p.id === res.propHit);
+                if (hitProp) {
+                    if (res.propShattered) {
+                        this._spawnImpactRing(hitProp.x, hitProp.y, '#38BDF8', 240, 3.6);
+                        this._spawnSparks(hitProp.x, hitProp.y, '#E0F2FE', 18, 'shard');
+                        this._spawnSparks(hitProp.x, hitProp.y, '#60A5FA', 12, 'shard');
+                        this._spawnFloatingPop(hitProp.x, hitProp.y - 36, '糟糕! 碎了!', '#FCA5A5', 26);
+                        this._spawnFloatingPop(hitProp.x, hitProp.y - 62, '+2🪙 · 噪音+14%', '#FDE047', 17, 0.08);
+                    } else if (hitProp.id === 'bookshelf') {
+                        this._spawnImpactRing(hitProp.x, hitProp.y, '#FDE68A', 240, 2.8);
+                        this._spawnPaperPages(hitProp.x, hitProp.y, 7);
+                        this._spawnSparks(hitProp.x, hitProp.y, '#E7E5E4', 8, 'dust');
+                        this._spawnFloatingPop(hitProp.x, hitProp.y - 34, '哐当! +2🪙', '#FDE047', 22);
+                    } else {
+                        this._spawnImpactRing(hitProp.x, hitProp.y, '#F59E0B', 240, 2.8);
+                        this._spawnSparks(hitProp.x, hitProp.y, '#D97706', 12, 'streak');
+                        this._spawnSparks(hitProp.x, hitProp.y, '#FEF3C7', 6, 'dust');
+                        this._spawnFloatingPop(hitProp.x, hitProp.y - 34, '叮当! +2🪙', '#FDE047', 22);
+                    }
+                }
+            }
 
             if (this._model.feverTimer > 0 && (res.kills.length > 0 || this._model.feverTimer > this._feverMaxDuration)) {
                 this._feverMaxDuration = Math.max(FEVER_DURATION_SEC, this._model.feverTimer);
@@ -2037,6 +2165,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 this._killReticleFlash = 1.0;
                 const sparkCol = res.counterKill ? '#FDE047' : this._model.weapon === 'zapper' ? '#38BDF8' : '#EF4444';
                 for (const k of res.kills) {
+                    const wasBloated = res.bloatedTargets.includes(k);
                     this._splats.push({
                         x: k.x,
                         y: k.y,
@@ -2044,10 +2173,17 @@ export class MosquitoGameEntry extends BaseGameEntry {
                         age: 0,
                         isQueen: k.kind === 'queen',
                         weapon: this._model.weapon,
+                        bloated: wasBloated,
                     });
                     this._spawnGhostSoul(k.x, k.y, k.kind === 'queen');
-                    this._spawnSparks(k.x, k.y, sparkCol, res.counterKill || k.kind === 'queen' ? 18 : 14, 'streak');
-                    this._spawnSparks(k.x, k.y, res.counterKill ? '#FFFFFF' : '#FEF08A', res.counterKill || k.kind === 'queen' ? 8 : 5, 'star');
+                    this._spawnSparks(k.x, k.y, wasBloated ? '#DC2626' : sparkCol, wasBloated ? 24 : res.counterKill || k.kind === 'queen' ? 18 : 14, 'streak');
+                    this._spawnSparks(k.x, k.y, res.counterKill ? '#FFFFFF' : '#FEF08A', res.counterKill || k.kind === 'queen' || wasBloated ? 8 : 5, 'star');
+                    if (wasBloated) {
+                        this._spawnImpactRing(k.x, k.y, '#EF4444', 175, 4.4);
+                        this._spawnImpactRing(k.x, k.y, '#FCA5A5', 110, 2.8);
+                        this._spawnFloatingPop(k.x, k.y - 46, '血包爆裂! -10%痒', '#4ADE80', 24);
+                        this._spawnFloatingPop(k.x + 26, k.y - 72, '+6🪙', '#FDE047', 20, 0.08);
+                    }
                 }
                 // Punchy tilted on-target comic pop sticker!
                 const impactLabel = res.counterKill
@@ -2113,17 +2249,15 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 }
             } else {
                 this._spawnSparks(slapAim.x, slapAim.y, '#FEF08A', 6, 'streak');
-                // Near-miss graze feedback ("CLOSE!" micro-pop + soft dust puff when reach < dist <= reach + 52px)
-                const feverBoost = this._model.feverTimer > 0 ? 1.25 : 1.0;
-                const silentStacks = this._model.getPerkStacks('silent_palm');
-                const weaponRadiusMult = this._model.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0;
+                // Near-miss graze feedback using unified effective slap radius!
+                const effR = this._model.getEffectiveSlapRadius(this._model.weapon, chargeRatio);
                 let grazeBug: MosquitoEntity | null = null;
                 let bestGap = Infinity;
                 for (const m of this._model.mosquitoes) {
                     if (!m.alive || res.shockedTargets.includes(m)) continue;
-                    const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
+                    const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : m.bloated ? 10 : 0;
                     const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
-                    const reach = (w.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult;
+                    const reach = (effR + sizeBonus) * stateMult;
                     const dist = Math.hypot(m.x - slapAim.x, m.y - slapAim.y);
                     if (dist > reach && dist <= reach + 52 && dist - reach < bestGap) {
                         bestGap = dist - reach;
@@ -2138,7 +2272,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 }
             }
 
-            // Clap Fever activation fanfare + golden radial burst + unmistakable FEVER!! callout!
+            // Clap Fever activation fanfare + golden radial burst + Fever extension callout!
             if (res.feverTriggered) {
                 const fAnchor = res.kills[0] ?? slapAim;
                 this._sfx.playFeverFanfare();
@@ -2147,7 +2281,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 this._spawnImpactRing(fAnchor.x, fAnchor.y, '#FB923C', 142, 2.8);
                 this._spawnSparks(fAnchor.x, fAnchor.y, '#FDE047', 16, 'star');
                 this._spawnSparks(fAnchor.x, fAnchor.y, '#FB923C', 12, 'streak');
-                this._spawnFloatingPop(fAnchor.x, fAnchor.y - 54, 'FEVER!!', '#FDE047', 28);
+                this._spawnFloatingPop(fAnchor.x, fAnchor.y - 54, 'FEVER!! ×2🪙', '#FDE047', 28);
+            } else if (res.feverExtended) {
+                const fAnchor = res.kills[0] ?? slapAim;
+                this._spawnFloatingPop(fAnchor.x - 24, fAnchor.y - 52, '+0.7s 狂热!', '#FDE047', 19);
             }
 
             if (res.feverTriggered && !res.counterKill && !killedQueen) {
@@ -2270,6 +2407,16 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._sfx.playQueenFrenzyShriek();
             this._showHeadline('BLOOD FRENZY!!', '#FB7185', 1.1);
         }
+        // Queen Boss Phase 2 V-Formation Staggered Dive Raid Telegraph!
+        if (step.queenRaidTriggered && step.queenRaidPos) {
+            const rp = step.queenRaidPos;
+            this._shake = Math.max(this._shake, 8);
+            this._spawnImpactRing(rp.x, rp.y, '#FB7185', 130, 3.8);
+            this._spawnImpactRing(rp.x - 76, rp.y - 54, '#FDE047', 58, 2.4);
+            this._spawnImpactRing(rp.x + 76, rp.y - 54, '#FDE047', 58, 2.4);
+            this._sfx.playQueenSummonChirp(rp.x - this._camX);
+            this._showHeadline('女王突袭!', '#FB7185', 1.2);
+        }
         // Queen Boss Gnat Summon rings + sparks + chirp!
         if (step.summonedGnats.length > 0) {
             for (const sg of step.summonedGnats) {
@@ -2333,22 +2480,19 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
     }
 
-    /** Subtle 55ms coyote hit-frame forgiveness so zippy bugs that just left the reticle still register cleanly. */
-    private _applyCoyoteHitForgiveness(wx: number, wy: number): { x: number; y: number } {
+    /** Subtle 55ms coyote hit-frame forgiveness using unified effective slap radius! */
+    private _applyCoyoteHitForgiveness(wx: number, wy: number, chargeRatio = 0): { x: number; y: number } {
         if (this._model.weapon === 'hands' && isPointOnCactus(wx, wy)) {
             return { x: wx, y: wy };
         }
-        const w = SLAP_WEAPONS[this._model.weapon];
-        const feverBoost = this._model.feverTimer > 0 ? 1.25 : 1.0;
-        const silentStacks = this._model.getPerkStacks('silent_palm');
-        const weaponRadiusMult = this._model.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0;
+        const effRadius = this._model.getEffectiveSlapRadius(this._model.weapon, chargeRatio);
 
         // If already hitting a live mosquito directly, keep exact click point!
         for (const m of this._model.mosquitoes) {
             if (!m.alive) continue;
-            const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
+            const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : m.bloated ? 10 : 0;
             const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
-            const reach = (w.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult;
+            const reach = (effRadius + sizeBonus) * stateMult;
             if (Math.hypot(m.x - wx, m.y - wy) <= reach) {
                 return { x: wx, y: wy };
             }
@@ -2359,9 +2503,9 @@ export class MosquitoGameEntry extends BaseGameEntry {
         let bestDist = Infinity;
         for (const m of this._model.mosquitoes) {
             if (!m.alive) continue;
-            const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
+            const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : m.bloated ? 10 : 0;
             const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
-            const reach = (w.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult;
+            const reach = (effRadius + sizeBonus) * stateMult;
             const curDist = Math.hypot(m.x - wx, m.y - wy);
             if (curDist > reach + 24) continue;
 
@@ -2623,11 +2767,12 @@ export class MosquitoGameEntry extends BaseGameEntry {
             g.scale(this._zoom, this._zoom);
         }
 
-        // 1. Base Two-Room Midnight Panorama, Wobbling Cactus & Weapon-Distinct Splats
+        // 1. Base Two-Room Midnight Panorama, Wobbling Cactus, Interactive Slapstick Room Props & Weapon-Distinct Splats
         this._drawRoomBase(g, ox, oy);
         if (this._cactusWobble > 0.004) {
             this._drawWobblingCactus(g, ox, oy);
         }
+        this._drawRoomProps(g, ox, oy);
         for (const s of this._splats) {
             const sx = s.x + ox;
             const sy = s.y + oy;
@@ -2648,7 +2793,7 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 sqX = 1 - 0.06 * Math.sin(p * Math.PI);
                 sqY = 1 + 0.06 * Math.sin(p * Math.PI);
             }
-            const baseR = (s.isQueen ? 12.6 : 8.0) * sc;
+            const baseR = (s.bloated ? 14.8 : s.isQueen ? 12.6 : 8.0) * sc;
             const dropSpread = 0.35 + 0.65 * Math.min(1, popT * 1.25);
 
             if (s.weapon === 'zapper') {
@@ -3191,11 +3336,19 @@ export class MosquitoGameEntry extends BaseGameEntry {
         // 9. Clean Phase Separation: NEVER bleed combat HUD behind the Title stage!
         if (this._phase === 'title') {
             this._drawTitleOverlay(g);
+            if (this._gearModalAnim > 0.01) {
+                this._drawGearWorkshopModal(g);
+            }
         } else {
             this._drawHud(g, diveAlertLeft, diveAlertRight);
             if (this._phase === 'perk') this._drawPerkDraftOverlay(g);
             else if (this._phase === 'pause') this._drawPauseOverlay(g);
-            else if (this._phase === 'result') this._drawResultOverlay(g);
+            else if (this._phase === 'result') {
+                this._drawResultOverlay(g);
+                if (this._gearModalAnim > 0.01) {
+                    this._drawGearWorkshopModal(g);
+                }
+            }
         }
 
         // 10. Global Touch Ripple Layer
@@ -3352,6 +3505,111 @@ export class MosquitoGameEntry extends BaseGameEntry {
         });
     }
 
+    /** 3 Interactive Slapstick Room Props: Study Tea Mug, Study Bookshelf Stack & Dining Porcelain Vase! */
+    private _drawRoomProps(g: Laya.Graphics, ox: number, oy: number): void {
+        const aimW = this._screenToWorld(this._reticleX, this._reticleY);
+        for (let i = 0; i < this._model.props.length; i++) {
+            const p: RoomPropEntity = this._model.props[i];
+            const px = p.x + ox;
+            const py = p.y + oy;
+            if (px < -110 || px > W + 110 || py < -110 || py > H + 110) continue;
+
+            const wob = p.wobble;
+            const wAng = wob > 0.005 ? Math.sin((1 - wob) * Math.PI * 6.5) * wob * 0.28 : 0;
+            const hovered =
+                this._phase === 'play' &&
+                !p.shattered &&
+                p.cooldown <= 0 &&
+                !this._ui.hoverId &&
+                Math.hypot(aimW.x - p.x, aimW.y - p.y) <= p.radius + 26;
+
+            if (p.id === 'porcelain_vase' && p.shattered) {
+                // Scattered blue-and-white porcelain shards on dining sideboard
+                VfxDraw.withAlpha(g, 0.9, () => {
+                    const shards: Array<[number, number, number, number]> = [
+                        [-26, 22, -10, 14],
+                        [-8, 28, 12, 18],
+                        [18, 24, 32, 16],
+                        [-16, 12, -2, 6],
+                        [6, 14, 22, 10],
+                    ];
+                    for (let k = 0; k < shards.length; k++) {
+                        const [x1, y1, x2, y2] = shards[k];
+                        g.drawPoly(px, py, [x1, y1, x2, y2, (x1 + x2) * 0.5 + 3, y1 + 8], k % 2 === 0 ? '#F8FAFC' : '#93C5FD', COMIC_INK, 1.8);
+                    }
+                });
+                continue;
+            }
+
+            if (hovered) {
+                const hp = 0.55 + 0.35 * Math.sin(this._time * 9);
+                VfxDraw.withAlpha(g, hp * 0.55, () => {
+                    g.drawCircle(px, py, p.radius * 0.88, undefined, p.breakable ? '#38BDF8' : LAMP_BRIGHT, 2.6);
+                });
+            }
+
+            g.save();
+            g.translate(px, py + 18);
+            g.rotate(wAng);
+            g.translate(0, -18);
+
+            if (p.id === 'tea_mug') {
+                // Steaming Cel-Shaded Ceramic Study Tea Mug
+                g.drawCircle(24, 2, 12, undefined, COMIC_INK, 6.2);
+                g.drawCircle(24, 2, 12, undefined, '#FDE68A', 3.0);
+                g.drawPath(-22, -22, roundRectPath(44, 44, 9), { fillStyle: '#FEF3C7' }, { strokeStyle: COMIC_INK, lineWidth: 3.0 });
+                g.drawPath(-19, -20, roundRectPath(38, 11, 5), { fillStyle: '#92400E' }, { strokeStyle: COMIC_INK, lineWidth: 1.8 });
+                g.drawPath(-14, -3, roundRectPath(28, 16, 5), { fillStyle: '#F59E0B' });
+                // Tiny curling midnight steam wisps
+                const st = Math.sin(this._time * 3.4) * 4;
+                VfxDraw.withAlpha(g, 0.42, () => {
+                    g.drawLines(0, 0, [-7, -28, -9 + st, -40, -5 - st, -52], '#FFFBEB', 2.2);
+                    g.drawLines(0, 0, [7, -26, 9 - st, -38, 5 + st, -49], '#FFFBEB', 2.0);
+                });
+            } else if (p.id === 'bookshelf') {
+                // Tilted Hardcover Study Bookshelf Stack
+                g.drawPath(-34, 8, roundRectPath(68, 18, 4), { fillStyle: '#1E3A8A' }, { strokeStyle: COMIC_INK, lineWidth: 2.8 });
+                g.drawLine(-26, 17, 26, 17, '#FDE68A', 2.2);
+                g.drawPath(-30, -10, roundRectPath(62, 18, 4), { fillStyle: '#991B1B' }, { strokeStyle: COMIC_INK, lineWidth: 2.8 });
+                g.drawLine(-22, -1, 22, -1, '#FCA5A5', 2.0);
+                g.save();
+                g.rotate(-0.08);
+                g.drawPath(-26, -27, roundRectPath(54, 17, 4), { fillStyle: '#166534' }, { strokeStyle: COMIC_INK, lineWidth: 2.8 });
+                g.drawLine(-18, -19, 18, -19, '#86EFAC', 2.0);
+                g.restore();
+            } else {
+                // Blue-and-White Dining Porcelain Vase (Fragile!)
+                g.drawPoly(
+                    0,
+                    0,
+                    [-16, -34, 16, -34, 12, -16, 26, 4, 22, 26, -22, 26, -26, 4, -12, -16],
+                    '#F8FAFC',
+                    COMIC_INK,
+                    3.2
+                );
+                // Cobalt porcelain floral band
+                g.drawPath(-21, -2, roundRectPath(42, 13, 5), { fillStyle: '#2563EB' });
+                g.drawCircle(0, 4.5, 5, '#BFDBFE');
+                g.drawCircle(-11, 4.5, 3, '#BFDBFE');
+                g.drawCircle(11, 4.5, 3, '#BFDBFE');
+                // Rim oval highlight
+                g.drawPath(-17, -37, roundRectPath(34, 7, 3.5), { fillStyle: '#DBEAFE' }, { strokeStyle: COMIC_INK, lineWidth: 2.2 });
+                VfxDraw.withAlpha(g, 0.55, () => {
+                    g.drawLine(-13, -10, -16, 16, '#FFFFFF', 2.4);
+                });
+            }
+
+            g.restore();
+
+            if (wob > 0.08) {
+                VfxDraw.withAlpha(g, Math.min(1, wob * 1.4), () => {
+                    g.drawLines(0, 0, [px - 40, py - 18, px - 48, py - 2, px - 38, py + 14], '#FEF08A', 2.4);
+                    g.drawLines(0, 0, [px + 40, py - 18, px + 48, py - 2, px + 38, py + 14], '#FEF08A', 2.4);
+                });
+            }
+        }
+    }
+
     private _drawRoomLighting(g: Laya.Graphics, ox: number, oy: number, panDx: number, panDy: number): void {
         const studyTex = this._atlas.get('room_study');
         const diningTex = this._atlas.get('room_dining');
@@ -3496,16 +3754,73 @@ export class MosquitoGameEntry extends BaseGameEntry {
             g.drawLines(0, 0, [filX - 5, ly - 3, filX - 2, ly + 4, filX + 2, ly + 4, filX + 5, ly - 3], '#FFFFFF', 1.8);
         });
 
-        // Blackout Cursor Flashlight Spotlight Halo (crisp soft layered radial beam following cursor!)
+        // Focus UV Blacklight Flashlight Cone + Blackout Spotlight Halo (illuminates perched campers within 260px!)
         const aimW = this._screenToWorld(this._reticleX, this._reticleY);
-        if (isBlackout && this._phase === 'play') {
+        const uvActive = (this._model.focusActive || isBlackout) && this._phase === 'play';
+        if (uvActive) {
             const flx = aimW.x + ox;
             const fly = aimW.y + oy;
-            VfxDraw.withAlpha(g, 0.05, () => g.drawCircle(flx, fly, 215, '#FEF3C7'));
-            VfxDraw.withAlpha(g, 0.08, () => g.drawCircle(flx, fly, 154, '#FEF9C3'));
-            VfxDraw.withAlpha(g, 0.11, () => g.drawCircle(flx, fly, 102, '#FFFBEB'));
-            VfxDraw.withAlpha(g, 0.085, () => g.drawCircle(flx, fly, 56, '#FFFFFF'));
-            VfxDraw.withAlpha(g, 0.15, () => g.drawCircle(flx, fly, 154, undefined, '#FEF9C3', 2.0));
+            const isUvFocus = this._model.focusActive;
+            const originX = W * 0.5 + (this._reticleX - W * 0.5) * 0.18;
+            const originY = H + 30;
+            const bdx = flx - originX;
+            const bdy = fly - originY;
+            const bLen = Math.hypot(bdx, bdy) || 1;
+            const bnx = -bdy / bLen;
+            const bny = bdx / bLen;
+            // Projected UV / Flashlight volumetric beam cone from bottom vantage to cursor
+            VfxDraw.withAlpha(g, isUvFocus ? 0.11 : 0.075, () => {
+                g.drawPoly(
+                    0,
+                    0,
+                    [
+                        originX - bnx * 24, originY - bny * 24,
+                        originX + bnx * 24, originY + bny * 24,
+                        flx + bnx * 195, fly + bny * 195,
+                        flx - bnx * 195, fly - bny * 195,
+                    ],
+                    isUvFocus ? '#6D28D9' : '#FEF3C7'
+                );
+            });
+            VfxDraw.withAlpha(g, isUvFocus ? 0.09 : 0.055, () => {
+                g.drawCircle(flx, fly, 260, isUvFocus ? '#7C3AED' : '#FEF3C7');
+            });
+            VfxDraw.withAlpha(g, isUvFocus ? 0.12 : 0.085, () => {
+                g.drawCircle(flx, fly, 165, isUvFocus ? '#38BDF8' : '#FEF9C3');
+            });
+            VfxDraw.withAlpha(g, isUvFocus ? 0.10 : 0.11, () => {
+                g.drawCircle(flx, fly, 96, isUvFocus ? '#C4B5FD' : '#FFFBEB');
+            });
+            VfxDraw.withAlpha(g, isUvFocus ? 0.24 : 0.16, () => {
+                g.drawCircle(flx, fly, 260, undefined, isUvFocus ? '#A78BFA' : '#FEF9C3', 1.8);
+            });
+
+            // Illuminate perched wall campers within 260px with glowing UV neon outlines & acoustic sonar rings!
+            for (let mi = 0; mi < this._model.mosquitoes.length; mi++) {
+                const m = this._model.mosquitoes[mi];
+                if (!m.alive || m.state !== 'perch') continue;
+                const d = Math.hypot(m.x - aimW.x, m.y - aimW.y);
+                if (d > 260) continue;
+                const msx = m.x + ox;
+                const msy = m.y + oy;
+                const prox = Math.max(0.25, 1 - d / 260);
+                const sonarPhase = (this._time * 1.9 + m.id * 0.37) % 1;
+                const sonarR = 16 + sonarPhase * 42;
+                VfxDraw.withAlpha(g, (1 - sonarPhase) * 0.68 * prox, () => {
+                    g.drawCircle(msx, msy, sonarR, undefined, '#22D3EE', 2.2);
+                });
+                const neonPulse = 0.65 + 0.35 * Math.sin(this._time * 12 + m.id);
+                VfxDraw.withAlpha(g, 0.24 * prox * neonPulse, () => {
+                    g.drawCircle(msx, msy, 25, '#C084FC');
+                });
+                VfxDraw.withAlpha(g, 0.9 * prox, () => {
+                    g.drawCircle(msx, msy, 20, undefined, '#67E8F9', 2.4);
+                    g.drawLine(msx - 27, msy, msx - 21, msy, '#C084FC', 2.0);
+                    g.drawLine(msx + 21, msy, msx + 27, msy, '#C084FC', 2.0);
+                    g.drawLine(msx, msy - 27, msx, msy - 21, '#C084FC', 2.0);
+                    g.drawLine(msx, msy + 21, msx, msy + 27, '#C084FC', 2.0);
+                });
+            }
         }
 
         // Mounted Top-Edge Ceiling Fans (ALWAYS visible even when OFF, coasting smoothly with inertia _fanSpinSpeed!)
@@ -3630,7 +3945,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const queenPhase2 = isQueen && m.hp <= Math.max(2, Math.floor(m.maxHp * 0.45));
         const baseSize = isQueen ? 160 : isArmor ? 104 : isSwift ? 72 : 84;
         const diveScale = m.state === 'dive' ? 1 + m.diveProgress * 0.72 : 1;
-        const size = baseSize * diveScale;
+        const bloatedScale = m.bloated ? 1.32 : 1;
+        const size = baseSize * diveScale * bloatedScale;
 
         // Shrinking On-Screen Dive Telegraph Ring + Subtle Aim Cone (crimson wind-up 0..0.32 -> golden parry brackets 0.32..1.0)!
         if (m.state === 'dive') {
@@ -3784,13 +4100,27 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const tint =
             m.flashTimer > 0
                 ? '#FFFFFF'
-                : queenPhase2
-                  ? '#FDA4AF'
-                  : m.kind === 'swift'
-                    ? '#FDBA74'
-                    : m.kind === 'gnat'
-                      ? '#FDE047'
-                      : null;
+                : m.bloated
+                  ? '#FCA5A5'
+                  : queenPhase2
+                    ? '#FDA4AF'
+                    : m.kind === 'swift'
+                      ? '#FDBA74'
+                      : m.kind === 'gnat'
+                        ? '#FDE047'
+                        : null;
+        // Ruby-bellied Blood-Bloated Pinata glow orb!
+        if (m.bloated) {
+            const bPulse = 1 + Math.sin(this._time * 11 + m.id) * 0.12;
+            const bellyR = 13.5 * diveScale * bPulse;
+            VfxDraw.withAlpha(g, 0.28, () => {
+                g.drawCircle(sx, sy + 5, bellyR * 1.55, '#F43F5E');
+            });
+            g.drawCircle(sx, sy + 6, bellyR, '#DC2626', '#450A0A', 2.2);
+            VfxDraw.withAlpha(g, 0.72, () => {
+                g.drawCircle(sx - bellyR * 0.3, sy + 6 - bellyR * 0.28, Math.max(2.2, bellyR * 0.28), '#FECDD3');
+            });
+        }
         // Offset sprite draw Y by +0.165 * size so the rendered mosquito body centroid aligns 1:1 with (m.x, m.y)!
         const drew = VfxDraw.drawSpriteFit(
             g,
@@ -4089,9 +4419,17 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const equipY = this._weaponEquipAnim > 0 ? (1 - easeOutBack(1 - this._weaponEquipAnim)) * 96 : 0;
         const equipRot = this._weaponEquipAnim > 0 ? this._weaponEquipAnim * 0.16 : 0;
 
-        // Focus poised pull-back anticipation pose (driven by smooth _focusBlend)
+        // Focus poised pull-back anticipation pose (driven by smooth _focusBlend) + Hold-to-Charge pull-back wind-up pose (>= 0.07s)!
         const fb = this._focusBlend;
-        const focusTremor = fb > 0.05 ? Math.sin(this._time * 22) * 1.4 * fb : 0;
+        const chargeWind =
+            this._phase === 'play' && this._chargeHolding && this._chargeSec >= 0.07 && !isContact && this._model.handStunTimer <= 0
+                ? Math.min(1, (this._chargeSec - 0.07) / 0.28)
+                : 0;
+        const liveChargeRatio = this._chargeHolding && this._chargeSec >= 0.08 ? Math.max(0, Math.min(1, (this._chargeSec - 0.11) / 0.25)) : 0;
+        const chargeReady = chargeWind > 0 && this._model.isChargedPower(this._model.weapon, liveChargeRatio);
+        const focusTremor =
+            (fb > 0.05 ? Math.sin(this._time * 22) * 1.4 * fb : 0) +
+            (chargeWind > 0 ? Math.sin(this._time * (38 + chargeWind * 28)) * (1.8 + chargeWind * 3.6) : 0);
 
         // Gentle organic idle breathing (vertical float, subtle ±1° sway & ±1.2% breath scale)
         const breathBob = Math.sin(this._time * 2.7) * 5.5 * (1 - fb * 0.45);
@@ -4115,19 +4453,25 @@ export class MosquitoGameEntry extends BaseGameEntry {
             const useMid = (isAnticipating || isRebounding) && Boolean(this._atlas.get('hands_mid'));
             const key = isClapped ? 'hands_clap' : useMid ? 'hands_mid' : 'hands_open';
             const reachT = Math.max(0, isAnticipating ? Math.max(clapT, 0.34) : clapT);
-            // Smoothly interpolate from idle bottom stance right onto (targetX, targetY) so palms clap cleanly & lock during impact!
+            // Smoothly interpolate from idle bottom stance right onto (targetX, targetY) + pull-back wind-up pose on hold!
             const idleX = W * 0.5 + (rx - W * 0.5) * 0.42;
-            const idleY = H - 165 + (ry - H * 0.5) * 0.24 + breathBob - fb * 16;
+            const idleY = H - 165 + (ry - H * 0.5) * 0.24 + breathBob - fb * 16 + chargeWind * 34;
             const clapY = Math.max(targetY + 62, Math.min(H - 130, targetY + 86));
             const clapHalfH = Math.max(202, Math.min(258, H - clapY - 56));
-            const handH = isClapped ? clapHalfH * 2 : useMid ? 445 + reachT * 46 : 395 + reachT * 24;
-            const handW = isClapped ? handH * 3.62 : useMid ? 920 : 1260 - reachT * 180 - fb * 78;
+            const handH = isClapped ? clapHalfH * 2 : useMid ? 445 + reachT * 46 : 395 + reachT * 24 + chargeWind * 20;
+            const handW = isClapped ? handH * 3.62 : useMid ? 920 : 1260 - reachT * 180 - fb * 78 + chargeWind * 195;
             const drawX = idleX + (targetX - idleX) * reachT + stunWiggle + focusTremor;
             const drawY = idleY + (clapY - idleY) * reachT + (clapT < 0 ? -clapT * 26 : 0) + equipY;
             const handRot = tilt * (isClapped ? 0.52 : 0.85) + breathRot + slap.kickRot * 0.45 + equipRot * 0.5;
-            const sx = slap.squashX * (isClapped ? 1 : breathScale);
-            const sy = slap.squashY * (isClapped ? 1 : breathScale);
+            const sx = slap.squashX * (isClapped ? 1 : breathScale * (1 + chargeWind * 0.05));
+            const sy = slap.squashY * (isClapped ? 1 : breathScale * (1 - chargeWind * 0.04));
 
+            if (chargeReady && !isClapped) {
+                VfxDraw.withAlpha(g, 0.26 + Math.sin(this._time * 24) * 0.1, () => {
+                    g.drawCircle(drawX - 180, drawY - 40, 58, '#FACC15');
+                    g.drawCircle(drawX + 180, drawY - 40, 58, '#FACC15');
+                });
+            }
             this._drawWeaponTransformed(g, key, drawX, drawY, handW, handH, handRot, sx, sy);
             if (this._model.handStunTimer > 0) {
                 this._drawBandAid(g, drawX - 96, drawY - 46, 1.35, this._cactusBlockedFlash);
@@ -4162,14 +4506,14 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 }
             }
         } else if (this._model.weapon === 'book') {
-            // Ergonomic ready pose + Focus poised pull-back + velocity-tilted swipe lean + impact-locked slam hold!
+            // Ergonomic ready pose + Focus & Hold-to-Charge cock-back wind-up pose!
             const isSlam = isContact;
-            const idleX = Math.min(W - 148, Math.max(W * 0.55, rx + 135)) + fb * 18 + focusTremor;
-            const idleY = Math.min(H - 132, Math.max(H * 0.52, ry + 112)) + breathBob + fb * 12;
+            const idleX = Math.min(W - 148, Math.max(W * 0.55, rx + 135)) + fb * 18 + chargeWind * 46 + focusTremor;
+            const idleY = Math.min(H - 132, Math.max(H * 0.52, ry + 112)) + breathBob + fb * 12 + chargeWind * 28;
             const bx = idleX + (targetX - idleX) * clapT + blockedShake;
             const by = idleY + (targetY - idleY) * clapT + equipY;
-            const bSize = isSlam ? 310 : 255;
-            const bRot = (isSlam ? -0.06 : 0.14 + fb * 0.14) + tilt + breathRot + slap.kickRot + equipRot;
+            const bSize = isSlam ? 310 : 255 + chargeWind * 14;
+            const bRot = (isSlam ? -0.06 : 0.14 + fb * 0.14 + chargeWind * 0.28) + tilt + breathRot + slap.kickRot + equipRot;
             this._drawWeaponTransformed(
                 g,
                 isSlam ? 'book_slam' : 'book_idle',
@@ -4182,14 +4526,14 @@ export class MosquitoGameEntry extends BaseGameEntry {
                 slap.squashY * (isSlam ? 1 : breathScale)
             );
         } else {
-            // Ergonomic Electric Zapper + Focus poised pull-back + velocity-tilted swipe lean + impact-locked zap lightning!
+            // Ergonomic Electric Zapper + Focus & Hold-to-Charge pull-back wind-up + overcharge arcs!
             const isSlam = isContact;
-            const idleX = Math.min(W - 144, Math.max(W * 0.55, rx + 132)) + fb * 18 + focusTremor;
-            const idleY = Math.min(H - 134, Math.max(H * 0.52, ry + 108)) + breathBob + fb * 10;
+            const idleX = Math.min(W - 144, Math.max(W * 0.55, rx + 132)) + fb * 18 + chargeWind * 42 + focusTremor;
+            const idleY = Math.min(H - 134, Math.max(H * 0.52, ry + 108)) + breathBob + fb * 10 + chargeWind * 26;
             const zx = idleX + (targetX - idleX) * clapT + blockedShake;
             const zy = idleY + (targetY - idleY) * clapT + equipY;
-            const zSize = isSlam ? 320 : 265;
-            const zRot = (isSlam ? -0.08 : 0.16 + fb * 0.13) + tilt + breathRot + slap.kickRot + equipRot;
+            const zSize = isSlam ? 320 : 265 + chargeWind * 14;
+            const zRot = (isSlam ? -0.08 : 0.16 + fb * 0.13 + chargeWind * 0.26) + tilt + breathRot + slap.kickRot + equipRot;
             this._drawWeaponTransformed(
                 g,
                 isSlam ? 'zapper_slam' : 'zapper_idle',
@@ -4203,9 +4547,9 @@ export class MosquitoGameEntry extends BaseGameEntry {
             );
             if (isSlam) {
                 VfxDraw.drawLightning(g, burstX - 56, burstY - 28, burstX + 56, burstY + 20, '#38BDF8', '#FFFFFF', 6, 16, Math.floor(this._time * 36), 4.2);
-            } else if (Math.sin(this._time * 18) > 0.65) {
-                VfxDraw.withAlpha(g, 0.72, () => {
-                    VfxDraw.drawLightning(g, zx - 26, zy - 44, zx + 22, zy - 12, '#38BDF8', '#ECFEFF', 4, 9, Math.floor(this._time * 24), 2.2);
+            } else if (chargeReady || Math.sin(this._time * 18) > 0.65) {
+                VfxDraw.withAlpha(g, chargeReady ? 0.95 : 0.72, () => {
+                    VfxDraw.drawLightning(g, zx - 32, zy - 48, zx + 28, zy - 10, chargeReady ? '#FACC15' : '#38BDF8', '#ECFEFF', 4, 11, Math.floor(this._time * 28), chargeReady ? 3.0 : 2.2);
                 });
             }
         }
@@ -4332,22 +4676,21 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const ry = this._reticleY;
         const wSpec = SLAP_WEAPONS[this._model.weapon];
 
-        // Evaluate cactus hazard FIRST (matching performSlap priority) so bare-hand reticle NEVER falsely flashes green over cactus!
+        // Evaluate cactus hazard FIRST (matching performSlap priority) + 100% truthful unified getEffectiveSlapRadius!
+        const liveChargeRatio = this._chargeHolding && this._chargeSec >= 0.08 ? Math.max(0, Math.min(1, (this._chargeSec - 0.11) / 0.25)) : 0;
         let lockState: 'none' | 'stun' | 'cactus' | 'counter' | 'silent' | 'chain' | 'hit' = stunned ? 'stun' : 'none';
         if (!stunned) {
             const aimW = this._screenToWorld(this._reticleX, this._reticleY);
             if (this._model.weapon === 'hands' && isPointOnCactus(aimW.x, aimW.y)) {
                 lockState = 'cactus';
             } else {
-                const feverBoost = this._model.feverTimer > 0 ? 1.25 : 1.0;
-                const silentStacks = this._model.getPerkStacks('silent_palm');
-                const weaponRadiusMult = this._model.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0;
+                const effRadius = this._model.getEffectiveSlapRadius(this._model.weapon, liveChargeRatio);
                 let primaryInReach: MosquitoEntity | null = null;
                 for (const m of this._model.mosquitoes) {
                     if (!m.alive) continue;
-                    const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
+                    const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : m.bloated ? 10 : 0;
                     const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
-                    const reach = (wSpec.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult;
+                    const reach = (effRadius + sizeBonus) * stateMult;
                     if (Math.hypot(m.x - aimW.x, m.y - aimW.y) <= reach) {
                         if (m.state === 'dive' && m.diveProgress >= COUNTER_WINDOW_PROGRESS) {
                             lockState = 'counter';
@@ -4362,7 +4705,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
                         lockState = 'silent';
                     } else if (this._model.weapon === 'zapper') {
                         const isStorm = this._model.hasMutator('thunderstorm');
-                        const chainRadius = ZAPPER_CHAIN_RADIUS + 70 * this._model.getPerkStacks('chain_surge') + (isStorm ? 60 : 0);
+                        const chargedNow = this._model.isChargedPower('zapper', liveChargeRatio);
+                        const chainRadius = ZAPPER_CHAIN_RADIUS + 70 * this._model.getPerkStacks('chain_surge') + (chargedNow ? 80 : 0) + (isStorm ? 60 : 0);
                         const hasChain =
                             ZAPPER_CHAIN_MAX > 0 &&
                             this._model.mosquitoes.some(
@@ -4458,8 +4802,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
         if (this._model.focusing || focusRatio < 0.98) {
             UiKit.drawArcMeter(g, rx, ry, 25, 210, 150, focusRatio, this._model.focusLockout ? '#F87171' : '#93C5FD', PLUM_DEEP, 2.2);
         }
-        // Minimal Cooldown / Fever indicator ONLY while cooling down or in Fever
-        const cdReady = 1 - Math.max(0, Math.min(1, this._slapCooldown / Math.max(0.01, wSpec.cooldown)));
+        // Minimal Cooldown / Fever indicator ONLY while cooling down or in Fever (uses effective Fever cooldown!)
+        const effCd = Math.max(0.01, this._model.getEffectiveCooldown(this._model.weapon));
+        const cdReady = 1 - Math.max(0, Math.min(1, this._slapCooldown / effCd));
+        void wSpec;
         if (this._slapCooldown > 0.01 || this._model.feverTimer > 0) {
             const feverDenom = Math.max(FEVER_DURATION_SEC, this._feverMaxDuration);
             const rightVal = this._model.feverTimer > 0 ? this._model.feverTimer / feverDenom : cdReady;
@@ -4563,6 +4909,15 @@ export class MosquitoGameEntry extends BaseGameEntry {
             { fillStyle: fill },
             borderW > 0 ? { strokeStyle: border, lineWidth: borderW } : undefined
         );
+        // Subtle commercial dual-tone vertical depth + crisp 1px upper highlight bevel
+        if (w > 24 && h > 18) {
+            VfxDraw.withAlpha(g, 0.14, () => {
+                g.drawPath(x + 2, y + h * 0.56, roundRectPath(w - 4, h * 0.42, Math.max(2, r - 2)), { fillStyle: '#090612' });
+            });
+            VfxDraw.withAlpha(g, 0.34, () => {
+                g.drawLine(x + Math.max(6, r * 0.65), y + 1.5, x + w - Math.max(6, r * 0.65), y + 1.5, '#FFFFFF', 1.2);
+            });
+        }
     }
 
     private _drawRoundKeyBadge(
@@ -5110,8 +5465,8 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
         }
 
-        // Compact Round CLAP Sticker Button right beside the tray (touch/click friendly, NO pulsing halo!)
-        const maxCd = SLAP_WEAPONS[this._model.weapon].cooldown;
+        // Compact Round CLAP Sticker Button right beside the tray (uses effective Fever cooldown!)
+        const maxCd = this._model.getEffectiveCooldown(this._model.weapon);
         const cdRatio = Math.max(0, Math.min(1, this._slapCooldown / Math.max(0.01, maxCd)));
         const ready = cdRatio <= 0.01;
         const clapRes = UiKit.drawCircleButton(g, {
@@ -5127,33 +5482,69 @@ export class MosquitoGameEntry extends BaseGameEntry {
         });
         UiIcons.drawClapBurst(g, clapRes.cx, clapRes.cy, 16 * clapRes.scale, ready ? PAPER_CREAM : '#94A3B8');
 
-        // Quick Room-Snap Pills (📖 书房 cleanly right of Hub Back circle / 🍽 餐厅) + Directional Offscreen Buzz Radar + Hold-to-Charge Ring!
+        // Quick Room-Snap Pills + Screen-Edge Offscreen Danger Chevrons + Hold-to-Charge Per-Weapon Meter!
         if (this._phase === 'play') {
             const inStudy = this._camX < 1020;
             this._drawStickerBox(g, 82, H - 64, 98, 42, 14, inStudy ? LAMP_GOLD : PLUM_MID, 3, COMIC_INK, 2.2);
-            VfxDraw.drawText(g, '📖 书房', 131, H - 51, 'bold 14px PingFang SC', inStudy ? COMIC_INK : PAPER_CREAM, 'transparent', 0, 'center');
+            VfxDraw.drawCrispText(g, '📖 书房', 131, H - 51, 'bold 14px PingFang SC', inStudy ? COMIC_INK : PAPER_CREAM, 'center', inStudy ? 0.15 : 0.72);
             this._drawStickerBox(g, W - 118, H - 64, 98, 42, 14, !inStudy ? '#38BDF8' : PLUM_MID, 3, COMIC_INK, 2.2);
-            VfxDraw.drawText(g, '🍽 餐厅', W - 69, H - 51, 'bold 14px PingFang SC', !inStudy ? COMIC_INK : PAPER_CREAM, 'transparent', 0, 'center');
+            VfxDraw.drawCrispText(g, '🍽 餐厅', W - 69, H - 51, 'bold 14px PingFang SC', !inStudy ? COMIC_INK : PAPER_CREAM, 'center', !inStudy ? 0.15 : 0.72);
 
             const radar = this._model.getOffscreenBuzzSummary(this._camX, W * 0.45);
-            const pulse = 0.78 + Math.sin(this._time * 8) * 0.22;
+            const pulse = 0.78 + Math.sin(this._time * 8.5) * 0.22;
+            const threatArcs: Array<{ angleRad: number; life: number; maxLife: number; intensity?: number }> = [];
+            if (radar.leftDiving) threatArcs.push({ angleRad: Math.PI, life: 1, maxLife: 1, intensity: 0.75 * pulse });
+            if (radar.rightDiving) threatArcs.push({ angleRad: 0, life: 1, maxLife: 1, intensity: 0.75 * pulse });
+            if (threatArcs.length > 0) {
+                UiKit.drawEdgeThreatGlow(g, W, H, threatArcs, 1, this._time);
+            }
+            // Sleek flush screen-edge danger chevron tabs (never floating in mid-room!)
+            const cyEdge = H * 0.5;
             if (radar.leftCount > 0) {
-                VfxDraw.withAlpha(g, pulse, () => {
-                    this._drawStickerBox(g, 14, H * 0.5 - 24, 108, 36, 12, radar.leftDiving ? '#EF4444' : PLUM_WOOD, 3, COMIC_INK, 2.0);
-                    VfxDraw.drawText(g, `◄ 嗡嗡 ×${radar.leftCount}`, 68, H * 0.5 - 14, 'bold 13px PingFang SC', LAMP_BRIGHT, 'transparent', 0, 'center');
+                const hov = this._ui.hoverId === 'radar_left';
+                const tabW = hov ? 80 : 72;
+                const fillCol = radar.leftDiving ? '#DC2626' : PLUM_WOOD;
+                const rimCol = radar.leftDiving ? '#FEF08A' : LAMP_GOLD;
+                VfxDraw.withAlpha(g, Math.min(1, pulse + (hov ? 0.18 : 0)), () => {
+                    g.drawPoly(
+                        0,
+                        0,
+                        [0, cyEdge - 28, tabW - 14, cyEdge - 28, tabW, cyEdge, tabW - 14, cyEdge + 28, 0, cyEdge + 28],
+                        fillCol,
+                        rimCol,
+                        2.0
+                    );
+                    g.drawPoly(0, 0, [18, cyEdge - 10, 7, cyEdge, 18, cyEdge + 10], radar.leftDiving ? '#FEF08A' : LAMP_BRIGHT);
+                    VfxDraw.drawCrispText(g, `×${radar.leftCount}`, 40, cyEdge - 13, 'bold 16px PingFang SC', PAPER_CREAM, 'center', 0.8);
+                    VfxDraw.drawCrispText(g, radar.leftDiving ? '俯冲!' : '书房', 38, cyEdge + 5, 'bold 10px PingFang SC', radar.leftDiving ? '#FEF08A' : '#CBD5E1', 'center', 0.8);
                 });
             }
             if (radar.rightCount > 0) {
-                VfxDraw.withAlpha(g, pulse, () => {
-                    this._drawStickerBox(g, W - 122, H * 0.5 - 24, 108, 36, 12, radar.rightDiving ? '#EF4444' : PLUM_WOOD, 3, COMIC_INK, 2.0);
-                    VfxDraw.drawText(g, `嗡嗡 ×${radar.rightCount} ►`, W - 68, H * 0.5 - 14, 'bold 13px PingFang SC', LAMP_BRIGHT, 'transparent', 0, 'center');
+                const hov = this._ui.hoverId === 'radar_right';
+                const tabW = hov ? 80 : 72;
+                const fillCol = radar.rightDiving ? '#DC2626' : PLUM_WOOD;
+                const rimCol = radar.rightDiving ? '#FEF08A' : '#38BDF8';
+                VfxDraw.withAlpha(g, Math.min(1, pulse + (hov ? 0.18 : 0)), () => {
+                    g.drawPoly(
+                        0,
+                        0,
+                        [W, cyEdge - 28, W - tabW + 14, cyEdge - 28, W - tabW, cyEdge, W - tabW + 14, cyEdge + 28, W, cyEdge + 28],
+                        fillCol,
+                        rimCol,
+                        2.0
+                    );
+                    g.drawPoly(0, 0, [W - 18, cyEdge - 10, W - 7, cyEdge, W - 18, cyEdge + 10], radar.rightDiving ? '#FEF08A' : '#7DD3FC');
+                    VfxDraw.drawCrispText(g, `×${radar.rightCount}`, W - 40, cyEdge - 13, 'bold 16px PingFang SC', PAPER_CREAM, 'center', 0.8);
+                    VfxDraw.drawCrispText(g, radar.rightDiving ? '俯冲!' : '餐厅', W - 38, cyEdge + 5, 'bold 10px PingFang SC', radar.rightDiving ? '#FEF08A' : '#CBD5E1', 'center', 0.8);
                 });
             }
 
-            // Hold-to-Charge Radial Reticle Meter!
+            // Hold-to-Charge Radial Reticle Meter with accurate per-weapon ready threshold (hands 0.70 / book 0.60 / zapper 0.55)!
             if (this._chargeHolding && this._chargeSec >= 0.08) {
                 const cr = Math.max(0, Math.min(1, (this._chargeSec - 0.11) / 0.25));
-                const full = cr >= 0.7;
+                const thresh = this._model.getChargeThreshold(this._model.weapon);
+                const full = cr >= thresh;
+                const normFill = Math.max(0.08, Math.min(1, cr / Math.max(0.01, thresh)));
                 UiKit.drawArcMeter(
                     g,
                     this._reticleX,
@@ -5161,13 +5552,19 @@ export class MosquitoGameEntry extends BaseGameEntry {
                     full ? 42 : 36,
                     -90,
                     270,
-                    Math.max(0.08, cr),
+                    normFill,
                     full ? '#FACC15' : '#38BDF8',
                     COMIC_INK,
                     full ? 5 : 3.5
                 );
                 if (full) {
-                    VfxDraw.drawText(g, '⚡蓄满松手!', this._reticleX, this._reticleY - 60, 'bold 12.5px PingFang SC', '#FEF08A', COMIC_INK, 2.2, 'center');
+                    const pillW = 98;
+                    const pillH = 24;
+                    const px = Math.max(12, Math.min(W - pillW - 12, this._reticleX - pillW * 0.5));
+                    const py = Math.max(12, this._reticleY - 68);
+                    g.drawPath(px, py + 2, roundRectPath(pillW, pillH, 12), { fillStyle: '#090612' });
+                    g.drawPath(px, py, roundRectPath(pillW, pillH, 12), { fillStyle: PLUM_DEEP }, { strokeStyle: '#FACC15', lineWidth: 1.8 });
+                    VfxDraw.drawCrispText(g, '⚡蓄满松手!', px + pillW * 0.5, py + 5.5, 'bold 12px PingFang SC', '#FEF08A', 'center', 0.82);
                 }
             }
         }
@@ -5250,30 +5647,31 @@ export class MosquitoGameEntry extends BaseGameEntry {
             this._drawStickerTooltip(g, TITLE_SOUND_CX, TITLE_SOUND_CY + 24, this._model.muted ? '开音' : '静音', true);
         }
 
-        // Midnight Gear Upgrade Shop Bar (Coins + 4 Permanent 1-Tap Upgrades right above Night buttons!)
-        this._drawStickerBox(g, W * 0.5 - 336, 434, 672, 82, 16, PLUM_WOOD, 4, COMIC_INK, 2.4);
-        VfxDraw.drawText(g, `🪙 赏金 ${this._model.coins}  ·  长按蓄力可触发雷霆重拍 / 电弧过载!`, W * 0.5, 441, 'bold 12.5px PingFang SC', LAMP_BRIGHT, 'transparent', 0, 'center');
-        for (let gi = 0; gi < MOSQ_GEAR_SPECS.length; gi++) {
-            const sp = MOSQ_GEAR_SPECS[gi];
-            const lv = this._model.gearLevels[sp.id] ?? 0;
-            const maxed = lv >= sp.maxLevel;
-            const cost = this._model.getGearUpgradeCost(sp.id);
-            const afford = !maxed && this._model.coins >= cost;
-            const gx = W * 0.5 - 326 + gi * 166;
-            const gy = 464;
-            this._drawStickerBox(g, gx, gy, 156, 46, 11, maxed ? '#14532D' : afford ? '#FEF3C7' : PLUM_MID, 2.5, COMIC_INK, 2.0);
-            VfxDraw.drawText(g, `${sp.name} Lv.${lv}`, gx + 78, gy + 7, 'bold 12px PingFang SC', afford ? COMIC_INK : PAPER_CREAM, 'transparent', 0, 'center');
-            VfxDraw.drawText(
-                g,
-                maxed ? '已满级' : `${sp.shortDesc} · ${cost}金`,
-                gx + 78,
-                gy + 26,
-                'bold 10.5px PingFang SC',
-                maxed ? '#86EFAC' : afford ? '#92400E' : '#CBD5E1',
-                'transparent',
-                0,
-                'center'
-            );
+        // Sleek Collapsible 「装备工坊」 Button on Top-Right beside Sound Button (keeps midnight bedroom art 100% uncluttered!)
+        const affordAny = this._model.hasAffordableGear();
+        const gearBtn = UiKit.drawSquircleButton(g, {
+            x: W - 242,
+            y: 18,
+            w: 168,
+            h: 44,
+            r: 22,
+            fill: PLUM_WOOD,
+            lipColor: PLUM_DEEP,
+            border: affordAny ? LAMP_BRIGHT : COMIC_INK,
+            borderW: 2.4,
+            activeGlow: affordAny ? LAMP_GOLD : null,
+            active: affordAny,
+            glossAlpha: 0.16,
+            spring: this._ui.getSpring('title_gear_btn'),
+        });
+        UiIcons.drawBolt(g, gearBtn.cx - 60 * gearBtn.scale, gearBtn.cy, 9.5 * gearBtn.scale, LAMP_BRIGHT);
+        VfxDraw.drawCrispText(g, '装备工坊', gearBtn.cx - 14 * gearBtn.scale, gearBtn.cy - 7, 'bold 13.5px PingFang SC', PAPER_CREAM, 'center', 0.8);
+        g.drawPath(gearBtn.cx + 26 * gearBtn.scale, gearBtn.cy - 11, roundRectPath(48, 22, 11), { fillStyle: PLUM_DEEP }, { strokeStyle: LAMP_GOLD, lineWidth: 1.4 });
+        VfxDraw.drawCrispText(g, `${this._model.coins}`, gearBtn.cx + 50 * gearBtn.scale, gearBtn.cy - 6, 'bold 11.5px PingFang SC', LAMP_BRIGHT, 'center', 0.7);
+        if (affordAny) {
+            const dotPulse = 5.5 + Math.sin(this._time * 8) * 1.4;
+            VfxDraw.withAlpha(g, 0.35, () => g.drawCircle(W - 80, 22, dotPulse * 1.6, '#4ADE80'));
+            g.drawCircle(W - 80, 22, 5.5, '#22C55E', COMIC_INK, 1.6);
         }
 
         // Bottom-Center Compact Night/Endless Sticker Toggles (N1..N5 + ∞)
@@ -5438,74 +5836,112 @@ export class MosquitoGameEntry extends BaseGameEntry {
         g.scale(s, s);
 
         const accent = this._wonNight ? '#22C55E' : LED_RED;
-        const cardX = W * 0.5 - 220;
-        const cardY = 166;
-        const cardW = 440;
-        const cardH = 384;
-        this._drawStickerBox(g, cardX, cardY, cardW, cardH, 24, PAPER_CREAM, 6, COMIC_INK, 3.0);
+        const cardX = W * 0.5 - 232;
+        const cardY = 148;
+        const cardW = 464;
+        const cardH = 416;
+        UiKit.drawCelestialPanel(g, cardX, cardY, cardW, cardH, 24, {
+            topFill: PAPER_CREAM,
+            botFill: PAPER_WARM,
+            border: COMIC_INK,
+            innerHairline: '#FFFFFF',
+            shadowCol: COMIC_INK,
+            borderW: 3.0,
+            shadowY: 7,
+            rivets: true,
+            rivetCol: LAMP_GOLD,
+        });
         // Playful colored top ribbon header bar
-        g.drawPath(cardX + 10, cardY + 10, roundRectPath(cardW - 20, 12, 6), { fillStyle: accent });
+        g.drawPath(cardX + 12, cardY + 10, roundRectPath(cardW - 24, 12, 6), { fillStyle: accent });
 
         // Chunky Comic Medal Stamp (S/A/B) or Bite Drop Emblem
         const stampT = Math.max(0, Math.min(1, (this._modalAnim - 0.28) * 2.5));
         const stampScale = stampT > 0 ? easeOutBack(stampT) : 0.01;
-        const stampY = 232;
+        const stampY = 216;
         if (this._wonNight) {
             const grade = this._model.computeNightGrade();
             const gCol = grade === 'S' ? LAMP_GOLD : grade === 'A' ? '#0284C7' : PLUM_MID;
-            g.drawCircle(W * 0.5, stampY + 4 * stampScale, 40 * stampScale, COMIC_INK);
-            g.drawCircle(W * 0.5, stampY, 40 * stampScale, gCol, COMIC_INK, 3.2);
-            g.drawCircle(W * 0.5, stampY, 31 * stampScale, undefined, PAPER_CREAM, 1.8);
-            VfxDraw.drawText(g, grade, W * 0.5, stampY - 22 * stampScale, `bold ${Math.round(42 * stampScale)}px PingFang SC`, PAPER_CREAM, COMIC_INK, 3);
-        } else {
             g.drawCircle(W * 0.5, stampY + 4 * stampScale, 38 * stampScale, COMIC_INK);
-            g.drawCircle(W * 0.5, stampY, 38 * stampScale, '#FEE2E2', COMIC_INK, 3.2);
-            UiIcons.drawDrop(g, W * 0.5, stampY, 20 * stampScale, LED_RED, COMIC_INK);
+            g.drawCircle(W * 0.5, stampY, 38 * stampScale, gCol, COMIC_INK, 3.2);
+            g.drawCircle(W * 0.5, stampY, 29 * stampScale, undefined, PAPER_CREAM, 1.8);
+            VfxDraw.drawText(g, grade, W * 0.5, stampY - 21 * stampScale, `bold ${Math.round(40 * stampScale)}px PingFang SC`, PAPER_CREAM, COMIC_INK, 3);
+        } else {
+            g.drawCircle(W * 0.5, stampY + 4 * stampScale, 36 * stampScale, COMIC_INK);
+            g.drawCircle(W * 0.5, stampY, 36 * stampScale, '#FEE2E2', COMIC_INK, 3.2);
+            UiIcons.drawDrop(g, W * 0.5, stampY, 19 * stampScale, LED_RED, COMIC_INK);
         }
 
+        // Unified Chinese Copy ("第 N 夜通关!" / "无尽第 N 夜通关!" / "第 N 夜失眠!")
+        const nightNum = this._model.endlessMode ? this._model.endlessNight : this._model.spec.night;
         const resTitle = this._model.endlessMode
-            ? `∞N${this._model.endlessNight} ${this._wonNight ? 'CLEAR' : 'FAILED'}`
-            : `N${this._model.spec.night} ${this._wonNight ? 'CLEAR' : 'FAILED'}`;
-        VfxDraw.drawText(g, resTitle, W * 0.5, 286, 'bold 24px PingFang SC', PLUM_WOOD, 'transparent', 0);
+            ? `无尽第 ${nightNum} 夜${this._wonNight ? '通关!' : '失眠!'}`
+            : `第 ${nightNum} 夜${this._wonNight ? '通关!' : '失眠!'}`;
+        VfxDraw.drawText(g, resTitle, W * 0.5, 266, 'bold 24px PingFang SC', PLUM_WOOD, 'transparent', 0);
 
-        // 4 Crisp Icon + Number Sticker Tiles
+        // 4 Crisp Icon + Number Sticker Tiles with dual-tone depth
         const stats = [
-            { kind: 'kill', val: `${this._model.killsThisNight}` },
-            { kind: 'combo', val: `×${this._model.maxComboThisNight}` },
-            { kind: 'counter', val: `${this._model.counterKillsThisNight}` },
-            { kind: 'bite', val: `${Math.round(this._model.bitePercent)}%` },
+            { kind: 'kill', val: `${this._model.killsThisNight}`, label: '消灭' },
+            { kind: 'combo', val: `×${this._model.maxComboThisNight}`, label: '连拍' },
+            { kind: 'counter', val: `${this._model.counterKillsThisNight}`, label: '反杀' },
+            { kind: 'bite', val: `${Math.round(this._model.bitePercent)}%`, label: '叮咬' },
         ];
         for (let i = 0; i < stats.length; i++) {
-            const cx = W * 0.5 - 147 + i * 98;
-            this._drawStickerBox(g, cx - 42, 326, 84, 68, 14, PAPER_WARM, 3, COMIC_INK, 2.2);
-            if (stats[i].kind === 'kill') VfxDraw.drawSpriteFit(g, this._atlas, 'mosq_0', cx, 359.5, 58, 58);
-            else if (stats[i].kind === 'combo') UiIcons.drawFlame(g, cx, 350, 12, '#FB923C');
-            else if (stats[i].kind === 'counter') UiIcons.drawShield(g, cx, 350, 12, '#38BDF8', COMIC_INK);
-            else UiIcons.drawDrop(g, cx, 350, 11, LED_RED, COMIC_INK);
-            VfxDraw.drawText(g, stats[i].val, cx, 369, 'bold 17px PingFang SC', PLUM_WOOD, 'transparent', 0);
+            const cx = W * 0.5 - 150 + i * 100;
+            this._drawStickerBox(g, cx - 44, 304, 88, 72, 14, PAPER_CREAM, 3, COMIC_INK, 2.2);
+            if (stats[i].kind === 'kill') VfxDraw.drawSpriteFit(g, this._atlas, 'mosq_0', cx, 336, 54, 54);
+            else if (stats[i].kind === 'combo') UiIcons.drawFlame(g, cx, 326, 11.5, '#FB923C');
+            else if (stats[i].kind === 'counter') UiIcons.drawShield(g, cx, 326, 11.5, '#38BDF8', COMIC_INK);
+            else UiIcons.drawDrop(g, cx, 326, 10.5, LED_RED, COMIC_INK);
+            VfxDraw.drawText(g, stats[i].val, cx, 342, 'bold 16.5px PingFang SC', PLUM_WOOD, 'transparent', 0);
+            VfxDraw.drawText(g, stats[i].label, cx, 360, 'bold 10px PingFang SC', '#64748B', 'transparent', 0);
         }
 
-        // Night 1 Clear -> Zapper Unlock Sticker; N2+ Clear -> Tactile Sleep Saved ("4h 12m") Sticker!
+        // Animated Bounty Coins Earned (+N) + Current Balance Strip & Night Milestone Badge!
+        const coinT = Math.max(0, Math.min(1, (this._modalElapsed - 0.18) / 0.65));
+        const easedCoin = 1 - Math.pow(1 - coinT, 3);
+        const shownEarned = Math.round(this._model.coinsEarnedThisNight * easedCoin);
+        this._drawStickerBox(g, W * 0.5 - 196, 390, 392, 42, 14, PLUM_WOOD, 3, LAMP_GOLD, 2.2);
+        VfxDraw.drawCrispText(
+            g,
+            `🪙 本夜赏金 +${shownEarned}`,
+            W * 0.5 - 92,
+            403.5,
+            'bold 14.5px PingFang SC',
+            '#FDE047',
+            'center',
+            0.8
+        );
+        g.drawLine(W * 0.5 + 8, 398, W * 0.5 + 8, 424, '#475569', 1.4);
+        VfxDraw.drawCrispText(
+            g,
+            `当前余额 ${this._model.coins} 金`,
+            W * 0.5 + 102,
+            403.5,
+            'bold 13.5px PingFang SC',
+            PAPER_CREAM,
+            'center',
+            0.78
+        );
+
+        // Night 1 Clear -> Zapper Unlock Sticker; N2+ Clear -> Sleep Saved Tag!
         if (!this._model.endlessMode && this._wonNight && this._model.nightIndex === 0) {
-            this._drawStickerBox(g, W * 0.5 - 74, 408, 148, 42, 14, '#E0F2FE', 3, COMIC_INK, 2.2);
-            VfxDraw.drawSpriteFit(g, this._atlas, 'zapper_idle', W * 0.5 - 32, 429, 34, 32);
-            UiIcons.drawBolt(g, W * 0.5 + 8, 429, 10, LAMP_GOLD);
-            this._drawRoundKeyBadge(g, W * 0.5 + 42, 429, '3', LAMP_BRIGHT, COMIC_INK);
+            this._drawStickerBox(g, W * 0.5 - 114, 442, 228, 32, 12, '#E0F2FE', 2.5, COMIC_INK, 2.0);
+            VfxDraw.drawSpriteFit(g, this._atlas, 'zapper_idle', W * 0.5 - 78, 458, 28, 26);
+            VfxDraw.drawText(g, '解锁新武器 · 电蚊拍 [3]', W * 0.5 + 14, 451, 'bold 12.5px PingFang SC', '#0369A1', 'transparent', 0);
         } else if (this._wonNight && (this._model.endlessMode || this._model.nightIndex >= 1)) {
             const sleepText = this._model.formatClock().sleepText;
-            this._drawStickerBox(g, W * 0.5 - 92, 408, 184, 42, 14, '#EEF2FF', 3, COMIC_INK, 2.2);
-            UiIcons.drawMoon(g, W * 0.5 - 64, 429, 11, LAMP_GOLD, '#EEF2FF');
-            VfxDraw.drawText(g, sleepText, W * 0.5 + 4, 419.5, 'bold 17px PingFang SC', PLUM_WOOD, 'transparent', 0);
-            VfxDraw.drawText(g, 'ZZZ', W * 0.5 + 64, 422, 'bold 11px PingFang SC', '#6366F1', 'transparent', 0);
+            this._drawStickerBox(g, W * 0.5 - 104, 442, 208, 32, 12, '#EEF2FF', 2.5, COMIC_INK, 2.0);
+            UiIcons.drawMoon(g, W * 0.5 - 76, 458, 9, LAMP_GOLD, '#EEF2FF');
+            VfxDraw.drawText(g, `保住睡眠 ${sleepText}`, W * 0.5 + 10, 451, 'bold 13px PingFang SC', PLUM_WOOD, 'transparent', 0);
         }
 
-        // Primary Chunky Comic Action Button + Secondary Round Grid Button
+        // Bottom Action Row: Primary (下一夜 / 重试) + 「装备工坊」 + 「标题」
         const nextBtn = UiKit.drawSquircleButton(g, {
-            x: W * 0.5 - 144,
-            y: 468,
-            w: 200,
-            h: 58,
-            r: 18,
+            x: W * 0.5 - 196,
+            y: 486,
+            w: 178,
+            h: 54,
+            r: 16,
             fill: this._wonNight ? '#22C55E' : LAMP_GOLD,
             lipColor: this._wonNight ? '#15803D' : LAMP_GOLD_LIP,
             border: COMIC_INK,
@@ -5515,25 +5951,168 @@ export class MosquitoGameEntry extends BaseGameEntry {
             spring: this._ui.getSpring('res_primary'),
         });
         if (this._wonNight) {
-            UiIcons.drawPlay(g, nextBtn.cx - 42, nextBtn.cy, 14 * nextBtn.scale, PAPER_CREAM, COMIC_INK);
-            VfxDraw.drawText(g, 'NEXT', nextBtn.cx + 18, nextBtn.cy - 13, 'bold 23px PingFang SC', PAPER_CREAM, COMIC_INK, 2.6);
+            UiIcons.drawPlay(g, nextBtn.cx - 42, nextBtn.cy, 13 * nextBtn.scale, PAPER_CREAM, COMIC_INK);
+            VfxDraw.drawCrispText(g, '下一夜', nextBtn.cx + 14, nextBtn.cy - 11, 'bold 20px PingFang SC', PAPER_CREAM, 'center', 0.85);
         } else {
-            UiIcons.drawReset(g, nextBtn.cx - 44, nextBtn.cy, 14 * nextBtn.scale, PAPER_CREAM);
-            VfxDraw.drawText(g, 'RETRY', nextBtn.cx + 18, nextBtn.cy - 13, 'bold 23px PingFang SC', PAPER_CREAM, COMIC_INK, 2.6);
+            UiIcons.drawReset(g, nextBtn.cx - 38, nextBtn.cy, 13 * nextBtn.scale, PAPER_CREAM);
+            VfxDraw.drawCrispText(g, '重试', nextBtn.cx + 14, nextBtn.cy - 11, 'bold 20px PingFang SC', PAPER_CREAM, 'center', 0.85);
         }
 
-        const menuRes = UiKit.drawCircleButton(g, {
-            cx: W * 0.5 + 104,
-            cy: 497,
-            r: 29,
+        const affordGear = this._model.hasAffordableGear();
+        const resGearBtn = UiKit.drawSquircleButton(g, {
+            x: W * 0.5 - 6,
+            y: 486,
+            w: 126,
+            h: 54,
+            r: 16,
             fill: PLUM_WOOD,
             lipColor: PLUM_DEEP,
+            border: affordGear ? LAMP_BRIGHT : COMIC_INK,
+            borderW: 2.5,
+            activeGlow: affordGear ? LAMP_GOLD : null,
+            active: affordGear,
+            glossAlpha: 0.16,
+            spring: this._ui.getSpring('res_gear'),
+        });
+        UiIcons.drawBolt(g, resGearBtn.cx - 38 * resGearBtn.scale, resGearBtn.cy, 9 * resGearBtn.scale, LAMP_BRIGHT);
+        VfxDraw.drawCrispText(g, '装备工坊', resGearBtn.cx + 10 * resGearBtn.scale, resGearBtn.cy - 8.5, 'bold 14.5px PingFang SC', PAPER_CREAM, 'center', 0.82);
+        if (affordGear) {
+            g.drawCircle(W * 0.5 + 114, 492, 6, '#22C55E', COMIC_INK, 1.8);
+        }
+
+        const menuRes = UiKit.drawSquircleButton(g, {
+            x: W * 0.5 + 130,
+            y: 486,
+            w: 68,
+            h: 54,
+            r: 16,
+            fill: PLUM_MID,
+            lipColor: PLUM_DEEP,
             border: COMIC_INK,
-            borderW: 2.6,
+            borderW: 2.5,
+            glossAlpha: 0.14,
             spring: this._ui.getSpring('res_menu'),
         });
-        UiIcons.drawGrid(g, menuRes.cx, menuRes.cy, 14 * menuRes.scale, PAPER_CREAM);
+        VfxDraw.drawCrispText(g, '标题', menuRes.cx, menuRes.cy - 8.5, 'bold 15px PingFang SC', PAPER_CREAM, 'center', 0.8);
 
+        g.restore();
+    }
+
+    /** Beveled Commercial 「装备工坊」 Modal accessible from both Title & Result Card with 4 rarity-framed upgrade cards! */
+    private _drawGearWorkshopModal(g: Laya.Graphics): void {
+        const anim = Math.max(0.01, Math.min(1, this._gearModalAnim));
+        const sc = easeOutBack(anim);
+        VfxDraw.withAlpha(g, 0.72 * anim, () => g.drawRect(0, 0, W, H, '#0C0714'));
+
+        g.save();
+        g.translate(W * 0.5 * (1 - sc), H * 0.5 * (1 - sc));
+        g.scale(sc, sc);
+
+        const mw = 580;
+        const mh = 398;
+        const mx = W * 0.5 - mw * 0.5;
+        const my = H * 0.5 - mh * 0.5;
+        UiKit.drawCelestialPanel(g, mx, my, mw, mh, 22, {
+            topFill: '#2A1F38',
+            botFill: PLUM_DEEP,
+            border: LAMP_GOLD,
+            innerHairline: '#FDE68A',
+            shadowCol: '#05030A',
+            borderW: 2.8,
+            shadowY: 8,
+            rivets: true,
+            rivetCol: LAMP_BRIGHT,
+        });
+
+        // Header Bar: Title + Live Coin Balance + Close Button
+        UiIcons.drawBolt(g, mx + 34, my + 34, 12, LAMP_BRIGHT);
+        VfxDraw.drawCrispText(g, '装备工坊', mx + 54, my + 22, 'bold 22px PingFang SC', PAPER_CREAM, 'left', 0.85);
+        VfxDraw.drawCrispText(g, '永久强化 · 长按蓄力触发⚡惊雷拍', mx + 154, my + 27, 'bold 12px PingFang SC', '#CBD5E1', 'left', 0.75);
+
+        g.drawPath(mx + mw - 166, my + 16, roundRectPath(106, 32, 16), { fillStyle: '#140D1E' }, { strokeStyle: LAMP_GOLD, lineWidth: 1.8 });
+        VfxDraw.drawCrispText(g, `🪙 ${this._model.coins}`, mx + mw - 113, my + 24.5, 'bold 14px PingFang SC', '#FDE047', 'center', 0.82);
+
+        const closeHov = this._ui.hoverId === 'gear_close';
+        g.drawCircle(mx + mw - 28, my + 30, closeHov ? 18 : 16, closeHov ? LED_RED : PLUM_MID, COMIC_INK, 2.2);
+        VfxDraw.drawCrispText(g, '×', mx + mw - 28, my + 19, 'bold 20px PingFang SC', PAPER_CREAM, 'center', 0.8);
+
+        // 2×2 Spring-Animated Rarity-Framed Upgrade Cards
+        const cardW = 258;
+        const cardH = 128;
+        const gapX = 16;
+        const gapY = 14;
+        const startX = W * 0.5 - cardW - gapX * 0.5;
+        const startY = my + 82;
+        const tiers: readonly UiRarityTier[] = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+
+        for (let gi = 0; gi < MOSQ_GEAR_SPECS.length; gi++) {
+            const sp = MOSQ_GEAR_SPECS[gi];
+            const lv = this._model.gearLevels[sp.id] ?? 0;
+            const maxed = lv >= sp.maxLevel;
+            const cost = this._model.getGearUpgradeCost(sp.id);
+            const afford = !maxed && this._model.coins >= cost;
+            const col = gi % 2;
+            const row = Math.floor(gi / 2);
+            const gx = startX + col * (cardW + gapX);
+            const gy = startY + row * (cardH + gapY);
+            const spring = this._ui.getSpring(`gear_${sp.id}`);
+            const liftY = -spring.hoverT * 3.5 + spring.pressT * 2.5;
+            const shakeX = Math.sin(spring.shakeT * 36) * 4.5 * spring.shakeT;
+            const rarity: UiRarityTier = tiers[Math.min(tiers.length - 1, lv)];
+
+            UiKit.drawRarityFrame(g, gx + shakeX, gy + liftY, cardW, cardH, rarity, this._time + gi * 0.55, {
+                cut: 11,
+                selected: afford && spring.hoverT > 0.15,
+            });
+
+            const cx = gx + shakeX;
+            const cy = gy + liftY;
+            VfxDraw.drawCrispText(g, sp.name, cx + 16, cy + 14, 'bold 16.5px PingFang SC', PAPER_CREAM, 'left', 0.85);
+            VfxDraw.drawCrispText(
+                g,
+                maxed ? 'MAX' : `Lv.${lv}/${sp.maxLevel}`,
+                cx + cardW - 16,
+                cy + 16,
+                'bold 12.5px PingFang SC',
+                maxed ? '#86EFAC' : LAMP_BRIGHT,
+                'right',
+                0.8
+            );
+            VfxDraw.drawCrispText(g, sp.shortDesc, cx + 16, cy + 40, 'bold 12.5px PingFang SC', '#CBD5E1', 'left', 0.78);
+
+            // Segmented level pips
+            for (let k = 0; k < sp.maxLevel; k++) {
+                const px = cx + 16 + k * 34;
+                const filled = k < lv;
+                g.drawPath(px, cy + 66, roundRectPath(28, 7, 3.5), { fillStyle: filled ? '#FACC15' : '#1E293B' }, { strokeStyle: '#090612', lineWidth: 1.0 });
+            }
+
+            // Bottom Buy / Max Action Pill
+            const btnW = cardW - 32;
+            const btnH = 30;
+            const bx = cx + 16;
+            const by = cy + 86;
+            g.drawPath(
+                bx,
+                by,
+                roundRectPath(btnW, btnH, 10),
+                { fillStyle: maxed ? '#14532D' : afford ? LAMP_GOLD : '#1E293B' },
+                { strokeStyle: COMIC_INK, lineWidth: 1.8 }
+            );
+            VfxDraw.drawCrispText(
+                g,
+                maxed ? '✓ 已满级' : afford ? `升级 · 🪙 ${cost}` : `需 🪙 ${cost}`,
+                bx + btnW * 0.5,
+                by + 7.5,
+                'bold 13px PingFang SC',
+                maxed ? '#86EFAC' : afford ? COMIC_INK : '#94A3B8',
+                'center',
+                afford ? 0.12 : 0.75
+            );
+        }
+
+        // Bottom tip bar
+        VfxDraw.drawCrispText(g, '点击任意升级项立即生效 · 按 Esc 或点击空白处返回', W * 0.5, my + mh - 28, 'bold 11.5px PingFang SC', '#94A3B8', 'center', 0.7);
         g.restore();
     }
 

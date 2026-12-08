@@ -60,6 +60,9 @@ ja.setBgmState('run');
 ja.playBounce();
 ja.playTick();
 ja.playMilestone(2048);
+ja.playShopBuy();
+ja.playGlassShatter(2);
+ja.dipBgmLowpass(0.25);
 ja.dispose();
 
 const jm = new JellyRunModel();

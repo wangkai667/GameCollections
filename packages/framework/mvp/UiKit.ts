@@ -2,6 +2,21 @@ import { VfxDraw } from './VfxDraw';
 import { SfxBank } from './SfxBank';
 
 const _roundRectCache = new Map<string, unknown[][]>();
+const _chamferCache = new Map<string, unknown[][]>();
+const _skewCache = new Map<string, unknown[][]>();
+
+export type UiRarityTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export const UI_RARITY_PALETTE: Record<
+    UiRarityTier,
+    { border: string; highlight: string; topBg: string; botBg: string; glintAlpha: number }
+> = {
+    common: { border: '#8E9EB3', highlight: '#CBD5E1', topBg: '#243044', botBg: '#141B29', glintAlpha: 0 },
+    uncommon: { border: '#34D399', highlight: '#A7F3D0', topBg: '#16382C', botBg: '#0D201A', glintAlpha: 0.14 },
+    rare: { border: '#38BDF8', highlight: '#BAE6FD', topBg: '#153252', botBg: '#0D1E34', glintAlpha: 0.2 },
+    epic: { border: '#C084FC', highlight: '#F3E8FF', topBg: '#321B54', botBg: '#1A0E2E', glintAlpha: 0.25 },
+    legendary: { border: '#F59E0B', highlight: '#FEF08A', topBg: '#4A2B0E', botBg: '#221206', glintAlpha: 0.3 },
+};
 
 /**
  * Commercial-Grade Tactile UI Engine & Vector Icon Library for LayaAir 3.4 2D.
@@ -49,7 +64,7 @@ export function roundRectPath(w: number, h: number, radius: number): unknown[][]
     return cmds;
 }
 
-/** Sharp 45-degree beveled AAA tactical plate path (Apex Legends / Titanfall 2 / Cyberpunk 2077). */
+/** Sharp 45-degree beveled AAA tactical plate path (cached for zero per-frame allocations). */
 export function chamferPath(
     w: number,
     h: number,
@@ -58,43 +73,58 @@ export function chamferPath(
     cutBR = cutTL,
     cutBL = cutTL
 ): unknown[][] {
-    const cTL = Math.max(0, Math.min(cutTL, w * 0.45, h * 0.45));
-    const cTR = Math.max(0, Math.min(cutTR, w * 0.45, h * 0.45));
-    const cBR = Math.max(0, Math.min(cutBR, w * 0.45, h * 0.45));
-    const cBL = Math.max(0, Math.min(cutBL, w * 0.45, h * 0.45));
-    return [
+    const rw = Math.round(w * 2) * 0.5;
+    const rh = Math.round(h * 2) * 0.5;
+    const cTL = Math.round(Math.max(0, Math.min(cutTL, rw * 0.45, rh * 0.45)) * 2) * 0.5;
+    const cTR = Math.round(Math.max(0, Math.min(cutTR, rw * 0.45, rh * 0.45)) * 2) * 0.5;
+    const cBR = Math.round(Math.max(0, Math.min(cutBR, rw * 0.45, rh * 0.45)) * 2) * 0.5;
+    const cBL = Math.round(Math.max(0, Math.min(cutBL, rw * 0.45, rh * 0.45)) * 2) * 0.5;
+    const key = `${rw}|${rh}|${cTL}|${cTR}|${cBR}|${cBL}`;
+    const cached = _chamferCache.get(key);
+    if (cached) return cached;
+    const cmds: unknown[][] = [
         ['moveTo', cTL, 0],
-        ['lineTo', w - cTR, 0],
-        ['lineTo', w, cTR],
-        ['lineTo', w, h - cBR],
-        ['lineTo', w - cBR, h],
-        ['lineTo', cBL, h],
-        ['lineTo', 0, h - cBL],
+        ['lineTo', rw - cTR, 0],
+        ['lineTo', rw, cTR],
+        ['lineTo', rw, rh - cBR],
+        ['lineTo', rw - cBR, rh],
+        ['lineTo', cBL, rh],
+        ['lineTo', 0, rh - cBL],
         ['lineTo', 0, cTL],
         ['closePath'],
     ];
+    if (_chamferCache.size > 512) _chamferCache.clear();
+    _chamferCache.set(key, cmds);
+    return cmds;
 }
 
-/** Dynamic italic parallelogram path (Overwatch 2 / Apex Legends speed HUD). */
+/** Dynamic italic parallelogram path (cached for zero per-frame allocations). */
 export function skewPlatePath(w: number, h: number, skewPx = 8): unknown[][] {
-    const sk = Math.max(-w * 0.35, Math.min(w * 0.35, skewPx));
-    if (sk >= 0) {
-        return [
-            ['moveTo', sk, 0],
-            ['lineTo', w, 0],
-            ['lineTo', w - sk, h],
-            ['lineTo', 0, h],
-            ['closePath'],
-        ];
-    }
-    const a = -sk;
-    return [
-        ['moveTo', 0, 0],
-        ['lineTo', w - a, 0],
-        ['lineTo', w, h],
-        ['lineTo', a, h],
-        ['closePath'],
-    ];
+    const rw = Math.round(w * 2) * 0.5;
+    const rh = Math.round(h * 2) * 0.5;
+    const sk = Math.round(Math.max(-rw * 0.35, Math.min(rw * 0.35, skewPx)) * 2) * 0.5;
+    const key = `${rw}|${rh}|${sk}`;
+    const cached = _skewCache.get(key);
+    if (cached) return cached;
+    const cmds: unknown[][] =
+        sk >= 0
+            ? [
+                  ['moveTo', sk, 0],
+                  ['lineTo', rw, 0],
+                  ['lineTo', rw - sk, rh],
+                  ['lineTo', 0, rh],
+                  ['closePath'],
+              ]
+            : [
+                  ['moveTo', 0, 0],
+                  ['lineTo', rw + sk, 0],
+                  ['lineTo', rw, rh],
+                  ['lineTo', -sk, rh],
+                  ['closePath'],
+              ];
+    if (_skewCache.size > 512) _skewCache.clear();
+    _skewCache.set(key, cmds);
+    return cmds;
 }
 
 /** Regular octagonal tactical pod vertex array centered at (cx, cy). */
@@ -711,10 +741,21 @@ export class UiKit {
                 g.drawPath(x, y, path, undefined, { strokeStyle: border, lineWidth: borderW });
             });
         }
-        // Subtle 1px upper specular rim highlight
-        VfxDraw.withAlpha(g, 0.16, () => {
+        // Subtle 1px upper specular rim highlight + inner hairline bevel
+        VfxDraw.withAlpha(g, 0.18, () => {
             g.drawLine(x + cTL + 2, y + 1, x + w - cTR - 2, y + 1, '#FFFFFF', 1);
         });
+        if (w > 24 && h > 18) {
+            VfxDraw.withAlpha(g, 0.14, () => {
+                g.drawPath(
+                    x + 3,
+                    y + 3,
+                    chamferPath(w - 6, h - 6, Math.max(0, cTL - 2), Math.max(0, cTR - 2), Math.max(0, cBR - 2), Math.max(0, cBL - 2)),
+                    undefined,
+                    { strokeStyle: '#FFFFFF', lineWidth: 0.8 }
+                );
+            });
+        }
         if (opts.accentCol && opts.accentEdge && opts.accentEdge !== 'none') {
             if (opts.accentEdge === 'left') {
                 g.drawRect(x, y + cTL + 2, 3, Math.max(4, h - cTL - cBL - 4), opts.accentCol);
@@ -723,6 +764,9 @@ export class UiKit {
             } else if (opts.accentEdge === 'bottom') {
                 g.drawRect(x + cBL + 2, y + h - 2.5, Math.max(4, w - cBL - cBR - 4), 2.5, opts.accentCol);
             }
+        }
+        if (opts.brackets) {
+            this.drawCornerBrackets(g, x - 1, y - 1, w + 2, h + 2, Math.min(11, h * 0.28), opts.bracketColor ?? opts.accentCol ?? border, 1.5);
         }
     }
 
@@ -757,8 +801,19 @@ export class UiKit {
 
         const draw = () => {
             const strokeCol = o.active || sp.hoverT > 0.2 ? (o.accentCol ?? o.border) : o.border;
-            VfxDraw.withAlpha(g, 0.88, () => {
+            if (o.glowCol && (o.active || sp.hoverT > 0.1)) {
+                VfxDraw.withAlpha(g, 0.24 * Math.max(o.active ? 0.85 : 0, sp.hoverT), () => {
+                    g.drawPath(bx - 2, by - 2, chamferPath(sw + 4, sh + 4, cut + 1, 0, cut + 1, 0), { fillStyle: o.glowCol });
+                });
+            }
+            VfxDraw.withAlpha(g, 0.38, () => {
+                g.drawPath(bx, by + 3, path, { fillStyle: '#03060E' });
+            });
+            VfxDraw.withAlpha(g, 0.9, () => {
                 g.drawPath(bx, by, path, { fillStyle: o.fill }, { strokeStyle: strokeCol, lineWidth: o.active ? 2.0 : 1.4 });
+            });
+            VfxDraw.withAlpha(g, 0.18, () => {
+                g.drawLine(bx + cut + 2, by + 1.2, bx + sw - 3, by + 1.2, '#FFFFFF', 1);
             });
             if (o.accentCol) {
                 g.drawRect(bx + 2, by + sh - 3, Math.max(4, sw - cut - 4), 3, o.accentCol);
@@ -895,7 +950,7 @@ export class UiKit {
         this.drawTacticalKeycap(g, o.cx + o.r * 0.68, o.cy + o.r * 0.68, o.keyLabel, o.ready ? o.accentCol : '#475569');
     }
 
-    /** Monumental AAA Boss Health Bar (Destiny 2 / Doom Eternal / Hades) with phase notch & diamond end-caps. */
+    /** Monumental AAA Boss Health Bar (Destiny 2 / Doom Eternal / Hades) with trailing damage drain & diamond phase notches. */
     public static drawBossBar(
         g: Laya.Graphics,
         o: {
@@ -904,7 +959,9 @@ export class UiKit {
             w: number;
             title: string;
             hpRatio: number;
+            trailRatio?: number;
             phaseNotch?: number; // e.g. 0.55 or 0.50
+            phaseNotches?: number[];
             shielded?: boolean;
             stunned?: boolean;
             accentCol?: string;
@@ -915,30 +972,223 @@ export class UiKit {
         const barY = o.y + 18;
         const col = o.shielded ? '#38BDF8' : o.stunned ? '#FACC15' : (o.accentCol ?? '#EF4444');
         const ratio = Math.max(0, Math.min(1, o.hpRatio));
+        const trail = Math.max(ratio, Math.min(1, o.trailRatio ?? ratio));
 
-        // Spaced uppercase tactical Boss title plate
-        VfxDraw.drawText(g, o.title, o.cx, o.y, 'bold 12px PingFang SC', o.stunned ? '#FEF08A' : '#F8FAFC', '#050712', 3);
+        // Crisp Boss title plate without muddy thick stroke
+        VfxDraw.drawCrispText(g, o.title, o.cx, o.y, 'bold 12.5px PingFang SC', o.stunned ? '#FEF08A' : '#F8FAFC', 'center', 0.85);
 
         // Chamfered dark armor backing + thin flanking wing lines
-        VfxDraw.withAlpha(g, 0.85, () => {
+        VfxDraw.withAlpha(g, 0.88, () => {
             g.drawPath(bx, barY, chamferPath(o.w, bh, 7, 7, 7, 7), { fillStyle: '#090D18' }, { strokeStyle: col, lineWidth: 1.5 });
         });
         // Diamond end-caps flanking the Boss bar
         g.drawPoly(bx - 9, barY + bh * 0.5, [0, -5, 5, 0, 0, 5, -5, 0], col);
         g.drawPoly(bx + o.w + 9, barY + bh * 0.5, [0, -5, 5, 0, 0, 5, -5, 0], col);
 
+        // Trailing damage white-gold drain bar
+        const trailW = (o.w - 8) * trail;
+        if (trailW > 2 && trail > ratio + 0.004) {
+            VfxDraw.withAlpha(g, 0.85, () => {
+                g.drawPath(bx + 4, barY + 3, chamferPath(trailW, bh - 6, 4, 4, 4, 4), { fillStyle: '#FEF3C7' });
+            });
+        }
+
         // HP fill bar
         const innerW = (o.w - 8) * ratio;
         if (innerW > 2) {
             g.drawPath(bx + 4, barY + 3, chamferPath(innerW, bh - 6, 4, 4, 4, 4), { fillStyle: col });
-            VfxDraw.withAlpha(g, 0.3, () => {
+            VfxDraw.withAlpha(g, 0.32, () => {
                 g.drawRect(bx + 6, barY + 3.5, Math.max(2, innerW - 4), 2.5, '#FFFFFF');
             });
         }
-        // Phase transition notch marker!
-        if (o.phaseNotch && o.phaseNotch > 0.05 && o.phaseNotch < 0.95) {
-            const nx = bx + 4 + (o.w - 8) * o.phaseNotch;
-            g.drawLine(nx, barY - 2, nx, barY + bh + 2, '#FEF08A', 2.0);
+        // Phase transition diamond notch markers!
+        const notches = o.phaseNotches ?? (o.phaseNotch ? [o.phaseNotch] : []);
+        for (let i = 0; i < notches.length; i++) {
+            const p = notches[i];
+            if (p > 0.05 && p < 0.95) {
+                const nx = bx + 4 + (o.w - 8) * p;
+                g.drawLine(nx, barY - 1, nx, barY + bh + 1, '#FEF08A', 1.8);
+                g.drawPoly(nx, barY - 4, [0, -3.5, 3.5, 0, 0, 3.5, -3.5, 0], '#FDE047', '#090D18', 1);
+            }
+        }
+    }
+
+    /** Commercial metallic progress/health bar with recessed trough, trailing damage drain & gold diamond notches. */
+    public static drawMetallicBar(
+        g: Laya.Graphics,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        ratio: number,
+        trailRatio: number,
+        opts: {
+            fillCol?: string;
+            trailCol?: string;
+            bgCol?: string;
+            borderCol?: string;
+            phaseNotches?: number[];
+            cut?: number;
+        } = {}
+    ): void {
+        const clamped = Math.max(0, Math.min(1, ratio));
+        const trail = Math.max(clamped, Math.min(1, trailRatio));
+        const cut = opts.cut ?? Math.min(5, h * 0.35);
+        const bgCol = opts.bgCol ?? '#090E1A';
+        const borderCol = opts.borderCol ?? '#475569';
+        const fillCol = opts.fillCol ?? '#EF4444';
+        const trailCol = opts.trailCol ?? '#FEF3C7';
+
+        g.drawPath(x, y, chamferPath(w, h, cut, cut, cut, cut), { fillStyle: bgCol }, { strokeStyle: borderCol, lineWidth: 1.2 });
+        const pad = 2;
+        const innerMax = Math.max(0, w - pad * 2);
+        const innerH = Math.max(2, h - pad * 2);
+        const innerCut = Math.max(1, cut - 1);
+
+        if (trail > clamped + 0.004 && innerMax * trail > 2) {
+            VfxDraw.withAlpha(g, 0.86, () => {
+                g.drawPath(x + pad, y + pad, chamferPath(innerMax * trail, innerH, innerCut, innerCut, innerCut, innerCut), {
+                    fillStyle: trailCol,
+                });
+            });
+        }
+        if (clamped > 0.004 && innerMax * clamped > 2) {
+            const fw = innerMax * clamped;
+            g.drawPath(x + pad, y + pad, chamferPath(fw, innerH, innerCut, innerCut, innerCut, innerCut), { fillStyle: fillCol });
+            VfxDraw.withAlpha(g, 0.28, () => {
+                g.drawRect(x + pad + 2, y + pad + 0.5, Math.max(1, fw - 4), Math.max(1.5, innerH * 0.32), '#FFFFFF');
+            });
+        }
+        if (opts.phaseNotches) {
+            for (let i = 0; i < opts.phaseNotches.length; i++) {
+                const p = opts.phaseNotches[i];
+                if (p > 0.05 && p < 0.95) {
+                    const nx = x + pad + innerMax * p;
+                    g.drawLine(nx, y - 1, nx, y + h + 1, '#FDE047', 1.6);
+                    g.drawPoly(nx, y - 3.5, [0, -3.2, 3.2, 0, 0, 3.2, -3.2, 0], '#FDE047', '#090E1A', 0.9);
+                }
+            }
+        }
+    }
+
+    /** Commercial 5-tier rarity card/slot frame with dual-band interior depth and subtle holographic diagonal glint. */
+    public static drawRarityFrame(
+        g: Laya.Graphics,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        rarity: UiRarityTier,
+        timeSec = 0,
+        opts: { cut?: number; selected?: boolean; fillAlpha?: number } = {}
+    ): void {
+        const pal = UI_RARITY_PALETTE[rarity];
+        const cut = opts.cut ?? 10;
+        const fillAlpha = opts.fillAlpha ?? 0.94;
+        const path = chamferPath(w, h, cut, cut, cut, cut);
+
+        // Elevation shadow
+        VfxDraw.withAlpha(g, 0.45, () => {
+            g.drawPath(x, y + 4, path, { fillStyle: '#03060E' });
+        });
+        // Dual-band interior depth (darker lower half, richer upper half)
+        VfxDraw.withAlpha(g, fillAlpha, () => {
+            g.drawPath(x, y, path, { fillStyle: pal.botBg });
+            g.drawPath(x + 2, y + 2, chamferPath(w - 4, h * 0.54, Math.max(1, cut - 1), Math.max(1, cut - 1), 0, 0), {
+                fillStyle: pal.topBg,
+            });
+        });
+        // Animated subtle diagonal holographic glint sweep (every 2.6s)
+        if (pal.glintAlpha > 0 && timeSec >= 0) {
+            const phase = (timeSec % 2.6) / 0.65;
+            if (phase >= 0 && phase <= 1) {
+                const gx = x - w * 0.15 + (w * 1.3) * phase;
+                const bandW = Math.min(36, w * 0.22);
+                const x1 = Math.max(x + cut, gx);
+                const x2 = Math.min(x + w - cut, gx + bandW);
+                if (x2 > x1 + 2) {
+                    VfxDraw.withAlpha(g, pal.glintAlpha * Math.sin(phase * Math.PI), () => {
+                        g.drawPoly(
+                            0,
+                            0,
+                            [x1, y + 3, x2, y + 3, Math.max(x + 4, x2 - 22), y + h - 3, Math.max(x + 4, x1 - 22), y + h - 3],
+                            pal.highlight
+                        );
+                    });
+                }
+            }
+        }
+        // Outer rarity contour + recessed hairline + upper 1px highlight
+        g.drawPath(x, y, path, undefined, { strokeStyle: opts.selected ? pal.highlight : pal.border, lineWidth: opts.selected ? 2.4 : 1.7 });
+        VfxDraw.withAlpha(g, 0.26, () => {
+            g.drawLine(x + cut + 2, y + 1.5, x + w - cut - 2, y + 1.5, pal.highlight, 1.2);
+        });
+        if (opts.selected) {
+            this.drawCornerBrackets(g, x - 3, y - 3, w + 6, h + 6, 12, pal.highlight, 1.8);
+        }
+    }
+
+    /**
+     * Directional screen-edge crimson/amber threat glow (replaces cheap full-4-edge red border flash).
+     * Combines directional incoming hit arcs with a subtle breathing peripheral heartbeat vignette when HP < 28%.
+     */
+    public static drawEdgeThreatGlow(
+        g: Laya.Graphics,
+        W: number,
+        H: number,
+        arcs: ReadonlyArray<{ angleRad: number; life: number; maxLife: number; intensity?: number }>,
+        lowHpRatio = 1,
+        timeSec = 0
+    ): void {
+        let topI = 0;
+        let botI = 0;
+        let leftI = 0;
+        let rightI = 0;
+        for (let i = 0; i < arcs.length; i++) {
+            const a = arcs[i];
+            if (a.life <= 0 || a.maxLife <= 0) continue;
+            const w = Math.min(1, a.life / a.maxLife) * (a.intensity ?? 1);
+            const dx = Math.cos(a.angleRad);
+            const dy = Math.sin(a.angleRad);
+            if (dx > 0.15) rightI = Math.max(rightI, dx * w);
+            if (dx < -0.15) leftI = Math.max(leftI, -dx * w);
+            if (dy > 0.15) botI = Math.max(botI, dy * w);
+            if (dy < -0.15) topI = Math.max(topI, -dy * w);
+        }
+        const drawBand = (edge: 'top' | 'bot' | 'left' | 'right', strength: number, col: string) => {
+            if (strength <= 0.02) return;
+            const layers = 3;
+            for (let k = 0; k < layers; k++) {
+                const thick = 14 + k * 18;
+                const alpha = Math.min(0.42, strength * (0.28 - k * 0.075));
+                if (alpha <= 0.01) continue;
+                g.save();
+                g.alpha(alpha);
+                if (edge === 'top') g.drawRect(0, 0, W, thick, col);
+                else if (edge === 'bot') g.drawRect(0, H - thick, W, thick, col);
+                else if (edge === 'left') g.drawRect(0, 0, thick, H, col);
+                else g.drawRect(W - thick, 0, thick, H, col);
+                g.restore();
+            }
+        };
+        drawBand('top', topI, '#EF4444');
+        drawBand('bot', botI, '#EF4444');
+        drawBand('left', leftI, '#EF4444');
+        drawBand('right', rightI, '#EF4444');
+
+        // Subtle low-HP heartbeat peripheral corner vignette (never blocks center vision)
+        if (lowHpRatio > 0 && lowHpRatio < 0.28) {
+            const urgency = (0.28 - lowHpRatio) / 0.28;
+            const beat = 0.55 + 0.45 * Math.pow(Math.max(0, Math.sin(timeSec * (5.2 + urgency * 3.0))), 3);
+            const a = urgency * beat * 0.24;
+            g.save();
+            g.alpha(a);
+            const strip = 22;
+            g.drawRect(0, 0, W, strip, '#991B1B');
+            g.drawRect(0, H - strip, W, strip, '#991B1B');
+            g.drawRect(0, strip, strip, H - strip * 2, '#991B1B');
+            g.drawRect(W - strip, strip, strip, H - strip * 2, '#991B1B');
+            g.restore();
         }
     }
 
@@ -984,10 +1234,34 @@ export class UiKit {
                 x,
                 y,
                 roundRectPath(w, h, r),
-                { fillStyle: topFill },
+                { fillStyle: opts.botFill ?? topFill },
                 borderW > 0 ? { strokeStyle: border, lineWidth: borderW } : undefined
             );
+            if (opts.botFill && opts.botFill !== topFill) {
+                g.drawPath(x + 2, y + 2, roundRectPath(w - 4, h * 0.52, Math.max(2, r - 2)), { fillStyle: topFill });
+            }
         });
+        if (opts.innerHairline && w > 20 && h > 16) {
+            VfxDraw.withAlpha(g, 0.42, () => {
+                g.drawPath(x + 4, y + 4, roundRectPath(w - 8, h - 8, Math.max(2, r - 3)), undefined, {
+                    strokeStyle: opts.innerHairline,
+                    lineWidth: 1,
+                });
+            });
+        }
+        if (opts.rivets && w > 36 && h > 28) {
+            const rc = opts.rivetCol ?? '#D4AF6A';
+            const pad = Math.min(11, r * 0.65 + 4);
+            const pts = [
+                [x + pad, y + pad],
+                [x + w - pad, y + pad],
+                [x + w - pad, y + h - pad],
+                [x + pad, y + h - pad],
+            ];
+            for (let i = 0; i < pts.length; i++) {
+                g.drawPoly(pts[i][0], pts[i][1], [0, -2.6, 2.6, 0, 0, 2.6, -2.6, 0], rc);
+            }
+        }
     }
 
     /**
@@ -1031,6 +1305,11 @@ export class UiKit {
         const borderW = o.borderW ?? (o.active ? 2.4 : 1.8);
 
         const drawBody = () => {
+            if (o.activeGlow && (o.active || sp.hoverT > 0.15)) {
+                VfxDraw.withAlpha(g, 0.28 * Math.max(o.active ? 0.9 : 0, sp.hoverT), () => {
+                    g.drawPath(bx - 3, by - 3, roundRectPath(sw + 6, sh + 6, r + 2), { fillStyle: o.activeGlow! });
+                });
+            }
             VfxDraw.withAlpha(g, 0.18, () => {
                 g.drawPath(bx, by + lipDepth + 2.5, roundRectPath(sw, sh, r), { fillStyle: '#2E265B' });
             });
@@ -1046,9 +1325,18 @@ export class UiKit {
                 bx,
                 by,
                 roundRectPath(sw, sh, r),
-                { fillStyle: o.topFill },
+                { fillStyle: o.botFill ?? o.topFill },
                 { strokeStyle: activeBorder, lineWidth: borderW }
             );
+            if (o.botFill && o.botFill !== o.topFill) {
+                g.drawPath(bx + 2, by + 2, roundRectPath(sw - 4, sh * 0.5, Math.max(2, r - 2)), { fillStyle: o.topFill });
+            }
+            // Subtle upper specular rim highlight
+            VfxDraw.withAlpha(g, 0.34, () => {
+                g.drawPath(bx + Math.max(6, r * 0.45), by + 2.2, roundRectPath(Math.max(8, sw - Math.max(12, r * 0.9)), Math.max(2.5, sh * 0.16), 2), {
+                    fillStyle: '#FFFFFF',
+                });
+            });
             if (o.active && o.accentCol) {
                 g.drawPath(
                     bx + sw * 0.22,

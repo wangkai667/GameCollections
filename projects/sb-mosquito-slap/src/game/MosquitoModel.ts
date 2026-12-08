@@ -113,6 +113,32 @@ export const SLAP_WEAPONS: Record<SlapWeaponId, SlapWeaponSpec> = {
 
 export type MosquitoKind = 'normal' | 'swift' | 'camper' | 'armored' | 'queen' | 'gnat';
 export type MosquitoAIState = 'dart' | 'perch' | 'dive' | 'stunned';
+export type RoomPropId = 'tea_mug' | 'bookshelf' | 'porcelain_vase';
+
+export interface RoomPropEntity {
+    id: RoomPropId;
+    name: string;
+    x: number;
+    y: number;
+    radius: number;
+    breakable: boolean;
+    shattered: boolean;
+    cooldown: number;
+    wobble: number;
+}
+
+export const ROOM_PROP_SPECS: ReadonlyArray<{
+    id: RoomPropId;
+    name: string;
+    x: number;
+    y: number;
+    radius: number;
+    breakable: boolean;
+}> = [
+    { id: 'tea_mug', name: '书桌茶杯', x: 285, y: 728, radius: 44, breakable: false },
+    { id: 'bookshelf', name: '书架书堆', x: 395, y: 408, radius: 56, breakable: false },
+    { id: 'porcelain_vase', name: '餐厅瓷瓶', x: 1545, y: 708, radius: 50, breakable: true },
+];
 
 export interface MosquitoEntity {
     id: number;
@@ -133,6 +159,8 @@ export interface MosquitoEntity {
     diveProgress: number;
     summonTimer: number;
     phase2Triggered: boolean;
+    bloated?: boolean;
+    raidTimer?: number;
 }
 
 export interface MosquitoCoil {
@@ -432,12 +460,20 @@ export interface SlapResolution {
     counterParry: boolean;
     silentKill: boolean;
     feverTriggered: boolean;
+    feverExtended: boolean;
     prickedCactus: boolean;
     shockedCampers: number;
     shockedTargets: MosquitoEntity[];
     chainArcs: Array<{ x1: number; y1: number; x2: number; y2: number }>;
     comboAfter: number;
-    chargedPower?: boolean;
+    chargedPower: boolean;
+    bloatedPopped: boolean;
+    bloatedPopCount: number;
+    bloatedTargets: MosquitoEntity[];
+    propHit: RoomPropId | null;
+    propShattered: boolean;
+    cooldownRefund: number;
+    coinGain: number;
 }
 
 const SAVE_KEY = 'sb_mosquito_slap_v2';
@@ -467,9 +503,11 @@ export class MosquitoNightModel {
     public elapsedRealSec = 0;
     public bonusSleepMin = 0;
     public killsThisNight = 0;
+    public coinsEarnedThisNight = 0;
     public totalKills = 0;
     public noteText = 'Listen for the buzz... Shh.';
     public mosquitoes: MosquitoEntity[] = [];
+    public props: RoomPropEntity[] = [];
     public highestUnlockedNight = 0;
     public nightGrades: string[] = NIGHT_SPECS.map(() => '-');
     public muted = false;
@@ -490,6 +528,46 @@ export class MosquitoNightModel {
     private _bonusStartCoils = 0;
     private _bonusStartSleep = 0;
     private _bonusStartFever = 0;
+    private _pendingRaidVolley: Array<{ delay: number; qx: number; qy: number; offsetX: number; offsetY: number }> = [];
+
+    public get focusActive(): boolean {
+        return this.focusing;
+    }
+
+    public getChargeThreshold(weapon: SlapWeaponId = this.weapon): number {
+        return weapon === 'hands' ? 0.7 : weapon === 'book' ? 0.6 : 0.55;
+    }
+
+    public isChargedPower(weapon: SlapWeaponId = this.weapon, chargeRatio = 0): boolean {
+        return chargeRatio >= this.getChargeThreshold(weapon);
+    }
+
+    /** Unified effective slap radius combining weapon base radius, Clap Fever, silent_palm perk, Gear Shop & Charged Power. */
+    public getEffectiveSlapRadius(weapon: SlapWeaponId = this.weapon, chargeRatio = 0): number {
+        const w = SLAP_WEAPONS[weapon];
+        const feverBoost = this.feverTimer > 0 ? 1.25 : 1.0;
+        const silentStacks = this.getPerkStacks('silent_palm');
+        const gearRadMult = 1 + 0.08 * (this.gearLevels.radius ?? 0);
+        const chargedPower = this.isChargedPower(weapon, chargeRatio);
+        const chargeRadMult = chargedPower && weapon === 'hands' ? 1.42 : chargedPower ? 1.18 : 1.0;
+        const weaponRadiusMult = (weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0) * gearRadMult * chargeRadMult;
+        return w.radius * weaponRadiusMult * feverBoost;
+    }
+
+    /** Effective slap cooldown: Clap Fever unleashes 0.62x rapid-slap frenzy! */
+    public getEffectiveCooldown(weapon: SlapWeaponId = this.weapon): number {
+        return SLAP_WEAPONS[weapon].cooldown * (this.feverTimer > 0 ? 0.62 : 1.0);
+    }
+
+    public hasAffordableGear(): boolean {
+        for (const sp of MOSQ_GEAR_SPECS) {
+            const lv = this.gearLevels[sp.id] ?? 0;
+            if (lv < sp.maxLevel && this.coins >= this.getGearUpgradeCost(sp.id)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public hasMutator(id: NightMutatorId): boolean {
         if (id === 'none') return this.activeMutators.length === 0;
@@ -755,6 +833,19 @@ export class MosquitoNightModel {
         this.bonusSleepMin = this._bonusStartSleep;
         this._bonusStartSleep = 0;
         this.killsThisNight = 0;
+        this.coinsEarnedThisNight = 0;
+        this._pendingRaidVolley = [];
+        this.props = ROOM_PROP_SPECS.map((p) => ({
+            id: p.id,
+            name: p.name,
+            x: p.x,
+            y: p.y,
+            radius: p.radius,
+            breakable: p.breakable,
+            shattered: false,
+            cooldown: 0,
+            wobble: 0,
+        }));
         this.noteText = 'Find the buzz. Shift = Slow-Mo. Shh.';
         this.mosquitoes = [];
 
@@ -797,6 +888,8 @@ export class MosquitoNightModel {
             diveProgress: 0,
             summonTimer: kind === 'queen' ? Math.max(4.2, 6.5 - (this.endlessThreat ? this.endlessThreat.tier * 0.55 : 0)) : 0,
             phase2Triggered: false,
+            bloated: false,
+            raidTimer: kind === 'queen' ? 3.2 : 0,
         };
     }
 
@@ -884,13 +977,10 @@ export class MosquitoNightModel {
         return 'B';
     }
 
-    /** Resolve a player slap at world coordinates (wx, wy) with Charged Thunder-Clap, Zapper Overcharge & Seismic Book Slam! */
+    /** Resolve a player slap at world coordinates (wx, wy) with Charged Thunder-Clap, Zapper Overcharge, Bloated Pinatas & Slapstick Props! */
     public performSlap(wx: number, wy: number, chargeRatio = 0): SlapResolution {
         const w = SLAP_WEAPONS[this.weapon];
-        const chargedPower =
-            (this.weapon === 'hands' && chargeRatio >= 0.7) ||
-            (this.weapon === 'zapper' && chargeRatio >= 0.55) ||
-            (this.weapon === 'book' && chargeRatio >= 0.6);
+        const chargedPower = this.isChargedPower(this.weapon, chargeRatio);
         const hits: MosquitoEntity[] = [];
         const kills: MosquitoEntity[] = [];
         const chainArcs: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
@@ -898,9 +988,14 @@ export class MosquitoNightModel {
         let counterParry = false;
         let silentKill = false;
         let feverTriggered = false;
+        let feverExtended = false;
         let prickedCactus = false;
         let shockedCampers = 0;
         const shockedTargets: MosquitoEntity[] = [];
+        const bloatedTargets: MosquitoEntity[] = [];
+        let propHit: RoomPropId | null = null;
+        let propShattered = false;
+        let coinGain = 0;
 
         // Comedy prop check: slapping bare-handed onto the windowsill cactus pricks your hand!
         if (this.weapon === 'hands' && isPointOnCactus(wx, wy)) {
@@ -935,30 +1030,36 @@ export class MosquitoNightModel {
                 counterParry: false,
                 silentKill: false,
                 feverTriggered: false,
+                feverExtended: false,
                 prickedCactus: true,
                 shockedCampers: 0,
                 shockedTargets,
                 chainArcs,
                 comboAfter: this.comboCount,
+                chargedPower: false,
+                bloatedPopped: false,
+                bloatedPopCount: 0,
+                bloatedTargets,
+                propHit: null,
+                propShattered: false,
+                cooldownRefund: 0,
+                coinGain: 0,
             };
         }
 
-        const feverBoost = this.feverTimer > 0 ? 1.25 : 1.0;
         const silentStacks = this.getPerkStacks('silent_palm');
         const tomeStacks = this.getPerkStacks('heavy_tome');
         const chainStacks = this.getPerkStacks('chain_surge');
         const zenStacks = this.getPerkStacks('zen_focus');
         const feverStacks = this.getPerkStacks('fever_spark');
-        const gearRadMult = 1 + 0.08 * (this.gearLevels.radius ?? 0);
-        const chargeRadMult = chargedPower && this.weapon === 'hands' ? 1.42 : chargedPower ? 1.18 : 1.0;
-        const weaponRadiusMult = (this.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0) * gearRadMult * chargeRadMult;
+        const effRadius = this.getEffectiveSlapRadius(this.weapon, chargeRatio);
 
         for (const m of this.mosquitoes) {
             if (!m.alive) continue;
             const dist = Math.hypot(m.x - wx, m.y - wy);
-            const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : 0;
+            const sizeBonus = m.kind === 'queen' ? 28 : m.kind === 'armored' ? 12 : m.bloated ? 10 : 0;
             const stateMult = m.state === 'perch' || m.state === 'dive' || m.state === 'stunned' ? 1.22 : 1.08;
-            if (dist <= (w.radius * weaponRadiusMult * feverBoost + sizeBonus) * stateMult) {
+            if (dist <= (effRadius + sizeBonus) * stateMult) {
                 const wasDiving = m.state === 'dive' && m.diveProgress >= COUNTER_WINDOW_PROGRESS;
                 const wasPerched = m.state === 'perch';
                 const vulnCrit = m.kind === 'queen' && (m.state === 'perch' || m.state === 'stunned') && this.weapon !== 'hands';
@@ -1036,6 +1137,64 @@ export class MosquitoNightModel {
             }
         }
 
+        // Blood-Bloated Pinata Pop: -10% bite heal, +6 bonus coins, splash-stuns nearby bugs (1.1s)!
+        for (let ki = 0; ki < kills.length; ki++) {
+            const km = kills[ki];
+            if (!km.bloated) continue;
+            km.bloated = false;
+            bloatedTargets.push(km);
+            this.bitePercent = Math.max(0, this.bitePercent - 10);
+            coinGain += 6;
+            for (const other of this.mosquitoes) {
+                if (!other.alive || kills.includes(other)) continue;
+                if (Math.hypot(other.x - km.x, other.y - km.y) <= 175) {
+                    other.state = 'stunned';
+                    other.stateTimer = Math.max(other.stateTimer, 1.1);
+                    other.diveProgress = 0;
+                    other.vx = 0;
+                    other.vy = 0;
+                    if (!shockedTargets.includes(other)) {
+                        shockedTargets.push(other);
+                        shockedCampers++;
+                    }
+                }
+            }
+        }
+        const bloatedPopped = bloatedTargets.length > 0;
+
+        // 3 Interactive Slapstick Room Props (Study Tea Mug, Study Bookshelf Stack, Dining Porcelain Vase)
+        // Flushes perched campers within 240px into stunned flight + awards +2 bonus coins; shattering vase spikes +14% noise!
+        for (let pi = 0; pi < this.props.length; pi++) {
+            const prop = this.props[pi];
+            if (prop.shattered || prop.cooldown > 0) continue;
+            const hitReach = prop.radius + Math.min(28, effRadius * 0.35);
+            if (Math.hypot(wx - prop.x, wy - prop.y) <= hitReach) {
+                propHit = prop.id;
+                prop.wobble = 1.0;
+                prop.cooldown = prop.breakable ? 999 : 2.2;
+                coinGain += 2;
+                if (prop.breakable) {
+                    prop.shattered = true;
+                    propShattered = true;
+                }
+                for (const m of this.mosquitoes) {
+                    if (!m.alive || hits.includes(m)) continue;
+                    if (m.state === 'perch' && Math.hypot(m.x - prop.x, m.y - prop.y) <= 240) {
+                        m.state = 'stunned';
+                        m.stateTimer = Math.max(m.stateTimer, 1.85);
+                        m.diveProgress = 0;
+                        m.vx = (m.x >= prop.x ? 1 : -1) * 42;
+                        m.vy = -28;
+                        if (!shockedTargets.includes(m)) {
+                            shockedTargets.push(m);
+                            shockedCampers++;
+                        }
+                    }
+                }
+                break;
+            }
+        }
+
         // Book Seismic Slam, Zapper shockwave & Charged Hands Thunder-Clap knock nearby campers into dizzy stunned float!
         if (this.weapon === 'book' || this.weapon === 'zapper' || this.feverTimer > 0 || (this.weapon === 'hands' && chargedPower)) {
             const shockMult =
@@ -1052,17 +1211,24 @@ export class MosquitoNightModel {
                     m.stateTimer = Math.max(m.stateTimer, shockDur);
                     m.vx = 0;
                     m.vy = 0;
-                    shockedCampers++;
-                    shockedTargets.push(m);
+                    if (!shockedTargets.includes(m)) {
+                        shockedCampers++;
+                        shockedTargets.push(m);
+                    }
                 }
             }
         }
+
+        // Shattering the porcelain vase is ALWAYS noisy slapstick risk-reward (cannot be silent!)
+        if (propShattered) silentKill = false;
 
         // Silent bare-hand perch execution & Fever suppress noise completely! Heavy Tome & Silent Pads reduce noise!
         const rawNoise = hits.length > 0 ? w.noiseHit : w.noiseMiss;
         const tomeNoiseScale = this.weapon === 'book' && tomeStacks > 0 ? Math.max(0.2, 1 - 0.4 * tomeStacks) : 1.0;
         const gearQuietScale = Math.max(0.45, 1 - 0.12 * (this.gearLevels.quiet ?? 0));
-        const noiseAdded = silentKill || this.feverTimer > 0 ? 0 : Math.round(rawNoise * tomeNoiseScale * gearQuietScale);
+        const baseNoise = silentKill || this.feverTimer > 0 ? 0 : Math.round(rawNoise * tomeNoiseScale * gearQuietScale);
+        const vaseNoise = propShattered ? 14 : 0;
+        const noiseAdded = baseNoise + vaseNoise;
         if (silentKill) {
             this.noisePercent = Math.max(0, this.noisePercent - 4);
             this.focusEnergy = Math.min(100, this.focusEnergy + 18);
@@ -1088,16 +1254,15 @@ export class MosquitoNightModel {
             }
         }
 
-        // Combo Streak, Clap Fever, Bounty Coins & Counter-Slap / Parry Rewards!
+        // Combo Streak, Clap Fever Frenzy, Bounty Coins & Counter-Slap / Parry Rewards!
+        const prevFever = this.feverTimer > 0;
+        let cooldownRefund = 0;
         if (kills.length > 0) {
-            let coinGain = 0;
             for (let ki = 0; ki < kills.length; ki++) {
                 coinGain += kills[ki].kind === 'queen' ? 24 : 8;
             }
             if (counterKill) coinGain += 12;
             if (chargedPower) coinGain += 4;
-            this.coins += coinGain;
-            const prevFever = this.feverTimer > 0;
             this.comboCount = this.comboTimer > 0 ? this.comboCount + kills.length : kills.length;
             this.comboTimer = COMBO_WINDOW_SEC;
             if (this.comboCount > this.maxComboThisNight) this.maxComboThisNight = this.comboCount;
@@ -1111,10 +1276,31 @@ export class MosquitoNightModel {
             }
             if (this.focusEnergy >= 18) this.focusLockout = false;
             const feverThreshold = feverStacks > 0 ? 2 : 3;
-            if (this.comboCount >= feverThreshold || counterKill) {
-                this.feverTimer = FEVER_DURATION_SEC + 3.0 * feverStacks + (this.hasMutator('blood_moon') ? 2.5 : 0);
-                if (!prevFever) feverTriggered = true;
+            const baseFeverDur = FEVER_DURATION_SEC + 3.0 * feverStacks + (this.hasMutator('blood_moon') ? 2.5 : 0);
+            if (prevFever || kills.length >= 2) {
+                cooldownRefund = 0.45;
             }
+            if (prevFever) {
+                // Fever kills extend Fever (+0.7s up to 8s cap, preserving higher fever_spark/blood_moon durations!)
+                const extCap = Math.max(8.0, this.feverTimer, baseFeverDur);
+                const nextTimer = Math.min(extCap, this.feverTimer + 0.7);
+                if (nextTimer > this.feverTimer + 0.01) feverExtended = true;
+                this.feverTimer = nextTimer;
+            } else if (this.comboCount >= feverThreshold || counterKill) {
+                this.feverTimer = baseFeverDur;
+                feverTriggered = true;
+            } else if (kills.length >= 2 && this.feverTimer > 0) {
+                this.feverTimer = Math.min(8.0, this.feverTimer + 0.7);
+                feverExtended = true;
+            }
+            // Double Bounty Coins (2x) during active Clap Fever!
+            if (prevFever || this.feverTimer > 0) {
+                coinGain *= 2;
+            }
+        }
+        if (coinGain > 0) {
+            this.coins += coinGain;
+            this.coinsEarnedThisNight += coinGain;
         }
         if (counterParry && !counterKill) {
             const parryHeal = 4 + 2 * zenStacks;
@@ -1163,9 +1349,11 @@ export class MosquitoNightModel {
                       ? 'SWEET DREAMS!'
                       : silentKill
                         ? 'SILENT KILL!'
-                        : this.comboCount === 2
-                          ? 'DOUBLE KILL!'
-                          : 'SWATTED!';
+                        : bloatedPopped
+                          ? 'BLOOD POP!!'
+                          : this.comboCount === 2
+                            ? 'DOUBLE KILL!'
+                            : 'SWATTED!';
             subline = rem === 0 ? '全屋清净 · 安心入眠！' : `还剩 ${rem} 只蚊子`;
             this.noteText = rem === 0 ? 'Peace and quiet at last...' : rem === 1 ? 'GOT IT. One last bug. Shh.' : 'GOT IT. Now the next. Shh.';
         } else if (hits.length > 0) {
@@ -1173,6 +1361,10 @@ export class MosquitoNightModel {
             headline = boss ? `母皇受创 (${boss.hp}/${boss.maxHp})` : 'ARMOR CRACKED!';
             subline = boss ? '趁停歇用厚书/电拍暴击！' : '再来一掌或换厚书秒杀！';
             this.noteText = 'Tough shell! Try the BOOK!';
+        } else if (propShattered) {
+            headline = '糟糕! 碎了!';
+            subline = '瓷瓶打碎惊起伏蚊 · 噪音 +14%！';
+            this.noteText = 'CRASH!! Porcelain vase shattered!';
         } else if (shockedCampers > 0) {
             headline = '震晕伏壁蚊!';
             subline = '趁眩晕快拍！';
@@ -1192,11 +1384,20 @@ export class MosquitoNightModel {
             counterParry,
             silentKill,
             feverTriggered,
+            feverExtended,
             prickedCactus,
             shockedCampers,
             shockedTargets,
             chainArcs,
             comboAfter: this.comboCount,
+            chargedPower,
+            bloatedPopped,
+            bloatedPopCount: bloatedTargets.length,
+            bloatedTargets,
+            propHit,
+            propShattered,
+            cooldownRefund,
+            coinGain,
         };
     }
 
@@ -1214,6 +1415,8 @@ export class MosquitoNightModel {
         reinforcementsSpawned: number;
         queenFrenzyTriggered: boolean;
         queenFrenzyPos: { x: number; y: number } | null;
+        queenRaidTriggered: boolean;
+        queenRaidPos: { x: number; y: number } | null;
         summonedGnats: Array<{ x: number; y: number; qx: number; qy: number }>;
         won: boolean;
         lost: boolean;
@@ -1264,6 +1467,11 @@ export class MosquitoNightModel {
         if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - rawDt);
         if (this.noisePenaltyTimer > 0) this.noisePenaltyTimer = Math.max(0, this.noisePenaltyTimer - rawDt);
         if (this.handStunTimer > 0) this.handStunTimer = Math.max(0, this.handStunTimer - rawDt);
+        for (let pi = 0; pi < this.props.length; pi++) {
+            const p = this.props[pi];
+            if (p.cooldown > 0 && !p.shattered) p.cooldown = Math.max(0, p.cooldown - rawDt);
+            if (p.wobble > 0) p.wobble = Math.max(0, p.wobble - rawDt * 1.65);
+        }
         if (this.comboTimer > 0) {
             this.comboTimer = Math.max(0, this.comboTimer - rawDt);
             if (this.comboTimer === 0) this.comboCount = 0;
@@ -1312,15 +1520,54 @@ export class MosquitoNightModel {
         const summonedGnats: Array<{ x: number; y: number; qx: number; qy: number }> = [];
         let queenFrenzyTriggered = false;
         let queenFrenzyPos: { x: number; y: number } | null = null;
+        let queenRaidTriggered = false;
+        let queenRaidPos: { x: number; y: number } | null = null;
+
+        // Dispatch staggered Queen Phase 2 V-Formation dive raid gnats (0.30s spacing!)
+        if (this._pendingRaidVolley.length > 0) {
+            for (let ri = this._pendingRaidVolley.length - 1; ri >= 0; ri--) {
+                const entry = this._pendingRaidVolley[ri];
+                entry.delay -= dt;
+                if (entry.delay <= 0) {
+                    this._pendingRaidVolley.splice(ri, 1);
+                    if (this.getAliveCount() + spawnedGnats.length < summonCap + 3) {
+                        const gx = Math.max(110, Math.min(MOSQ_WORLD_W - 110, entry.qx + entry.offsetX));
+                        const gy = Math.max(120, Math.min(MOSQ_WORLD_H - 160, entry.qy + entry.offsetY));
+                        const raidGnat = this._makeMosquito('gnat', gx, gy, false, rng);
+                        raidGnat.state = 'dive';
+                        raidGnat.stateTimer = 2.8;
+                        raidGnat.diveProgress = 0.12;
+                        spawnedGnats.push(raidGnat);
+                        summonedGnats.push({ x: gx, y: gy, qx: entry.qx, qy: entry.qy });
+                    }
+                }
+            }
+        }
 
         for (const m of this.mosquitoes) {
             if (!m.alive) continue;
             const queenPhase2 = m.kind === 'queen' && m.hp <= Math.max(2, Math.floor(m.maxHp * 0.45));
             if (queenPhase2 && !m.phase2Triggered) {
                 m.phase2Triggered = true;
+                m.raidTimer = 2.6;
                 queenFrenzyTriggered = true;
                 queenFrenzyPos = { x: m.x, y: m.y };
                 this.noteText = 'BLOOD FRENZY!! Queen enraged!';
+            }
+            // Queen Phase 2 V-Formation Staggered Dive Raid (3 gnats at 0.0s, 0.30s, 0.60s for COUNTER SLAP!! chains!)
+            if (queenPhase2 && this._pendingRaidVolley.length === 0) {
+                m.raidTimer = (m.raidTimer ?? 3.2) - dt;
+                if (m.raidTimer <= 0 && this.getAliveCount() + spawnedGnats.length < summonCap + 2) {
+                    m.raidTimer = 7.4;
+                    queenRaidTriggered = true;
+                    queenRaidPos = { x: m.x, y: m.y };
+                    this._pendingRaidVolley.push(
+                        { delay: 0.0, qx: m.x, qy: m.y, offsetX: 0, offsetY: -22 },
+                        { delay: 0.3, qx: m.x, qy: m.y, offsetX: -78, offsetY: -54 },
+                        { delay: 0.6, qx: m.x, qy: m.y, offsetX: 78, offsetY: -54 }
+                    );
+                    this.noteText = 'QUEEN V-RAID!! Chain COUNTER SLAP!!';
+                }
             }
             m.wingPhase += dt * (m.state === 'perch' ? 4 : m.state === 'stunned' ? 8 : m.kind === 'swift' || queenPhase2 ? 46 : 32);
             if (m.flashTimer > 0) m.flashTimer = Math.max(0, m.flashTimer - rawDt);
@@ -1390,6 +1637,7 @@ export class MosquitoNightModel {
                 const dx = m.targetX - m.x;
                 const dy = m.targetY - m.y;
                 const d = Math.hypot(dx, dy) || 1;
+                const bloatedSlow = m.bloated ? 0.62 : 1.0;
                 const baseSpd =
                     (m.kind === 'swift' || m.kind === 'gnat'
                         ? 320
@@ -1401,7 +1649,8 @@ export class MosquitoNightModel {
                             ? 195
                             : 235) *
                     speedMult *
-                    coilSlow;
+                    coilSlow *
+                    bloatedSlow;
 
                 if (d < 36 || m.stateTimer <= 0) {
                     const roll = rng();
@@ -1447,7 +1696,8 @@ export class MosquitoNightModel {
                 const dy = viewCenterY - m.y;
                 const d = Math.hypot(dx, dy) || 1;
                 const fanDiveSlow = this.fanOn ? (galeStacks > 0 ? 0.45 : 0.65) : 1.0;
-                const diveSpeed = 255 * speedMult * coilSlow * fanDiveSlow;
+                const bloatedSlow = m.bloated ? 0.62 : 1.0;
+                const diveSpeed = 255 * speedMult * coilSlow * fanDiveSlow * bloatedSlow;
                 m.vx = (dx / d) * diveSpeed;
                 m.vy = (dy / d) * diveSpeed;
                 m.x += m.vx * dt;
@@ -1462,6 +1712,10 @@ export class MosquitoNightModel {
                 m.diveProgress = offScreen ? Math.min(0.92, nextProgress) : Math.min(1, nextProgress);
                 if (m.diveProgress >= 1) {
                     bitten = true;
+                    // Any non-queen bug that lands a bite becomes a ruby-bellied Blood-Bloated Pinata!
+                    if (m.kind !== 'queen') {
+                        m.bloated = true;
+                    }
                     const rawBite = (m.kind === 'queen' ? 22 : m.kind === 'armored' ? 16 : m.kind === 'gnat' ? 8 : 12) * biteScale;
                     const biteReduction = Math.max(0.4, 1 - 0.22 * ironStacks);
                     const biteAmt = Math.max(4, Math.round(rawBite * biteReduction));
@@ -1541,7 +1795,9 @@ export class MosquitoNightModel {
                     this.highestUnlockedNight = Math.min(NIGHT_SPECS.length - 1, this.nightIndex + 1);
                 }
             }
-            this.coins += 40 + (this.endlessMode ? this.endlessNight * 5 : this.nightIndex * 10);
+            const clearBonus = 40 + (this.endlessMode ? this.endlessNight * 5 : this.nightIndex * 10);
+            this.coins += clearBonus;
+            this.coinsEarnedThisNight += clearBonus;
             this.saveProgress();
         } else if (lost) {
             this.saveProgress();
@@ -1553,6 +1809,8 @@ export class MosquitoNightModel {
             reinforcementsSpawned,
             queenFrenzyTriggered,
             queenFrenzyPos,
+            queenRaidTriggered,
+            queenRaidPos,
             summonedGnats,
             won,
             lost,
@@ -3119,6 +3377,176 @@ export class MosquitoAudio {
             ng.connect(ctx.destination);
             src.start(t);
         }
+    }
+
+    /** Visceral Charged Thunder-Clap / Overcharge Zapper / Seismic Book Slam: 90Hz sub punch + crisp thunder crack! */
+    public playChargedThunder(weapon: SlapWeaponId): void {
+        if (this.muted || !this._ctx) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+
+        // 1. Deep 90Hz sub punch dropping smoothly to 32Hz
+        const sub = ctx.createOscillator();
+        const sg = ctx.createGain();
+        sub.type = weapon === 'book' ? 'triangle' : 'sine';
+        sub.frequency.setValueAtTime(weapon === 'book' ? 96 : 90, now);
+        sub.frequency.exponentialRampToValueAtTime(32, now + 0.24);
+        sg.gain.setValueAtTime(0.46, now);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+        sub.connect(sg);
+        sg.connect(ctx.destination);
+        sub.start(now);
+        sub.stop(now + 0.29);
+
+        // 2. Crisp high-energy sonic thunder crack burst
+        const crackBuf = this._slapBufBook ?? this._bakeNoiseBuffer(ctx, 0.16, 1.9);
+        const src = ctx.createBufferSource();
+        src.buffer = crackBuf;
+        src.playbackRate.value = weapon === 'zapper' ? 1.55 : weapon === 'book' ? 0.88 : 1.18;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = weapon === 'zapper' ? 2.4 : 1.15;
+        bp.frequency.setValueAtTime(weapon === 'zapper' ? 3600 : weapon === 'book' ? 1250 : 2350, now);
+        bp.frequency.exponentialRampToValueAtTime(620, now + 0.16);
+        const cg = ctx.createGain();
+        cg.gain.setValueAtTime(0.48, now);
+        cg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        src.connect(bp);
+        bp.connect(cg);
+        cg.connect(ctx.destination);
+        src.start(now);
+
+        // 3. Bright golden/electric thunder-flare harmonic chord
+        const chord = weapon === 'zapper' ? [880, 1318.5, 1760] : [523.25, 783.99, 1046.5];
+        for (let i = 0; i < chord.length; i++) {
+            const t = now + 0.012 + i * 0.016;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = weapon === 'zapper' ? 'sawtooth' : 'triangle';
+            osc.frequency.setValueAtTime(chord[i], t);
+            osc.frequency.exponentialRampToValueAtTime(chord[i] * 1.06, t + 0.16);
+            g.gain.setValueAtTime(0.11, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.24);
+        }
+    }
+
+    /** Slapstick ceramic mug clink / bookshelf thud / porcelain vase shatter cascade! */
+    public playGlassClatter(shattered = false): void {
+        if (this.muted || !this._ctx) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+        const freqs = shattered
+            ? [2980, 3640, 2240, 4120, 2610, 3320]
+            : [1680, 2260, 1420];
+        for (let i = 0; i < freqs.length; i++) {
+            const t = now + i * (shattered ? 0.028 : 0.036);
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+            const f = freqs[i] * (0.94 + Math.random() * 0.12);
+            osc.frequency.setValueAtTime(f, t);
+            osc.frequency.exponentialRampToValueAtTime(f * 0.86, t + (shattered ? 0.13 : 0.09));
+            g.gain.setValueAtTime(shattered ? 0.15 : 0.12, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + (shattered ? 0.16 : 0.1));
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + (shattered ? 0.18 : 0.12));
+        }
+        if (shattered && this._slapBufShort) {
+            const src = ctx.createBufferSource();
+            src.buffer = this._slapBufShort;
+            src.playbackRate.value = 1.85;
+            const hp = ctx.createBiquadFilter();
+            hp.type = 'highpass';
+            hp.frequency.value = 3400;
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(0.34, now);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+            src.connect(hp);
+            hp.connect(ng);
+            ng.connect(ctx.destination);
+            src.start(now);
+        }
+    }
+
+    /** Juicy blood-bloated pinata pop + crisp emerald relief chime! */
+    public playBloatedPop(): void {
+        if (this.muted || !this._ctx) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+
+        // Rising wet bubble snap ("BLOOP-POP!")
+        const pop = ctx.createOscillator();
+        const pg = ctx.createGain();
+        pop.type = 'sine';
+        pop.frequency.setValueAtTime(220, now);
+        pop.frequency.exponentialRampToValueAtTime(720, now + 0.045);
+        pop.frequency.exponentialRampToValueAtTime(92, now + 0.11);
+        pg.gain.setValueAtTime(0.32, now);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        pop.connect(pg);
+        pg.connect(ctx.destination);
+        pop.start(now);
+        pop.stop(now + 0.14);
+
+        if (this._slapBufShort) {
+            const spl = ctx.createBufferSource();
+            spl.buffer = this._slapBufShort;
+            spl.playbackRate.value = 1.35;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.Q.value = 1.6;
+            bp.frequency.setValueAtTime(1600, now + 0.02);
+            bp.frequency.exponentialRampToValueAtTime(620, now + 0.09);
+            const sg = ctx.createGain();
+            sg.gain.setValueAtTime(0.28, now + 0.02);
+            sg.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+            spl.connect(bp);
+            bp.connect(sg);
+            sg.connect(ctx.destination);
+            spl.start(now + 0.02);
+        }
+
+        // Crisp healing relief chime
+        const notes = [659.25, 987.77];
+        for (let i = 0; i < notes.length; i++) {
+            const t = now + 0.045 + i * 0.042;
+            const ch = ctx.createOscillator();
+            const cg = ctx.createGain();
+            ch.type = 'sine';
+            ch.frequency.setValueAtTime(notes[i], t);
+            cg.gain.setValueAtTime(0.13, t);
+            cg.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+            ch.connect(cg);
+            cg.connect(ctx.destination);
+            ch.start(t);
+            ch.stop(t + 0.22);
+        }
+    }
+
+    /** Crisp rhythmic hi-hat percussion pulse driving Clap Fever frenzy tempo! */
+    public playFeverHiHat(accent = false): void {
+        if (this.muted || !this._ctx || !this._slapBufShort) return;
+        const ctx = this._ctx;
+        const now = ctx.currentTime;
+        const src = ctx.createBufferSource();
+        src.buffer = this._slapBufShort;
+        src.playbackRate.value = accent ? 2.4 : 2.9;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = accent ? 6800 : 8400;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(accent ? 0.085 : 0.048, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + (accent ? 0.048 : 0.028));
+        src.connect(hp);
+        hp.connect(g);
+        g.connect(ctx.destination);
+        src.start(now);
     }
 
     public dispose(): void {

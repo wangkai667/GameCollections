@@ -85,6 +85,7 @@ import {
 } from '../framework/mvp/Stage13Campaign';
 import { StageViewport } from '../framework/mvp/StageViewport';
 import {
+    chamferPath,
     easeOutBack,
     skewPlatePath,
     UiButtonSpring,
@@ -93,6 +94,7 @@ import {
     UiIcons,
     UiKit,
     UiMicroAudio,
+    UiRarityTier,
 } from '../framework/mvp/UiKit';
 import { VfxDraw } from '../framework/mvp/VfxDraw';
 import {
@@ -504,7 +506,21 @@ const NOIR_AMBER = '#FFB800';
 const NOIR_AMBER_DARK = '#3B2502';
 const NOIR_WHITE = '#FFFFFF';
 const NOIR_DIM = '#362845';
+const NOIR_CHROME = '#3E3252';
 const NOIR_SKEW = 8;
+
+// Mobile Right-Thumb Ergonomic Arc Layout (oversized >= 68x68 primary controls + top utility strip!)
+const TOUCH_DASH_CX = W - 158;
+const TOUCH_DASH_CY = H - 76;
+const TOUCH_DASH_R = 39; // 78x78 virtual px
+const TOUCH_NOVA_CX = W - 66;
+const TOUCH_NOVA_CY = H - 118;
+const TOUCH_NOVA_R = 40; // 80x80 virtual px
+const TOUCH_STRIP_Y = H - 206;
+const TOUCH_STRIP_W = 54;
+const TOUCH_STRIP_H = 44;
+const TOUCH_STRIP_GAP = 8;
+const TOUCH_STRIP_X0 = W - 260;
 
 const SOUND_CX = W - 82;
 const SOUND_CY = 34;
@@ -586,6 +602,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
     private readonly _streetLampFallbacks: Laya.Sprite3D[] = [];
     private readonly _streetLampHolders: Array<{ holder: Laya.Sprite3D; rotY: number }> = [];
     private readonly _fireSlickNodes: Laya.Sprite3D[] = [];
+    private readonly _carAlarmOuterNodes: Laya.Sprite3D[] = [];
+    private readonly _carAlarmSonarNodes: Laya.Sprite3D[] = [];
 
     private _heroVis!: HeroVisual;
     private _heroOverdriveHalo!: Laya.Sprite3D;
@@ -884,6 +902,18 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
     private _lastComboMilestone = 0;
     private _lastStreakBannerTier = 0;
     private _hpTrail = 1;
+    private _bossHpTrail = 1;
+    private _bossTrailPause = 0;
+    private _lastBossHpRatio = 1;
+    private _prevPx = 0;
+    private _prevPz = 0;
+    private _prevCamX = 0.2;
+    private _prevCamZ = -0.8;
+    private _lastCamShakeX = 0;
+    private _lastCamShakeY = 0;
+    private _lastCamShakeZ = 0;
+    private _lastTouchUiMs = 0;
+    private readonly _edgeGlowArcs: Array<{ angleRad: number; life: number; maxLife: number; intensity?: number }> = [];
     private _bannerText = '';
     private _bannerColor = '#38BDF8';
     private _bannerTimer = 0;
@@ -1963,7 +1993,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
                 const pt = this._touchToVirtual(t);
-                if (this._hitTestUi(pt.x, pt.y)) continue;
+                const hit = this._hitTestUi(pt.x, pt.y);
+                if (hit) {
+                    // Direct multi-touch skill execution so left-thumb movement + right-thumb Dash/Nova work simultaneously!
+                    if (hit === 'skill_f' || hit === 'skill_e' || hit === 'nova_btn' || hit === 'skill_q' || hit === 'skill_r' || hit === 'skill_g' || hit === 'branch_btn' || hit === 'overtime_btn') {
+                        this._lastTouchUiMs = Date.now();
+                        this._triggerPlayUiAction(hit, pt.x, pt.y);
+                    }
+                    continue;
+                }
                 if (!this._joyActive && pt.x < W * 0.5) {
                     this._joyActive = true;
                     this._joyTouchId = t.identifier;
@@ -3389,6 +3427,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             fsNode.active = false;
             this._fireSlickNodes.push(fsNode);
         }
+        // Pooled 3D Pulsing Car Alarm 12.5m Sonic Lure Rings (amber perimeter + cyan expanding sonar wave)
+        for (let ai = 0; ai < 4; ai++) {
+            const outerRing = Scene3DHelper.addGroundDecal(this._scene, 1, 1, this._matSoulRingVip, 0, 0.085, 0);
+            outerRing.active = false;
+            this._carAlarmOuterNodes.push(outerRing);
+            const sonarRing = Scene3DHelper.addGroundDecal(this._scene, 1, 1, this._matSoulRing, 0, 0.092, 0);
+            sonarRing.active = false;
+            this._carAlarmSonarNodes.push(sonarRing);
+        }
 
         this._heroVis = this._createHeroVisual();
     }
@@ -4798,10 +4845,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._camRecoilX = 0;
         this._camRecoilZ = 0;
         this._lastBossState = '';
+        this._bossHpTrail = 1;
+        this._bossTrailPause = 0;
+        this._lastBossHpRatio = 1;
         for (const b of this._starbursts) b.active = false;
         for (const r of this._zombieVis.values()) this._releaseZombieVisual(r);
         this._zombieVis.clear();
         for (const fs of this._fireSlickNodes) fs.active = false;
+        for (const ca of this._carAlarmOuterNodes) ca.active = false;
+        for (const cs of this._carAlarmSonarNodes) cs.active = false;
         for (const s of this._soulNodes.values()) s.destroy(true);
         this._soulNodes.clear();
         for (const b of this._barrelNodes.values()) b.destroy(true);
@@ -5227,6 +5279,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (nextEvo && nextEvo.id !== prevEvo) {
                 this._showBanner(`✦ 超武觉醒 · ${nextEvo.name}!!`, nextEvo.color);
                 this._sfx.playNova();
+                this._bgm.triggerDuck(0.3, 0.12, 0.3);
+                this._spawnDynamicLight(this._model.px, 2.4, this._model.pz, nextEvo.color, 11.5, 22, 0.5);
                 this._unlockAchievement('evo_master');
             } else if (this._model.extractionOpen && !this._model.overtimeActive) {
                 this._showBanner('▲ 撤离开启', '#4ADE80');
@@ -5386,8 +5440,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         }
         if (this._phase === 'boon' && this._model.pendingDraft) {
             for (let i = 0; i < this._model.pendingDraft.length; i++) {
-                const x = W * 0.5 - 390 + i * 272;
-                if (VfxDraw.hitRect(px, py, x, 194, 236, 296)) return `boon_${i}`;
+                const x = W * 0.5 - 396 + i * 274;
+                if (VfxDraw.hitRect(px, py, x, 184, 244, 314)) return `boon_${i}`;
             }
             return null;
         }
@@ -5421,13 +5475,25 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 return 'overtime_btn';
             }
         }
-        if (VfxDraw.hitRect(px, py, BRANCH_BTN_X, HOTBAR_Y, BRANCH_BTN_W, HOTBAR_H)) return 'branch_btn';
-        if (VfxDraw.hitRect(px, py, SOUL_TILE_X, HOTBAR_Y, SOUL_TILE_W, HOTBAR_H)) return 'nova_btn';
-        if (VfxDraw.hitRect(px, py, SKILL_F_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_f';
-        if (VfxDraw.hitRect(px, py, SKILL_E_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_e';
-        if (VfxDraw.hitRect(px, py, SKILL_Q_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_q';
-        if (VfxDraw.hitRect(px, py, SKILL_R_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_r';
-        if (VfxDraw.hitRect(px, py, SKILL_G_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_g';
+        if (this._touchMode) {
+            if (Math.hypot(px - TOUCH_DASH_CX, py - TOUCH_DASH_CY) <= TOUCH_DASH_R + 8) return 'skill_f';
+            if (Math.hypot(px - TOUCH_NOVA_CX, py - TOUCH_NOVA_CY) <= TOUCH_NOVA_R + 8) return 'skill_e';
+            const stripIds = ['skill_q', 'skill_r', 'skill_g', 'branch_btn'];
+            for (let i = 0; i < stripIds.length; i++) {
+                const sx = TOUCH_STRIP_X0 + i * (TOUCH_STRIP_W + TOUCH_STRIP_GAP);
+                if (VfxDraw.hitRect(px, py, sx - 4, TOUCH_STRIP_Y - 4, TOUCH_STRIP_W + 8, TOUCH_STRIP_H + 8)) {
+                    return stripIds[i];
+                }
+            }
+        } else {
+            if (VfxDraw.hitRect(px, py, BRANCH_BTN_X, HOTBAR_Y, BRANCH_BTN_W, HOTBAR_H)) return 'branch_btn';
+            if (VfxDraw.hitRect(px, py, SOUL_TILE_X, HOTBAR_Y, SOUL_TILE_W, HOTBAR_H)) return 'nova_btn';
+            if (VfxDraw.hitRect(px, py, SKILL_F_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_f';
+            if (VfxDraw.hitRect(px, py, SKILL_E_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_e';
+            if (VfxDraw.hitRect(px, py, SKILL_Q_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_q';
+            if (VfxDraw.hitRect(px, py, SKILL_R_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_r';
+            if (VfxDraw.hitRect(px, py, SKILL_G_X - SKILL_W * 0.5, HOTBAR_Y, SKILL_W, HOTBAR_H)) return 'skill_g';
+        }
         if (this._model.rangeMode) {
             const rngIds = ['rng_op', 'rng_super', 'rng_boss', 'rng_reset'];
             for (let i = 0; i < rngIds.length; i++) {
@@ -5674,57 +5740,18 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             this._setPhase('pause');
             return;
         }
-        if (hit === 'overtime_btn') {
-            this._activateOvertime();
-            return;
-        }
-        if (hit === 'skill_f') {
-            this._dashQueued = true;
-            this._ui.triggerPop('skill_f', SKILL_F_X, SKILL_F_Y, '#60A5FA', 44);
-            return;
-        }
-        if (hit === 'skill_q') {
-            if (this._model.soulEnergy >= 10) {
-                this._turretQueued = true;
-                this._ui.triggerPop('skill_q', SKILL_Q_X, SKILL_Q_Y, '#22D3EE', 44);
-            } else {
-                this._ui.triggerReject('skill_q');
-                this._uiSfx.playReject();
-            }
-            return;
-        }
-        if (hit === 'skill_r') {
-            if (this._model.soulEnergy >= 12) {
-                this._cryoQueued = true;
-                this._ui.triggerPop('skill_r', SKILL_R_X, SKILL_R_Y, '#67E8F9', 44);
-            } else {
-                this._ui.triggerReject('skill_r');
-                this._uiSfx.playReject();
-            }
-            return;
-        }
-        if (hit === 'skill_g') {
-            if (this._model.soulEnergy >= 14) {
-                this._wingmanQueued = true;
-                this._ui.triggerPop('skill_g', SKILL_G_X, SKILL_G_Y, '#FACC15', 46);
-            } else {
-                this._ui.triggerReject('skill_g');
-                this._uiSfx.playReject();
-            }
-            return;
-        }
-        if (hit === 'branch_btn') {
-            this._branchToggleQueued = true;
-            return;
-        }
-        if (hit === 'skill_e' || hit === 'nova_btn') {
-            if (this._model.soulEnergy >= 10) {
-                this._novaQueued = true;
-                this._ui.triggerPop(hit, pt.x, pt.y, '#38BDF8', 60);
-            } else {
-                this._ui.triggerReject(hit);
-                this._uiSfx.playReject();
-            }
+        if (
+            hit === 'overtime_btn' ||
+            hit === 'skill_f' ||
+            hit === 'skill_q' ||
+            hit === 'skill_r' ||
+            hit === 'skill_g' ||
+            hit === 'branch_btn' ||
+            hit === 'skill_e' ||
+            hit === 'nova_btn'
+        ) {
+            if (Date.now() - this._lastTouchUiMs < 95) return;
+            this._triggerPlayUiAction(hit, pt.x, pt.y);
             return;
         }
         this._updateAimGround();
@@ -5777,6 +5804,62 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         if (!this._uiSfx.muted) this._uiSfx.playClickPop(1.12);
     }
 
+    private _triggerPlayUiAction(hit: string, px: number, py: number): void {
+        if (hit === 'overtime_btn') {
+            this._activateOvertime();
+            return;
+        }
+        if (hit === 'skill_f') {
+            this._dashQueued = true;
+            this._ui.triggerPop('skill_f', this._touchMode ? TOUCH_DASH_CX : SKILL_F_X, this._touchMode ? TOUCH_DASH_CY : SKILL_F_Y, '#60A5FA', 48);
+            return;
+        }
+        if (hit === 'skill_q') {
+            if (this._model.soulEnergy >= 10) {
+                this._turretQueued = true;
+                this._ui.triggerPop('skill_q', px, py, '#22D3EE', 44);
+            } else {
+                this._ui.triggerReject('skill_q');
+                this._uiSfx.playReject();
+            }
+            return;
+        }
+        if (hit === 'skill_r') {
+            if (this._model.soulEnergy >= 12) {
+                this._cryoQueued = true;
+                this._ui.triggerPop('skill_r', px, py, '#67E8F9', 44);
+            } else {
+                this._ui.triggerReject('skill_r');
+                this._uiSfx.playReject();
+            }
+            return;
+        }
+        if (hit === 'skill_g') {
+            if (this._model.soulEnergy >= 14) {
+                this._wingmanQueued = true;
+                this._ui.triggerPop('skill_g', px, py, '#FACC15', 46);
+            } else {
+                this._ui.triggerReject('skill_g');
+                this._uiSfx.playReject();
+            }
+            return;
+        }
+        if (hit === 'branch_btn') {
+            this._branchToggleQueued = true;
+            this._ui.triggerPop('branch_btn', px, py, NOIR_AMBER, 40);
+            return;
+        }
+        if (hit === 'skill_e' || hit === 'nova_btn') {
+            if (this._model.soulEnergy >= 10) {
+                this._novaQueued = true;
+                this._ui.triggerPop(hit, this._touchMode ? TOUCH_NOVA_CX : px, this._touchMode ? TOUCH_NOVA_CY : py, '#38BDF8', 62);
+            } else {
+                this._ui.triggerReject(hit);
+                this._uiSfx.playReject();
+            }
+        }
+    }
+
     private _onFrame(rawDt: number): void {
         if (rawDt > 0.001) {
             this._fpsSmooth += (Math.min(120, 1 / rawDt) - this._fpsSmooth) * 0.1;
@@ -5785,11 +5868,17 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._accum += dt;
         let steps = 0;
         while (this._accum >= ZR_FIXED_DT && steps < 4) {
+            this._prevPx = this._model.px;
+            this._prevPz = this._model.pz;
+            this._prevCamX = this._camX;
+            this._prevCamZ = this._camZ;
             this._stepFixed(ZR_FIXED_DT);
             this._accum -= ZR_FIXED_DT;
             steps++;
         }
         if (steps === 4 && this._accum > ZR_FIXED_DT) this._accum = 0;
+        const alpha = Math.max(0, Math.min(1, this._accum / ZR_FIXED_DT));
+        this._syncRender(alpha);
         this._renderHud();
     }
 
@@ -5859,6 +5948,27 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         if (this._armoryOpen) this._armoryAnim = Math.min(1, this._armoryAnim + dt * 5.2);
 
         this._hpTrail += (this._model.hp / this._model.maxHp - this._hpTrail) * Math.min(1, dt * 4.5);
+        if (this._model.boss && this._model.boss.alive) {
+            const bRatio = Math.max(0, Math.min(1, this._model.boss.hp / Math.max(1, this._model.boss.maxHp)));
+            if (bRatio < this._lastBossHpRatio - 0.001) {
+                this._bossTrailPause = 0.12;
+            } else if (bRatio > this._lastBossHpRatio + 0.05) {
+                this._bossHpTrail = bRatio;
+                this._bossTrailPause = 0;
+            }
+            this._lastBossHpRatio = bRatio;
+            if (this._bossTrailPause > 0) {
+                this._bossTrailPause = Math.max(0, this._bossTrailPause - dt);
+            } else if (this._bossHpTrail > bRatio) {
+                this._bossHpTrail = Math.max(bRatio, this._bossHpTrail - dt * 0.65);
+            } else {
+                this._bossHpTrail = bRatio;
+            }
+        } else {
+            this._bossHpTrail = 1;
+            this._lastBossHpRatio = 1;
+            this._bossTrailPause = 0;
+        }
         if (this._muzzleFlashTimer > 0) this._muzzleFlashTimer = Math.max(0, this._muzzleFlashTimer - dt);
         if (this._muzzleFlashTimer === 0) this._heroDualFlash = false;
         if (this._flashDrawMuzzleTimer > 0) this._flashDrawMuzzleTimer = Math.max(0, this._flashDrawMuzzleTimer - dt);
@@ -6340,7 +6450,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
 
-        // ComfyUI Studio Seamless Synthwave BGM Loop + Procedural Fallback (muted cleanly when studio loop is active!)
+        // ComfyUI Studio Seamless Synthwave BGM Loop + Procedural Fallback + Always-On Tension Heartbeat & Combo Percussion!
         const mBgm = this._model;
         this._sfx.setBgmState(this._desiredBgmMode());
         this._bgm.tick(
@@ -6351,11 +6461,18 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 bossPhase: mBgm.boss?.phase ?? 1,
                 frenzyTrigger: mBgm.overtimeActive || mBgm.overdriveTimer > 0 || mBgm.combo >= 20,
                 inCombat: mBgm.getAliveZombieCount() > 0 && (mBgm.combo >= 1 || this._firedOnce),
+                combo: mBgm.combo,
             },
             this._sfx.muted || this._sfx.isStudioBgmActive(),
             false,
             this._sfx.getAudioContext(),
             this._sfx.getMasterInputNode()
+        );
+        this._sfx.tickHeartbeatAndPercussion(
+            dt,
+            this._phase === 'play',
+            mBgm.hp / Math.max(1, mBgm.maxHp) < 0.25,
+            mBgm.combo
         );
 
         if (this._phase === 'play') {
@@ -6853,6 +6970,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (ev.novaTriggered) {
                 this._markOnboarding('nova_tech');
                 this._sfx.playNova();
+                this._bgm.triggerDuck(0.32, 0.1, 0.28);
                 this._addTrauma(TRAUMA_NOVA);
                 this._spawnDynamicLight(this._model.px, 2.4, this._model.pz, '#38BDF8', 11.0, 20, 0.48);
                 this._fovPunch = -1.6;
@@ -6981,6 +7099,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 const bx = this._model.boss?.x ?? this._model.px;
                 tryPlayExplosion(3, bx);
                 this._sfx.playSoulSaved(this._panFromWorldX(bx));
+                this._bgm.triggerDuck(0.24, 0.16, 0.36);
                 this._addTrauma(TRAUMA_BOSS_MAJOR);
                 this._triggerDramaticZoom(-3.5, 0.45);
                 if (this._model.boss) {
@@ -7076,8 +7195,24 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             if (ev.extractionOpened) {
                 this._showBanner(tLoc(locZ, '撤离开启 · [X] ×1.8', 'EXTRACT OPEN · [X] ×1.8'), '#4ADE80');
             }
+            for (let ri = 0; ri < ev.elementalReactions.length; ri++) {
+                const rx = ev.elementalReactions[ri];
+                if (rx.kind === 'thermal_shatter') {
+                    spawnRingCapped(rx.x, rx.z, 0.9, 5.2, 0.28, this._matRingShield, true);
+                    spawnSparksCapped(rx.x, 1.3, rx.z, 0, 0, 10, this._matSparkEmber);
+                    spawnSparksCapped(rx.x, 1.3, rx.z, 0, 0, 8, this._matSparkBlue);
+                    this._spawnStarburst(rx.x, 2.45, rx.z, tLoc(locZ, '冰火碎裂!', 'THERMAL SHATTER!'), true, true, '#F97316', true);
+                    this._addTrauma(0.24);
+                } else {
+                    spawnRingCapped(rx.x, rx.z, 0.85, 4.8, 0.24, this._matRingShield, true);
+                    spawnSparksCapped(rx.x, 1.35, rx.z, 0, 0, 10, this._matSparkCyan);
+                    this._spawnStarburst(rx.x, 2.45, rx.z, tLoc(locZ, '超导破盾!', 'SUPERCONDUCT!'), true, true, '#22D3EE', true);
+                    this._sfx.playClank(this._panFromWorldX(rx.x));
+                }
+            }
             if (ev.playerHurt) {
                 this._sfx.duckOnHurt();
+                this._bgm.triggerHurtMuffle(520, 0.28);
                 this._hurtFlash = 1.0;
                 if (ev.playerHurtAngle !== null) {
                     this._dmgArcs.push(ev.playerHurtAngle, 1.0);
@@ -7828,6 +7963,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         const sx = nX * shAmp + this._camRecoilX;
         const sy = nY * shAmp * 0.42;
         const sz = nZ * shAmp + this._camRecoilZ;
+        this._lastCamShakeX = sx;
+        this._lastCamShakeY = sy;
+        this._lastCamShakeZ = sz;
+        if (dt <= 0) {
+            this._prevPx = m.px;
+            this._prevPz = m.pz;
+            this._prevCamX = this._camX;
+            this._prevCamZ = this._camZ;
+        }
         this._tmpV1.setValue(this._camX + CAM_OFFSET_X + sx, CAM_OFFSET_Y + sy, this._camZ + CAM_OFFSET_Z + sz);
         this._camera.transform.position = this._tmpV1;
         this._tmpV2.setValue(this._camX + this._camRecoilX * 0.45 + nX * shAmp * 0.25, 0.85, this._camZ + this._camRecoilZ * 0.45 + nZ * shAmp * 0.25);
@@ -8142,7 +8286,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         }
 
-        // Sync Burning Plasma Fuel Slicks & Pulsing Car Alarm Sonar Rings
+        // Sync Burning Plasma Fuel Slicks & Pulsing Car Alarm 12.5m Sonic Lure Rings
         for (let fi = 0; fi < this._fireSlickNodes.length; fi++) {
             const node = this._fireSlickNodes[fi];
             if (fi < m.fireSlicks.length) {
@@ -8158,6 +8302,31 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 }
             } else {
                 node.active = false;
+            }
+        }
+        for (let ai = 0; ai < this._carAlarmOuterNodes.length; ai++) {
+            const outer = this._carAlarmOuterNodes[ai];
+            const sonar = this._carAlarmSonarNodes[ai];
+            if (ai < m.carAlarms.length) {
+                const al = m.carAlarms[ai];
+                const fade = Math.min(1, al.life * 1.6);
+                const outerDia = 25.0 * (0.97 + Math.sin(this._time * 10 + ai) * 0.03) * fade;
+                outer.active = true;
+                this._tmpV1.setValue(al.x, 0.085, al.z);
+                outer.transform.localPosition = this._tmpV1;
+                this._tmpV1.setValue(outerDia, 1, outerDia);
+                outer.transform.localScale = this._tmpV1;
+
+                const waveT = (this._time * 1.35 + ai * 0.37) % 1;
+                const sonarDia = (3.2 + waveT * 21.8) * fade;
+                sonar.active = true;
+                this._tmpV1.setValue(al.x, 0.092, al.z);
+                sonar.transform.localPosition = this._tmpV1;
+                this._tmpV1.setValue(sonarDia, 1, sonarDia);
+                sonar.transform.localScale = this._tmpV1;
+            } else {
+                outer.active = false;
+                sonar.active = false;
             }
         }
 
@@ -8737,6 +8906,37 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         }
     }
 
+    /** 120Hz/144Hz render interpolation between fixed-step snapshots for silky hero & camera motion! */
+    private _syncRender(alpha: number): void {
+        if (!this._heroVis || !this._camera) return;
+        const m = this._model;
+        const t = this._phase === 'play' ? Math.max(0, Math.min(1, alpha)) : 1;
+        const rx = this._prevPx + (m.px - this._prevPx) * t;
+        const rz = this._prevPz + (m.pz - this._prevPz) * t;
+        const fwdX = Math.sin(m.yaw);
+        const fwdZ = Math.cos(m.yaw);
+        this._tmpV1.setValue(rx - fwdX * this._heroKickBack, 0, rz - fwdZ * this._heroKickBack);
+        this._heroVis.root.transform.localPosition = this._tmpV1;
+        if (this._novaRingNode && this._novaRingNode.active) {
+            this._tmpV1.setValue(rx, 0.12, rz);
+            this._novaRingNode.transform.localPosition = this._tmpV1;
+        }
+        const rCamX = this._prevCamX + (this._camX - this._prevCamX) * t;
+        const rCamZ = this._prevCamZ + (this._camZ - this._prevCamZ) * t;
+        this._tmpV1.setValue(
+            rCamX + CAM_OFFSET_X + this._lastCamShakeX,
+            CAM_OFFSET_Y + this._lastCamShakeY,
+            rCamZ + CAM_OFFSET_Z + this._lastCamShakeZ
+        );
+        this._camera.transform.position = this._tmpV1;
+        this._tmpV2.setValue(
+            rCamX + this._camRecoilX * 0.45 + (this._lastCamShakeX - this._camRecoilX) * 0.25,
+            0.85,
+            rCamZ + this._camRecoilZ * 0.45 + (this._lastCamShakeZ - this._camRecoilZ) * 0.25
+        );
+        this._camera.transform.lookAt(this._tmpV2, this._tmpV3, false, true);
+    }
+
     // ==================== Exact 00:12 HUD + Safe House + Boon Draft + Insurance Statement ====================
 
     private _drawStarburstPolygon(
@@ -8763,7 +8963,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
 
     // ==================== Cyber-Noir Street Comic UI Primitives (Ruiner × Hotline Miami × Hades) ====================
 
-    /** Hard-edged slanted parallelogram plate with solid 4px black comic drop-shadow & bold crimson/amber ink stroke. */
+    /** Hard-edged slanted parallelogram plate with two-tone obsidian depth, top 1px bevel, recessed inner hairline & 4px comic shadow. */
     private _drawNoirPlate(
         g: Laya.Graphics,
         x: number,
@@ -8784,8 +8984,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         const sh = opts.shadow ?? 4;
         const fill = opts.fill ?? NOIR_INK;
         const alpha = opts.fillAlpha ?? 0.9;
-        const border = opts.border ?? NOIR_CRIMSON;
-        const bw = opts.borderW ?? 2;
+        const border = opts.border ?? NOIR_CHROME;
+        const bw = opts.borderW ?? 1.8;
         const path = skewPlatePath(w, h, sk);
 
         if (sh > 0) {
@@ -8796,6 +8996,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         VfxDraw.withAlpha(g, alpha, () => {
             g.drawPath(x, y, path, { fillStyle: fill });
         });
+        // Two-tone commercial depth sheen across upper 46%
+        if (h >= 18 && w >= 24) {
+            const topH = Math.max(6, h * 0.46);
+            const topSk = sk * (topH / h);
+            const topShift = sk >= 0 ? sk - topSk : 0;
+            VfxDraw.withAlpha(g, 0.08, () => {
+                g.drawPath(x + topShift, y, skewPlatePath(w - Math.abs(sk - topSk), topH, topSk), { fillStyle: '#FFFFFF' });
+            });
+        }
         if (opts.accentCol) {
             const absSk = Math.abs(sk);
             const bar =
@@ -8807,9 +9016,26 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         if (bw > 0) {
             g.drawPath(x, y, path, undefined, { strokeStyle: border, lineWidth: bw });
         }
+        // Top 1px light bevel + recessed inner hairline
+        const absSk = Math.abs(sk);
+        const topX1 = sk >= 0 ? x + absSk + 2 : x + 2;
+        const topX2 = sk >= 0 ? x + w - 2 : x + w - absSk - 2;
+        if (topX2 > topX1 + 6) {
+            VfxDraw.withAlpha(g, 0.24, () => {
+                g.drawLine(topX1, y + 1.2, topX2, y + 1.2, NOIR_WHITE, 1);
+            });
+        }
+        if (w > 28 && h > 18) {
+            VfxDraw.withAlpha(g, 0.1, () => {
+                g.drawPath(x + 2.5, y + 2.5, skewPlatePath(w - 5, h - 5, sk * ((h - 5) / h)), undefined, {
+                    strokeStyle: NOIR_WHITE,
+                    lineWidth: 0.85,
+                });
+            });
+        }
     }
 
-    /** Spring-animated slanted Cyber-Noir Street Comic button with 4px solid comic drop-shadow. */
+    /** Spring-animated slanted Cyber-Noir Street Comic button with two-tone depth, 1px top bevel, inner hairline & 4px comic shadow. */
     private _drawNoirButton(
         g: Laya.Graphics,
         o: {
@@ -8846,6 +9072,29 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             VfxDraw.withAlpha(g, 0.94, () => {
                 g.drawPath(bx, by, path, { fillStyle: o.fill }, { strokeStyle: strokeCol, lineWidth: o.active || sp.hoverT > 0.2 ? 2.2 : 1.8 });
             });
+            // Two-tone depth upper band + 1px light bevel + inner hairline
+            if (sh >= 20 && sw >= 26) {
+                const topH = Math.max(6, sh * 0.45);
+                const topSk = sk * (topH / sh);
+                const topShift = sk >= 0 ? sk - topSk : 0;
+                VfxDraw.withAlpha(g, 0.09 + sp.hoverT * 0.06, () => {
+                    g.drawPath(bx + topShift, by, skewPlatePath(sw - Math.abs(sk - topSk), topH, topSk), { fillStyle: '#FFFFFF' });
+                });
+                const absSk = Math.abs(sk);
+                const topX1 = sk >= 0 ? bx + absSk + 2 : bx + 2;
+                const topX2 = sk >= 0 ? bx + sw - 2 : bx + sw - absSk - 2;
+                if (topX2 > topX1 + 6) {
+                    VfxDraw.withAlpha(g, 0.28 + sp.hoverT * 0.16, () => {
+                        g.drawLine(topX1, by + 1.2, topX2, by + 1.2, NOIR_WHITE, 1);
+                    });
+                }
+                VfxDraw.withAlpha(g, 0.11, () => {
+                    g.drawPath(bx + 2.5, by + 2.5, skewPlatePath(sw - 5, sh - 5, sk * ((sh - 5) / sh)), undefined, {
+                        strokeStyle: NOIR_WHITE,
+                        lineWidth: 0.85,
+                    });
+                });
+            }
             if (o.accentCol) {
                 const absSk = Math.abs(sk);
                 const xL = sk >= 0 ? bx + 1 : bx + absSk + 1;
@@ -8873,7 +9122,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         const y = cy - s * 0.5 - sp.hoverT * 2 + sp.pressT * 2.5;
         const sh = Math.max(1.5, 4 - sp.pressT * 2.5);
         g.drawRect(x + sh, y + sh, s, s, NOIR_SHADOW);
-        g.drawRect(x, y, s, s, opts.fill ?? NOIR_INK, sp.hoverT > 0.15 ? NOIR_WHITE : (opts.border ?? NOIR_CRIMSON), 2);
+        g.drawRect(x, y, s, s, opts.fill ?? NOIR_INK, sp.hoverT > 0.15 ? NOIR_WHITE : (opts.border ?? NOIR_CHROME), 1.8);
+        VfxDraw.withAlpha(g, 0.24, () => g.drawLine(x + 2, y + 1.2, x + s - 2, y + 1.2, NOIR_WHITE, 1));
         return { cx, cy: y + s * 0.5, scale };
     }
 
@@ -8908,33 +9158,69 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         });
     }
 
-    /** Heavy Ruiner/Hades slanted Crimson Boss Health Bar with solid 4px comic drop-shadow & phase slash. */
+    /** Heavy Ruiner/Hades slanted Crimson Boss Health Bar with lag-drain trail, 50% gold diamond phase notch (◆) & attached 6px Telegraph/Stun sub-bar. */
     private _drawNoirBossBar(
         g: Laya.Graphics,
-        o: { cx: number; y: number; w: number; title: string; hpRatio: number; phaseNotch?: number; stunned?: boolean; accentCol?: string }
+        o: {
+            cx: number;
+            y: number;
+            w: number;
+            title: string;
+            hpRatio: number;
+            trailRatio?: number;
+            phaseNotch?: number;
+            stunned?: boolean;
+            accentCol?: string;
+            subBarRatio?: number;
+            subBarCol?: string;
+            subBarLabel?: string;
+        }
     ): void {
         const bx = o.cx - o.w * 0.5;
         const bh = 20;
         const barY = o.y + 18;
         const col = o.stunned ? NOIR_AMBER : (o.accentCol ?? NOIR_CRIMSON);
         const ratio = Math.max(0, Math.min(1, o.hpRatio));
+        const trail = Math.max(ratio, Math.min(1, o.trailRatio ?? ratio));
         const sk = 10;
 
-        UiIcons.drawCrown(g, o.cx - 118, o.y + 7, 7.5, col, NOIR_INK);
-        VfxDraw.drawText(g, o.title, o.cx + 6, o.y, 'bold 12px PingFang SC', o.stunned ? NOIR_AMBER : NOIR_WHITE, NOIR_SHADOW, 3);
+        UiIcons.drawCrown(g, o.cx - 122, o.y + 7, 7.5, col, NOIR_INK);
+        VfxDraw.drawCrispText(g, o.title, o.cx + 6, o.y, 'bold 12.5px PingFang SC', o.stunned ? NOIR_AMBER : NOIR_WHITE, 'center', 0.88);
 
-        this._drawNoirPlate(g, bx, barY, o.w, bh, { skew: sk, fill: NOIR_INK, fillAlpha: 0.94, border: col, borderW: 2.2, shadow: 4 });
+        this._drawNoirPlate(g, bx, barY, o.w, bh, { skew: sk, fill: NOIR_INK, fillAlpha: 0.94, border: o.stunned ? NOIR_AMBER : NOIR_CHROME, borderW: 2.0, shadow: 4 });
 
+        // Lag-drain impact trail bar (120ms pause then 0.65/s drain)
+        const trailW = (o.w - 14) * trail;
+        if (trailW > 2 && trail > ratio + 0.004) {
+            VfxDraw.withAlpha(g, 0.88, () => {
+                g.drawPath(bx + 7, barY + 4, skewPlatePath(trailW, bh - 8, 6), { fillStyle: '#FEF3C7' });
+            });
+        }
         const innerW = (o.w - 14) * ratio;
         if (innerW > 2) {
             g.drawPath(bx + 7, barY + 4, skewPlatePath(innerW, bh - 8, 6), { fillStyle: col });
-            VfxDraw.withAlpha(g, 0.32, () => {
+            VfxDraw.withAlpha(g, 0.34, () => {
                 g.drawPath(bx + 9, barY + 4, skewPlatePath(Math.max(2, innerW - 4), 4, 3), { fillStyle: NOIR_WHITE });
             });
         }
+        // 50% Gold Diamond Phase Notch (◆)
         if (o.phaseNotch && o.phaseNotch > 0.05 && o.phaseNotch < 0.95) {
             const nx = bx + 7 + (o.w - 14) * o.phaseNotch;
-            g.drawLine(nx + 3, barY - 2, nx - 3, barY + bh + 2, NOIR_WHITE, 2.4);
+            g.drawLine(nx + 2.5, barY - 1, nx - 2.5, barY + bh + 1, '#FDE047', 2.0);
+            g.drawPoly(nx + 1.5, barY - 4, [0, -4.4, 4.4, 0, 0, 4.4, -4.4, 0], '#FDE047', NOIR_INK, 1.1);
+        }
+        // Attached 6px Telegraph / Stun ×1.55 countdown sub-bar directly beneath the Boss bar!
+        if (o.subBarRatio !== undefined && o.subBarRatio > 0.005) {
+            const subY = barY + bh + 3;
+            const subW = o.w - 28;
+            const subX = o.cx - subW * 0.5;
+            const subCol = o.subBarCol ?? NOIR_AMBER;
+            g.drawPath(subX, subY, skewPlatePath(subW, 6, 4), { fillStyle: '#0D0916' }, { strokeStyle: NOIR_CHROME, lineWidth: 1 });
+            const fillSubW = Math.max(4, (subW - 4) * Math.max(0, Math.min(1, o.subBarRatio)));
+            g.drawPath(subX + 2, subY + 1, skewPlatePath(fillSubW, 4, 2.5), { fillStyle: subCol });
+            if (o.subBarLabel) {
+                VfxDraw.drawCrispText(g, o.subBarLabel, subX + subW + 8, subY - 3, 'bold 9.5px PingFang SC', subCol, 'left', 0.85);
+            }
         }
     }
 
@@ -8959,7 +9245,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         const th = HOTBAR_H * scale;
         const x = cx - tw * 0.5 + shakeX;
         const y = cy - th * 0.5 + liftY;
-        const border = sp.hoverT > 0.2 ? NOIR_WHITE : ready ? accentCol : NOIR_DIM;
+        const border = sp.hoverT > 0.2 ? NOIR_WHITE : ready ? NOIR_CHROME : NOIR_DIM;
         const fill = ready ? (accentCol === NOIR_AMBER ? '#1F1606' : accentCol === NOIR_CRIMSON ? '#220813' : NOIR_INK_ALT) : NOIR_INK;
 
         this._drawNoirPlate(g, x, y, tw, th, {
@@ -8967,7 +9253,8 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             fill,
             fillAlpha: ready ? 0.94 : 0.82,
             border,
-            borderW: ready ? 2.1 : 1.5,
+            borderW: ready ? 1.9 : 1.4,
+            accentCol: ready ? accentCol : undefined,
             shadow: 4,
         });
 
@@ -9412,40 +9699,28 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             });
         }
 
-        // Directional Hurt / Low-HP Crimson Vignette
-        const lowHpEdge = m.hp / Math.max(1, m.maxHp) <= ZR_LOW_HP_PULSE_RATIO;
-        if (this._hurtFlash > 0.01 || lowHpEdge) {
-            const a = Math.max(this._hurtFlash * 0.28, lowHpEdge ? 0.1 + Math.sin(this._time * 8) * 0.05 : 0);
-            for (let k = 0; k < 3; k++) {
-                const band = 9 + k * 12;
-                const layerAlpha = a * (0.5 - k * 0.15);
-                VfxDraw.withAlpha(g, layerAlpha, () => {
-                    g.drawRect(0, 0, band, H, NOIR_CRIMSON);
-                    g.drawRect(W - band, 0, band, H, NOIR_CRIMSON);
-                    g.drawRect(0, 0, W, band * 0.55, NOIR_CRIMSON);
-                    g.drawRect(0, H - band * 0.55, W, band * 0.55, NOIR_CRIMSON);
-                });
-            }
-        }
-
-        // Directional Threat Arcs around Hero
+        // Directional Screen-Edge Threat Glow (replaces full-4-edge crimson hurt box!) + Hero Threat Arcs
+        const hpRatio = m.hp / Math.max(1, m.maxHp);
+        const lowHpEdge = hpRatio <= ZR_LOW_HP_PULSE_RATIO;
+        this._edgeGlowArcs.length = 0;
         if (this._dmgArcs.arcs.length > 0) {
             const heroPt = Scene3DHelper.projectToVirtualInto(this._camera, this._vp, m.px, 1.2, m.pz, this._projScratchA);
-            if (heroPt.visible) {
-                for (let ai = 0; ai < this._dmgArcs.arcs.length; ai++) {
-                    const arc = this._dmgArcs.arcs[ai];
-                    const alpha = Math.max(0, arc.life / arc.maxLife) * 0.9;
-                    const srcPt = Scene3DHelper.projectToVirtualInto(
-                        this._camera,
-                        this._vp,
-                        m.px + Math.sin(arc.angleRad) * 4.0,
-                        1.2,
-                        m.pz + Math.cos(arc.angleRad) * 4.0,
-                        this._projScratchB
-                    );
-                    const centerA = srcPt.visible
-                        ? Math.atan2(srcPt.y - heroPt.y, srcPt.x - heroPt.x)
-                        : -Math.PI * 0.5 + arc.angleRad;
+            for (let ai = 0; ai < this._dmgArcs.arcs.length; ai++) {
+                const arc = this._dmgArcs.arcs[ai];
+                const alpha = Math.max(0, arc.life / arc.maxLife) * 0.9;
+                const srcPt = Scene3DHelper.projectToVirtualInto(
+                    this._camera,
+                    this._vp,
+                    m.px + Math.sin(arc.angleRad) * 4.0,
+                    1.2,
+                    m.pz + Math.cos(arc.angleRad) * 4.0,
+                    this._projScratchB
+                );
+                const centerA = heroPt.visible && srcPt.visible
+                    ? Math.atan2(srcPt.y - heroPt.y, srcPt.x - heroPt.x)
+                    : -Math.PI * 0.5 + arc.angleRad;
+                this._edgeGlowArcs.push({ angleRad: centerA, life: arc.life, maxLife: arc.maxLife, intensity: 1.0 });
+                if (heroPt.visible) {
                     const arcR = 62;
                     const arcPts: number[] = [];
                     for (let k = -4; k <= 4; k++) {
@@ -9456,16 +9731,17 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 }
             }
         }
+        UiKit.drawEdgeThreatGlow(g, W, H, this._edgeGlowArcs, hpRatio, this._time);
 
-        // ==================== CORNER 1: TOP-LEFT — Slanted Crimson HP Slash Bar + Tiny Boon Row ====================
-        const hpBorder = lowHpEdge ? NOIR_AMBER : NOIR_CRIMSON;
+        // ==================== CORNER 1: TOP-LEFT — Slanted Obsidian-Gunmetal HP Slash Bar + Tiny Boon Row ====================
+        const hpBorder = lowHpEdge ? NOIR_AMBER : NOIR_CHROME;
         this._drawNoirPlate(g, 20, 16, 212, 36, {
             skew: NOIR_SKEW,
             fill: NOIR_INK,
             fillAlpha: 0.92,
             border: hpBorder,
-            borderW: 2.2,
-            accentCol: NOIR_CRIMSON,
+            borderW: 1.9,
+            accentCol: lowHpEdge ? NOIR_AMBER : NOIR_CRIMSON,
             shadow: 4,
         });
         UiIcons.drawShield(g, 43, 34, 9.5, lowHpEdge ? NOIR_AMBER : NOIR_CRIMSON, NOIR_INK);
@@ -9552,26 +9828,56 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             const b = m.boss;
             const bTitle = locName(locHud, ZR_EN_MAP, b.variant, b.name);
             const ratio = Math.max(0, b.hp / b.maxHp);
+            const hasSubBar =
+                b.state === 'stunned' ||
+                b.state === 'charge_telegraph' ||
+                b.state === 'slam_telegraph' ||
+                b.state === 'charging';
+            const subRatio = hasSubBar
+                ? b.state === 'stunned' || b.state === 'charging'
+                    ? Math.max(0, Math.min(1, b.stateTimer / Math.max(0.1, b.stateMaxTimer || 1)))
+                    : Math.max(0, Math.min(1, 1 - b.stateTimer / Math.max(0.1, b.stateMaxTimer || 1)))
+                : 0;
+            const subCol =
+                b.state === 'stunned'
+                    ? '#FACC15'
+                    : b.state === 'slam_telegraph'
+                      ? '#FF1E56'
+                      : '#FB923C';
+            const subLbl =
+                b.state === 'stunned'
+                    ? '×1.55'
+                    : b.state === 'slam_telegraph'
+                      ? 'SLAM'
+                      : b.state === 'charge_telegraph'
+                        ? 'CHARGE'
+                        : b.state === 'charging'
+                          ? 'RUSH'
+                          : undefined;
             this._drawNoirBossBar(g, {
                 cx: W * 0.5,
                 y: 12,
                 w: 380,
                 title: b.state === 'stunned' ? `${bTitle} · ×1.55` : `${bTitle} · P${b.phase}`,
                 hpRatio: ratio,
+                trailRatio: this._bossHpTrail,
                 phaseNotch: 0.5,
                 stunned: b.state === 'stunned',
                 accentCol: b.phase === 2 ? NOIR_AMBER : NOIR_CRIMSON,
+                subBarRatio: hasSubBar ? subRatio : undefined,
+                subBarCol: subCol,
+                subBarLabel: subLbl,
             });
-            // Compact inline strip directly beneath Boss HP Bar so Countdown Timer + Collateral % stay ALWAYS readable!
+            // Compact inline strip directly beneath Boss HP Bar (and attached 6px Telegraph/Stun sub-bar!)
             const subW = 248;
             const subH = 24;
             const subX = Math.round(W * 0.5 - subW * 0.5);
-            const subY = 55;
+            const subY = hasSubBar ? 62 : 55;
             this._drawNoirPlate(g, subX, subY, subW, subH, {
                 skew: 6,
                 fill: NOIR_INK,
                 fillAlpha: 0.9,
-                border: m.overtimeActive ? NOIR_AMBER : NOIR_DIM,
+                border: m.overtimeActive ? NOIR_AMBER : NOIR_CHROME,
                 borderW: 1.6,
                 shadow: 3,
             });
@@ -9587,7 +9893,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             UiIcons.drawWarningTri(g, subX + 176, subY + 12, 6.8, collColorHud);
             const collLabelB = collLimitHud < 100 ? `${collPctHud}/${collLimitHud}` : `${collPctHud}%`;
             VfxDraw.drawText(g, collLabelB, subX + 212, subY + 5, 'bold 12px PingFang SC', collColorHud, NOIR_SHADOW, 1.8);
-            centerBelowY = 85;
+            centerBelowY = subY + subH + 6;
         } else {
             // Strictly ONE Crisp Single-Row Slanted Noir Ticket: Mode/District | Objective | Clock | Collateral Risk!
             const saved = m.getSavedSoulCount();
@@ -9597,13 +9903,13 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             const pillH = 36;
             const pillX = Math.round(W * 0.5 - pillW * 0.5);
             const pillY = 16;
-            const stripBorder = m.overtimeActive ? NOIR_AMBER : m.extractionOpen ? '#4ADE80' : NOIR_CRIMSON;
+            const stripBorder = m.overtimeActive ? NOIR_AMBER : m.extractionOpen ? '#4ADE80' : NOIR_CHROME;
             this._drawNoirPlate(g, pillX, pillY, pillW, pillH, {
                 skew: NOIR_SKEW,
                 fill: NOIR_INK,
                 fillAlpha: 0.93,
                 border: stripBorder,
-                borderW: 2,
+                borderW: 1.9,
                 accentCol: m.overtimeActive ? NOIR_AMBER : m.extractionOpen ? '#4ADE80' : NOIR_CRIMSON,
                 shadow: 4,
             });
@@ -9775,14 +10081,15 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             });
         }
 
-        // ==================== CORNER 3: TOP-RIGHT — Coin Count + Square Noir Sound & Pause ====================
+        // ==================== CORNER 3: TOP-RIGHT — Coin Count + Square Noir Sound & Pause (Obsidian-Gunmetal Chrome) ====================
         const liveCoins = this._profile.soulCredits;
         this._drawNoirPlate(g, W - 216, 16, 102, 36, {
             skew: NOIR_SKEW,
             fill: NOIR_INK,
             fillAlpha: 0.92,
-            border: NOIR_AMBER,
-            borderW: 2,
+            border: NOIR_CHROME,
+            borderW: 1.8,
+            accentCol: NOIR_AMBER,
             shadow: 4,
         });
         UiIcons.drawCoin(g, W - 190, 34, 9.2);
@@ -9790,14 +10097,14 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
 
         const sndBtn = this._drawNoirSquareBtn(g, SOUND_CX, SOUND_CY, 36, {
             fill: NOIR_INK,
-            border: this._sfx.muted ? NOIR_DIM : NOIR_CRIMSON,
+            border: NOIR_CHROME,
             spring: this._ui.getSpring('sound_btn'),
         });
         UiIcons.drawSound(g, sndBtn.cx, sndBtn.cy, 9 * sndBtn.scale, this._sfx.muted, NOIR_WHITE);
 
         const pauseBtn = this._drawNoirSquareBtn(g, PAUSE_CX, PAUSE_CY, 36, {
             fill: NOIR_INK,
-            border: NOIR_CRIMSON,
+            border: NOIR_CHROME,
             spring: this._ui.getSpring('pause_btn'),
         });
         UiIcons.drawPause(g, pauseBtn.cx, pauseBtn.cy, 9 * pauseBtn.scale, NOIR_WHITE);
@@ -9913,82 +10220,153 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             });
         }
 
-        // ==================== CORNER 4: BOTTOM-CENTER — Ruiner / Hades Slanted Parallelogram Hotbar ====================
+        // ==================== CORNER 4: BOTTOM HOTBAR (Desktop Center Slanted Bar vs Mobile Right-Thumb Arc!) ====================
         const kbHud = KEYBIND_PRESETS[this._commercialPrefs.keybindPreset] ?? KEYBIND_PRESETS.standard;
         const branchKeyLbl = ZombieRescueGameEntry._shortKeyLabel(kbHud.branch);
         const dashKeyLbl = ZombieRescueGameEntry._shortKeyLabel(kbHud.dash);
         const novaKeyLbl = kbHud.up === 'KeyE' ? 'W' : 'E';
         const wingKeyLbl = ZombieRescueGameEntry._shortKeyLabel(kbHud.wingman);
-
-        // 4A. Equipped Weapon Silhouette + Short Tag + Branch Plate ([B]) with brief accent swap flash!
         const curBranch = m.getWeaponBranch(m.weaponId);
         const brFlashing = this._branchFlashTimer > 0;
-        const brBorder = brFlashing ? this._branchFlashColor : m.activeEvolution ? NOIR_AMBER : curBranch.slot !== 'A' ? curBranch.accentColor : NOIR_CRIMSON;
-        const brBtn = this._drawNoirButton(g, {
-            x: BRANCH_BTN_X,
-            y: HOTBAR_Y,
-            w: BRANCH_BTN_W,
-            h: HOTBAR_H,
-            skew: NOIR_SKEW,
-            fill: brFlashing ? '#1E293B' : m.activeEvolution ? NOIR_AMBER_DARK : NOIR_INK,
-            border: brBorder,
-            accentCol: brBorder,
-            active: curBranch.slot !== 'A' || Boolean(m.activeEvolution) || brFlashing,
-            spring: this._ui.getSpring('branch_btn'),
-        });
-        this._drawWeaponSilhouette(g, brBtn.cx - 24, brBtn.cy - 2, m.weaponId, NOIR_WHITE, brBorder);
-        VfxDraw.drawText(g, curBranch.slot, brBtn.cx + 18, brBtn.cy - 17, 'bold 13.5px PingFang SC', brBorder, NOIR_SHADOW, 2);
-        VfxDraw.drawText(g, ZR_WEAPONS[m.weaponId].shortTag, brBtn.cx + 16, brBtn.cy + 1, 'bold 10px PingFang SC', '#CBD5E1', NOIR_SHADOW, 1.5);
-        if (m.activeEvolution) {
-            UiIcons.drawStar(g, BRANCH_BTN_X + 16, HOTBAR_Y + 9, 5.5, true, NOIR_INK, NOIR_AMBER);
-        }
-        this._drawNoirKeycap(g, BRANCH_BTN_X + BRANCH_BTN_W - 11, HOTBAR_Y + HOTBAR_H - 6, branchKeyLbl, brBorder);
-
-        // 4B. Compact Soul Energy Counter Tile (clickable for Nova too!)
+        const brBorder = brFlashing ? this._branchFlashColor : m.activeEvolution ? NOIR_AMBER : curBranch.slot !== 'A' ? curBranch.accentColor : NOIR_CHROME;
         const novaReady = m.soulEnergy >= 10;
-        const soulBtn = this._drawNoirButton(g, {
-            x: SOUL_TILE_X,
-            y: HOTBAR_Y,
-            w: SOUL_TILE_W,
-            h: HOTBAR_H,
-            skew: NOIR_SKEW,
-            fill: novaReady ? '#1A1128' : NOIR_INK,
-            border: novaReady ? NOIR_AMBER : NOIR_DIM,
-            accentCol: novaReady ? NOIR_AMBER : undefined,
-            active: novaReady,
-            spring: this._ui.getSpring('nova_btn'),
-        });
-        const orbPop = 1 + this._soulOrbPop * 0.14;
-        this._drawSoulBadge(
-            g,
-            soulBtn.cx - 14,
-            soulBtn.cy,
-            9 * orbPop,
-            '#38BDF8',
-            novaReady ? '#FEF08A' : '#E0F2FE',
-            NOIR_INK
-        );
-        VfxDraw.drawText(g, `${m.soulEnergy}`, soulBtn.cx + 12, soulBtn.cy - 9, 'bold 16px PingFang SC', novaReady ? NOIR_AMBER : '#E0F2FE', NOIR_SHADOW, 2);
-
-        // 4C. 5 Slanted Skill Action Tiles: [F] Dash, [E] Nova (10), [Q] Turret (10), [R] Cryo (12), [G] Wingman (14)
         const dashReady = m.dashCooldown <= 0;
         const dashRatio = dashReady ? 1 : 1 - m.dashCooldown / m.dashMaxCooldown;
-        this._drawNoirActionTile(g, SKILL_F_X, SKILL_F_Y, dashKeyLbl, NOIR_WHITE, dashRatio, 'dash', dashReady, this._ui.getSpring('skill_f'));
-
         const novaRatio = Math.min(1, m.soulEnergy / 10);
-        this._drawNoirActionTile(g, SKILL_E_X, SKILL_E_Y, novaKeyLbl, NOIR_CRIMSON, novaRatio, 'nova', novaReady, this._ui.getSpring('skill_e'), 10);
-
         const turretReady = m.soulEnergy >= 10;
         const turretRatio = Math.min(1, m.soulEnergy / 10);
-        this._drawNoirActionTile(g, SKILL_Q_X, SKILL_Q_Y, 'Q', NOIR_AMBER, turretRatio, 'sentry', turretReady, this._ui.getSpring('skill_q'), 10);
-
         const cryoReady = m.soulEnergy >= 12;
         const cryoRatio = Math.min(1, m.soulEnergy / 12);
-        this._drawNoirActionTile(g, SKILL_R_X, SKILL_R_Y, 'R', '#67E8F9', cryoRatio, 'cryo', cryoReady, this._ui.getSpring('skill_r'), 12);
-
         const wingReady = m.soulEnergy >= 14;
         const wingRatio = m.wingman.active ? m.wingman.life / m.wingman.maxLife : Math.min(1, m.soulEnergy / 14);
-        this._drawNoirActionTile(g, SKILL_G_X, SKILL_G_Y, wingKeyLbl, NOIR_AMBER, wingRatio, 'wingman', wingReady || m.wingman.active, this._ui.getSpring('skill_g'), 14);
+
+        if (this._touchMode) {
+            // Oversized Right-Thumb Arc Buttons (>= 78x78 virtual px) for Dash [F] & Nova [E] + Clean Utility Strip [Q]/[R]/[G]/[B]!
+            const drawThumbArcBtn = (
+                cx: number,
+                cy: number,
+                r: number,
+                label: string,
+                accentCol: string,
+                ready: boolean,
+                ratio: number,
+                icon: 'dash' | 'nova',
+                springId: string,
+                subText?: string
+            ): void => {
+                const sp = this._ui.getSpring(springId);
+                const sc = 1 + sp.popT * 0.08 - sp.pressT * 0.07;
+                const rr = r * sc;
+                VfxDraw.withAlpha(g, 0.88, () => {
+                    g.drawCircle(cx, cy + 4, rr, NOIR_SHADOW);
+                    g.drawCircle(cx, cy, rr, ready ? (icon === 'nova' ? '#250918' : '#121829') : NOIR_INK, ready ? accentCol : NOIR_CHROME, ready ? 2.6 : 1.6);
+                });
+                UiKit.drawArcMeter(g, cx, cy, rr - 4.5, -90, 270, ratio, ready ? accentCol : '#64748B', '#1C1628', 3.4);
+                if (icon === 'dash') {
+                    VfxDraw.withAlpha(g, ready ? 1 : 0.4, () => UiIcons.drawBolt(g, cx, cy - 5, 16 * sc, ready ? NOIR_WHITE : '#64748B'));
+                } else {
+                    VfxDraw.withAlpha(g, ready ? 1 : 0.4, () => UiIcons.drawClapBurst(g, cx, cy - 6, 17 * sc, ready ? NOIR_CRIMSON : '#64748B'));
+                }
+                VfxDraw.drawCrispText(g, subText ?? label, cx, cy + 12, 'bold 11px PingFang SC', ready ? accentCol : '#94A3B8', 'center', 0.88);
+            };
+            drawThumbArcBtn(TOUCH_DASH_CX, TOUCH_DASH_CY, TOUCH_DASH_R, 'DASH', '#38BDF8', dashReady, dashRatio, 'dash', 'skill_f', dashReady ? 'DASH' : `${m.dashCooldown.toFixed(1)}s`);
+            drawThumbArcBtn(TOUCH_NOVA_CX, TOUCH_NOVA_CY, TOUCH_NOVA_R, 'NOVA', NOIR_CRIMSON, novaReady, novaRatio, 'nova', 'skill_e', `⚡${m.soulEnergy}`);
+
+            // Clean horizontal thumb utility strip directly above right-thumb arc: [Q] Sentry, [R] Cryo, [G] Wingman, [B] Branch
+            const stripItems: Array<{
+                id: string;
+                key: string;
+                accent: string;
+                ready: boolean;
+                ratio: number;
+                kind: 'sentry' | 'cryo' | 'wingman' | 'branch';
+                cost?: number;
+            }> = [
+                { id: 'skill_q', key: 'Q', accent: NOIR_AMBER, ready: turretReady, ratio: turretRatio, kind: 'sentry', cost: 10 },
+                { id: 'skill_r', key: 'R', accent: '#67E8F9', ready: cryoReady, ratio: cryoRatio, kind: 'cryo', cost: 12 },
+                { id: 'skill_g', key: 'G', accent: NOIR_AMBER, ready: wingReady || m.wingman.active, ratio: wingRatio, kind: 'wingman', cost: 14 },
+                { id: 'branch_btn', key: curBranch.slot, accent: brBorder, ready: true, ratio: 1, kind: 'branch' },
+            ];
+            for (let si = 0; si < stripItems.length; si++) {
+                const it = stripItems[si];
+                const sx = TOUCH_STRIP_X0 + si * (TOUCH_STRIP_W + TOUCH_STRIP_GAP);
+                const btn = this._drawNoirButton(g, {
+                    x: sx,
+                    y: TOUCH_STRIP_Y,
+                    w: TOUCH_STRIP_W,
+                    h: TOUCH_STRIP_H,
+                    skew: 6,
+                    fill: it.ready ? NOIR_INK_ALT : NOIR_INK,
+                    border: it.ready ? it.accent : NOIR_CHROME,
+                    accentCol: it.ready ? it.accent : undefined,
+                    active: it.ready && it.kind === 'branch' && curBranch.slot !== 'A',
+                    spring: this._ui.getSpring(it.id),
+                });
+                if (it.kind === 'sentry') UiIcons.drawTurret(g, btn.cx, btn.cy - 2, 12, it.ready ? 1 : 0.36);
+                else if (it.kind === 'cryo') UiIcons.drawCryo(g, btn.cx, btn.cy - 2, 12, it.ready ? 1 : 0.36);
+                else if (it.kind === 'wingman') UiIcons.drawWingman(g, btn.cx, btn.cy - 2, 12, it.ready ? 1 : 0.36);
+                else {
+                    VfxDraw.drawCrispText(g, curBranch.slot, btn.cx, btn.cy - 12, 'bold 13px PingFang SC', it.accent, 'center', 0.85);
+                    VfxDraw.drawCrispText(g, ZR_WEAPONS[m.weaponId].shortTag, btn.cx, btn.cy + 3, 'bold 9px PingFang SC', '#CBD5E1', 'center', 0.8);
+                }
+                if (it.cost !== undefined) {
+                    VfxDraw.drawCrispText(g, `${it.cost}`, sx + TOUCH_STRIP_W - 8, TOUCH_STRIP_Y + 3, 'bold 9px PingFang SC', it.ready ? it.accent : '#64748B', 'right', 0.85);
+                }
+            }
+        } else {
+            // Desktop Bottom-Center Slanted Parallelogram Hotbar (Obsidian-Gunmetal Chrome!)
+            const brBtn = this._drawNoirButton(g, {
+                x: BRANCH_BTN_X,
+                y: HOTBAR_Y,
+                w: BRANCH_BTN_W,
+                h: HOTBAR_H,
+                skew: NOIR_SKEW,
+                fill: brFlashing ? '#1E293B' : m.activeEvolution ? NOIR_AMBER_DARK : NOIR_INK,
+                border: brBorder,
+                accentCol: curBranch.slot !== 'A' || m.activeEvolution ? brBorder : NOIR_CRIMSON,
+                active: curBranch.slot !== 'A' || Boolean(m.activeEvolution) || brFlashing,
+                spring: this._ui.getSpring('branch_btn'),
+            });
+            this._drawWeaponSilhouette(g, brBtn.cx - 24, brBtn.cy - 2, m.weaponId, NOIR_WHITE, brBorder);
+            VfxDraw.drawText(g, curBranch.slot, brBtn.cx + 18, brBtn.cy - 17, 'bold 13.5px PingFang SC', curBranch.slot !== 'A' ? curBranch.accentColor : NOIR_WHITE, NOIR_SHADOW, 2);
+            VfxDraw.drawText(g, ZR_WEAPONS[m.weaponId].shortTag, brBtn.cx + 16, brBtn.cy + 1, 'bold 10px PingFang SC', '#CBD5E1', NOIR_SHADOW, 1.5);
+            if (m.activeEvolution) {
+                UiIcons.drawStar(g, BRANCH_BTN_X + 16, HOTBAR_Y + 9, 5.5, true, NOIR_INK, NOIR_AMBER);
+            }
+            this._drawNoirKeycap(g, BRANCH_BTN_X + BRANCH_BTN_W - 11, HOTBAR_Y + HOTBAR_H - 6, branchKeyLbl, brBorder);
+
+            // 4B. Compact Soul Energy Counter Tile (clickable for Nova too!)
+            const soulBtn = this._drawNoirButton(g, {
+                x: SOUL_TILE_X,
+                y: HOTBAR_Y,
+                w: SOUL_TILE_W,
+                h: HOTBAR_H,
+                skew: NOIR_SKEW,
+                fill: novaReady ? '#1A1128' : NOIR_INK,
+                border: novaReady ? NOIR_AMBER : NOIR_CHROME,
+                accentCol: novaReady ? NOIR_AMBER : undefined,
+                active: novaReady,
+                spring: this._ui.getSpring('nova_btn'),
+            });
+            const orbPop = 1 + this._soulOrbPop * 0.14;
+            this._drawSoulBadge(
+                g,
+                soulBtn.cx - 14,
+                soulBtn.cy,
+                9 * orbPop,
+                '#38BDF8',
+                novaReady ? '#FEF08A' : '#E0F2FE',
+                NOIR_INK
+            );
+            VfxDraw.drawText(g, `${m.soulEnergy}`, soulBtn.cx + 12, soulBtn.cy - 9, 'bold 16px PingFang SC', novaReady ? NOIR_AMBER : '#E0F2FE', NOIR_SHADOW, 2);
+
+            // 4C. 5 Slanted Skill Action Tiles: [F] Dash, [E] Nova (10), [Q] Turret (10), [R] Cryo (12), [G] Wingman (14)
+            this._drawNoirActionTile(g, SKILL_F_X, SKILL_F_Y, dashKeyLbl, NOIR_WHITE, dashRatio, 'dash', dashReady, this._ui.getSpring('skill_f'));
+            this._drawNoirActionTile(g, SKILL_E_X, SKILL_E_Y, novaKeyLbl, NOIR_CRIMSON, novaRatio, 'nova', novaReady, this._ui.getSpring('skill_e'), 10);
+            this._drawNoirActionTile(g, SKILL_Q_X, SKILL_Q_Y, 'Q', NOIR_AMBER, turretRatio, 'sentry', turretReady, this._ui.getSpring('skill_q'), 10);
+            this._drawNoirActionTile(g, SKILL_R_X, SKILL_R_Y, 'R', '#67E8F9', cryoRatio, 'cryo', cryoReady, this._ui.getSpring('skill_r'), 12);
+            this._drawNoirActionTile(g, SKILL_G_X, SKILL_G_Y, wingKeyLbl, NOIR_AMBER, wingRatio, 'wingman', wingReady || m.wingman.active, this._ui.getSpring('skill_g'), 14);
+        }
 
         // Touch Virtual Twin-Sticks (mobile only)
         if (this._joyActive) {
@@ -10940,15 +11318,29 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         const draft = this._model.pendingDraft;
         if (!draft) return;
         const s = easeOutBack(this._modalAnim);
-        VfxDraw.withAlpha(g, 0.76 * Math.min(1, this._modalAnim * 2), () => g.drawRect(0, 0, W, H, '#040309'));
+        VfxDraw.withAlpha(g, 0.78 * Math.min(1, this._modalAnim * 2), () => g.drawRect(0, 0, W, H, '#040309'));
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
         g.scale(s, s);
 
         const locB = this._commercialPrefs.locale;
-        this._drawNoirPlate(g, W * 0.5 - 148, 108, 296, 44, { skew: 9, fill: NOIR_INK, border: NOIR_CRIMSON, borderW: 2.2, accentCol: NOIR_AMBER, shadow: 5 });
-        this._drawSoulBadge(g, W * 0.5 - 98, 130, 11.5, '#38BDF8', '#E0F2FE', NOIR_INK);
-        VfxDraw.drawText(g, tLoc(locB, '灵魂共鸣', 'SOUL BOON'), W * 0.5 + 16, 117, 'bold 24px PingFang SC', NOIR_WHITE, NOIR_SHADOW, 3);
+        this._drawNoirPlate(g, W * 0.5 - 156, 102, 312, 46, {
+            skew: 9,
+            fill: NOIR_INK,
+            border: NOIR_CHROME,
+            borderW: 2.0,
+            accentCol: NOIR_AMBER,
+            shadow: 5,
+        });
+        this._drawSoulBadge(g, W * 0.5 - 102, 125, 11.5, '#38BDF8', '#E0F2FE', NOIR_INK);
+        VfxDraw.drawCrispText(g, tLoc(locB, '灵魂共鸣 · 三选一', 'SOUL BOON · PICK 1'), W * 0.5 + 14, 113, 'bold 21px PingFang SC', NOIR_WHITE, 'center', 0.9);
+
+        const ARCH_LABEL: Record<ZrBoonArchetype, { zh: string; en: string }> = {
+            precision: { zh: '精准', en: 'PRECISION' },
+            soul: { zh: '灵魂', en: 'SOUL' },
+            barrage: { zh: '弹幕', en: 'BARRAGE' },
+            outlaw: { zh: '狂徒', en: 'OUTLAW' },
+        };
 
         for (let i = 0; i < draft.length; i++) {
             const b = draft[i];
@@ -10956,60 +11348,87 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             const evoMatch = !this._model.activeEvolution
                 ? ZR_EVOLUTIONS.find((e) => e.weapon === this._model.weaponId && e.boon === b.id)
                 : undefined;
-            const cardBorder = evoMatch ? NOIR_AMBER : b.color;
-            const x = W * 0.5 - 390 + i * 272;
-            const btn = this._drawNoirButton(g, {
-                x,
-                y: 194,
-                w: 236,
-                h: 296,
-                skew: 9,
-                fill: evoMatch ? '#211706' : NOIR_INK_ALT,
-                border: cardBorder,
-                accentCol: cardBorder,
-                active: this._ui.hoverId === `boon_${i}` || Boolean(evoMatch),
-                spring: this._ui.getSpring(`boon_${i}`),
+            const willAwaken = Boolean(evoMatch && cur + 1 >= evoMatch.minStacks);
+            const rarity: UiRarityTier = evoMatch ? 'legendary' : b.maxStacks === 1 || cur >= 1 ? 'epic' : 'rare';
+            const accent = evoMatch ? NOIR_AMBER : b.color;
+            const sp = this._ui.getSpring(`boon_${i}`);
+            const isHovered = this._ui.hoverId === `boon_${i}`;
+            const liftY = -sp.hoverT * 6 + sp.pressT * 3;
+            const cardW = 244;
+            const cardH = 314;
+            const bx = W * 0.5 - 396 + i * 274;
+            const by = 184 + liftY;
+            const cx = bx + cardW * 0.5;
+
+            // 1. Commercial 5-tier Rarity Frame (Legendary Gold + Holographic Glint for Evo-awakening boons!)
+            UiKit.drawRarityFrame(g, bx, by, cardW, cardH, rarity, this._time + i * 0.55, {
+                cut: 12,
+                selected: isHovered || willAwaken,
             });
+
+            // 2. Top Archetype / Evo Ribbon
+            const ribbonH = 26;
+            const ribbonFill = evoMatch ? (willAwaken ? '#F59E0B' : '#451A03') : '#141024';
+            g.drawPath(bx + 10, by + 8, chamferPath(cardW - 20, ribbonH, 6, 6, 6, 6), { fillStyle: ribbonFill }, { strokeStyle: accent, lineWidth: 1.2 });
             if (evoMatch) {
                 const nextEvoStacks = Math.min(evoMatch.minStacks, cur + 1);
-                const willAwaken = nextEvoStacks >= evoMatch.minStacks;
-                const badgeW = 156;
-                this._drawNoirPlate(g, btn.cx - badgeW * 0.5, 180, badgeW, 24, {
-                    skew: 7,
-                    fill: willAwaken ? NOIR_AMBER : NOIR_AMBER_DARK,
-                    border: willAwaken ? NOIR_WHITE : NOIR_AMBER,
-                    borderW: 1.6,
-                    shadow: 3,
-                });
-                const evoBadgeText = willAwaken
-                    ? `✦ EVO READY (${nextEvoStacks}/${evoMatch.minStacks})`
-                    : `✦ EVO ${cur}→${nextEvoStacks}/${evoMatch.minStacks}`;
-                VfxDraw.drawText(g, evoBadgeText, btn.cx, 185, 'bold 11.5px PingFang SC', willAwaken ? NOIR_INK : NOIR_AMBER, 'transparent', 0);
+                const evoRibbon = willAwaken
+                    ? tLoc(locB, `✦ 超武觉醒 · ${evoMatch.shortTag}`, `✦ EVO READY · ${locName(locB, ZR_EN_MAP, evoMatch.id, evoMatch.shortTag)}`)
+                    : tLoc(locB, `✦ 超武路径 ${cur}→${nextEvoStacks}/${evoMatch.minStacks}`, `✦ EVO PATH ${cur}→${nextEvoStacks}/${evoMatch.minStacks}`);
+                VfxDraw.drawCrispText(g, evoRibbon, cx, by + 14, 'bold 11px PingFang SC', willAwaken ? '#09070F' : '#FEF08A', 'center', willAwaken ? 0 : 0.85);
+            } else {
+                const archLbl = locB === 'en' ? ARCH_LABEL[b.archetype].en : `${ARCH_LABEL[b.archetype].zh} · ${ARCH_LABEL[b.archetype].en}`;
+                VfxDraw.drawCrispText(g, archLbl, bx + 22, by + 14, 'bold 10.5px PingFang SC', accent, 'left', 0.8);
+                VfxDraw.drawCrispText(g, `${cur}/${b.maxStacks}`, bx + cardW - 20, by + 14, 'bold 10.5px PingFang SC', '#CBD5E1', 'right', 0.8);
             }
-            this._drawArchetypeIcon(g, b.archetype, btn.cx, 236, 18, cardBorder);
-            VfxDraw.drawText(g, locName(locB, ZR_EN_MAP, b.id, b.name), btn.cx, 264, 'bold 18px PingFang SC', evoMatch ? NOIR_AMBER : NOIR_WHITE, NOIR_SHADOW, 3);
-            UiKit.drawSegmentedBar(g, btn.cx - 64, 294, 82, 7, cur / b.maxStacks, cur / b.maxStacks, b.maxStacks, 4, NOIR_AMBER, NOIR_WHITE, '#1E152B');
-            VfxDraw.drawText(g, `${cur}/${b.maxStacks}`, btn.cx + 44, 289, 'bold 10.5px PingFang SC', '#CBD5E1', 'transparent', 0);
-            this._drawNoirPlate(g, btn.cx - 94, 310, 188, 32, { skew: 6, fill: NOIR_INK, border: cardBorder, borderW: 1.7, shadow: 3 });
-            VfxDraw.drawText(g, locShort(locB, ZR_EN_MAP, b.id, b.shortStat), btn.cx, 318, 'bold 13.5px PingFang SC', cardBorder, 'transparent', 0);
+
+            // 3. Recessed Enamel Icon Well + Boon Title + Stack Pip Gauge
+            const wellY = by + 72;
+            g.drawPath(cx - 28, wellY - 26, chamferPath(56, 52, 12, 12, 12, 12), { fillStyle: '#090710' }, { strokeStyle: accent, lineWidth: 1.6 });
+            VfxDraw.withAlpha(g, 0.22, () => g.drawCircle(cx, wellY, 20, accent));
+            this._drawArchetypeIcon(g, b.archetype, cx, wellY, 16.5, accent);
+            VfxDraw.drawCrispText(
+                g,
+                locName(locB, ZR_EN_MAP, b.id, b.name),
+                cx,
+                by + 106,
+                'bold 17px PingFang SC',
+                evoMatch ? '#FEF08A' : NOIR_WHITE,
+                'center',
+                0.9
+            );
+            UiKit.drawSegmentedBar(g, cx - 44, by + 131, 88, 6, (cur + 1) / b.maxStacks, (cur + 1) / b.maxStacks, b.maxStacks, 3, accent, NOIR_WHITE, '#191326');
+
+            // 4. Stat Strip + Dark Recessed Description Trough with VfxDraw.drawCrispText
+            g.drawPath(bx + 14, by + 146, chamferPath(cardW - 28, 28, 6, 6, 6, 6), { fillStyle: '#0B0914' }, { strokeStyle: accent, lineWidth: 1.2 });
+            VfxDraw.drawCrispText(g, locShort(locB, ZR_EN_MAP, b.id, b.shortStat), cx, by + 153, 'bold 13px PingFang SC', accent, 'center', 0.85);
+
+            const troughY = by + 182;
+            const troughH = evoMatch ? 72 : 66;
+            g.drawPath(bx + 14, troughY, chamferPath(cardW - 28, troughH, 7, 7, 7, 7), { fillStyle: '#08060F' }, { strokeStyle: NOIR_CHROME, lineWidth: 1.1 });
             const descText = locB === 'en' ? (ZR_BOON_DESC_EN[b.id] ?? b.desc) : b.desc;
             const descLines = ZombieRescueGameEntry._wrapTextLines(descText, 27, 2);
             for (let di = 0; di < descLines.length; di++) {
-                VfxDraw.drawText(g, descLines[di], btn.cx, 353 + di * 17, 'bold 10.5px PingFang SC', '#E2E8F0', NOIR_SHADOW, 1.5);
+                VfxDraw.drawCrispText(g, descLines[di], cx, troughY + 10 + di * 17, 'bold 11px PingFang SC', '#E2E8F0', 'center', 0.72);
             }
             if (evoMatch) {
-                const nextEvoStacks = Math.min(evoMatch.minStacks, cur + 1);
-                const evoLabel = `✦ ${locName(locB, ZR_EN_MAP, evoMatch.id, evoMatch.shortTag)} · ${nextEvoStacks}/${evoMatch.minStacks}`;
-                this._drawNoirPlate(g, btn.cx - 96, 396, 192, 24, {
-                    skew: 5,
-                    fill: NOIR_AMBER_DARK,
-                    border: NOIR_AMBER,
-                    borderW: 1.4,
-                    shadow: 2,
-                });
-                VfxDraw.drawText(g, evoLabel, btn.cx, 401, 'bold 10.5px PingFang SC', NOIR_AMBER, NOIR_SHADOW, 1.5);
+                const evoSub = tLoc(
+                    locB,
+                    `✦ 联动超武: ${evoMatch.name}`,
+                    `✦ UNLOCKS: ${locName(locB, ZR_EN_MAP, evoMatch.id, evoMatch.shortTag)}`
+                );
+                VfxDraw.drawCrispText(g, evoSub, cx, troughY + 48, 'bold 10.5px PingFang SC', '#FACC15', 'center', 0.85);
             }
-            this._drawNoirKeycap(g, btn.cx, 456, `${i + 1}`, cardBorder);
+
+            // 5. Clear Bottom CTA Pill
+            const ctaY = by + cardH - 44;
+            const ctaFill = isHovered || willAwaken ? accent : '#161126';
+            const ctaFg = isHovered || willAwaken ? '#09070F' : NOIR_WHITE;
+            g.drawPath(bx + 18, ctaY, chamferPath(cardW - 36, 30, 8, 8, 8, 8), { fillStyle: ctaFill }, { strokeStyle: accent, lineWidth: 1.5 });
+            const ctaLabel = willAwaken
+                ? tLoc(locB, `[${i + 1}] 觉醒超武!`, `[${i + 1}] AWAKEN EVO!`)
+                : tLoc(locB, `[${i + 1}] 选择词条`, `[${i + 1}] SELECT`);
+            VfxDraw.drawCrispText(g, ctaLabel, cx, ctaY + 8, 'bold 12.5px PingFang SC', ctaFg, 'center', isHovered || willAwaken ? 0 : 0.85);
         }
         g.restore();
     }

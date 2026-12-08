@@ -401,6 +401,7 @@ export interface ArenaBot {
     orbChargeTimer: number;
     orbChargeSpeed: number;
     orbChargeDamage: number;
+    yankedTimer?: number;
 }
 
 export interface ArenaTracer {
@@ -824,6 +825,11 @@ export class ArenaFpsModel {
     public grappleCharges = 1;
     public grappleMaxCharges = 1;
     public grappleBufferTimer = 0;
+    public meleeBufferTimer = 0;
+    public slideBufferTimer = 0;
+    public grenadeBufferTimer = 0;
+    public ddaFactor = 1.0;
+    private _recentHurtRate = 0;
     public slingshotTimer = 0;
     public wallRunSide: -1 | 0 | 1 = 0;
     public wallRunTimer = 0;
@@ -857,6 +863,15 @@ export class ArenaFpsModel {
     };
     private _rifleShotCount = 0;
     public lastKillWeapon: FpsWeaponId | null = null;
+    public weaponFreshness: Record<FpsWeaponId, number> = {
+        rifle: 1.5,
+        smg: 1.5,
+        shotgun: 1.5,
+        sniper: 1.5,
+        launcher: 1.5,
+        railgun: 1.5,
+    };
+    private _lastFreshKillWep: FpsWeaponId | null = null;
     public ammo: Record<FpsWeaponId, number> = { rifle: 30, smg: 42, shotgun: 8, sniper: 5, launcher: 4, railgun: 3 };
     public fireCooldown = 0;
     public reloadTimer = 0;
@@ -1768,6 +1783,11 @@ export class ArenaFpsModel {
         this.grappleMaxCharges = 1 + this.getModStacks('double_grapple') + this.relicMods.extraGrappleCharges;
         this.grappleCharges = this.grappleMaxCharges;
         this.grappleBufferTimer = 0;
+        this.meleeBufferTimer = 0;
+        this.slideBufferTimer = 0;
+        this.grenadeBufferTimer = 0;
+        this.ddaFactor = 1.0;
+        this._recentHurtRate = 0;
         this.slingshotTimer = 0;
         this._grappleTimer = 0;
         this._grappleStallTimer = 0;
@@ -1796,6 +1816,8 @@ export class ArenaFpsModel {
             this.weaponBranches[wid] = b === 'B' || b === 'C' ? b : 'A';
         }
         this.lastKillWeapon = null;
+        this.weaponFreshness = { rifle: 1.5, smg: 1.5, shotgun: 1.5, sniper: 1.5, launcher: 1.5, railgun: 1.5 };
+        this._lastFreshKillWep = null;
         this.ammo = { rifle: 30, smg: 42, shotgun: 8, sniper: 5, launcher: 4, railgun: 3 };
         this.fireCooldown = 0;
         this.reloadTimer = 0;
@@ -1889,11 +1911,47 @@ export class ArenaFpsModel {
         return (this.winner === 'blue' ? 95 : 40) + this.playerKills * 5 + Math.round(rankBonusMap[this.bestStyleRank] * 0.5) + this.bonusOverclockChips;
     }
 
+    public isHighStyleHaste(): boolean {
+        return this.styleRank === 'S' || this.styleRank === 'SS' || this.styleRank === 'SSS';
+    }
+
+    public getWeaponFreshness(w: FpsWeaponId = this.weapon): number {
+        return this.weaponFreshness[w] ?? 1.0;
+    }
+
+    public getWeaponFreshnessLabel(w: FpsWeaponId = this.weapon): 'FRESH' | 'USED' | 'DULL' {
+        const v = this.getWeaponFreshness(w);
+        return v >= 1.25 ? 'FRESH' : v >= 0.75 ? 'USED' : 'DULL';
+    }
+
     private _rollModDraft(rng: () => number): AfpsModSpec[] {
         const maxed = new Set<string>();
         for (let i = 0; i < AFPS_MODS.length; i++) {
             const m = AFPS_MODS[i];
             if (this.getModStacks(m.id) >= m.maxStacks) maxed.add(m.id);
+        }
+        // Synergy-weighted draft: whenever the player holds half of an uncompleted AFPS_SYNERGIES pair,
+        // bias slot 0 to offer the completing partner mod while still returning 3 unique unmaxed mods!
+        const completerIds: AfpsModId[] = [];
+        for (let si = 0; si < AFPS_SYNERGIES.length; si++) {
+            const syn = AFPS_SYNERGIES[si];
+            const has0 = this.getModStacks(syn.requires[0]) > 0;
+            const has1 = this.getModStacks(syn.requires[1]) > 0;
+            if (has0 && !has1 && !maxed.has(syn.requires[1]) && !completerIds.includes(syn.requires[1])) {
+                completerIds.push(syn.requires[1]);
+            } else if (has1 && !has0 && !maxed.has(syn.requires[0]) && !completerIds.includes(syn.requires[0])) {
+                completerIds.push(syn.requires[0]);
+            }
+        }
+        if (completerIds.length > 0) {
+            const pickId = completerIds[Math.floor(rng() * completerIds.length) % completerIds.length];
+            const firstSpec = AFPS_MODS.find((m) => m.id === pickId);
+            if (firstSpec) {
+                const excl = new Set<string>(maxed);
+                excl.add(firstSpec.id);
+                const rest = pickUniqueDraft(AFPS_MODS, 2, rng, excl);
+                return [firstSpec, ...rest];
+            }
         }
         return pickUniqueDraft(AFPS_MODS, 3, rng, maxed);
     }
@@ -1971,12 +2029,12 @@ export class ArenaFpsModel {
         };
     }
 
-    /** Preview best grapple anchor point along view ray (enemy yank OR yellow-pipe magnetism OR wall!). */
+    /** Preview best grapple anchor point along view ray (enemy yank, boss vault, yellow-pipe magnetism, or wall!). */
     public previewGrappleAnchor(
         dx: number,
         dy: number,
         dz: number
-    ): { x: number; y: number; z: number; dist: number; isYellow: boolean; yankBot?: ArenaBot } | null {
+    ): { x: number; y: number; z: number; dist: number; isYellow: boolean; yankBot?: ArenaBot; bossVault?: boolean } | null {
         if (!this.alive) return null;
         const ox = this.px;
         const oy = this.py + AFPS_EYE_HEIGHT;
@@ -1996,6 +2054,23 @@ export class ArenaFpsModel {
                     if (Math.hypot(tx - bot.x, tz - bot.z) <= 1.3 && ty >= bot.y - 0.1 && ty <= bot.y + 2.2) {
                         return { x: bot.x, y: bot.y + 1.2, z: bot.z, dist, isYellow: true, yankBot: bot };
                     }
+                }
+            }
+            // Boss Grapple Vault check (within 30m: vaults player up into aerial slam / shotgun range!)
+            if (dist <= 30 && this.boss && this.boss.alive) {
+                if (
+                    Math.hypot(tx - this.boss.x, tz - this.boss.z) <= 2.45 &&
+                    ty >= this.boss.y - 0.2 &&
+                    ty <= this.boss.y + 4.8
+                ) {
+                    return {
+                        x: this.boss.x,
+                        y: this.boss.y + 3.8,
+                        z: this.boss.z,
+                        dist,
+                        isYellow: true,
+                        bossVault: true,
+                    };
                 }
             }
             if (ty < 1.15) continue;
@@ -2025,11 +2100,13 @@ export class ArenaFpsModel {
 
     private _getGrappleChargeCooldown(): number {
         const cupGrappleMult = this.weeklyCup ? this.weeklyCup.modifiers.grappleCooldownMult : 1.0;
+        const styleHasteMult = this.isHighStyleHaste() ? 0.85 : 1.0;
         const cdMult =
             (1 - this.upgrades.grappleCd * 0.12) *
             this.getOperatorSpec().grappleCdMult *
             cupGrappleMult *
-            this.relicMods.grappleCdMult;
+            this.relicMods.grappleCdMult *
+            styleHasteMult;
         return Math.max(0.08, 0.65 * cdMult);
     }
 
@@ -2061,6 +2138,7 @@ export class ArenaFpsModel {
             bot.vz = (pullZ / len) * 19.5;
             bot.vy = Math.max(bot.vy, 8.6);
             bot.grounded = false;
+            bot.yankedTimer = 1.2;
             this._breakBotShield(bot, ev);
             bot.flashTimer = AFPS_HIT_FLASH_SEC * 1.6;
             bot.hp -= 18;
@@ -2098,6 +2176,22 @@ export class ArenaFpsModel {
         this.grappleX = anchor.x;
         this.grappleY = anchor.y;
         this.grappleZ = anchor.z;
+        // Boss Grapple Vault: launches the player upward & toward an aerial slam / shotgun angle over the Titan!
+        if (anchor.bossVault && this.boss && this.boss.alive) {
+            const bx = this.boss.x - this.px;
+            const bz = this.boss.z - this.pz;
+            const bLen = Math.hypot(bx, bz) || 1;
+            this.vy = Math.max(this.vy + 6.5, 10.8);
+            this.vx += (bx / bLen) * 8.5;
+            this.vz += (bz / bLen) * 8.5;
+            this.grounded = false;
+            this._wasHighSpeedAir = true;
+            this.slingshotTimer = Math.max(this.slingshotTimer, 1.8);
+            if (ev) {
+                ev.grappleVaulted = true;
+                this._addStyle(25, 'TITAN VAULT! +25', ev);
+            }
+        }
         return true;
     }
 
@@ -2182,6 +2276,28 @@ export class ArenaFpsModel {
         if (!viaMelee && this.lastKillWeapon && this.lastKillWeapon !== this.weapon) {
             pts += 15;
             mods.push('QUICK-SWAP');
+        }
+        // Ultrakill Weapon Freshness (1.5x FRESH -> 1.0x USED -> 0.5x DULL): rewards multi-weapon juggling!
+        if (!viaMelee) {
+            const freshMult = this.weaponFreshness[this.weapon] ?? 1.0;
+            pts = Math.max(8, Math.round(pts * freshMult));
+            const curFresh = this.weaponFreshness[this.weapon] ?? 1.0;
+            this.weaponFreshness[this.weapon] = Math.max(0.5, Number((curFresh - 0.5).toFixed(1)));
+            for (let wi = 0; wi < FPS_WEAPON_ORDER.length; wi++) {
+                const wid = FPS_WEAPON_ORDER[wi];
+                if (wid !== this.weapon) {
+                    const prevF = this.weaponFreshness[wid] ?? 1.0;
+                    this.weaponFreshness[wid] = Math.min(1.5, Number((prevF + 0.5).toFixed(1)));
+                }
+            }
+            this._lastFreshKillWep = this.weapon;
+        } else {
+            // Melee kills refresh all weapon freshness meters!
+            for (let wi = 0; wi < FPS_WEAPON_ORDER.length; wi++) {
+                const wid = FPS_WEAPON_ORDER[wi];
+                const prevF = this.weaponFreshness[wid] ?? 1.0;
+                this.weaponFreshness[wid] = Math.min(1.5, Number((prevF + 0.5).toFixed(1)));
+            }
         }
         const tag =
             mods.length === 0
@@ -2321,6 +2437,29 @@ export class ArenaFpsModel {
         else if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - rawDt);
         if (input.grapplePressed) this.grappleBufferTimer = 0.12;
         else if (this.grappleBufferTimer > 0) this.grappleBufferTimer = Math.max(0, this.grappleBufferTimer - rawDt);
+        if (input.meleePressed) this.meleeBufferTimer = 0.14;
+        else if (this.meleeBufferTimer > 0) this.meleeBufferTimer = Math.max(0, this.meleeBufferTimer - rawDt);
+        if (input.slidePressed) this.slideBufferTimer = 0.14;
+        else if (this.slideBufferTimer > 0) this.slideBufferTimer = Math.max(0, this.slideBufferTimer - rawDt);
+        if (input.grenadePressed) this.grenadeBufferTimer = 0.12;
+        else if (this.grenadeBufferTimer > 0) this.grenadeBufferTimer = Math.max(0, this.grenadeBufferTimer - rawDt);
+
+        // Smooth hidden Dynamic Difficulty Adjustment (0.86..1.12) driven by hurt cadence, HP & Style Rank
+        this._recentHurtRate = Math.max(0, this._recentHurtRate - rawDt * 0.26);
+        const hpRatioDda = this.hp / Math.max(1, this.maxHp);
+        const stylePush =
+            this.styleRank === 'SSS'
+                ? 0.12
+                : this.styleRank === 'SS'
+                  ? 0.08
+                  : this.styleRank === 'S'
+                    ? 0.05
+                    : this.styleRank === 'A'
+                      ? 0.02
+                      : 0;
+        const lowHpEase = hpRatioDda < 0.42 ? (0.42 - hpRatioDda) * 0.28 : 0;
+        const targetDda = Math.max(0.86, Math.min(1.12, 1.0 + stylePush - this._recentHurtRate * 0.065 - lowHpEase));
+        this.ddaFactor += (targetDda - this.ddaFactor) * Math.min(1, rawDt * 1.4);
 
         const targetAds = input.adsHeld ? 1 : 0;
         this.adsBlend += (targetAds - this.adsBlend) * Math.min(1, rawDt * 14);
@@ -2674,9 +2813,10 @@ export class ArenaFpsModel {
 
             const wSpec = FPS_WEAPONS[this.weapon];
             const quickReloadStacks = this.getModStacks('quick_reload');
+            const styleReloadHaste = this.isHighStyleHaste() ? 1.15 : 1.0;
             const reloadMult = Math.max(
-                0.28,
-                (1 - quickReloadStacks * 0.35) / ((cupMods ? cupMods.reloadSpeedMult : 1.0) * this.relicMods.reloadSpeedMult)
+                0.24,
+                (1 - quickReloadStacks * 0.35) / ((cupMods ? cupMods.reloadSpeedMult : 1.0) * this.relicMods.reloadSpeedMult * styleReloadHaste)
             );
             const rateMult = (1 + quickReloadStacks * 0.15) * (this.overclockTimer > 0 ? 1.35 : 1.0) * this.relicMods.fireRateMult;
 
@@ -2701,7 +2841,8 @@ export class ArenaFpsModel {
             const rightX = -fwdZ;
             const rightZ = fwdX;
 
-            if (input.grenadePressed && this.throwGrenade()) {
+            if ((input.grenadePressed || this.grenadeBufferTimer > 0) && this.throwGrenade()) {
+                this.grenadeBufferTimer = 0;
                 if (this.hasSynergy('cluster_hell')) {
                     this.grenadeCooldown *= 0.65;
                 }
@@ -2712,8 +2853,9 @@ export class ArenaFpsModel {
                 this._addStyle(15, 'DRONE ONLINE', ev);
             }
 
-            // Blue Fist Melee Lunge [V] — ULTRAKILL Projectile Parry + Guard Break + Backstab + Barrel/Switch Punch!
-            if (input.meleePressed && this.meleeCooldown <= 0) {
+            // Blue Fist Melee Lunge [V] — ULTRAKILL Projectile Parry + Guard Break + Backstab + Yank-Punch HOME RUN!
+            if ((input.meleePressed || this.meleeBufferTimer > 0) && this.meleeCooldown <= 0) {
+                this.meleeBufferTimer = 0;
                 const lungeStacks = this.getModStacks('fist_lunge');
                 this.meleeCooldown = 0.65;
                 this.meleeSwingTimer = 0.24;
@@ -2779,25 +2921,41 @@ export class ArenaFpsModel {
                         const bFwdX = Math.sin(b.yaw);
                         const bFwdZ = Math.cos(b.yaw);
                         const backstab = fwdX * bFwdX + fwdZ * bFwdZ > 0.42;
-                        const finalDmg = backstab ? Math.round(dmg * 1.8) : dmg;
+                        const isHomeRun = (b.yankedTimer ?? 0) > 0;
+                        let finalDmg = backstab ? Math.round(dmg * 1.8) : dmg;
+                        if (isHomeRun) {
+                            b.yankedTimer = 0;
+                            finalDmg = Math.round(finalDmg * 1.65);
+                            const beforeHr = this.hp;
+                            this.hp = Math.min(this.maxHp, this.hp + 24);
+                            ev.shieldHealed += Math.round(this.hp - beforeHr);
+                        }
                         b.hp -= finalDmg;
                         this._breakBotShield(b, ev); // Fist punches straight through Riot Shields!
                         b.flashTimer = AFPS_HIT_FLASH_SEC * 1.4;
                         b.lastHitDirX = fwdX;
                         b.lastHitDirZ = fwdZ;
-                        b.vx += fwdX * 15;
-                        b.vy += 6.0;
-                        b.vz += fwdZ * 15;
+                        b.vx += fwdX * (isHomeRun ? 23 : 15);
+                        b.vy += isHomeRun ? 9.5 : 6.0;
+                        b.vz += fwdZ * (isHomeRun ? 23 : 15);
                         const kill = b.hp <= 0;
                         if (kill) {
                             this._grantKillRewards(b, true, true, ev);
-                            ev.hitstopSec = Math.max(ev.hitstopSec, AFPS_HITSTOP_HEAVY_SEC);
+                            if (isHomeRun) {
+                                this._addStyle(45, 'HOME RUN! +45', ev);
+                                ev.hitstopSec = Math.max(ev.hitstopSec, 0.085);
+                            } else {
+                                ev.hitstopSec = Math.max(ev.hitstopSec, AFPS_HITSTOP_HEAVY_SEC);
+                            }
+                        } else if (isHomeRun) {
+                            this._addStyle(45, 'HOME RUN! +45', ev);
+                            ev.hitstopSec = Math.max(ev.hitstopSec, 0.085);
                         } else {
                             this._addStyle(backstab ? 30 : 18, backstab ? 'BACKSTAB +30' : 'GUARD BREAK +18', ev);
                             ev.hitstopSec = Math.max(ev.hitstopSec, AFPS_HITSTOP_LIGHT_SEC);
                         }
                         ev.impactPoints.push({ x: b.x, y: b.y + 1.2, z: b.z, heavy: true, hitBot: true });
-                        ev.popups.push({ x: b.x, y: b.y + 2.1, z: b.z, amount: finalDmg, kill, headshot: kill || backstab, blocked: false });
+                        ev.popups.push({ x: b.x, y: b.y + 2.1, z: b.z, amount: finalDmg, kill, headshot: kill || backstab || isHomeRun, blocked: false });
                     }
                 }
                 // Punch barrels, gate switches, shield cores & Boss within melee reach!
@@ -2908,13 +3066,16 @@ export class ArenaFpsModel {
                     this._wasHighSpeedAir = true;
                 }
             } else {
-                // Momentum Crouch-Slide [C / Ctrl] on ground OR Meteor Dive-Slam [C / Ctrl] while airborne!
-                if (input.slidePressed && !this.grounded && this.py >= 2.2 && !this.diveSlamming) {
+                // Momentum Crouch-Slide [C / Ctrl] on ground OR Meteor Dive-Slam [C / Ctrl] while airborne (with 0.14s buffer)!
+                const wantsSlideTap = input.slidePressed || this.slideBufferTimer > 0;
+                if (wantsSlideTap && !this.grounded && this.py >= 2.2 && !this.diveSlamming) {
+                    this.slideBufferTimer = 0;
                     this.diveSlamming = true;
                     this.wallRunSide = 0;
                     this.vy = -25.5;
                     this._wasHighSpeedAir = true;
-                } else if ((input.slidePressed || input.slideHeld) && this.grounded && this.slideCooldown <= 0 && this.slideTimer <= 0) {
+                } else if ((wantsSlideTap || input.slideHeld) && this.grounded && this.slideCooldown <= 0 && this.slideTimer <= 0) {
+                    this.slideBufferTimer = 0;
                     const sDirX = input.forward !== 0 || input.right !== 0 ? fwdX * input.forward + rightX * input.right : fwdX;
                     const sDirZ = input.forward !== 0 || input.right !== 0 ? fwdZ * input.forward + rightZ * input.right : fwdZ;
                     const sLen = Math.hypot(sDirX, sDirZ) || 1;
@@ -3337,6 +3498,52 @@ export class ArenaFpsModel {
                                   };
                               })();
 
+                        // CORE-EJECT NUKE: Sniper / Railgun / Shotgun hitscan shots intercepting your airborne grenade mid-air!
+                        if (
+                            this.grenades.length > 0 &&
+                            (this.weapon === 'sniper' || this.weapon === 'railgun' || this.weapon === 'shotgun')
+                        ) {
+                            let nukedGrIdx = -1;
+                            let nukedDist = hitsResult.endDist;
+                            for (let gi = 0; gi < this.grenades.length; gi++) {
+                                const gr = this.grenades[gi];
+                                if (!gr.active || gr.y < 0.32) continue;
+                                const gx = gr.x - eyeX;
+                                const gy = gr.y - eyeY;
+                                const gz = gr.z - eyeZ;
+                                const proj = gx * rx + gy * ry + gz * rz;
+                                if (proj > 0.25 && proj <= nukedDist) {
+                                    const cx = gx - rx * proj;
+                                    const cy = gy - ry * proj;
+                                    const cz = gz - rz * proj;
+                                    if (cx * cx + cy * cy + cz * cz <= 0.98 * 0.98) {
+                                        nukedGrIdx = gi;
+                                        nukedDist = proj;
+                                    }
+                                }
+                            }
+                            if (nukedGrIdx >= 0) {
+                                const gr = this.grenades[nukedGrIdx];
+                                this.grenades.splice(nukedGrIdx, 1);
+                                this._detonateCoreNuke(gr, ev, rng);
+                                this.tracers.push({
+                                    id: this._nextId++,
+                                    x1: eyeX + rightX * (input.adsHeld ? 0.06 : 0.22) + dirX * 1.15,
+                                    y1: eyeY - (input.adsHeld ? 0.08 : 0.14) + dirY * 1.15,
+                                    z1: eyeZ + rightZ * (input.adsHeld ? 0.06 : 0.22) + dirZ * 1.15,
+                                    x2: gr.x,
+                                    y2: gr.y,
+                                    z2: gr.z,
+                                    color: '#FDE047',
+                                    life: 0.34,
+                                    maxLife: 0.34,
+                                    isWhiteBeam: false,
+                                    isArc: true,
+                                });
+                                continue;
+                            }
+                        }
+
                         // Unified closest-hit check: always test gizmos (Boss, Cores, Barrels, Switches, Terminals, Anvil)
                         // so a bot standing behind them never blocks shots aimed at a closer gizmo/boss!
                         const gizCandidate = this._raycastGizmo(eyeX, eyeY, eyeZ, rx, ry, rz, hitsResult.endDist);
@@ -3743,6 +3950,7 @@ export class ArenaFpsModel {
             }
             if (bot.flashTimer > 0) bot.flashTimer = Math.max(0, bot.flashTimer - dt);
             if (bot.shootAnimTimer > 0) bot.shootAnimTimer = Math.max(0, bot.shootAnimTimer - dt);
+            if ((bot.yankedTimer ?? 0) > 0) bot.yankedTimer = Math.max(0, (bot.yankedTimer ?? 0) - dt);
 
             // Firing Range dummies stay peaceful (no enemy fire!), gently strafe if configured, and respawn cleanly!
             if (this.mode === 'range') {
@@ -3850,7 +4058,7 @@ export class ArenaFpsModel {
                             }
                         }
                     } else {
-                        bot.fireTimer -= botDt;
+                        bot.fireTimer -= botDt * this.ddaFactor;
                         if (bot.fireTimer <= 0 && dist < 44 && hasLos) {
                             bot.telegraphTimer = 1.1;
                             if (tgt.isPlayer && ev.telegraphWarn === null) ev.telegraphWarn = 'sniper';
@@ -3865,7 +4073,7 @@ export class ArenaFpsModel {
                     const targetHoverY = Math.max(4.6, Math.min(8.2, tgt.y + 3.4 + Math.sin(this.timeLeft * 2.4 + bot.id) * 1.0));
                     bot.vy += ((targetHoverY - bot.y) * 2.8 - bot.vy) * Math.min(1, dt * 6);
 
-                    bot.fireTimer -= botDt;
+                    bot.fireTimer -= botDt * this.ddaFactor;
                     if (bot.fireTimer <= 0 && dist < 38) {
                         bot.fireTimer = 1.35 + rng() * 0.65;
                         const wantsOrb = tgt.isPlayer && rng() < 0.65;
@@ -3884,7 +4092,7 @@ export class ArenaFpsModel {
                     const desiredSpd = 8.4 * ocMult * (inStasis ? 0.5 : 1.0);
                     bot.vx += ((nx * 0.96 + tx * 0.28) * desiredSpd - bot.vx) * Math.min(1, dt * 9);
                     bot.vz += ((nz * 0.96 + tz * 0.28) * desiredSpd - bot.vz) * Math.min(1, dt * 9);
-                    bot.fireTimer -= botDt;
+                    bot.fireTimer -= botDt * this.ddaFactor;
                     if (bot.fireTimer <= 0 && dist < 11.0) {
                         bot.fireTimer = 0.95 + rng() * 0.45;
                         if (this._hasLineOfSight(bot.x, bot.y + 1.25, bot.z, tgt.x, tgt.y + 1.15, tgt.z)) {
@@ -3903,7 +4111,7 @@ export class ArenaFpsModel {
                     bot.vx += ((nx * radial + tx * (bot.role === 'shield' ? 0.35 : 0.85)) * desiredSpd - bot.vx) * Math.min(1, dt * 7);
                     bot.vz += ((nz * radial + tz * (bot.role === 'shield' ? 0.35 : 0.85)) * desiredSpd - bot.vz) * Math.min(1, dt * 7);
 
-                    bot.fireTimer -= botDt;
+                    bot.fireTimer -= botDt * this.ddaFactor;
                     if (bot.fireTimer <= 0 && dist < 32) {
                         bot.fireTimer = (bot.role === 'shield' ? 1.15 : 0.9) + rng() * 0.7;
                         const wantsOrb = tgt.isPlayer && bot.team === 'red' && rng() < 0.28;
@@ -4080,27 +4288,8 @@ export class ArenaFpsModel {
             if (tgt.isPlayer && this.alive && this.invulnTimer <= 0) {
                 const cupEnemyMult = this.weeklyCup ? this.weeklyCup.modifiers.enemyDmgMult : 1.0;
                 const effDmg = Math.round(dmg * (this.activeMutator === 'glass_cannon' ? 1.45 : 1.0) * cupEnemyMult);
-                const prevRatio = this.hp / this.maxHp;
                 const fromAngle = Math.atan2(bot.x - this.px, bot.z - this.pz);
-                ev.playerHitAngle = fromAngle - this.yaw;
-                this.stylePoints = Math.max(0, this.stylePoints - 28);
-                this.styleRank = resolveStyleRank(this.stylePoints).id;
-                this.styleHurtFlash = 1.0;
-                if (this.hp - effDmg <= 0 && prevRatio > AFPS_GUTS_MIN_HP_RATIO && this.gutsCooldown <= 0) {
-                    this.hp = 1;
-                    this.gutsCooldown = AFPS_GUTS_COOLDOWN_SEC;
-                    this.invulnTimer = 0.5;
-                    ev.gutsTriggered = true;
-                } else {
-                    this.hp = Math.max(0, this.hp - effDmg);
-                    if (this.hp <= 0) {
-                        this.alive = false;
-                        this.diveSlamming = false;
-                        this.respawnTimer = 2.4;
-                        this.redScore++;
-                        ev.playerDied = true;
-                    }
-                }
+                this._applyPlayerDamage(effDmg, fromAngle, ev, 28);
             } else if (tgt.bot && tgt.bot.alive) {
                 tgt.bot.hp -= 15;
                 tgt.bot.flashTimer = AFPS_HIT_FLASH_SEC;
@@ -4112,6 +4301,70 @@ export class ArenaFpsModel {
                 }
             }
         }
+    }
+
+    /** Centralized player damage: non-linear 0.72x low-HP armor (<=22% HP), Last-Stand Guts 1-HP, and 0.24s hurt micro-i-frames! */
+    private _applyPlayerDamage(rawDmg: number, fromAngle: number, ev: FpsStepEvents, stylePenalty = 24): boolean {
+        if (!this.alive || this.invulnTimer > 0) return false;
+        const prevRatio = this.hp / Math.max(1, this.maxHp);
+        const effDmg = prevRatio <= 0.22 ? Math.max(1, Math.round(rawDmg * 0.72)) : Math.max(1, Math.round(rawDmg));
+        ev.playerHitAngle = fromAngle - this.yaw;
+        this.stylePoints = Math.max(0, this.stylePoints - stylePenalty);
+        this.styleRank = resolveStyleRank(this.stylePoints).id;
+        this.styleHurtFlash = 1.0;
+        this._recentHurtRate = Math.min(3.0, this._recentHurtRate + 1.0);
+        if (this.hp - effDmg <= 0 && prevRatio > AFPS_GUTS_MIN_HP_RATIO && this.gutsCooldown <= 0) {
+            this.hp = 1;
+            this.gutsCooldown = AFPS_GUTS_COOLDOWN_SEC;
+            this.invulnTimer = Math.max(this.invulnTimer, 0.5);
+            ev.gutsTriggered = true;
+        } else {
+            this.hp = Math.max(0, this.hp - effDmg);
+            if (this.hp <= 0) {
+                this.alive = false;
+                this.diveSlamming = false;
+                this.respawnTimer = 2.4;
+                this.redScore++;
+                ev.playerDied = true;
+            } else {
+                // 0.24s hurt micro-i-frames so overlapping frame+1 orbs can NEVER instakill or bypass Guts!
+                this.invulnTimer = Math.max(this.invulnTimer, 0.24);
+            }
+        }
+        return true;
+    }
+
+    /** ULTRAKILL Core-Eject Nuke: mid-air grenade shot by Sniper / Railgun / Shotgun triggers a massive 10.5m nuclear blast! */
+    private _detonateCoreNuke(gr: ArenaGrenade, ev: FpsStepEvents, rng: () => number): void {
+        gr.active = false;
+        const blastR = 10.5;
+        const baseDmg = 165;
+        ev.grenadeExploded = { x: gr.x, y: gr.y, z: gr.z };
+        ev.impactPoints.push({ x: gr.x, y: gr.y + 0.4, z: gr.z, heavy: true, hitBot: true });
+        ev.hitstopSec = Math.max(ev.hitstopSec, 0.11);
+        for (let bi = 0; bi < this.bots.length; bi++) {
+            const b = this.bots[bi];
+            if (!b.alive || b.team !== 'red') continue;
+            const dist = Math.hypot(b.x - gr.x, b.y + 0.9 - gr.y, b.z - gr.z);
+            if (dist <= blastR) {
+                const dmg = Math.round(baseDmg * Math.max(0.55, 1 - dist / (blastR + 2.0)));
+                b.hp -= dmg;
+                this._breakBotShield(b, ev);
+                b.flashTimer = AFPS_HIT_FLASH_SEC * 1.8;
+                const kLen = Math.hypot(b.x - gr.x, b.z - gr.z) || 1;
+                b.lastHitDirX = (b.x - gr.x) / kLen;
+                b.lastHitDirZ = (b.z - gr.z) / kLen;
+                b.vx += b.lastHitDirX * 17;
+                b.vy += 9.5;
+                b.vz += b.lastHitDirZ * 17;
+                const kill = b.hp <= 0;
+                if (kill) this._grantKillRewards(b, false, true, ev);
+                ev.popups.push({ x: b.x, y: b.y + 2.3, z: b.z, amount: dmg, kill, headshot: true, blocked: false });
+            }
+        }
+        this._damageGizmosInRadius(gr.x, gr.y, gr.z, blastR, baseDmg, ev, rng);
+        this._addStyle(85, 'CORE NUKE! +85', ev);
+        this._addWeeklyScore(260);
     }
 
     private _finishMatch(): void {
@@ -4756,26 +5009,7 @@ export class ArenaFpsModel {
                 if (Math.hypot(orb.x - this.px, orb.z - this.pz) <= 0.95 && orb.y >= this.py && orb.y <= this.py + 2.0) {
                     hit = true;
                     const fromAngle = Math.atan2(orb.x - this.px, orb.z - this.pz);
-                    ev.playerHitAngle = fromAngle - this.yaw;
-                    this.stylePoints = Math.max(0, this.stylePoints - 24);
-                    this.styleRank = resolveStyleRank(this.stylePoints).id;
-                    this.styleHurtFlash = 1.0;
-                    const prevRatio = this.hp / this.maxHp;
-                    if (this.hp - orb.damage <= 0 && prevRatio > AFPS_GUTS_MIN_HP_RATIO && this.gutsCooldown <= 0) {
-                        this.hp = 1;
-                        this.gutsCooldown = AFPS_GUTS_COOLDOWN_SEC;
-                        this.invulnTimer = 0.5;
-                        ev.gutsTriggered = true;
-                    } else {
-                        this.hp = Math.max(0, this.hp - orb.damage);
-                        if (this.hp <= 0) {
-                            this.alive = false;
-                            this.diveSlamming = false;
-                            this.respawnTimer = 2.4;
-                            this.redScore++;
-                            ev.playerDied = true;
-                        }
-                    }
+                    this._applyPlayerDamage(orb.damage, fromAngle, ev, 24);
                 }
             }
             const hitWorld = orb.y <= 0.1 || this._pointInBlock(orb.x, orb.y, orb.z) || Math.abs(orb.x) > 15 || Math.abs(orb.z) > 23;
@@ -4894,26 +5128,8 @@ export class ArenaFpsModel {
                     const slamRange = b.slamRange ?? (b.variant === 'inferno' ? 9.6 : 7.8);
                     if (this.alive && dist <= slamRange && this.py <= groundY + 2.2 && this.invulnTimer <= 0) {
                         const dmg = b.variant === 'inferno' ? 28 : 24;
-                        this.stylePoints = Math.max(0, this.stylePoints - 26);
-                        this.styleRank = resolveStyleRank(this.stylePoints).id;
-                        this.styleHurtFlash = 1.0;
-                        ev.playerHitAngle = Math.atan2(b.x - this.px, b.z - this.pz) - this.yaw;
-                        const prevRatio = this.hp / this.maxHp;
-                        if (this.hp - dmg <= 0 && prevRatio > AFPS_GUTS_MIN_HP_RATIO && this.gutsCooldown <= 0) {
-                            this.hp = 1;
-                            this.gutsCooldown = AFPS_GUTS_COOLDOWN_SEC;
-                            this.invulnTimer = 0.5;
-                            ev.gutsTriggered = true;
-                        } else {
-                            this.hp = Math.max(0, this.hp - dmg);
-                            if (this.hp <= 0) {
-                                this.alive = false;
-                                this.diveSlamming = false;
-                                this.respawnTimer = 2.4;
-                                this.redScore++;
-                                ev.playerDied = true;
-                            }
-                        }
+                        const fromAngle = Math.atan2(b.x - this.px, b.z - this.pz);
+                        this._applyPlayerDamage(dmg, fromAngle, ev, 26);
                         if (this.alive) {
                             this.vy = 11.5;
                             this._jumpCuttable = false;
@@ -5096,6 +5312,8 @@ export class ArenaFpsAudio {
     private _bgmState: AfpsBgmState = 'muted';
     private _bgmDesiredState: AfpsBgmState = 'muted';
     private _bgmLoopRequested = false;
+    private _heartbeatTimer = 0;
+    private _hihatTimer = 0;
     private readonly _bank = new SfxBank<AfpsSfxKey>(AFPS_SFX_MANIFEST);
 
     constructor() {
@@ -5104,6 +5322,70 @@ export class ArenaFpsAudio {
 
     public getAudioContext(): AudioContext | null {
         return this._ctx;
+    }
+
+    public getMasterInputNode(): AudioNode | null {
+        return this._masterFilter;
+    }
+
+    /** Independent low-HP heartbeat (<25% HP) & S/SS/SSS hype hi-hat accents running even alongside afps_bgm.m4a! */
+    public tickLowHpHeartbeat(dt: number, active: boolean, lowHp: boolean, styleRankIdx: number): void {
+        if (!active || this.muted || !this._ctx || !this._masterFilter || this._ctx.state !== 'running') {
+            this._heartbeatTimer = Math.min(this._heartbeatTimer, 0.25);
+            this._hihatTimer = Math.min(this._hihatTimer, 0.15);
+            return;
+        }
+        const ctx = this._ctx;
+        const dest = this._masterFilter;
+        const now = ctx.currentTime;
+
+        if (lowHp) {
+            this._heartbeatTimer -= dt;
+            if (this._heartbeatTimer <= 0) {
+                this._heartbeatTimer = 0.72;
+                const playThump = (offset: number, startHz: number, endHz: number, gainPeak: number): void => {
+                    const t0 = now + offset;
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(startHz, t0);
+                    osc.frequency.exponentialRampToValueAtTime(endHz, t0 + 0.11);
+                    g.gain.setValueAtTime(0.0001, t0);
+                    g.gain.linearRampToValueAtTime(gainPeak, t0 + 0.018);
+                    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.13);
+                    osc.connect(g);
+                    g.connect(dest);
+                    osc.start(t0);
+                    osc.stop(t0 + 0.14);
+                };
+                playThump(0, 66, 36, 0.19);
+                playThump(0.16, 56, 32, 0.14);
+            }
+        } else {
+            this._heartbeatTimer = 0.15;
+        }
+
+        if (styleRankIdx >= 4 && this._noiseBuf) {
+            this._hihatTimer -= dt;
+            if (this._hihatTimer <= 0) {
+                this._hihatTimer = styleRankIdx >= 6 ? 0.145 : styleRankIdx === 5 ? 0.175 : 0.21;
+                const src = ctx.createBufferSource();
+                src.buffer = this._noiseBuf;
+                const hp = ctx.createBiquadFilter();
+                hp.type = 'highpass';
+                hp.frequency.setValueAtTime(7600, now);
+                const g = ctx.createGain();
+                const peak = styleRankIdx >= 6 ? 0.048 : styleRankIdx === 5 ? 0.038 : 0.028;
+                g.gain.setValueAtTime(peak, now);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
+                src.connect(hp);
+                hp.connect(g);
+                g.connect(dest);
+                src.start(now, Math.random() * 0.15, 0.045);
+            }
+        } else {
+            this._hihatTimer = 0.12;
+        }
     }
 
     public isStudioBgmActive(): boolean {

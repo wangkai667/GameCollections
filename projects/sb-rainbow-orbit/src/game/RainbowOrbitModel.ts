@@ -20,6 +20,7 @@ import {
 } from './OrbitCampaignLevels';
 import { ORBIT_PLAYGROUND_LEVELS } from './OrbitPlaygroundLevels';
 import { ORBIT_CARNIVAL_LEVELS } from './OrbitCarnivalLevels';
+import type { OrbitStyleGrade } from './OrbitCosmetics';
 
 export { ORBIT_CHAPTERS, getOrbitChapterForLevel, type OrbitChapterSpec };
 
@@ -165,6 +166,10 @@ export interface CloneBall {
     rot: number;
     overdrive: number;
     portalCooldown: number;
+    gravitySign?: 1 | -1;
+    gravFlipCooldown?: number;
+    cannonCooldown?: number;
+    ringCooldown?: number;
     hueColor: string;
     trail: Vec2[];
 }
@@ -226,6 +231,8 @@ export interface InkStroke {
     dryTimer?: number;
     /** Live Bullet-Time rescue stroke drawn mid-flight! */
     isLive?: boolean;
+    /** Explicit mid-flight rescue tag cleared automatically on crash-retry so rescue scribbles never silently burn PAR ink! */
+    isLiveRescue?: boolean;
     /** Simulation timestamp when a live stroke was started */
     createdSimTime?: number;
     /** Prevents triggering Clutch Save callout more than once per live stroke */
@@ -530,6 +537,11 @@ export interface StepPhysicsResult {
     splitterHit?: { idx: number; x: number; y: number; clonesSpawned: number; color: string };
     cloneRelay?: { x: number; y: number };
     cloneWon?: boolean;
+    cloneBumperHit?: { idx: number; x: number; y: number; chain: number; color: string };
+    cloneBoostRing?: { idx: number; x: number; y: number; angle: number; color: string };
+    clonePortal?: { from: Vec2; to: Vec2; color: string };
+    cloneGravityFlipped?: { sign: 1 | -1; x: number; y: number };
+    cloneCannonFired?: { idx: number; x: number; y: number; angle: number; color: string };
     bombDetonated?: { idx: number; x: number; y: number; radius: number; chain: number; shatteredCount: number; color: string };
     magnetLoop?: { x: number; y: number; isFullLoop: boolean };
     gutsSaved?: { x: number; y: number };
@@ -700,6 +712,8 @@ export class RainbowOrbitModel {
     public lastCrashPos: Vec2 | null = null;
     public bestStars: number[] = ORBIT_LEVELS.map(() => 0);
     public bestParMastery: boolean[] = ORBIT_LEVELS.map(() => false);
+    public bestGrades: Record<number, OrbitStyleGrade> = {};
+    public bestTrickScores: Record<number, number> = {};
     public highestUnlockedLevel = 0;
     public seenChapterStories: boolean[] = ORBIT_CHAPTERS.map(() => false);
     public levelWon = false;
@@ -751,6 +765,54 @@ export class RainbowOrbitModel {
         this._undoHistory.push(this.strokes.slice());
         if (this._undoHistory.length > 40) this._undoHistory.shift();
         this._redoHistory = [];
+    }
+
+    /** Public undo checkpoint for Edit-Mode Endpoint Drag-Nudge (deep-clones stroke points so Undo restores pre-nudge curve cleanly!). */
+    public pushUndoSnapshot(): void {
+        this._undoHistory.push(
+            this.strokes.map((st) => ({
+                ...st,
+                points: st.points.map((p) => ({ x: p.x, y: p.y })),
+            }))
+        );
+        if (this._undoHistory.length > 40) this._undoHistory.shift();
+        this._redoHistory = [];
+    }
+
+    /** Removes mid-flight Live-Rescue strokes on crash-retry so rescue scribbles never silently burn PAR ink on the next attempt! */
+    public clearLiveRescueStrokes(): InkStroke[] {
+        const removed: InkStroke[] = [];
+        const kept: InkStroke[] = [];
+        for (let i = 0; i < this.strokes.length; i++) {
+            const st = this.strokes[i];
+            if (st.isLiveRescue || st.isLive) {
+                removed.push(st);
+            } else {
+                kept.push(st);
+            }
+        }
+        if (removed.length > 0) {
+            this.strokes = kept;
+        }
+        return removed;
+    }
+
+    /** Persists best Style Grade (S+ > S > A > B) and best Trick Score per campaign level cleanly! */
+    public recordCampaignMastery(grade: OrbitStyleGrade, trickScore: number): void {
+        if (this.playMode !== 'campaign') return;
+        const idx = this.levelIndex;
+        const rank = (g?: OrbitStyleGrade): number => (g === 'S+' ? 4 : g === 'S' ? 3 : g === 'A' ? 2 : g === 'B' ? 1 : 0);
+        let dirty = false;
+        if (rank(grade) > rank(this.bestGrades[idx])) {
+            this.bestGrades[idx] = grade;
+            dirty = true;
+        }
+        const safeTrick = Math.max(0, Math.floor(trickScore));
+        if (safeTrick > (this.bestTrickScores[idx] ?? 0)) {
+            this.bestTrickScores[idx] = safeTrick;
+            dirty = true;
+        }
+        if (dirty) this._saveProgress();
     }
 
     public get spec(): OrbitLevelSpec {
@@ -913,6 +975,8 @@ export class RainbowOrbitModel {
             const parsed = JSON.parse(raw) as {
                 bestStars?: unknown;
                 bestParMastery?: unknown;
+                bestGrades?: unknown;
+                bestTrickScores?: unknown;
                 highestUnlockedLevel?: unknown;
                 seenChapterStories?: unknown;
                 bestEndlessStage?: unknown;
@@ -938,6 +1002,24 @@ export class RainbowOrbitModel {
             if (Array.isArray(parsed.bestParMastery)) {
                 for (let i = 0; i < Math.min(parsed.bestParMastery.length, this.bestParMastery.length); i++) {
                     if (typeof parsed.bestParMastery[i] === 'boolean') this.bestParMastery[i] = parsed.bestParMastery[i];
+                }
+            }
+            this.bestGrades = {};
+            if (parsed.bestGrades && typeof parsed.bestGrades === 'object' && !Array.isArray(parsed.bestGrades)) {
+                for (const [k, v] of Object.entries(parsed.bestGrades as Record<string, unknown>)) {
+                    const idx = Number(k);
+                    if (Number.isInteger(idx) && idx >= 0 && idx < ORBIT_LEVELS.length && (v === 'S+' || v === 'S' || v === 'A' || v === 'B')) {
+                        this.bestGrades[idx] = v;
+                    }
+                }
+            }
+            this.bestTrickScores = {};
+            if (parsed.bestTrickScores && typeof parsed.bestTrickScores === 'object' && !Array.isArray(parsed.bestTrickScores)) {
+                for (const [k, v] of Object.entries(parsed.bestTrickScores as Record<string, unknown>)) {
+                    const idx = Number(k);
+                    if (Number.isInteger(idx) && idx >= 0 && idx < ORBIT_LEVELS.length && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+                        this.bestTrickScores[idx] = Math.floor(v);
+                    }
                 }
             }
             const storedUnlock =
@@ -995,6 +1077,8 @@ export class RainbowOrbitModel {
                 JSON.stringify({
                     bestStars: this.bestStars,
                     bestParMastery: this.bestParMastery,
+                    bestGrades: this.bestGrades,
+                    bestTrickScores: this.bestTrickScores,
                     highestUnlockedLevel: this.highestUnlockedLevel,
                     seenChapterStories: this.seenChapterStories,
                     bestEndlessStage: this.bestEndlessStage,
@@ -1015,6 +1099,8 @@ export class RainbowOrbitModel {
     public resetAllProgress(): void {
         this.bestStars = ORBIT_LEVELS.map(() => 0);
         this.bestParMastery = ORBIT_LEVELS.map(() => false);
+        this.bestGrades = {};
+        this.bestTrickScores = {};
         this.highestUnlockedLevel = 0;
         this.seenChapterStories = ORBIT_CHAPTERS.map(() => false);
         this.bestEndlessStage = 0;
@@ -1141,6 +1227,10 @@ export class RainbowOrbitModel {
             c.trail.length = 0;
             c.overdrive = 0;
             c.portalCooldown = 0;
+            c.gravitySign = 1;
+            c.gravFlipCooldown = 0;
+            c.cannonCooldown = 0;
+            c.ringCooldown = 0;
         }
         this.starHopCharges = 1;
         this.starHopCooldown = 0;
@@ -1366,6 +1456,7 @@ export class RainbowOrbitModel {
             length: 0,
             cost: 0,
             isLive,
+            isLiveRescue: isLive,
             createdSimTime: isLive ? this.simTime : undefined,
         };
         this.strokes.push(stroke);
@@ -1841,6 +1932,11 @@ export class RainbowOrbitModel {
         let splitterHit: StepPhysicsResult['splitterHit'];
         let cloneRelay: StepPhysicsResult['cloneRelay'];
         let cloneWon = false;
+        let cloneBumperHit: StepPhysicsResult['cloneBumperHit'];
+        let cloneBoostRing: StepPhysicsResult['cloneBoostRing'];
+        let clonePortal: StepPhysicsResult['clonePortal'];
+        let cloneGravityFlipped: StepPhysicsResult['cloneGravityFlipped'];
+        let cloneCannonFired: StepPhysicsResult['cloneCannonFired'];
         let bombDetonated: StepPhysicsResult['bombDetonated'];
         let magnetLoop: StepPhysicsResult['magnetLoop'];
         let gutsSaved: StepPhysicsResult['gutsSaved'];
@@ -2583,6 +2679,10 @@ export class RainbowOrbitModel {
                             slot.rot = b.rot;
                             slot.overdrive = Math.min(1, b.overdrive + 0.3);
                             slot.portalCooldown = 0.25;
+                            slot.gravitySign = this.gravitySign;
+                            slot.gravFlipCooldown = 0;
+                            slot.cannonCooldown = 0;
+                            slot.ringCooldown = 0;
                             slot.trail.length = 0;
                             spawned++;
                         }
@@ -2903,7 +3003,7 @@ export class RainbowOrbitModel {
                 }
             }
 
-            // 7. Step active Rainbow Prism Clones (stars, switches, bumpers, bombs, strokes & Goal Planet capture!)
+            // 7. Step active Rainbow Prism Clones (full physics/audio parity: Portals, GravFlips, Cannons, Bumpers, BoostRings, Strokes, Bombs & Goal!)
             const cloneEv = this._stepClonesSubstep(subDt, skyGy, refillFrac);
             if (cloneEv.starPicked) {
                 starPicked = true;
@@ -2913,6 +3013,26 @@ export class RainbowOrbitModel {
             if (cloneEv.switchTriggered) {
                 switchTriggered = true;
                 switchPos = cloneEv.switchPos ?? switchPos;
+            }
+            if (cloneEv.cloneBumperHit) {
+                cloneBumperHit = cloneEv.cloneBumperHit;
+                recordTrick('分身弹射', 140);
+            }
+            if (cloneEv.cloneBoostRing) {
+                cloneBoostRing = cloneEv.cloneBoostRing;
+                recordTrick('分身加速环', 150);
+            }
+            if (cloneEv.clonePortal) {
+                clonePortal = cloneEv.clonePortal;
+                recordTrick('分身跃迁', 160);
+            }
+            if (cloneEv.cloneGravityFlipped) {
+                cloneGravityFlipped = cloneEv.cloneGravityFlipped;
+                recordTrick('分身反重力', 140);
+            }
+            if (cloneEv.cloneCannonFired) {
+                cloneCannonFired = cloneEv.cloneCannonFired;
+                recordTrick('分身星炮', 180);
             }
             if (cloneEv.bombDetonated) {
                 bombDetonated = cloneEv.bombDetonated;
@@ -2950,6 +3070,11 @@ export class RainbowOrbitModel {
                     splitterHit,
                     cloneRelay,
                     cloneWon: true,
+                    cloneBumperHit,
+                    cloneBoostRing,
+                    clonePortal,
+                    cloneGravityFlipped,
+                    cloneCannonFired,
                     bombDetonated,
                     magnetLoop,
                     gutsSaved,
@@ -3023,6 +3148,11 @@ export class RainbowOrbitModel {
             splitterHit,
             cloneRelay,
             cloneWon: cloneWon || undefined,
+            cloneBumperHit,
+            cloneBoostRing,
+            clonePortal,
+            cloneGravityFlipped,
+            cloneCannonFired,
             bombDetonated,
             magnetLoop,
             gutsSaved,
@@ -3205,6 +3335,11 @@ export class RainbowOrbitModel {
         starInkRefilled: boolean;
         switchTriggered: boolean;
         switchPos?: Vec2;
+        cloneBumperHit?: StepPhysicsResult['cloneBumperHit'];
+        cloneBoostRing?: StepPhysicsResult['cloneBoostRing'];
+        clonePortal?: StepPhysicsResult['clonePortal'];
+        cloneGravityFlipped?: StepPhysicsResult['cloneGravityFlipped'];
+        cloneCannonFired?: StepPhysicsResult['cloneCannonFired'];
         bombDetonated?: StepPhysicsResult['bombDetonated'];
         crystalShattered?: StepPhysicsResult['crystalShattered'];
         wonGoal?: { planet: GravityPlanet; x: number; y: number };
@@ -3213,6 +3348,11 @@ export class RainbowOrbitModel {
         let starInkRefilled = false;
         let switchTriggered = false;
         let switchPos: Vec2 | undefined;
+        let cloneBumperHit: StepPhysicsResult['cloneBumperHit'];
+        let cloneBoostRing: StepPhysicsResult['cloneBoostRing'];
+        let clonePortal: StepPhysicsResult['clonePortal'];
+        let cloneGravityFlipped: StepPhysicsResult['cloneGravityFlipped'];
+        let cloneCannonFired: StepPhysicsResult['cloneCannonFired'];
         let bombDetonated: StepPhysicsResult['bombDetonated'];
         let crystalShattered: StepPhysicsResult['crystalShattered'];
         const sp = this.spec;
@@ -3223,8 +3363,12 @@ export class RainbowOrbitModel {
         for (const c of this.clones) {
             if (!c.active) continue;
             if (c.portalCooldown > 0) c.portalCooldown = Math.max(0, c.portalCooldown - subDt);
+            if ((c.gravFlipCooldown ?? 0) > 0) c.gravFlipCooldown = Math.max(0, (c.gravFlipCooldown ?? 0) - subDt);
+            if ((c.cannonCooldown ?? 0) > 0) c.cannonCooldown = Math.max(0, (c.cannonCooldown ?? 0) - subDt);
+            if ((c.ringCooldown ?? 0) > 0) c.ringCooldown = Math.max(0, (c.ringCooldown ?? 0) - subDt);
+            const cloneGy = c.gravitySign !== undefined ? ORBIT_GRAVITY_Y * c.gravitySign : skyGy;
             let ax = 0;
-            let ay = skyGy;
+            let ay = cloneGy;
             if (sp.winds) {
                 for (const wz of sp.winds) {
                     if (c.x >= wz.x && c.x <= wz.x + wz.w && c.y >= wz.y && c.y <= wz.y + wz.h) {
@@ -3270,7 +3414,86 @@ export class RainbowOrbitModel {
                     }
                 }
             }
-            // Player strokes (Normal / Bounce / Boost / Magnet)
+            // Wormhole Portals (using clone's portalCooldown!)
+            if (sp.portals && c.portalCooldown <= 0) {
+                for (const portal of sp.portals) {
+                    const dA = Math.hypot(c.x - portal.a.x, c.y - portal.a.y);
+                    const dB = Math.hypot(c.x - portal.b.x, c.y - portal.b.y);
+                    if (dA < portal.radius + ORBIT_BALL_RADIUS * 0.45) {
+                        const cSpeed = Math.max(240, Math.hypot(c.vx, c.vy));
+                        const ang = portal.exitAngleB !== undefined ? portal.exitAngleB : Math.atan2(c.vy, c.vx);
+                        const dirX = Math.cos(ang);
+                        const dirY = Math.sin(ang);
+                        c.x = portal.b.x + dirX * (portal.radius + ORBIT_BALL_RADIUS + 6);
+                        c.y = portal.b.y + dirY * (portal.radius + ORBIT_BALL_RADIUS + 6);
+                        c.prevX = c.x;
+                        c.prevY = c.y;
+                        c.vx = dirX * cSpeed;
+                        c.vy = dirY * cSpeed;
+                        c.portalCooldown = 0.48;
+                        c.trail.length = 0;
+                        clonePortal = { from: { x: portal.a.x, y: portal.a.y }, to: { x: portal.b.x, y: portal.b.y }, color: portal.color };
+                        break;
+                    } else if (dB < portal.radius + ORBIT_BALL_RADIUS * 0.45) {
+                        const cSpeed = Math.max(240, Math.hypot(c.vx, c.vy));
+                        const ang = portal.exitAngleA !== undefined ? portal.exitAngleA : Math.atan2(c.vy, c.vx);
+                        const dirX = Math.cos(ang);
+                        const dirY = Math.sin(ang);
+                        c.x = portal.a.x + dirX * (portal.radius + ORBIT_BALL_RADIUS + 6);
+                        c.y = portal.a.y + dirY * (portal.radius + ORBIT_BALL_RADIUS + 6);
+                        c.prevX = c.x;
+                        c.prevY = c.y;
+                        c.vx = dirX * cSpeed;
+                        c.vy = dirY * cSpeed;
+                        c.portalCooldown = 0.48;
+                        c.trail.length = 0;
+                        clonePortal = { from: { x: portal.b.x, y: portal.b.y }, to: { x: portal.a.x, y: portal.a.y }, color: portal.color };
+                        break;
+                    }
+                }
+            }
+            // Gravity Flip Prisms (per-clone gravitySign parity without perturbing main Buddy!)
+            if (sp.gravFlips && (c.gravFlipCooldown ?? 0) <= 0) {
+                for (let gi = 0; gi < sp.gravFlips.length; gi++) {
+                    const gf = sp.gravFlips[gi];
+                    if (Math.hypot(c.x - gf.x, c.y - gf.y) < gf.radius + ORBIT_BALL_RADIUS * 0.55) {
+                        const curSign: 1 | -1 = c.gravitySign ?? this.gravitySign;
+                        const nextSign: 1 | -1 = gf.targetSign ?? (curSign > 0 ? -1 : 1);
+                        c.gravitySign = nextSign;
+                        c.gravFlipCooldown = 0.52;
+                        c.vy *= 0.45;
+                        c.vy += nextSign * 110;
+                        c.overdrive = Math.min(1, c.overdrive + 0.3);
+                        this.flipFlash[gi] = 1.0;
+                        cloneGravityFlipped = { sign: nextSign, x: gf.x, y: gf.y };
+                        break;
+                    }
+                }
+            }
+            // Star Cannons (instant aim-aligned blast for clones!)
+            if (sp.cannons && (c.cannonCooldown ?? 0) <= 0) {
+                for (let ci = 0; ci < sp.cannons.length; ci++) {
+                    const cn = sp.cannons[ci];
+                    if (Math.hypot(c.x - cn.x, c.y - cn.y) < cn.radius + ORBIT_BALL_RADIUS * 0.6) {
+                        const ang = this.getCannonAimAngle(ci, this.simTime);
+                        const fSpd = cn.fireSpeed ?? 740;
+                        const dirX = Math.cos(ang);
+                        const dirY = Math.sin(ang);
+                        c.x = cn.x + dirX * (cn.radius + ORBIT_BALL_RADIUS * 0.65);
+                        c.y = cn.y + dirY * (cn.radius + ORBIT_BALL_RADIUS * 0.65);
+                        c.prevX = c.x;
+                        c.prevY = c.y;
+                        c.vx = dirX * fSpd;
+                        c.vy = dirY * fSpd;
+                        c.overdrive = Math.min(1, c.overdrive + 0.58);
+                        c.cannonCooldown = 0.48;
+                        this.cannonFlash[ci] = 1.0;
+                        cloneCannonFired = { idx: ci, x: cn.x, y: cn.y, angle: ang, color: cn.color ?? '#F59E0B' };
+                        break;
+                    }
+                }
+            }
+            // Player strokes (Normal / Bounce / Boost / Magnet) + full wobbleAmp & bounceFlash visual parity!
             for (const st of this.strokes) {
                 const pts = st.points;
                 if (pts.length < 2) continue;
@@ -3279,12 +3502,16 @@ export class RainbowOrbitModel {
                 let bestCy = 0;
                 let bestTx = 1;
                 let bestTy = 0;
+                let bestSegIdx = 0;
+                let bestSegT = 0;
                 for (let i = 0; i < pts.length - 1; i++) {
                     const hit = pointToSegmentDistanceInto(c.x, c.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, this._segOut);
                     if (hit.dist < bestDist) {
                         bestDist = hit.dist;
                         bestCx = hit.cx;
                         bestCy = hit.cy;
+                        bestSegIdx = i;
+                        bestSegT = hit.t;
                         const sLen = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) || 1;
                         bestTx = (pts[i + 1].x - pts[i].x) / sLen;
                         bestTy = (pts[i + 1].y - pts[i].y) / sLen;
@@ -3295,12 +3522,13 @@ export class RainbowOrbitModel {
                     const ny = bestDist > 0.001 ? (c.y - bestCy) / bestDist : bestTx;
                     if (st.kind === 'magnet') {
                         c.vx += -nx * 2200 * subDt;
-                        c.vy += (-ny * 2200 - skyGy) * subDt;
+                        c.vy += (-ny * 2200 - cloneGy) * subDt;
                     }
                     if (bestDist < minInkR) {
                         c.x = bestCx + nx * minInkR;
                         c.y = bestCy + ny * minInkR;
                         const vn = c.vx * nx + c.vy * ny;
+                        const hitFrac = (bestSegIdx + bestSegT) / Math.max(1, pts.length - 1);
                         if (vn < 0) {
                             const rest = st.kind === 'bounce' ? 1.38 : st.kind === 'normal' ? 0.2 : 0.1;
                             c.vx -= (1 + rest) * vn * nx;
@@ -3312,17 +3540,27 @@ export class RainbowOrbitModel {
                                     c.vy += ny * (450 - outN);
                                 }
                             }
+                            const imp = Math.abs(vn);
+                            if (imp > 65 || st.kind === 'bounce') {
+                                st.bounceFlash = Math.max(st.bounceFlash ?? 0, st.kind === 'bounce' ? 0.95 : 0.55);
+                                st.wobbleAmp = Math.max(st.wobbleAmp ?? 0, st.kind === 'bounce' ? 7.2 : Math.min(4.8, imp * 0.015));
+                                st.wobblePhase = 0;
+                                st.wobbleNx = -nx;
+                                st.wobbleNy = -ny;
+                                st.wobbleCenterT = hitFrac;
+                            }
                         }
                         if (st.kind === 'boost' || st.kind === 'magnet') {
                             const vt = c.vx * bestTx + c.vy * bestTy;
                             const dirS = st.kind === 'magnet' && vt < -35 ? -1 : 1;
                             c.vx += bestTx * dirS * 900 * subDt;
                             c.vy += bestTy * dirS * 900 * subDt;
+                            st.bounceFlash = Math.max(st.bounceFlash ?? 0, 0.35);
                         }
                     }
                 }
             }
-            // Bumpers & Boost Rings
+            // Bumpers & Boost Rings (emit stereo harmonic SFX + combo events!)
             if (sp.bumpers) {
                 for (let bi = 0; bi < sp.bumpers.length; bi++) {
                     const bm = sp.bumpers[bi];
@@ -3338,17 +3576,36 @@ export class RainbowOrbitModel {
                         c.vx = nx * kick;
                         c.vy = ny * kick;
                         c.overdrive = Math.min(1, c.overdrive + 0.4);
+                        this.ball.pinballChain = Math.min(12, this.ball.pinballChain + 1);
                         this.bumperFlash[bi] = 1.0;
+                        cloneBumperHit = {
+                            idx: bi,
+                            x: bm.x,
+                            y: bm.y,
+                            chain: this.ball.pinballChain,
+                            color: bm.color ?? '#FB7185',
+                        };
                     }
                 }
             }
-            if (sp.boostRings) {
-                for (const rg of sp.boostRings) {
+            if (sp.boostRings && (c.ringCooldown ?? 0) <= 0) {
+                for (let ri = 0; ri < sp.boostRings.length; ri++) {
+                    const rg = sp.boostRings[ri];
                     if (Math.hypot(c.x - rg.x, c.y - rg.y) < rg.radius + ORBIT_BALL_RADIUS * 0.55) {
                         const tSpd = Math.max(rg.boostSpeed ?? 700, Math.hypot(c.vx, c.vy));
                         c.vx = Math.cos(rg.angle) * tSpd;
                         c.vy = Math.sin(rg.angle) * tSpd;
                         c.overdrive = Math.min(1, c.overdrive + 0.6);
+                        c.ringCooldown = 0.28;
+                        this.ringFlash[ri] = 1.0;
+                        cloneBoostRing = {
+                            idx: ri,
+                            x: rg.x,
+                            y: rg.y,
+                            angle: rg.angle,
+                            color: rg.color ?? '#14B8A6',
+                        };
+                        break;
                     }
                 }
             }
@@ -3390,6 +3647,11 @@ export class RainbowOrbitModel {
                         starInkRefilled,
                         switchTriggered,
                         switchPos,
+                        cloneBumperHit,
+                        cloneBoostRing,
+                        clonePortal,
+                        cloneGravityFlipped,
+                        cloneCannonFired,
                         bombDetonated,
                         crystalShattered,
                         wonGoal: { planet: pl, x: c.x, y: c.y },
@@ -3416,7 +3678,19 @@ export class RainbowOrbitModel {
                 c.active = false;
             }
         }
-        return { starPicked, starInkRefilled, switchTriggered, switchPos, bombDetonated, crystalShattered };
+        return {
+            starPicked,
+            starInkRefilled,
+            switchTriggered,
+            switchPos,
+            cloneBumperHit,
+            cloneBoostRing,
+            clonePortal,
+            cloneGravityFlipped,
+            cloneCannonFired,
+            bombDetonated,
+            crystalShattered,
+        };
     }
 
     private _resolveOBBForBody(plat: PlatformBlock, body: { x: number; y: number; vx: number; vy: number }): void {
@@ -3567,7 +3841,8 @@ export class RainbowOrbitAudio {
     private _slowMoActive = false;
     private _boostCooldown = 0;
     private _windCooldown = 0;
-    private _drawCooldown = 0;
+    private _drawTickCooldown = 0;
+    private _drawNoteCooldown = 0;
     private _eraseCooldown = 0;
     private _gravCooldown = 0;
     private _rollCooldown = 0;
@@ -3579,6 +3854,32 @@ export class RainbowOrbitAudio {
     private _harmonyCooldown = 0;
     private _harmonyStep = 0;
     private _rollHarpStep = 0;
+    /** Unified Live Pentatonic Harmony Engine step counter (reset on launchBall/launch so every Carnival chain reaction sings in key!). */
+    public harmonicStep = 0;
+
+    private static readonly LIVE_PENTATONIC_HZ: readonly number[] = [
+        523.25, // C5
+        587.33, // D5
+        659.25, // E5
+        783.99, // G5
+        880.0,  // A5
+        1046.5, // C6
+        1174.66,// D6
+        1318.51,// E6
+    ];
+
+    public resetHarmonicPhrase(): void {
+        this.harmonicStep = 0;
+    }
+
+    private _nextHarmonicNote(minStep = 0): { freq: number; step: number; addFifth: boolean } {
+        const scale = RainbowOrbitAudio.LIVE_PENTATONIC_HZ;
+        const step = Math.max(this.harmonicStep, Math.max(0, minStep));
+        const clamped = Math.min(scale.length - 1, step);
+        const freq = scale[clamped];
+        this.harmonicStep = Math.min(scale.length - 1, step + 1);
+        return { freq, step, addFifth: step >= 4 };
+    }
 
     constructor() {
         this._bank.prefetch();
@@ -3872,7 +4173,8 @@ export class RainbowOrbitAudio {
     public tick(dt: number): void {
         if (this._boostCooldown > 0) this._boostCooldown = Math.max(0, this._boostCooldown - dt);
         if (this._windCooldown > 0) this._windCooldown = Math.max(0, this._windCooldown - dt);
-        if (this._drawCooldown > 0) this._drawCooldown = Math.max(0, this._drawCooldown - dt);
+        if (this._drawTickCooldown > 0) this._drawTickCooldown = Math.max(0, this._drawTickCooldown - dt);
+        if (this._drawNoteCooldown > 0) this._drawNoteCooldown = Math.max(0, this._drawNoteCooldown - dt);
         if (this._eraseCooldown > 0) this._eraseCooldown = Math.max(0, this._eraseCooldown - dt);
         if (this._gravCooldown > 0) this._gravCooldown = Math.max(0, this._gravCooldown - dt);
         if (this._rollCooldown > 0) this._rollCooldown = Math.max(0, this._rollCooldown - dt);
@@ -4109,11 +4411,11 @@ export class RainbowOrbitAudio {
      * - 'boost': airy ascending fifth synth shimmer
      */
     public playDrawTick(kind: InkKind, speed: number, progress: number, pan = 0): void {
-        if (this.muted || !this._ctx || this._drawCooldown > 0) return;
+        if (this.muted || !this._ctx || this._drawTickCooldown > 0) return;
         const master = this._ensureMasterBus();
         if (!master) return;
         const out = this._routePan(master, pan);
-        this._drawCooldown = 0.055;
+        this._drawTickCooldown = 0.055;
         const prog = Math.max(0, Math.min(1, progress));
         const spdNorm = Math.max(0, Math.min(1, (speed - 90) / 1350));
         const now = this._ctx.currentTime;
@@ -4576,10 +4878,10 @@ export class RainbowOrbitAudio {
 
     /** Gentle pentatonic marimba/kalimba tick while sketching an ink arc! */
     public playStrokeNote(kind: InkKind, segIdx: number): void {
-        if (this.muted || !this._ctx || this._drawCooldown > 0) return;
+        if (this.muted || !this._ctx || this._drawTickCooldown > 0) return;
         const out = this._ensureMasterBus();
         if (!out) return;
-        this._drawCooldown = 0.055;
+        this._drawTickCooldown = 0.055;
         const semis = [0, 2, 4, 7, 9, 12, 14, 16];
         const base = kind === 'bounce' ? 587.33 : kind === 'boost' ? 659.25 : 523.25;
         const freq = base * Math.pow(2, semis[segIdx % semis.length] / 12);
@@ -4634,31 +4936,34 @@ export class RainbowOrbitAudio {
         osc.stop(now + 0.09);
     }
 
-    /** Ascending sparkling pentatonic chord (C5 -> E5 -> G5, blooming with harmonic sparkle on Star 3)! */
+    /** Ascending sparkling pentatonic chord locked into the live Harmonic Engine (C5..E6 + shimmering 5ths at step >= 4)! */
     public playStarPickup(count: number, pan = 0): void {
         if (this.muted || !this._ctx) return;
         const master = this._ensureMasterBus();
         if (!master) return;
         const out = this._routePan(master, pan);
         const clamped = Math.max(1, Math.min(3, count));
-        // C5 (523.25), E5 (659.25), G5 (783.99) — Goal completes on C6 (1046.50)!
-        const chordSteps: readonly number[][] = [
-            [523.25, 1046.5],
-            [523.25, 659.25, 1318.51],
-            [523.25, 659.25, 783.99, 1046.5, 1567.98],
-        ];
-        const notes = chordSteps[clamped - 1];
+        const harm = this._nextHarmonicNote(clamped - 1);
+        const notes: number[] =
+            clamped === 1
+                ? [harm.freq, harm.freq * 2.0]
+                : clamped === 2
+                  ? [harm.freq, harm.freq * 1.25, harm.freq * 2.0]
+                  : [harm.freq, harm.freq * 1.25, harm.freq * 1.5, harm.freq * 2.0];
+        if (harm.addFifth && !notes.includes(harm.freq * 1.5)) {
+            notes.push(harm.freq * 1.5);
+        }
         const now = this._ctx.currentTime;
         notes.forEach((f, idx) => {
             if (!this._ctx) return;
-            const isLead = idx === clamped - 1 || idx === notes.length - 1;
+            const isLead = idx === 0 || idx === notes.length - 1;
             const t = now + idx * (clamped === 3 ? 0.032 : 0.026);
             const osc = this._ctx.createOscillator();
             const g = this._ctx.createGain();
             osc.type = idx < clamped ? 'triangle' : 'sine';
             osc.frequency.setValueAtTime(f, t);
-            osc.frequency.exponentialRampToValueAtTime(f * 1.018, t + 0.28);
-            const vol = isLead ? 0.145 : 0.075;
+            osc.frequency.exponentialRampToValueAtTime(f * 1.016, t + 0.28);
+            const vol = isLead ? 0.14 : 0.075;
             const dur = clamped === 3 ? 0.36 : 0.28;
             g.gain.setValueAtTime(0.001, t);
             g.gain.linearRampToValueAtTime(vol, t + 0.008);
@@ -5203,51 +5508,54 @@ export class RainbowOrbitAudio {
         });
     }
 
-    /** Toy-Box Audio: Crisp ascending pinball bumper bell chord! */
+    /** Toy-Box Audio: Crisp ascending pinball bumper bell chord synchronized to the live Pentatonic Harmony Engine! */
     public playPinballBumper(chain = 1, pan = 0): void {
         if (this.muted || !this._ctx) return;
         const master = this._ensureMasterBus();
         if (!master) return;
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
-        const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51];
-        const f = notes[Math.min(notes.length - 1, Math.max(0, chain - 1))];
-        [f, f * 1.5].forEach((freq, idx) => {
+        const harm = this._nextHarmonicNote(Math.max(0, chain - 1));
+        const f = harm.freq;
+        const freqs = harm.addFifth ? [f, f * 1.5, f * 2.0] : [f, f * 1.5];
+        freqs.forEach((freq, idx) => {
             if (!this._ctx) return;
             const osc = this._ctx.createOscillator();
             const g = this._ctx.createGain();
             osc.type = idx === 0 ? 'triangle' : 'sine';
-            osc.frequency.setValueAtTime(freq * 0.92, now);
-            osc.frequency.exponentialRampToValueAtTime(freq * 1.08, now + 0.032);
+            osc.frequency.setValueAtTime(freq * 0.94, now);
+            osc.frequency.exponentialRampToValueAtTime(freq * 1.06, now + 0.032);
             osc.frequency.exponentialRampToValueAtTime(freq, now + 0.14);
             g.gain.setValueAtTime(0.001, now);
-            g.gain.linearRampToValueAtTime(idx === 0 ? 0.15 : 0.08, now + 0.006);
-            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.19);
+            g.gain.linearRampToValueAtTime(idx === 0 ? 0.15 : idx === 1 ? 0.085 : 0.055, now + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.2);
             osc.connect(g);
             g.connect(out);
             osc.start(now);
-            osc.stop(now + 0.21);
+            osc.stop(now + 0.22);
         });
     }
 
-    /** Toy-Box Audio: Sparkling Rainbow Boost Ring turbo whoosh + major triad chime! */
+    /** Toy-Box Audio: Sparkling Rainbow Boost Ring turbo whoosh + live-key ascending triad chime! */
     public playBoostRing(pan = 0): void {
         if (this.muted || !this._ctx) return;
         const master = this._ensureMasterBus();
         if (!master) return;
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
-        this._bank.play(this._ctx, out, 'orb_boost', 0.48, 1.18, 0.02);
-        [659.25, 987.77, 1318.51].forEach((freq, idx) => {
+        const harm = this._nextHarmonicNote();
+        this._bank.play(this._ctx, out, 'orb_boost', 0.48, 1.12 + harm.step * 0.03, 0.02);
+        const freqs = harm.addFifth ? [harm.freq, harm.freq * 1.25, harm.freq * 1.5, harm.freq * 2.0] : [harm.freq, harm.freq * 1.25, harm.freq * 1.5];
+        freqs.forEach((freq, idx) => {
             if (!this._ctx) return;
             const t = now + idx * 0.022;
             const osc = this._ctx.createOscillator();
             const g = this._ctx.createGain();
             osc.type = 'sine';
             osc.frequency.setValueAtTime(freq, t);
-            osc.frequency.exponentialRampToValueAtTime(freq * 1.16, t + 0.14);
+            osc.frequency.exponentialRampToValueAtTime(freq * 1.08, t + 0.14);
             g.gain.setValueAtTime(0.001, t);
-            g.gain.linearRampToValueAtTime(0.08, t + 0.008);
+            g.gain.linearRampToValueAtTime(idx === 3 ? 0.055 : 0.08, t + 0.008);
             g.gain.exponentialRampToValueAtTime(0.0008, t + 0.18);
             osc.connect(g);
             g.connect(out);
@@ -5313,13 +5621,14 @@ export class RainbowOrbitAudio {
         whistle.stop(now + 0.21);
     }
 
-    /** Toy-Box Audio: Crunchy sparkling Crystal Shatter chime explosion! */
+    /** Toy-Box Audio: Crunchy sparkling Crystal Shatter chime explosion locked into the live Pentatonic key! */
     public playCrystalShatter(wasNormal = false, pan = 0): void {
         if (this.muted || !this._ctx) return;
         const master = this._ensureMasterBus();
         if (!master) return;
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
+        const harm = this._nextHarmonicNote();
         this.duckBgm(0.48, 0.14);
         const buf = this._getNoiseBuffer();
         if (buf) {
@@ -5337,7 +5646,9 @@ export class RainbowOrbitAudio {
             ng.connect(out);
             src.start(now, 0, 0.16);
         }
-        const chimes = wasNormal ? [880, 1174.66, 1567.98, 2093] : [1046.5, 1318.51, 1760];
+        const chimes = wasNormal || harm.addFifth
+            ? [harm.freq, harm.freq * 1.25, harm.freq * 1.5, harm.freq * 2.0]
+            : [harm.freq, harm.freq * 1.25, harm.freq * 1.5];
         chimes.forEach((f, idx) => {
             if (!this._ctx) return;
             const t = now + idx * 0.016;
@@ -5347,11 +5658,11 @@ export class RainbowOrbitAudio {
             osc.frequency.setValueAtTime(f, t);
             g.gain.setValueAtTime(0.001, t);
             g.gain.linearRampToValueAtTime(0.095, t + 0.005);
-            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
             osc.connect(g);
             g.connect(out);
             osc.start(t);
-            osc.stop(t + 0.22);
+            osc.stop(t + 0.24);
         });
     }
 
@@ -5375,36 +5686,49 @@ export class RainbowOrbitAudio {
         osc.stop(now + 0.14);
     }
 
-    /** Musical Pentatonic Kalimba/Marimba stroke synthesizer — drawing itself plays a melody! */
+    /** Musical C-Lydian / Pentatonic Marimba stroke synthesizer — independent _drawNoteCooldown so vertical sweeps sing smoothly! */
     public playDrawNote(normY: number, kind: InkKind, speedNorm = 0.5, pan = 0): void {
-        if (this.muted || !this._ctx || this._drawCooldown > 0) return;
+        if (this.muted || !this._ctx || this._drawNoteCooldown > 0) return;
         const master = this._ensureMasterBus();
         if (!master) return;
-        this._drawCooldown = 0.068;
+        this._drawNoteCooldown = 0.068;
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
-        // Ascending C-major pentatonic scale mapped cleanly to canvas height (higher Y -> brighter high notes!)
-        const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
+        // C-Lydian / Pentatonic marimba scale mapped cleanly to vertical brush Y (higher Y -> brighter sparkling notes!)
+        const scale = [523.25, 587.33, 659.25, 739.99, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1479.98, 1567.98];
         const idx = Math.max(0, Math.min(scale.length - 1, Math.round((1 - Math.max(0, Math.min(1, normY))) * (scale.length - 1))));
-        const baseFreq = scale[idx] * (0.985 + Math.random() * 0.03);
+        const baseFreq = scale[idx] * (0.99 + Math.random() * 0.02);
         const osc = this._ctx.createOscillator();
         const g = this._ctx.createGain();
-        osc.type = kind === 'bounce' ? 'triangle' : kind === 'magnet' ? 'sine' : kind === 'boost' ? 'triangle' : 'sine';
+        osc.type = kind === 'bounce' ? 'triangle' : kind === 'boost' ? 'triangle' : 'sine';
         const f0 = kind === 'boost' ? baseFreq * 1.12 : kind === 'magnet' ? baseFreq * 0.75 : baseFreq;
         osc.frequency.setValueAtTime(f0, now);
         if (kind === 'bounce') {
-            osc.frequency.exponentialRampToValueAtTime(f0 * 1.14, now + 0.045);
+            osc.frequency.exponentialRampToValueAtTime(f0 * 1.12, now + 0.045);
         } else if (kind === 'boost') {
-            osc.frequency.exponentialRampToValueAtTime(f0 * 1.22, now + 0.06);
+            osc.frequency.exponentialRampToValueAtTime(f0 * 1.18, now + 0.055);
         }
-        const amp = (0.036 + Math.min(0.028, speedNorm * 0.028)) * (kind === 'magnet' ? 1.1 : 1.0);
+        const amp = (0.044 + Math.min(0.032, speedNorm * 0.032)) * (kind === 'magnet' ? 1.1 : 1.0);
         g.gain.setValueAtTime(0.0008, now);
         g.gain.linearRampToValueAtTime(amp, now + 0.006);
-        g.gain.exponentialRampToValueAtTime(0.0006, now + (kind === 'magnet' ? 0.13 : 0.095));
+        g.gain.exponentialRampToValueAtTime(0.0006, now + (kind === 'magnet' ? 0.14 : 0.11));
         osc.connect(g);
         g.connect(out);
         osc.start(now);
-        osc.stop(now + 0.14);
+        osc.stop(now + 0.15);
+
+        // Soft woody marimba 4th-partial mallet click overtone for tactile musical clarity
+        const mallet = this._ctx.createOscillator();
+        const mg = this._ctx.createGain();
+        mallet.type = 'sine';
+        mallet.frequency.setValueAtTime(f0 * 2.0, now);
+        mg.gain.setValueAtTime(0.0006, now);
+        mg.gain.linearRampToValueAtTime(amp * 0.34, now + 0.004);
+        mg.gain.exponentialRampToValueAtTime(0.0005, now + 0.045);
+        mallet.connect(mg);
+        mg.connect(out);
+        mallet.start(now);
+        mallet.stop(now + 0.055);
     }
 
     /** Pentatonic Ascending Combo Chime (game-feel-polish §3.1: [0,2,4,7,9,12,14,16] semitones, capped 2.0x + Fever chord!) */
@@ -5444,23 +5768,27 @@ export class RainbowOrbitAudio {
         }
     }
 
-    /** Shimmering Prism Clone Split harp fanfare! */
+    /** Shimmering Prism Clone Split harp fanfare locked into the live Pentatonic Harmony Engine! */
     public playPrismSplit(pan = 0): void {
         if (this.muted || !this._ctx) return;
         const master = this._ensureMasterBus();
         if (!master) return;
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
-        [659.25, 830.61, 987.77, 1318.51].forEach((f, idx) => {
+        const harm = this._nextHarmonicNote();
+        const notes = harm.addFifth
+            ? [harm.freq, harm.freq * 1.25, harm.freq * 1.5, harm.freq * 2.0, harm.freq * 2.5]
+            : [harm.freq, harm.freq * 1.25, harm.freq * 1.5, harm.freq * 2.0];
+        notes.forEach((f, idx) => {
             if (!this._ctx) return;
             const t = now + idx * 0.022;
             const osc = this._ctx.createOscillator();
             const g = this._ctx.createGain();
             osc.type = 'sine';
             osc.frequency.setValueAtTime(f, t);
-            osc.frequency.exponentialRampToValueAtTime(f * 1.06, t + 0.18);
+            osc.frequency.exponentialRampToValueAtTime(f * 1.04, t + 0.18);
             g.gain.setValueAtTime(0.001, t);
-            g.gain.linearRampToValueAtTime(0.09, t + 0.008);
+            g.gain.linearRampToValueAtTime(idx === 4 ? 0.065 : 0.09, t + 0.008);
             g.gain.exponentialRampToValueAtTime(0.0008, t + 0.24);
             osc.connect(g);
             g.connect(out);
@@ -5469,13 +5797,14 @@ export class RainbowOrbitAudio {
         });
     }
 
-    /** Dual-Layer Domino StarBomb Explosion: 95Hz->38Hz sub punch + crisp noise crack + ascending chain bell! */
+    /** Dual-Layer Domino StarBomb Explosion: 95Hz->38Hz sub punch + crisp noise crack + live-key harmonic chain bell! */
     public playStarBombBlast(chain = 1, pan = 0): void {
         if (this.muted || !this._ctx) return;
         const master = this._ensureMasterBus();
         if (!master) return;
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
+        const harm = this._nextHarmonicNote(Math.max(0, chain - 1));
         this.duckBgm(0.42, 0.14);
         // Low-end punch body
         const body = this._ctx.createOscillator();
@@ -5507,19 +5836,22 @@ export class RainbowOrbitAudio {
             ng.connect(out);
             src.start(now, 0, 0.13);
         }
-        // Ascending chain celebration chime
-        const chainPitch = Math.min(1.85, Math.pow(2, ((chain - 1) * 2) / 12));
-        const bell = this._ctx.createOscillator();
-        const bellG = this._ctx.createGain();
-        bell.type = 'triangle';
-        bell.frequency.setValueAtTime(783.99 * chainPitch, now + 0.02);
-        bellG.gain.setValueAtTime(0.001, now + 0.02);
-        bellG.gain.linearRampToValueAtTime(0.12, now + 0.03);
-        bellG.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
-        bell.connect(bellG);
-        bellG.connect(out);
-        bell.start(now + 0.02);
-        bell.stop(now + 0.28);
+        // Live-key harmonic chain celebration bell (+ shimmering 5th at step >= 4!)
+        const bellNotes = harm.addFifth ? [harm.freq, harm.freq * 1.5] : [harm.freq];
+        bellNotes.forEach((f, idx) => {
+            if (!this._ctx) return;
+            const bell = this._ctx.createOscillator();
+            const bellG = this._ctx.createGain();
+            bell.type = idx === 0 ? 'triangle' : 'sine';
+            bell.frequency.setValueAtTime(f, now + 0.02 + idx * 0.015);
+            bellG.gain.setValueAtTime(0.001, now + 0.02 + idx * 0.015);
+            bellG.gain.linearRampToValueAtTime(idx === 0 ? 0.12 : 0.075, now + 0.03 + idx * 0.015);
+            bellG.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+            bell.connect(bellG);
+            bellG.connect(out);
+            bell.start(now + 0.02 + idx * 0.015);
+            bell.stop(now + 0.3);
+        });
     }
 
     /** Crisp mid-air Star-Hop puff whoosh + sparkle chime! */

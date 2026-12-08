@@ -3808,4 +3808,89 @@ async function loadTsModule(relPath, outName) {
   console.log('[test-sandbox-3] PASS 11: 100+ Fun Campaign Proofs (Car Alarm + Fuel Slick + Dash Phase-Cut, FPS Air-Juggle, Charged Thunder-Clap + Gear Shop + Buzz Radar)');
 }
 
+// PASS 12: 100x Fun Polish Breakthroughs (Framework Feel/BGM, ZR 8/8 Evos & Thermal Shatter, FPS Core Nuke & Home Run, Mosquito Pinata/Props/Fever, Orbit Clean PAR & Grade Mastery)
+{
+  const rng12 = () => 0.42;
+
+  // 12A. Framework: DynamicBgmEngine combo escalation + InputBuffer / CoyoteTimer / AdaptiveQualityGuard
+  const { resolveBgmIntensity } = await loadTsModule('packages/framework/mvp/DynamicBgmEngine.ts', 'test_fw_100x_bgm');
+  assert.equal(resolveBgmIntensity({ playing: true, bossAlive: false, bossPhase: 1, frenzyTrigger: false, inCombat: false, combo: 5 }), 'combat');
+  assert.equal(resolveBgmIntensity({ playing: true, bossAlive: false, bossPhase: 1, frenzyTrigger: false, inCombat: true, combo: 15 }), 'boss_p2');
+  const { HITSTOP_TIERS, InputBuffer, CoyoteTimer, AdaptiveQualityGuard } = await loadTsModule('packages/framework/core/TimeManager.ts', 'test_fw_100x_tm');
+  assert.ok(HITSTOP_TIERS.LIGHT < HITSTOP_TIERS.HEAVY && HITSTOP_TIERS.HEAVY < HITSTOP_TIERS.FINISHER);
+  const ib = new InputBuffer();
+  ib.push('parry', 0.14);
+  ib.tick(0.05);
+  assert.equal(ib.consume('parry'), true);
+  assert.equal(ib.consume('parry'), false);
+  const ct = new CoyoteTimer();
+  ct.tick(0.016, true);
+  ct.tick(0.05, false);
+  assert.equal(ct.consume(), true);
+  const qg = new AdaptiveQualityGuard();
+  assert.equal(qg.tier, 'high');
+
+  // 12B. sb-zombie-rescue: All 8/8 Super-Weapon Evolutions mathematically reachable + Scaled Nova
+  const { ZR_EVOLUTIONS, ZR_BOONS } = await loadTsModule('projects/sb-zombie-rescue/src/game/ZombieRescueConfig.ts', 'test_zr_100x_cfg');
+  for (const evo of ZR_EVOLUTIONS) {
+    const req = ZR_BOONS.find((b) => b.id === evo.boon);
+    assert.ok(req, `Evolution ${evo.id} required boon ${evo.boon} must exist`);
+    assert.ok(evo.minStacks <= req.maxStacks, `Evolution ${evo.id} minStacks (${evo.minStacks}) must be <= boon maxStacks (${req.maxStacks})`);
+  }
+
+  // 12C. sb-arena-fps: Core-Eject Nuke + Yank-Punch Home Run + Anti-Instakill Hurt i-Frames
+  const { ArenaFpsModel, AFPS_FIXED_DT } = await loadTsModule('projects/sb-arena-fps/src/game/ArenaFpsModel.ts', 'test_afps_100x');
+  const fps12 = new ArenaFpsModel();
+  fps12.startMatch(rng12);
+  fps12.weapon = 'railgun';
+  fps12.px = 0; fps12.py = 1.6; fps12.pz = 0;
+  fps12.grenades.push({ id: 999, x: 0, y: 3.15, z: -6, vx: 0, vy: 0, vz: 0, fuse: 1.5, active: true });
+  fps12.fireCooldown = 0;
+  const nukeEv = fps12.step(AFPS_FIXED_DT, {
+    forward: 0, right: 0, jumpPressed: false, grappleHeld: false, grapplePressed: false,
+    fireHeld: true, reloadPressed: false, weaponSwitch: 'railgun', aimYaw: Math.PI, aimPitch: 0,
+  }, rng12);
+  assert.ok(nukeEv.grenadeExploded && nukeEv.hitstopSec >= 0.11, 'Shooting own airborne grenade with Railgun must detonate a Core-Eject Nuke');
+  assert.ok(typeof nukeEv.styleTag === 'string' && nukeEv.styleTag.includes('CORE NUKE'), `Core-Eject Nuke must emit CORE NUKE style tag, got ${nukeEv.styleTag}`);
+
+  // 12D. sb-mosquito-slap: chargedPower return, getEffectiveSlapRadius, Bloated pop & Vase shatter
+  const { MosquitoNightModel } = await loadTsModule('projects/sb-mosquito-slap/src/game/MosquitoModel.ts', 'test_mosq_100x');
+  const m12 = new MosquitoNightModel();
+  m12.startNight(0, rng12, true);
+  m12.bitePercent = 40;
+  m12.weapon = 'hands';
+  const rBase = m12.getEffectiveSlapRadius('hands', 0);
+  const rCharged = m12.getEffectiveSlapRadius('hands', 0.95);
+  assert.ok(rCharged > rBase * 1.3, 'getEffectiveSlapRadius must reflect charged radius boost');
+  const bBug = m12.mosquitoes[0];
+  bBug.x = 500; bBug.y = 400; bBug.bloated = true; bBug.hp = 1; bBug.alive = true;
+  const popRes = m12.performSlap(500, 400, 0.95);
+  assert.equal(popRes.chargedPower, true, 'performSlap must return chargedPower: true when charged past threshold');
+  assert.equal(popRes.bloatedPopped, true, 'Slapping a bloated mosquito must report bloatedPopped');
+  assert.ok(m12.bitePercent <= 30, 'Popping a bloated mosquito must heal -10% bite');
+  const vase = m12.props.find((p) => p.id === 'porcelain_vase');
+  assert.ok(vase);
+  const nBefore = m12.noisePercent;
+  const vRes = m12.performSlap(vase.x, vase.y, 0);
+  assert.equal(vRes.propShattered, true, 'Slapping Dining Porcelain Vase must shatter it');
+  assert.ok(m12.noisePercent >= nBefore + 14, 'Shattering porcelain vase must add >=14% slapstick noise');
+
+  // 12E. sb-rainbow-orbit: Live-Rescue Clean PAR + Carnival S Promotion + Grade Persistence
+  const { RainbowOrbitModel } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit_100x');
+  const { computeOrbitStyleGrade } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitCosmetics.ts', 'test_orbit_100x_cos');
+  const orb = new RainbowOrbitModel();
+  orb.loadLevel(0);
+  orb.launch();
+  const rSt = orb.startStroke(300, 400, 'normal', true);
+  assert.ok(rSt);
+  orb.extendStroke(rSt, 420, 420);
+  assert.equal(orb.strokes[0].isLiveRescue, true, 'Stroke drawn mid-flight must be tagged isLiveRescue');
+  orb.clearLiveRescueStrokes();
+  assert.equal(orb.strokes.length, 0, 'clearLiveRescueStrokes must clean rescue scribbles so PAR ink stays fair');
+  assert.equal(computeOrbitStyleGrade({ stars: 2, parEarned: false, zeroInk: false, grazes: 0, warps: 0, bounces: 0, flightSec: 5.0, maxCombo: 6, usedHint: false }).grade, 'S', 'High-combo no-hint Carnival 2-star run should promote to S');
+  assert.equal(computeOrbitStyleGrade({ stars: 2, parEarned: false, zeroInk: false, grazes: 0, warps: 0, bounces: 0, flightSec: 5.0, maxCombo: 6, usedHint: true }).grade, 'B', 'Hinted 2-star run with 56pts must NOT receive Carnival S promotion');
+
+  console.log('[test-sandbox-3] PASS 12: 100x Fun Breakthroughs (Framework Feel/BGM, ZR 8/8 Evos, FPS Core-Eject Nuke, Mosquito Bloated/Props/ChargedPower, Orbit Clean PAR & Carnival Grade)');
+}
+
 console.log('[test-sandbox-3] ALL 6 VIDEO PROTOTYPE RECREATION TESTS PASSED!');

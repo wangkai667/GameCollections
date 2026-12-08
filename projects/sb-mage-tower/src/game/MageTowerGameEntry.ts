@@ -17,7 +17,7 @@ import { ProfileStore } from '../framework/mvp/ProfileStore';
 import { GlbInstance, Scene3DHelper } from '../framework/mvp/Scene3DHelper';
 import { createCommercialBridge, ISteamTapTapBridge } from '../framework/mvp/Stage6Commercial';
 import { StageViewport } from '../framework/mvp/StageViewport';
-import { chamferPath, easeOutBack, roundRectPath } from '../framework/mvp/UiKit';
+import { chamferPath, easeOutBack, roundRectPath, UiKit } from '../framework/mvp/UiKit';
 import { VfxDraw } from '../framework/mvp/VfxDraw';
 import { MageTowerAudio } from './MageTowerAudio';
 import {
@@ -159,6 +159,16 @@ interface SparkSlot {
     vz: number;
     life: number;
     maxLife: number;
+}
+
+interface SmiteBolt2D {
+    wx: number;
+    wz: number;
+    life: number;
+    maxLife: number;
+    seed: number;
+    color: string;
+    thickness: number;
 }
 
 const UPGRADE_ICONS: Record<MtUpgradeId, MtIconKind> = {
@@ -346,8 +356,11 @@ export class MageTowerGameEntry extends BaseGameEntry {
     private readonly _enemyPool: EnemyPoolSlot[] = [];
     private readonly _sparkPool: SparkSlot[] = [];
     private readonly _deathPool: DeathBurstSlot[] = [];
+    private readonly _smiteBolts: SmiteBolt2D[] = [];
+    private readonly _edgeThreatScratch: Array<{ angleRad: number; life: number; maxLife: number; intensity: number }> = [];
     private _sparkCursor = 0;
     private _deathCursor = 0;
+    private _smiteBoltCursor = 0;
 
     // Cached Materials
     private _matFlashWhite!: Laya.UnlitMaterial;
@@ -773,6 +786,11 @@ export class MageTowerGameEntry extends BaseGameEntry {
             });
         }
 
+        // Pooled 2D Sky-to-Ground Tap-Smite Lightning Bolts (10, zero-GC)
+        for (let i = 0; i < 10; i++) {
+            this._smiteBolts.push({ wx: 0, wz: 0, life: 0, maxLife: 0.24, seed: 0, color: '#38BDF8', thickness: 5.0 });
+        }
+
         // R21–R34: Small Magic Multi-Layer 3D VFX Engine (Sky Dome, Astrolabe Runes, Hex Frost Dome, Solar Meteor, Trails, Loot Arcs)
         this._vfx = new MageTowerVfx(this._scene);
         this._vfx.qualityMode = this._profile.qualityPref;
@@ -1114,7 +1132,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     Scene3DHelper.addSphere(this._biomePropsRoot, 1.9 * scale, mainMat, px, 1.65 * scale, pz);
                     Scene3DHelper.addSphere(this._biomePropsRoot, 1.3 * scale, mainMat, px, 2.55 * scale, pz);
                 }
-                if (i % 3 === 0) {
+                if (i % 3 === 0 && !this._treePrefab) {
                     Scene3DHelper.addSphere(this._biomePropsRoot, 1.15 * scale, accentMat, px + 1.1, 0.45, pz - 0.8);
                 }
             } else if (worldIndex === 1) {
@@ -1124,10 +1142,10 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
                 } else {
                     Scene3DHelper.addBox(this._biomePropsRoot, 1.4 * scale, 2.6 * scale, 1.2 * scale, mainMat, px, 1.3 * scale, pz, i * 27);
+                    Scene3DHelper.addBox(this._biomePropsRoot, 0.9 * scale, 1.4 * scale, 0.9 * scale, accentMat, px + 0.9, 0.7 * scale, pz + 0.6, i * 19);
                 }
-                Scene3DHelper.addBox(this._biomePropsRoot, 0.9 * scale, 1.4 * scale, 0.9 * scale, accentMat, px + 0.9, 0.7 * scale, pz + 0.6, i * 19);
             } else if (worldIndex === 2) {
-                // Frost Tundra: sculpted crystalline rune obelisk spires & snow boulders
+                // Frost Tundra: sculpted crystalline rune obelisk spires & pine trees
                 if (this._obeliskPrefab && i % 2 === 0) {
                     const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 3.3 * scale, i * 41, 0);
                     ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
@@ -1136,8 +1154,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     tr.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
                 } else {
                     Scene3DHelper.addBox(this._biomePropsRoot, 0.85 * scale, 2.8 * scale, 0.85 * scale, crystalGlow, px, 1.35 * scale, pz, i * 33);
+                    Scene3DHelper.addSphere(this._biomePropsRoot, 1.45 * scale, mainMat, px - 0.8, 0.55, pz + 0.7);
                 }
-                Scene3DHelper.addSphere(this._biomePropsRoot, 1.45 * scale, mainMat, px - 0.8, 0.55, pz + 0.7);
             } else {
                 // Obsidian Rift: levitating sculpted Tripo Rune Obelisks with glowing crowns
                 if (this._obeliskPrefab) {
@@ -1201,6 +1219,19 @@ export class MageTowerGameEntry extends BaseGameEntry {
         slot.root.transform.localPosition = this._tmpV1;
     }
 
+    private _spawnSmiteBolt(wx: number, wz: number, color = '#38BDF8', thickness = 5.2): void {
+        if (this._smiteBolts.length === 0) return;
+        const slot = this._smiteBolts[this._smiteBoltCursor];
+        this._smiteBoltCursor = (this._smiteBoltCursor + 1) % this._smiteBolts.length;
+        slot.wx = wx;
+        slot.wz = wz;
+        slot.maxLife = 0.24;
+        slot.life = slot.maxLife;
+        slot.seed = this._time * 43 + this._smiteBoltCursor * 17.3;
+        slot.color = color;
+        slot.thickness = thickness;
+    }
+
     // =========================================================================
     // Main Loop & 3D Synchronization
     // =========================================================================
@@ -1236,6 +1267,11 @@ export class MageTowerGameEntry extends BaseGameEntry {
         if (this._trauma > 0) this._trauma = Math.max(0, this._trauma - clamped * 2.6);
         if (this._fovPunch > 0) this._fovPunch = Math.max(0, this._fovPunch - clamped * 9.5);
         if (this._modalAnim < 1) this._modalAnim = Math.min(1, this._modalAnim + clamped * 4.8);
+        for (let i = 0; i < this._smiteBolts.length; i++) {
+            if (this._smiteBolts[i].life > 0) {
+                this._smiteBolts[i].life = Math.max(0, this._smiteBolts[i].life - clamped);
+            }
+        }
 
         // R65: Long-press rapid upgrade repeat (110ms repeat after 280ms hold!)
         if (this._holdRegionId && this._phase === 'play' && !this._paused) {
@@ -1257,14 +1293,14 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 this._bufMeteorTimer = Math.max(0, this._bufMeteorTimer - clamped);
                 if (this._model.castUltMeteor()) {
                     this._bufMeteorTimer = 0;
-                    this._audio.playMeteor();
+                    this._processCombatEvents();
                 }
             }
             if (this._bufFrostTimer > 0) {
                 this._bufFrostTimer = Math.max(0, this._bufFrostTimer - clamped);
                 if (this._model.castUltFrost()) {
                     this._bufFrostTimer = 0;
-                    this._audio.playFrostDome();
+                    this._processCombatEvents();
                 }
             }
 
@@ -1303,7 +1339,9 @@ export class MageTowerGameEntry extends BaseGameEntry {
             this._phase === 'title' ? this._profile.souls : this._model.soulsEarned,
             this._phase === 'title' ? this._profile.gems : this._model.gemsEarned
         );
-        this._audio.updateBgm(clamped, this._phase === 'play' && !this._paused, Boolean(this._model.getActiveBoss()));
+        const curHpRatio = this._model.hp / Math.max(1, this._model.maxHp);
+        const hypeActive = this._model.overdriveTimer > 0 || this._model.killStreak >= 10;
+        this._audio.updateBgm(clamped, this._phase === 'play' && !this._paused, Boolean(this._model.getActiveBoss()), curHpRatio, hypeActive);
         this._sync3D(clamped);
         this._renderHud();
     }
@@ -1321,9 +1359,14 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     break;
                 }
                 case 'crit':
+                    this._audio.playCritCrack();
                     if (ev.x !== undefined && ev.z !== undefined) {
-                        this._spawnSparks(ev.x, 1.1, ev.z, 3, 'gold');
-                        this._vfx?.spawnCritStarburst(ev.x, 1.25, ev.z, 1.05);
+                        const isPyro = ev.label === 'pyro_blast';
+                        this._spawnSparks(ev.x, 1.1, ev.z, isPyro ? 8 : 3, 'gold');
+                        this._vfx?.spawnCritStarburst(ev.x, 1.25, ev.z, isPyro ? 1.75 : 1.05);
+                        if (isPyro) {
+                            this._vfx?.spawnScorchDecal(ev.x, ev.z, 2.8);
+                        }
                     }
                     break;
                 case 'kill':
@@ -1379,7 +1422,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     this._mageUltKind = 'meteor';
                     for (let bi = 0; bi < this._model.beams.length; bi++) {
                         const b = this._model.beams[bi];
-                        if (b.timer >= b.maxTimer - MT_FIXED_DT * 2) {
+                        if (b.colorHex === '#FBBF24' && b.timer >= b.maxTimer - MT_FIXED_DT * 2) {
                             this._vfx?.spawnSolarMeteor(b.x, b.z, b.radius);
                         }
                     }
@@ -1393,8 +1436,24 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     this._mageUltKind = 'frost';
                     this._vfx?.spawnFrostShardBurst(16);
                     break;
+                case 'shatter':
+                    this._audio.playShatter();
+                    this._trauma = Math.min(1, this._trauma + 0.24);
+                    this._fovPunch = Math.max(this._fovPunch, 1.6);
+                    this._bridge.vibrateNative(35, 0.72);
+                    if (ev.x !== undefined && ev.z !== undefined) {
+                        this._spawnSparks(ev.x, 1.25, ev.z, 8, 'cyan');
+                        this._spawnSparks(ev.x, 1.35, ev.z, 7, 'gold');
+                        this._vfx?.spawnCritStarburst(ev.x, 1.45, ev.z, 1.9);
+                        this._vfx?.spawnFrostShardBurst(10, ev.x, ev.z);
+                    }
+                    break;
                 case 'chain':
                     this._audio.playLightning();
+                    if (ev.label === 'chain_blast' && ev.x !== undefined && ev.z !== undefined) {
+                        this._spawnSparks(ev.x, 1.2, ev.z, 8, 'cyan');
+                        this._vfx?.spawnCritStarburst(ev.x, 1.3, ev.z, 1.65);
+                    }
                     break;
                 case 'tower_hit':
                     this._trauma = Math.min(1, this._trauma + 0.25);
@@ -1404,7 +1463,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 case 'guts':
                     this._trauma = 0.75;
                     this._fovPunch = 3.2;
-                    this._audio.playFrostDome();
+                    this._audio.playGutsSave();
                     this._vfx?.spawnFrostShardBurst(18);
                     this._showToast(ev.label ?? '极限锁血！', '#67E8F9');
                     break;
@@ -1430,6 +1489,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     this._trauma = Math.min(1, this._trauma + 0.14);
                     this._mageCastAnimTimer = Math.max(this._mageCastAnimTimer, 0.45);
                     if (ev.x !== undefined && ev.z !== undefined) {
+                        this._spawnSmiteBolt(ev.x, ev.z, '#38BDF8', 5.2);
                         this._spawnSparks(ev.x, 1.1, ev.z, 7, 'cyan');
                         this._vfx?.spawnCritStarburst(ev.x, 1.25, ev.z, 1.45);
                     }
@@ -1440,20 +1500,22 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     }
                     break;
                 case 'crystal_shatter':
-                    this._audio.playMeteor();
+                    this._audio.playShatter();
                     this._trauma = Math.min(1, this._trauma + 0.42);
                     this._fovPunch = Math.max(this._fovPunch, 2.4);
                     this._bridge.vibrateNative(50, 0.75);
                     if (ev.x !== undefined && ev.z !== undefined) {
+                        this._spawnSmiteBolt(ev.x, ev.z, '#FACC15', 5.8);
                         this._spawnSparks(ev.x, 1.4, ev.z, 16, 'gold');
                         this._vfx?.spawnCritStarburst(ev.x, 1.6, ev.z, 2.1);
+                        this._vfx?.spawnFrostShardBurst(10, ev.x, ev.z);
                         this._vfx?.spawnLootArc(ev.x, ev.z, 'gold');
                         this._vfx?.spawnLootArc(ev.x + 0.4, ev.z, 'soul');
                     }
                     this._showToast(ev.label ?? '魔晶破阵！', '#38BDF8');
                     break;
                 case 'overdrive':
-                    this._audio.playUpgrade();
+                    this._audio.playOverdrive();
                     this._fovPunch = Math.max(this._fovPunch, 2.0);
                     this._mageUltPulse = Math.max(this._mageUltPulse, 0.9);
                     this._mageUltKind = 'meteor';
@@ -1464,6 +1526,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     break;
             }
         }
+        this._model.events.length = 0;
     }
 
     private _sync3D(dt: number): void {
@@ -1943,38 +2006,40 @@ export class MageTowerGameEntry extends BaseGameEntry {
         if (this._waveBannerTimer > 0 && this._waveBannerText && this._phase === 'play') {
             const a = Math.min(1, this._waveBannerTimer * 2.2);
             const slideY = (1 - Math.min(1, (2.6 - this._waveBannerTimer) * 5)) * -12;
+            const activeBoss = this._model.getActiveBoss();
             VfxDraw.withAlpha(g, a, () => {
                 const bw = 420;
                 const bx = (W - bw) * 0.5;
-                const by = (this._model.getActiveBoss() ? 122 : 64) + slideY;
+                const by = (activeBoss ? (activeBoss.bossSlamWindup > 0 ? 150 : 122) : 64) + slideY;
                 MtUiDraw.drawOrnatePanel(g, bx, by, bw, 46, { cut: 10, border: this._waveBannerColor, borderW: 1.8, alpha: 0.94 });
                 VfxDraw.drawText(g, this._waveBannerText, W * 0.5, by + 6, 'bold 15px', this._waveBannerColor, '#070B14', 1.4, 'center');
                 if (this._waveBannerSub) {
-                    VfxDraw.drawText(g, this._waveBannerSub, W * 0.5, by + 26, '11px', MT_THEME.ivoryText, 'transparent', 0, 'center');
+                    VfxDraw.drawCrispText(g, this._waveBannerSub, W * 0.5, by + 26, '11px', MT_THEME.ivoryText, 'center', 0.65);
                 }
             });
         }
 
-        // Non-blocking top-center corner toast
+        // Non-blocking top-center corner toast (docked cleanly clear of Boss Bar & Slam Cast Bar!)
         if (this._toastTimer > 0 && this._toastText) {
             const a = Math.min(1, this._toastTimer * 2.5);
+            const hasBoss = this._phase === 'play' && Boolean(this._model.getActiveBoss());
             VfxDraw.withAlpha(g, a, () => {
                 const tw = Math.min(480, Math.max(220, this._toastText.length * 16 + 44));
                 const tx = (W - tw) * 0.5;
-                const ty = 64;
+                const ty = hasBoss ? 166 : 122;
                 MtUiDraw.drawOrnatePanel(g, tx, ty, tw, 34, { cut: 8, border: this._toastColor, borderW: 1.5, alpha: 0.94 });
                 VfxDraw.drawText(g, this._toastText, W * 0.5, ty + 9, 'bold 13.5px', this._toastColor, 'transparent', 0, 'center');
             });
         }
 
-        // R54: Optional [Tab] Compact FPS / Quality / DPS Telemetry Strip
+        // R54: Optional [Tab] Compact FPS / Quality / DPS Telemetry Strip (docked top-left y=96, zero Kill Streak collision!)
         if (this._showTelemetry) {
             const fps = this._vfx?.getEstimatedFps() ?? 60;
             const qLabel = this._vfx?.qualityTier === 'high' ? '高' : this._vfx?.qualityTier === 'medium' ? '中' : '低';
             const dps = this._model.runTimeSec > 1 ? Math.round((this._model.dmgFromPrimary + this._model.dmgFromSpells + this._model.dmgFromOrbsThorns) / this._model.runTimeSec) : 0;
             const info = `FPS ${fps} · 画质:${qLabel} · 敌人:${this._model.getAliveEnemyCount()} · 秒伤:${formatCompactNumber(dps)} [Tab关闭]`;
-            g.drawPath(W - 336, 58, chamferPath(322, 24, 5), { fillStyle: 'rgba(8,13,24,0.86)' }, { strokeStyle: 'rgba(212,175,106,0.45)', lineWidth: 1 });
-            VfxDraw.drawText(g, info, W - 175, 63, 'bold 11px', '#93C5FD', 'transparent', 0, 'center');
+            g.drawPath(14, 96, chamferPath(332, 24, 5), { fillStyle: 'rgba(8,13,24,0.86)' }, { strokeStyle: 'rgba(212,175,106,0.45)', lineWidth: 1 });
+            VfxDraw.drawCrispText(g, info, 180, 101, 'bold 11px', '#93C5FD', 'center', 0.65);
         }
 
         // R53: Compact Hover Tooltip
@@ -2145,7 +2210,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             this._startBattleRun();
         });
         MtUiDraw.drawButton(g, W * 0.5 - 150, H - 144, 300, 56, unlocked ? '开始守塔' : '尚未解锁', {
-            subLabel: unlocked ? '每5波肉鸽三选一 · 实时升级' : undefined,
+            subLabel: unlocked ? '第2波起肉鸽三选一 · 实时升级' : undefined,
             variant: 'primary',
             disabled: !unlocked,
             hovered: playHov,
@@ -2227,26 +2292,67 @@ export class MageTowerGameEntry extends BaseGameEntry {
             }
         }
 
-        // Subtle Directional Edge Threat Arcs (NO cheap full-screen red flash!)
-        for (let i = 0; i < this._model.edgeThreats.length; i++) {
-            const th = this._model.edgeThreats[i];
-            const alpha = (th.timer / th.maxTimer) * 0.42 * th.intensity;
-            const ex = W * 0.5 + Math.cos(th.angleRad) * (W * 0.46);
-            const ey = H * 0.36 + Math.sin(th.angleRad) * (H * 0.34);
-            VfxDraw.withAlpha(g, alpha, () => {
-                g.drawCircle(ex, ey, 95, '#EF4444');
+        // Dramatic Sky-to-Ground Tap-Smite Jagged Arcane Lightning Bolts + Impact Rings
+        for (let i = 0; i < this._smiteBolts.length; i++) {
+            const b = this._smiteBolts[i];
+            if (b.life <= 0) continue;
+            Scene3DHelper.projectToVirtualInto(this._camera, this._vp, b.wx, 0.45, b.wz, this._projScratch);
+            if (!this._projScratch.visible) continue;
+            const tx = this._projScratch.x;
+            const ty = this._projScratch.y;
+            const ratio = Math.max(0, Math.min(1, b.life / b.maxLife));
+            const topOffset = Math.sin(b.seed * 1.7) * 58;
+            const topX = tx + topOffset;
+            const jitter = 24 * (0.45 + 0.55 * ratio);
+            const dynSeed = b.seed + Math.floor(this._time * 42);
+            VfxDraw.withAlpha(g, Math.min(1, ratio * 1.45), () => {
+                VfxDraw.drawLightning(g, topX, -12, tx, ty, b.color, '#FFFFFF', 10, jitter, dynSeed, b.thickness * (0.65 + 0.55 * ratio));
+                // Crisp secondary fork off the upper-mid shaft
+                const midX = topX + (tx - topX) * 0.52;
+                const midY = ty * 0.52;
+                const forkX = tx + (topOffset >= 0 ? -42 : 42) * (1.2 - ratio * 0.4);
+                const forkY = Math.min(H - 170, ty - 18 + Math.cos(b.seed) * 26);
+                VfxDraw.drawLightning(g, midX, midY, forkX, forkY, b.color, '#E0F2FE', 5, 14, dynSeed + 9, b.thickness * 0.52);
+
+                // Expanding impact ring & radial flare at ground strike
+                const ringR = 14 + (1 - ratio) * 46;
+                g.drawCircle(tx, ty, ringR, undefined, b.color, 3.2 * ratio);
+                g.drawCircle(tx, ty, ringR * 0.62, undefined, '#FFFFFF', 1.8 * ratio);
+                VfxDraw.drawGlowCircle(g, tx, ty, 36 * ratio, b.color, 0.68 * ratio);
             });
         }
 
-        // Low-HP subtle dark edge pulse (< 25% HP)
+        // Commercial Directional Edge Threat Glow + Subtle Low-HP Peripheral Heartbeat Vignette
         const hpRatio = this._model.hp / Math.max(1, this._model.maxHp);
-        if (hpRatio < 0.25 && this._phase === 'play') {
-            const pulse = 0.14 + Math.sin(this._time * 6.5) * 0.06;
-            VfxDraw.withAlpha(g, pulse, () => {
-                g.drawRect(0, 0, W, 18, '#991B1B');
-                g.drawRect(0, 0, 18, H, '#991B1B');
-                g.drawRect(W - 18, 0, 18, H, '#991B1B');
-            });
+        this._edgeThreatScratch.length = 0;
+        for (let i = 0; i < this._model.edgeThreats.length; i++) {
+            const th = this._model.edgeThreats[i];
+            this._edgeThreatScratch.push({ angleRad: th.angleRad, life: th.timer, maxLife: th.maxTimer, intensity: th.intensity });
+        }
+        UiKit.drawEdgeThreatGlow(g, W, H, this._edgeThreatScratch, this._phase === 'play' ? hpRatio : 1, this._time);
+
+        // Crisp Overhead Micro-HP Bars for Golems & Mini-Elites
+        for (let i = 0; i < this._model.enemies.length; i++) {
+            const e = this._model.enemies[i];
+            if (!e.alive || e.kind === 'boss') continue;
+            if (e.kind !== 'golem' && !e.elite) continue;
+            const headY = e.kind === 'golem' ? 2.55 : 2.1;
+            Scene3DHelper.projectToVirtualInto(this._camera, this._vp, e.x, headY, e.z, this._projScratch);
+            if (!this._projScratch.visible) continue;
+            const bw = e.elite ? 58 : 48;
+            const bh = 7;
+            const bx = this._projScratch.x - bw * 0.5;
+            const by = this._projScratch.y - 6;
+            const ratio = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
+            g.drawPath(bx, by, roundRectPath(bw, bh, 3), { fillStyle: '#090D18' }, { strokeStyle: e.elite ? '#FACC15' : '#94A3B8', lineWidth: 1.1 });
+            if (ratio > 0.01) {
+                g.drawPath(bx + 1.5, by + 1.5, roundRectPath(Math.max(3, (bw - 3) * ratio), bh - 3, 2), {
+                    fillStyle: e.elite ? '#F59E0B' : '#FB7185',
+                });
+            }
+            if (e.elite) {
+                VfxDraw.drawCrispText(g, '精英', this._projScratch.x, by - 13, 'bold 10px', '#FEF08A', 'center', 0.8);
+            }
         }
 
         // Floating Tower HP & Shield Bar projected cleanly above the sculpted Mage hat
@@ -2271,7 +2377,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 const cy = this._projScratch.y + Math.sin(this._time * 6 + i) * 4;
                 const col = c.kind === 'gold' ? '#FACC15' : '#38BDF8';
                 g.drawPath(cx - 56, cy - 13, roundRectPath(112, 24, 12), { fillStyle: 'rgba(10,16,30,0.88)' }, { strokeStyle: col, lineWidth: 1.5 });
-                VfxDraw.drawText(g, c.kind === 'gold' ? '✦ 点破金晶!' : '⚡ 点破超载!', cx, cy - 8, 'bold 11.5px', col, '#050811', 1.4, 'center');
+                VfxDraw.drawCrispText(g, c.kind === 'gold' ? '✦ 点破金晶!' : '⚡ 点破超载!', cx, cy - 8, 'bold 11.5px', col, 'center', 0.8);
             }
         }
 
@@ -2289,7 +2395,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     g.drawLine(fx + r - 4, fy, fx + r + 4, fy, '#FACC15', 2);
                     g.drawLine(fx, fy - r - 4, fx, fy - r + 4, '#FACC15', 2);
                     g.drawLine(fx, fy + r - 4, fx, fy + r + 4, '#FACC15', 2);
-                    VfxDraw.drawText(g, '集火 +15%', fx, fy - r - 17, 'bold 10.5px', '#FEF08A', '#070B14', 1.6, 'center');
+                    VfxDraw.drawCrispText(g, '集火 +15%', fx, fy - r - 17, 'bold 10.5px', '#FEF08A', 'center', 0.85);
                 }
             }
         }
@@ -2346,7 +2452,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             g.drawPath(stripX, 60, chamferPath(30, 30, 5), { fillStyle: '#0E1629' }, { strokeStyle: rs.border, lineWidth: 1.3 });
             MtIcons.draw(g, BOON_ICONS[bid] ?? 'flame', stripX + 15, 75, 9, rs.border, '#FFFFFF');
             if (stacks > 1) {
-                VfxDraw.drawText(g, `${stacks}`, stripX + 25, 77, 'bold 9px', '#FEF08A', '#060A14', 1.2, 'right');
+                VfxDraw.drawCrispText(g, `${stacks}`, stripX + 26, 77, 'bold 9.5px', '#FEF08A', 'right', 0.8);
             }
             stripX += 35;
         }
@@ -2362,7 +2468,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             let stepText = '';
             if (this._model.upgradesBoughtRun === 0) stepText = '新手指引 1/3 · 点击下方金色按钮强化魔导攻击（支持长按连买）';
             else if (this._model.ultMeteorCd <= 0) stepText = '新手指引 2/3 · 按 [Q] 或点击右侧天穹陨爆释放高能大招';
-            else stepText = '新手指引 3/3 · 冲刺第 5 波巨型首领，开启肉鸽三选一构筑！';
+            else stepText = '新手指引 3/3 · 第 2 波开启祝福三选一，第 5 波迎战首领！';
             const hw = 436;
             const hx = (W - hw) * 0.5;
             MtUiDraw.drawOrnatePanel(g, hx, 62, hw, 28, { cut: 7, border: '#FACC15', borderW: 1.2, alpha: 0.88 });
@@ -2414,7 +2520,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             VfxDraw.drawText(g, `连杀 ×${this._model.killStreak}`, sx + 73, sy + 7, 'bold 13px', '#FEF08A', 'transparent', 0, 'center');
         }
 
-        // 2. R41: Winged Diablo/Hades Metallic Boss Health Bar with Status Micro-Badges!
+        // 2. R41: Winged Diablo/Hades Metallic Boss Health Bar with Status Micro-Badges + Boss Slam Cast Bar!
         const boss = this._model.getActiveBoss();
         if (boss) {
             MtUiDraw.drawWingedBossBar(
@@ -2433,13 +2539,17 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     time: this._time,
                 }
             );
+            if (boss.bossSlamWindup > 0) {
+                const castProg = 1 - Math.max(0, boss.bossSlamWindup) / 0.85;
+                MtUiDraw.drawBossSlamBar(g, W * 0.5, 118, 438, castProg, boss.bossSlamSmiteHits ?? 0, this._time);
+            }
         }
 
         // 3. Right-Side Thumb Zone Tactical Ultimates ([Q] Meteor Storm & [E] Frost Aegis) with vector icons & radial cooldowns!
         this._renderUltimatePod(
             g,
             W - 122,
-            H - 352,
+            H - 338,
             'ult_meteor',
             '天穹陨爆',
             '[Q]',
@@ -2450,7 +2560,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             () => {
                 if (this._model.castUltMeteor()) {
                     this._ui.triggerPop('ult_meteor');
-                    this._audio.playMeteor();
+                    this._processCombatEvents();
                 } else {
                     this._bufMeteorTimer = 0.14;
                     this._ui.triggerWiggle('ult_meteor');
@@ -2461,7 +2571,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
         this._renderUltimatePod(
             g,
             W - 122,
-            H - 284,
+            H - 270,
             'ult_frost',
             '凛冬圣盾',
             '[E]',
@@ -2472,7 +2582,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             () => {
                 if (this._model.castUltFrost()) {
                     this._ui.triggerPop('ult_frost');
-                    this._audio.playFrostDome();
+                    this._processCombatEvents();
                 } else {
                     this._bufFrostTimer = 0.14;
                     this._ui.triggerWiggle('ult_frost');
@@ -2481,12 +2591,13 @@ export class MageTowerGameEntry extends BaseGameEntry {
             }
         );
 
-        // 4. Bottom 30% Upgrade Deck (3 Tabs [1/2/3] + [x1/x5/MAX] + 3x2 Architectural Upgrade Cards)
-        const deckY = H - 178;
-        g.drawRect(0, deckY, W, 178, '#0C1221');
+        // 4. Slimmed Bottom Upgrade Deck (164px height so 3D arena breathes cleanly!)
+        const deckH = 164;
+        const deckY = H - deckH;
+        g.drawRect(0, deckY, W, deckH, '#0C1221');
         g.drawLine(0, deckY, W, deckY, MT_THEME.goldFrame, 1.8);
 
-        // Tab Bar floating cleanly at deckY - 34
+        // Tab Bar floating cleanly at deckY - 36
         const tabs: Array<{ id: MtUpgradeTab; key: string; label: string; accent: string }> = [
             { id: 'attack', key: '1', label: '攻击', accent: '#F43F5E' },
             { id: 'defense', key: '2', label: '防御', accent: '#38BDF8' },
@@ -2514,35 +2625,31 @@ export class MageTowerGameEntry extends BaseGameEntry {
             VfxDraw.drawText(g, t.label, tx + 74, ty + 10, 'bold 14px', active ? MT_THEME.ivoryText : MT_THEME.mutedText, 'transparent', 0, 'center');
         });
 
-        // Tactical Target Priority Strip + Live DPS / Overdrive Pill (floating cleanly between Tabs and Bulk-Buy!)
-        const prioModes: Array<{ id: MtTargetPriority; label: string }> = [
-            { id: 'closest', label: '最近' },
-            { id: 'strongest', label: '最强' },
-            { id: 'boss', label: '首领' },
-            { id: 'low_hp', label: '残血' },
-        ];
-        prioModes.forEach((pm, idx) => {
-            const px = 428 + idx * 58;
-            const py = deckY - 32;
-            const active = this._model.targetPriority === pm.id;
-            const hov = this._registerHit(
-                `prio_${pm.id}`,
-                px,
-                py,
-                54,
-                28,
-                () => {
-                    this._model.setTargetPriority(pm.id);
-                    this._audio.playUiClick(true);
-                },
-                { tooltip: `锁敌优先级 [F切换]：${pm.label}` }
-            );
-            MtUiDraw.drawButton(g, px, py, 54, 28, pm.label, {
-                variant: active ? 'gold' : 'secondary',
-                hovered: hov,
-                cut: 5,
-                fontSize: 11.5,
-            });
+        // Collapsed 1-Pill Target Priority Cycler ([F] 锁敌: 最近) + Live DPS / Overdrive Pill
+        const prioNames: Record<MtTargetPriority, string> = {
+            closest: '最近',
+            strongest: '最强',
+            boss: '首领',
+            low_hp: '残血',
+        };
+        const prioHov = this._registerHit(
+            'prio_cycle',
+            426,
+            deckY - 32,
+            136,
+            28,
+            () => {
+                const next = this._model.cycleTargetPriority();
+                this._audio.playUiClick(true);
+                this._showToast(`锁敌策略：${prioNames[next]}`, '#FACC15');
+            },
+            { tooltip: '点击或按 [F] 循环切换锁敌优先级：最近 / 最强 / 首领 / 残血' }
+        );
+        MtUiDraw.drawButton(g, 426, deckY - 32, 136, 28, `[F] 锁敌: ${prioNames[this._model.targetPriority]}`, {
+            variant: 'secondary',
+            hovered: prioHov,
+            cut: 6,
+            fontSize: 11.5,
         });
 
         const odActive = this._model.overdriveTimer > 0;
@@ -2550,22 +2657,21 @@ export class MageTowerGameEntry extends BaseGameEntry {
             ? `⚡ 超载 ${this._model.overdriveTimer.toFixed(1)}s · ${formatCompactNumber(Math.round(this._model.liveDps))}/s`
             : `秒伤 ${formatCompactNumber(Math.round(this._model.liveDps))}/s · 点战场天雷`;
         g.drawPath(
-            672,
+            574,
             deckY - 32,
             chamferPath(264, 28, 6),
             { fillStyle: odActive ? '#3B2308' : '#0E1629' },
             { strokeStyle: odActive ? '#FACC15' : 'rgba(56,189,248,0.52)', lineWidth: odActive ? 1.8 : 1.2 }
         );
-        VfxDraw.drawText(
+        VfxDraw.drawCrispText(
             g,
             dpsLabel,
-            804,
+            706,
             deckY - 25,
             'bold 11.5px',
             odActive ? '#FEF08A' : '#7DD3FC',
-            '#070B14',
-            1.2,
-            'center'
+            'center',
+            0.75
         );
 
         // Bulk-Buy Mode Toggle ([×1] [×5] [MAX]) on top-right of deck
@@ -2594,11 +2700,11 @@ export class MageTowerGameEntry extends BaseGameEntry {
         const tabUpgrades = MT_UPGRADES.filter((u) => u.tab === this._model.activeTab);
         const tabAccent = this._model.activeTab === 'attack' ? '#F43F5E' : this._model.activeTab === 'defense' ? '#38BDF8' : '#4ADE80';
         const cardW = 382;
-        const cardH = 74;
+        const cardH = 68;
         const gapX = 16;
-        const gapY = 12;
+        const gapY = 10;
         const gridStartX = (W - (cardW * 3 + gapX * 2)) * 0.5;
-        const gridStartY = deckY + 10;
+        const gridStartY = deckY + 9;
 
         tabUpgrades.forEach((u, idx) => {
             const col = idx % 3;
@@ -2634,14 +2740,14 @@ export class MageTowerGameEntry extends BaseGameEntry {
             });
 
             // Left Recessed Enamel Vector Icon Well (R36/R42)
-            g.drawPath(cx + wigX + 10, cy + 13, chamferPath(46, 48, 6), { fillStyle: '#090F1E' }, { strokeStyle: affordable ? tabAccent : '#2A3752', lineWidth: 1.2 });
-            MtIcons.draw(g, UPGRADE_ICONS[u.id], cx + wigX + 33, cy + 37, 13, affordable ? tabAccent : '#64748B', '#FFF8E6');
+            g.drawPath(cx + wigX + 10, cy + 10, chamferPath(46, 48, 6), { fillStyle: '#090F1E' }, { strokeStyle: affordable ? tabAccent : '#2A3752', lineWidth: 1.2 });
+            MtIcons.draw(g, UPGRADE_ICONS[u.id], cx + wigX + 33, cy + 34, 13, affordable ? tabAccent : '#64748B', '#FFF8E6');
 
             // Name + Level Badge + Clean T3 Description + Live Value (with Hover Next-Level Delta Preview!)
             const textX = cx + wigX + 66;
-            VfxDraw.drawText(g, u.nameZh, textX, cy + 9, 'bold 14.5px', MT_THEME.ivoryText, 'transparent', 0, 'left');
-            VfxDraw.drawText(g, `Lv.${lv}`, textX + 82, cy + 11, 'bold 11.5px', MT_THEME.goldBright, 'transparent', 0, 'left');
-            VfxDraw.drawText(g, u.descZh, textX, cy + 30, '11px', MT_THEME.subtleText, 'transparent', 0, 'left');
+            VfxDraw.drawText(g, u.nameZh, textX, cy + 7, 'bold 14.5px', MT_THEME.ivoryText, 'transparent', 0, 'left');
+            VfxDraw.drawText(g, `Lv.${lv}`, textX + 82, cy + 9, 'bold 11.5px', MT_THEME.goldBright, 'transparent', 0, 'left');
+            VfxDraw.drawText(g, u.descZh, textX, cy + 27, '11px', MT_THEME.subtleText, 'transparent', 0, 'left');
 
             const curVal = this._model.formatUpgradeValue(u.id);
             const nextVal = hov && !isMax ? this._model.formatUpgradeNextValue(u.id, Math.max(1, plan.count)) : '';
@@ -2649,7 +2755,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 g,
                 nextVal && nextVal !== curVal ? `${curVal} → ${nextVal}` : curVal,
                 textX,
-                cy + 49,
+                cy + 45,
                 'bold 13.5px',
                 nextVal ? '#4ADE80' : '#38BDF8',
                 'transparent',
@@ -2659,7 +2765,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
 
             // Right Gold Buy CTA Pill inside card
             const btnX = cx + wigX + cardW - 116;
-            const btnY = cy + 14;
+            const btnY = cy + 11;
             const btnLabel = isMax ? '已满级' : `${formatCompactNumber(plan.totalCost)} 金`;
             const btnSub = isMax ? undefined : plan.count > 1 ? `+${plan.count} 级` : '升级';
             MtUiDraw.drawButton(g, btnX, btnY, 104, 46, btnLabel, {
@@ -2769,10 +2875,10 @@ export class MageTowerGameEntry extends BaseGameEntry {
             'center'
         );
 
-        const cols: Array<{ branch: MtUpgradeTab; title: string; accent: string; bg: string }> = [
-            { branch: 'attack', title: '攻击系 · 毁灭法术', accent: '#F43F5E', bg: '#211224' },
-            { branch: 'defense', title: '防御系 · 圣盾壁垒', accent: '#38BDF8', bg: '#101D33' },
-            { branch: 'utility', title: '辅助系 · 炼金时空', accent: '#4ADE80', bg: '#102420' },
+        const cols: Array<{ branch: MtUpgradeTab; title: string; accent: string }> = [
+            { branch: 'attack', title: '攻击系 · 毁灭法术', accent: '#F43F5E' },
+            { branch: 'defense', title: '防御系 · 圣盾壁垒', accent: '#38BDF8' },
+            { branch: 'utility', title: '辅助系 · 炼金时空', accent: '#4ADE80' },
         ];
 
         const colW = 324;
@@ -2784,34 +2890,38 @@ export class MageTowerGameEntry extends BaseGameEntry {
         cols.forEach((c, ci) => {
             const cx = startX + ci * (colW + colGap);
             const pts = getBranchTotalPoints(this._profile, c.branch);
+            // Unified Obsidian-Gold column chrome (color accents live only on header emblem, skill icons & unlocked links!)
             MtUiDraw.drawOrnatePanel(g, cx, colY, colW, colH, {
                 cut: 10,
-                fillTop: c.bg,
-                fillBot: '#0B101E',
-                border: c.accent,
-                borderW: 1.5,
+                fillTop: MT_THEME.obsidianTop,
+                fillBot: MT_THEME.obsidianBot,
+                border: MT_THEME.goldMuted,
+                borderW: 1.4,
             });
-            VfxDraw.drawText(g, `${c.title}  (${pts} 级)`, cx + colW * 0.5, colY + 12, 'bold 14px', c.accent, 'transparent', 0, 'center');
+            g.drawPoly(cx + 22, colY + 20, [0, -4.5, 4.5, 0, 0, 4.5, -4.5, 0], c.accent);
+            VfxDraw.drawText(g, `${c.title}  (${pts} 级)`, cx + colW * 0.5 + 4, colY + 12, 'bold 14px', MT_THEME.goldBright, 'transparent', 0, 'center');
 
             const skills = MT_SKILLS.filter((s) => s.branch === c.branch).sort((a, b) => a.row - b.row);
             skills.forEach((sk, ri) => {
                 const sy = colY + 46 + ri * 108;
+                const lv = this._profile.skillLevels[sk.id] ?? 0;
+                const check = canUpgradeSkill(this._profile, sk.id);
+                const cost = getSkillSoulCost(this._profile, sk.id);
+
                 // Tier gate divider line before row 2 (gate 3) and row 3 (gate 7)
                 if (sk.tierGate > 0) {
                     const divY = sy - 11;
                     const met = pts >= sk.tierGate;
-                    VfxDraw.withAlpha(g, 0.5, () => g.drawLine(cx + 18, divY, cx + colW - 18, divY, met ? c.accent : '#475569', 1.2));
-                    g.drawPath(cx + colW * 0.5 - 48, divY - 9, roundRectPath(96, 18, 9), { fillStyle: met ? '#182A38' : '#161B2B' }, { strokeStyle: met ? c.accent : '#475569', lineWidth: 1 });
+                    VfxDraw.withAlpha(g, 0.5, () => g.drawLine(cx + 18, divY, cx + colW - 18, divY, met ? MT_THEME.goldFrame : '#334155', 1.2));
+                    g.drawPath(cx + colW * 0.5 - 48, divY - 9, roundRectPath(96, 18, 9), { fillStyle: '#111829' }, { strokeStyle: met ? MT_THEME.goldFrame : '#334155', lineWidth: 1 });
                     VfxDraw.drawText(g, `阶段门槛 ${pts}/${sk.tierGate}`, cx + colW * 0.5, divY - 6, 'bold 10.5px', met ? MT_THEME.goldBright : '#94A3B8', 'transparent', 0, 'center');
                 }
-                // Prerequisite vertical link connector
+                // Prerequisite vertical link connector (glows in branch accent ONLY when unlocked!)
                 if (ri > 0) {
-                    g.drawLine(cx + 42, sy - 20, cx + 42, sy + 2, c.accent, 2);
+                    const prevLv = sk.prereq ? (this._profile.skillLevels[sk.prereq] ?? 0) : 1;
+                    const linkUnlocked = lv > 0 || (prevLv > 0 && pts >= sk.tierGate);
+                    g.drawLine(cx + 42, sy - 20, cx + 42, sy + 2, linkUnlocked ? c.accent : '#334155', linkUnlocked ? 2.2 : 1.6);
                 }
-
-                const lv = this._profile.skillLevels[sk.id] ?? 0;
-                const check = canUpgradeSkill(this._profile, sk.id);
-                const cost = getSkillSoulCost(this._profile, sk.id);
 
                 const hov = this._registerHit(`skill_${sk.id}`, cx + 12, sy, colW - 24, 88, () => {
                     const res = upgradeSkillTreeNode(this._profile, sk.id);
@@ -2827,8 +2937,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
 
                 MtUiDraw.drawOrnatePanel(g, cx + 12, sy, colW - 24, 88, {
                     cut: 8,
-                    border: lv > 0 ? c.accent : check.ok ? MT_THEME.goldFrame : '#2C3A55',
-                    borderW: hov ? 2 : 1.4,
+                    border: hov ? MT_THEME.goldBright : lv > 0 || check.ok ? MT_THEME.goldFrame : '#2C3A55',
+                    borderW: hov ? 2 : lv > 0 ? 1.5 : 1.2,
                 });
 
                 // Icon Well (R44: Vector Game Icon Medallion + Circular Mastery Arc!)
@@ -3417,7 +3527,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             const doRevive = () => {
                 if (this._model.reviveWithShield()) {
                     this._phase = 'play';
-                    this._audio.playFrostDome();
+                    this._processCombatEvents();
                     this._showToast('圣盾满血复活！继续守塔！', '#38BDF8');
                 }
             };
@@ -3736,7 +3846,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             }
         }
         // Direct 3D Battlefield Tap-to-Smite, Focus-Lock & Shatter 3D Arcane Mana Shrines!
-        if (this._phase === 'play' && !this._paused && !this._settingsOpenInBattle && vy > 54 && vy < H - 210) {
+        if (this._phase === 'play' && !this._paused && !this._settingsOpenInBattle && vy > 54 && vy < H - 200) {
             this._handleBattlefieldTap(vx, vy);
         }
     }
@@ -3887,7 +3997,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 else if (e.code === 'KeyQ') {
                     if (this._model.castUltMeteor()) {
                         this._ui.triggerPop('ult_meteor');
-                        this._audio.playMeteor();
+                        this._processCombatEvents();
                     } else {
                         this._bufMeteorTimer = 0.14;
                         this._ui.triggerWiggle('ult_meteor');
@@ -3895,7 +4005,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 } else if (e.code === 'KeyE') {
                     if (this._model.castUltFrost()) {
                         this._ui.triggerPop('ult_frost');
-                        this._audio.playFrostDome();
+                        this._processCombatEvents();
                     } else {
                         this._bufFrostTimer = 0.14;
                         this._ui.triggerWiggle('ult_frost');

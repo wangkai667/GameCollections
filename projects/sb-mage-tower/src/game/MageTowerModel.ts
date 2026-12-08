@@ -48,6 +48,7 @@ export const MT_BASE_RANGE = 8.4;
 export const MT_MAX_ENEMIES = 72;
 export const MT_HITSTOP_BOSS_KILL_SEC = 0.095;
 export const MT_HITSTOP_ULT_SEC = 0.045;
+export const MT_HITSTOP_CRIT_SEC = 0.028;
 export const MT_GUTS_COOLDOWN_SEC = 55;
 export const MT_GUTS_INVULN_SEC = 1.35;
 export const MT_STREAK_WINDOW_SEC = 1.45;
@@ -101,11 +102,13 @@ export interface MtEnemy {
     hitSquash: number;
     chillTimer: number;
     burnTimer: number;
+    burnTickAccum?: number;
     orbHitCd: number;
     phase2: boolean;
     elite: boolean;
     bossSlamCounter: number;
     bossSlamWindup: number;
+    bossSlamSmiteHits?: number;
     alive: boolean;
     wobblePhase: number;
 }
@@ -224,6 +227,7 @@ export interface MtCombatEvent {
         | 'flame_ring'
         | 'meteor'
         | 'frost_dome'
+        | 'shatter'
         | 'chain'
         | 'tower_hit'
         | 'guts'
@@ -377,6 +381,8 @@ export class MageTowerModel {
 
     // Subtle hidden DDA pressure tracker (strictly bounded, never exposed)
     private _ddaPressure = 0;
+    private _microHitstopCd = 0;
+    private _detonationDepth = 0;
     private _nextId = 1;
     private _profileRef: MtProfileData | null = null;
     private _cachedStats!: MtDerivedStats;
@@ -476,6 +482,8 @@ export class MageTowerModel {
         this.ultFrostCd = 0;
 
         this.hitstopTimer = 0;
+        this._microHitstopCd = 0;
+        this._detonationDepth = 0;
         this.gutsCooldown = 0;
         this.gutsInvulnTimer = 0;
         this.gutsUsedCount = 0;
@@ -580,12 +588,14 @@ export class MageTowerModel {
         const labPrecision = lab?.lab_precision ?? 0;
         const labRicochet = lab?.lab_ricochet ?? 0;
 
-        // R75: Compute active Grimoire Synergy resonances (Flame+Frost Shatter, Prism+Orb Storm, Compound Gold)
+        // R75: Compute active Grimoire Synergy resonances (Flame+Frost Shatter, Storm Meteor, Blazing Orbs, Prism+Orb Storm, Compound Gold)
         const syns: string[] = [];
         const hasFlameFrost =
             ((sk?.flame_ring ?? 0) > 0 || (this.boonStacks.boon_inferno_ring ?? 0) > 0) &&
             ((sk?.frost_dome ?? 0) > 0 || (this.boonStacks.boon_glacier_dome ?? 0) > 0 || (this.boonStacks.boon_shatter_chill ?? 0) > 0);
         if (hasFlameFrost) syns.push('冰火裂变 +12%伤');
+        if ((sk?.sky_meteor ?? 0) > 0 && (sk?.chain_nova ?? 0) > 0) syns.push('风暴陨星 落雷分叉');
+        if ((sk?.arcane_orbs ?? 0) > 0 && (sk?.flame_ring ?? 0) > 0) syns.push('炽焰法球 灼烧引燃');
         if (bPrism > 0 && (bOrb > 0 || orbSkillLv > 0)) syns.push('星穹弹幕 +15%球伤');
         if (bGreed > 0 && labCompound > 0) syns.push('复利金库 +18%金');
         this.activeSynergyTags = syns;
@@ -847,9 +857,13 @@ export class MageTowerModel {
             const e = this.enemies[i];
             if (e.alive && e.kind === 'boss' && e.bossSlamWindup > 0) {
                 e.bossSlamWindup = 0;
+                e.bossSlamSmiteHits = 0;
+                e.attackWindup = 0;
                 e.attackTimer = e.attackCd * 1.85;
                 e.chillTimer = Math.max(e.chillTimer, 5.2);
+                this._triggerMicroHitstop(MT_HITSTOP_CRIT_SEC);
                 this.drops.push({ x: e.x, y: 2.9, z: e.z, text: '破招打断！', kind: 'crit', timer: 1.25, maxTimer: 1.25 });
+                this.events.push({ type: 'shatter', x: e.x, z: e.z, label: '冰盾破招！' });
             }
         }
 
@@ -936,6 +950,7 @@ export class MageTowerModel {
                 }
                 this.drops.push({ x: c.x, y: 1.9, z: c.z, text: `+${goldGain}`, kind: 'gold', timer: 1.0, maxTimer: 1.0 });
                 this.drops.push({ x: c.x + 0.5, y: 2.35, z: c.z, text: `+${soulGain}`, kind: 'soul', timer: 1.1, maxTimer: 1.1 });
+                this._triggerMicroHitstop(MT_HITSTOP_CRIT_SEC);
                 this.events.push({ type: 'crystal_shatter', x: c.x, z: c.z, value: goldGain, label: '魔晶破阵！大招冷却 -4.5s' });
                 this.triggerOverdrive(MT_OVERDRIVE_DURATION_SEC);
                 return { hitCrystal: true, hitEnemy: true, focusedId: this.focusTargetId, smote: true };
@@ -984,6 +999,23 @@ export class MageTowerModel {
             const d = Math.hypot(e.x - sx, e.z - sz);
             if (d <= 2.35 + e.radius) {
                 const isDirect = target !== null && e.id === target.id;
+                // Boss Slam Counterplay: Tap-Smiting Boss 2x during Slam Windup cracks guard & cancels slam!
+                if (e.kind === 'boss' && e.bossSlamWindup > 0) {
+                    const hits = (e.bossSlamSmiteHits ?? 0) + 1;
+                    e.bossSlamSmiteHits = hits;
+                    if (hits >= 2) {
+                        e.bossSlamWindup = 0;
+                        e.bossSlamSmiteHits = 0;
+                        e.attackWindup = 0;
+                        e.attackTimer = e.attackCd * 1.9;
+                        e.chillTimer = Math.max(e.chillTimer, 3.2);
+                        this._triggerMicroHitstop(MT_HITSTOP_CRIT_SEC);
+                        this.drops.push({ x: e.x, y: 3.1, z: e.z, text: '天雷破招!', kind: 'crit', timer: 1.35, maxTimer: 1.35 });
+                        this.events.push({ type: 'shatter', x: e.x, z: e.z, label: '天雷破招!' });
+                    } else {
+                        this.drops.push({ x: e.x, y: 2.95, z: e.z, text: '破招 1/2!', kind: 'info', timer: 0.85, maxTimer: 0.85 });
+                    }
+                }
                 this._damageEnemy(e, isDirect ? smiteDmg * 1.25 : smiteDmg * 0.8, isDirect, 'spell', isDirect ? 1.1 : 0.55, profile, rng);
                 hitAny = true;
             }
@@ -1154,6 +1186,9 @@ export class MageTowerModel {
         if (this.pendingBoons.length > 0) return;
 
         // Hitstop freezes combat ticks briefly on Boss kill / Ult for crunchy impact (UI stays responsive)
+        if (this._microHitstopCd > 0) {
+            this._microHitstopCd = Math.max(0, this._microHitstopCd - clampedDt);
+        }
         if (this.hitstopTimer > 0) {
             this.hitstopTimer = Math.max(0, this.hitstopTimer - clampedDt);
             return;
@@ -1333,7 +1368,30 @@ export class MageTowerModel {
         return 'goblin';
     }
 
-    private _spawnEnemy(kind: MtEnemyKind, rng: () => number, elite = false): void {
+    private _triggerMicroHitstop(sec = MT_HITSTOP_CRIT_SEC): void {
+        if (this._microHitstopCd > 0) return;
+        this._microHitstopCd = 0.45;
+        this.hitstopTimer = Math.max(this.hitstopTimer, sec);
+    }
+
+    private _triggerThermalShatter(origin: MtEnemy, baseHitDmg: number, profile: MtProfileData | null, rng: () => number): void {
+        origin.chillTimer = 0;
+        const shatterDmg = baseHitDmg * 1.5;
+        for (let k = 0; k < this.enemies.length; k++) {
+            const other = this.enemies[k];
+            if (!other.alive) continue;
+            if (Math.hypot(other.x - origin.x, other.z - origin.z) <= 3.2 + other.radius) {
+                this._damageEnemy(other, shatterDmg, true, 'spell', 1.15, profile, rng);
+            }
+        }
+        this._triggerMicroHitstop(MT_HITSTOP_CRIT_SEC);
+        if (this.drops.length < 40) {
+            this.drops.push({ x: origin.x, y: 2.15, z: origin.z, text: '冰火裂变!', kind: 'crit', timer: 0.95, maxTimer: 0.95 });
+        }
+        this.events.push({ type: 'shatter', x: origin.x, z: origin.z, value: shatterDmg, label: '冰火裂变!' });
+    }
+
+    private _spawnEnemy(kind: MtEnemyKind, rng: () => number, elite = false, posOverride?: { x: number; z: number }): void {
         const w = this.wave;
         const ws = this.worldSpec;
         // Subtle bounded DDA adjustment (-10% to +8% speed/hp)
@@ -1342,10 +1400,17 @@ export class MageTowerModel {
         const hpGrowth = Math.pow(1.21, w - 1) * (1 + (w - 1) * 0.16) * ws.enemyHpScale * ddaMult;
         const dmgGrowth = Math.pow(1.13, w - 1) * ws.enemyDmgScale * ddaMult;
 
-        const angle = rng() * Math.PI * 2;
-        const dist = MT_SPAWN_RADIUS + rng() * 1.4;
-        const x = Math.cos(angle) * dist;
-        const z = Math.sin(angle) * dist;
+        let x: number;
+        let z: number;
+        if (posOverride) {
+            x = posOverride.x;
+            z = posOverride.z;
+        } else {
+            const angle = rng() * Math.PI * 2;
+            const dist = MT_SPAWN_RADIUS + rng() * 1.4;
+            x = Math.cos(angle) * dist;
+            z = Math.sin(angle) * dist;
+        }
 
         let hp = 28 * hpGrowth;
         let speed = 2.05 + Math.min(1.1, w * 0.03);
@@ -1421,11 +1486,13 @@ export class MageTowerModel {
             hitSquash: 0,
             chillTimer: 0,
             burnTimer: 0,
+            burnTickAccum: 0,
             orbHitCd: 0,
             phase2: false,
             elite,
             bossSlamCounter: 0,
             bossSlamWindup: 0,
+            bossSlamSmiteHits: 0,
             alive: true,
             wobblePhase: rng() * Math.PI * 2,
         });
@@ -1475,8 +1542,8 @@ export class MageTowerModel {
             checkAndGrantAchievements(this._profileRef, this.wave);
         }
 
-        // Every 5 waves (Wave 5, 10, 15...) offer Roguelite 3-Choice Boons!
-        if (this.wave % 5 === 0) {
+        // Early-run Wave 2 starter draft + every 5 waves (Wave 5, 10, 15...) offer Roguelite 3-Choice Boons!
+        if (this.wave === 2 || this.wave % 5 === 0) {
             const draft = this.draftRogueliteBoons(rng);
             if (draft.length > 0) {
                 this.pendingBoons = draft;
@@ -1584,8 +1651,12 @@ export class MageTowerModel {
                     const e = this.enemies[i];
                     if (!e.alive) continue;
                     if (Math.hypot(e.x, e.z) <= radius + e.radius) {
-                        e.burnTimer = 2.2;
+                        const wasChilled = e.chillTimer > 0;
+                        e.burnTimer = Math.max(e.burnTimer, 2.2);
                         this._damageEnemy(e, dmg, false, 'spell', 0.45, profile, rng);
+                        if (wasChilled) {
+                            this._triggerThermalShatter(e, dmg, profile, rng);
+                        }
                     }
                 }
                 this.events.push({ type: 'flame_ring', x: 0, z: 0 });
@@ -1630,7 +1701,33 @@ export class MageTowerModel {
             const e = this.enemies[i];
             if (!e.alive) continue;
             if (Math.hypot(e.x - tx, e.z - tz) <= radius + e.radius) {
-                this._damageEnemy(e, dmg * (e.kind === 'boss' ? this.stats.bossDmgMult : 1), false, 'spell', 0.8, profile, rng);
+                const wasChilled = e.chillTimer > 0;
+                const hitDmg = dmg * (e.kind === 'boss' ? this.stats.bossDmgMult : 1);
+                this._damageEnemy(e, hitDmg, false, 'spell', 0.8, profile, rng);
+                if (wasChilled) {
+                    this._triggerThermalShatter(e, hitDmg, profile, rng);
+                }
+            }
+        }
+        // Storm Meteor Fusion: if both Sky Meteor and Chain Nova are unlocked, fork 2 lightning arcs from impact!
+        if (profile && (profile.skillLevels.sky_meteor ?? 0) > 0 && (profile.skillLevels.chain_nova ?? 0) > 0) {
+            const candidates: Array<{ enemy: MtEnemy; dist: number }> = [];
+            for (let i = 0; i < this.enemies.length; i++) {
+                const e = this.enemies[i];
+                if (!e.alive) continue;
+                const d = Math.hypot(e.x - tx, e.z - tz);
+                if (d <= radius + 4.8) {
+                    candidates.push({ enemy: e, dist: d });
+                }
+            }
+            candidates.sort((a, b) => a.dist - b.dist);
+            const forkCount = Math.min(2, candidates.length);
+            for (let f = 0; f < forkCount; f++) {
+                const t = candidates[f].enemy;
+                if (!t.alive) continue;
+                this.chains.push({ x1: tx, z1: tz, x2: t.x, z2: t.z, timer: 0.24, colorHex: '#38BDF8' });
+                this._damageEnemy(t, dmg * 0.45, false, 'spell', 0.25, profile, rng);
+                this.events.push({ type: 'chain', x: t.x, z: t.z });
             }
         }
     }
@@ -1658,12 +1755,16 @@ export class MageTowerModel {
             o.x = Math.cos(o.angle) * orbitR;
             o.z = Math.sin(o.angle) * orbitR;
 
+            const blazingOrbs = (profile.skillLevels.arcane_orbs ?? 0) > 0 && (profile.skillLevels.flame_ring ?? 0) > 0;
             for (let j = 0; j < this.enemies.length; j++) {
                 const e = this.enemies[j];
                 if (!e.alive || e.orbHitCd > 0) continue;
                 const d = Math.hypot(e.x - o.x, e.z - o.z);
                 if (d <= e.radius + 0.72) {
                     e.orbHitCd = 0.42;
+                    if (blazingOrbs) {
+                        e.burnTimer = Math.max(e.burnTimer, 2.0);
+                    }
                     this._damageEnemy(e, st.orbDamage, false, 'orb', 0.85, profile, rng);
                 }
             }
@@ -1729,7 +1830,7 @@ export class MageTowerModel {
                 // Chain Nova skill on Crit
                 const chainLv = profile.skillLevels.chain_nova ?? 0;
                 if (p.isCrit && chainLv > 0) {
-                    this._triggerChainLightning(hitEnemy, p.damage * (0.48 + chainLv * 0.1), profile, rng);
+                    this._triggerChainLightning(hitEnemy, p.damage * (0.48 + chainLv * 0.1), chainLv, profile, rng);
                 }
 
                 // Bounce shot ricochet
@@ -1750,12 +1851,59 @@ export class MageTowerModel {
         }
     }
 
-    private _triggerChainLightning(source: MtEnemy, dmg: number, profile: MtProfileData, rng: () => number): void {
-        const next = this._findNearestOtherEnemy(source, 5.5);
-        if (!next) return;
-        this.chains.push({ x1: source.x, z1: source.z, x2: next.x, z2: next.z, timer: 0.22, colorHex: '#38BDF8' });
-        this._damageEnemy(next, dmg, false, 'spell', 0.2, profile, rng);
-        this.events.push({ type: 'chain', x: next.x, z: next.z });
+    private _triggerChainLightning(source: MtEnemy, dmg: number, chainLv: number, profile: MtProfileData, rng: () => number): void {
+        const tryChainDetonate = (target: MtEnemy): void => {
+            if (!target.alive || target.kind === 'boss' || target.hp <= 0) return;
+            if (target.hp / Math.max(1, target.maxHp) >= 0.15) return;
+            target.hp = 0;
+            this._killEnemy(target, profile, rng);
+            if (this._detonationDepth >= 2) return;
+            this._detonationDepth++;
+            try {
+                const blastDmg = target.maxHp * 0.25;
+                if (this.drops.length < 40) {
+                    this.drops.push({ x: target.x, y: 1.85, z: target.z, text: '雷链引爆!', kind: 'crit', timer: 0.75, maxTimer: 0.75 });
+                }
+                this.events.push({ type: 'chain', x: target.x, z: target.z, value: blastDmg, label: 'chain_blast' });
+                for (let k = 0; k < this.enemies.length; k++) {
+                    const other = this.enemies[k];
+                    if (!other.alive) continue;
+                    if (Math.hypot(other.x - target.x, other.z - target.z) <= 2.8 + other.radius) {
+                        this._damageEnemy(other, blastDmg, false, 'spell', 0.85, profile, rng);
+                    }
+                }
+            } finally {
+                this._detonationDepth--;
+            }
+        };
+
+        tryChainDetonate(source);
+
+        const maxHops = 1 + Math.floor(chainLv / 3);
+        const visited = new Set<number>([source.id]);
+        let current = source;
+        let hopDmg = dmg;
+        for (let hop = 0; hop < maxHops; hop++) {
+            let best: MtEnemy | null = null;
+            let bestDist = 5.8;
+            for (let i = 0; i < this.enemies.length; i++) {
+                const cand = this.enemies[i];
+                if (!cand.alive || visited.has(cand.id)) continue;
+                const d = Math.hypot(cand.x - current.x, cand.z - current.z);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = cand;
+                }
+            }
+            if (!best) break;
+            visited.add(best.id);
+            this.chains.push({ x1: current.x, z1: current.z, x2: best.x, z2: best.z, timer: 0.22, colorHex: '#38BDF8' });
+            this._damageEnemy(best, hopDmg, false, 'spell', 0.2, profile, rng);
+            this.events.push({ type: 'chain', x: best.x, z: best.z });
+            tryChainDetonate(best);
+            current = best;
+            hopDmg *= 0.88;
+        }
     }
 
     private _findNearestOtherEnemy(exclude: MtEnemy, maxDist: number): MtEnemy | null {
@@ -1789,22 +1937,74 @@ export class MageTowerModel {
             e.prevX = e.x;
             e.prevZ = e.z;
 
-            // Burn DoT tick
+            // Burn DoT tick (discrete 4Hz cadence without bleaching flashTimer / hitSquash / 60Hz hit spam)
             if (e.burnTimer > 0) {
                 e.burnTimer = Math.max(0, e.burnTimer - dt);
-                this._damageEnemy(e, st.damage * 0.45 * dt, false, 'spell', 0, profile, rng);
-                if (!e.alive) {
-                    this.enemies.splice(i, 1);
-                    continue;
+                const accum = (e.burnTickAccum ?? 0) + dt;
+                if (accum >= 0.25 || e.burnTimer <= 0) {
+                    const ticks = accum >= 0.25 ? Math.floor(accum / 0.25) : 0;
+                    const tickDt = ticks > 0 ? ticks * 0.25 : accum;
+                    e.burnTickAccum = ticks > 0 ? accum - tickDt : 0;
+                    if (tickDt > 0) {
+                        this._damageEnemy(e, st.damage * 0.45 * tickDt, false, 'spell', 0, profile, rng, true);
+                        if (!e.alive) {
+                            this.enemies.splice(i, 1);
+                            continue;
+                        }
+                    }
+                } else {
+                    e.burnTickAccum = accum;
                 }
+            } else if (e.burnTickAccum) {
+                e.burnTickAccum = 0;
             }
 
-            // Boss Phase 2 enrage at 50% HP
+            // Boss Phase 2 enrage at 50% HP: summon 3 imp flankers + fire 3-bolt spread!
             if (e.kind === 'boss' && !e.phase2 && e.hp <= e.maxHp * 0.5) {
                 e.phase2 = true;
                 e.speed *= 1.25;
                 this.rings.push({ radius: 1.0, maxRadius: 4.5, timer: 0.5, maxTimer: 0.5, kind: 'boss_slam' });
                 this.drops.push({ x: e.x, y: 2.8, z: e.z, text: '首领狂暴！', kind: 'crit', timer: 1.2, maxTimer: 1.2 });
+
+                const bossAngle = Math.atan2(e.z, e.x);
+                const bossDist = Math.max(4.6, Math.hypot(e.x, e.z));
+                const flankOffsets = [-0.62, 0.0, 0.62];
+                for (let f = 0; f < flankOffsets.length; f++) {
+                    if (this.getAliveEnemyCount() >= MT_MAX_ENEMIES) break;
+                    const fa = bossAngle + flankOffsets[f];
+                    const fr = Math.min(MT_SPAWN_RADIUS - 1.5, bossDist + (f === 1 ? 1.8 : 1.0));
+                    this._spawnEnemy('imp', rng, false, { x: Math.cos(fa) * fr, z: Math.sin(fa) * fr });
+                }
+
+                const len = Math.max(0.001, Math.hypot(e.x, e.z));
+                const ux = -e.x / len;
+                const uz = -e.z / len;
+                const spreadAngles = [-0.26, 0, 0.26];
+                for (let s = 0; s < spreadAngles.length; s++) {
+                    const ca = Math.cos(spreadAngles[s]);
+                    const sa = Math.sin(spreadAngles[s]);
+                    const rx = ux * ca - uz * sa;
+                    const rz = ux * sa + uz * ca;
+                    this.projectiles.push({
+                        id: this._nextId++,
+                        fromEnemy: true,
+                        x: e.x,
+                        y: 1.45,
+                        z: e.z,
+                        prevX: e.x,
+                        prevZ: e.z,
+                        vx: rx * 8.4,
+                        vz: rz * 8.4,
+                        targetId: -1,
+                        damage: e.damage * 0.45,
+                        isCrit: false,
+                        bouncesLeft: 0,
+                        knockbackForce: 0,
+                        colorHex: '#F43F5E',
+                        life: 2.4,
+                        alive: true,
+                    });
+                }
             }
 
             const dist = Math.max(0.001, Math.hypot(e.x, e.z));
@@ -1854,7 +2054,8 @@ export class MageTowerModel {
                             e.bossSlamCounter++;
                             if (e.bossSlamCounter % 3 === 0) {
                                 e.bossSlamWindup = 0.85;
-                                this.drops.push({ x: e.x, y: 2.8, z: e.z, text: '重锤蓄力![E]打断', kind: 'info', timer: 0.9, maxTimer: 0.9 });
+                                e.bossSlamSmiteHits = 0;
+                                this.drops.push({ x: e.x, y: 2.8, z: e.z, text: '重锤蓄力![E]/点雷破招', kind: 'info', timer: 0.9, maxTimer: 0.9 });
                                 continue;
                             }
                         }
@@ -1903,23 +2104,29 @@ export class MageTowerModel {
         source: 'primary' | 'spell' | 'orb',
         knockForce: number,
         profile: MtProfileData | null,
-        rng: () => number
+        rng: () => number,
+        silentTick = false
     ): void {
         if (!e.alive || amount <= 0) return;
 
         e.hp -= amount;
-        e.flashTimer = 0.11;
-        e.hitSquash = Math.min(1.0, e.hitSquash + (isCrit ? 1.0 : 0.72));
+        if (!silentTick) {
+            e.flashTimer = 0.11;
+            e.hitSquash = Math.min(1.0, e.hitSquash + (isCrit ? 1.0 : 0.72));
+        }
 
         if (source === 'primary') this.dmgFromPrimary += amount;
         else if (source === 'spell') this.dmgFromSpells += amount;
         else this.dmgFromOrbsThorns += amount;
         this._dpsBucket += amount;
 
-        // Pyro execute boon (below 18% HP non-boss instant execute)
+        // Pyro execute boon (below 18% HP non-boss instant execute + real fiery 2.8u AoE chain blast!)
         const pyroExec = this.boonStacks.boon_pyro_execute ?? 0;
-        if (pyroExec > 0 && e.kind !== 'boss' && e.hp > 0 && e.hp / e.maxHp <= 0.14 + pyroExec * 0.06) {
+        let pyroBlasted = false;
+        const execThreshold = 0.18 + Math.max(0, pyroExec - 1) * 0.05;
+        if (pyroExec > 0 && e.kind !== 'boss' && e.hp > 0 && e.hp / Math.max(1, e.maxHp) <= execThreshold) {
             e.hp = 0;
+            pyroBlasted = true;
         }
 
         // Lifesteal heal
@@ -1936,13 +2143,35 @@ export class MageTowerModel {
             e.vz += (e.z / len) * knockForce * resist * 4.4;
         }
 
-        if (isCrit && this.drops.length < 38) {
-            this.drops.push({ x: e.x, y: 1.5, z: e.z, text: `${Math.round(amount)}!`, kind: 'crit', timer: 0.55, maxTimer: 0.55 });
+        if (!silentTick) {
+            if (isCrit && this.drops.length < 38) {
+                this.drops.push({ x: e.x, y: 1.5, z: e.z, text: `${Math.round(amount)}!`, kind: 'crit', timer: 0.55, maxTimer: 0.55 });
+            }
+            this.events.push({ type: isCrit ? 'crit' : 'hit', x: e.x, z: e.z, value: amount });
         }
-        this.events.push({ type: isCrit ? 'crit' : 'hit', x: e.x, z: e.z, value: amount });
 
         if (e.hp <= 0) {
             this._killEnemy(e, profile, rng);
+            if (pyroBlasted && this._detonationDepth < 3) {
+                this._detonationDepth++;
+                try {
+                    const blastDmg = Math.max(st.damage * 1.4, e.maxHp * 0.28);
+                    if (this.drops.length < 40) {
+                        this.drops.push({ x: e.x, y: 1.85, z: e.z, text: '余烬引爆!', kind: 'crit', timer: 0.75, maxTimer: 0.75 });
+                    }
+                    this.events.push({ type: 'crit', x: e.x, z: e.z, value: blastDmg, label: 'pyro_blast' });
+                    for (let k = 0; k < this.enemies.length; k++) {
+                        const other = this.enemies[k];
+                        if (!other.alive) continue;
+                        if (Math.hypot(other.x - e.x, other.z - e.z) <= 2.8 + other.radius) {
+                            other.burnTimer = Math.max(other.burnTimer, 1.8);
+                            this._damageEnemy(other, blastDmg, false, 'spell', 0.9, profile, rng);
+                        }
+                    }
+                } finally {
+                    this._detonationDepth--;
+                }
+            }
         }
     }
 

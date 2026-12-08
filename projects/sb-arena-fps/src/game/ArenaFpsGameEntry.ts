@@ -47,6 +47,7 @@ import {
     AFPS_MIRAGE_COUNTER_WINDOW_SEC,
     AFPS_SPEEDLINE_THRESHOLD,
     AFPS_TUTORIAL_STEPS,
+    locDesc,
     locName,
     locShort,
     ONBOARDING_REWARD_CREDITS,
@@ -90,6 +91,7 @@ import {
 } from '../framework/mvp/Stage13Campaign';
 import { StageViewport } from '../framework/mvp/StageViewport';
 import {
+    chamferPath,
     easeOutBack,
     roundRectPath,
     UiButtonSpring,
@@ -98,6 +100,7 @@ import {
     UiIcons,
     UiKit,
     UiMicroAudio,
+    UiRarityTier,
 } from '../framework/mvp/UiKit';
 import { VfxDraw } from '../framework/mvp/VfxDraw';
 import {
@@ -110,6 +113,7 @@ import {
     AFPS_ROGUELITE_STAGES,
     AFPS_SKINS,
     AFPS_STYLE_RANKS,
+    AFPS_SYNERGIES,
     AFPS_UPGRADES,
     AfpsAchievementId,
     AfpsAchievementSpec,
@@ -678,6 +682,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _grappleLatchSnap = 0;
     private _stylePop = 0;
     private _hpTrail = 1;
+    private _bossHpTrail = 1;
+    private _bossTrailPause = 0;
+    private _lastBossHpRatio = 1;
+    private readonly _edgeGlowArcs: Array<{ angleRad: number; life: number; maxLife: number; intensity?: number }> = [];
     private _strafeRoll = 0;
     private _wallRunRoll = 0;
     private _wallRunRollVel = 0;
@@ -708,7 +716,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private readonly _feedItems: Array<{ text: string; color: string; life: number }> = [];
 
     // Live Grapple Anchor Lock Preview
-    private _grapplePreview: { x: number; y: number; z: number; dist: number; isYellow: boolean; yankBot?: ArenaBot } | null = null;
+    private _grapplePreview: { x: number; y: number; z: number; dist: number; isYellow: boolean; yankBot?: ArenaBot; bossVault?: boolean } | null = null;
 
     // FPS Controls
     private _aimYaw = Math.PI;
@@ -744,7 +752,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _fireTouchId = -1;
     private _grappleTouchId = -1;
     private _jumpTouchId = -1;
+    private _parryTouchId = -1;
+    private _slideTouchId = -1;
+    private _adsTouchId = -1;
     private _touchFireHeld = false;
+    private _touchAdsHeld = false;
+    private _lastTouchUiMs = 0;
 
     private _onKeyDown!: (e: KeyboardEvent) => void;
     private _onKeyUp!: (e: KeyboardEvent) => void;
@@ -1793,9 +1806,14 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             this._fireTouchId = -1;
             this._grappleTouchId = -1;
             this._jumpTouchId = -1;
+            this._parryTouchId = -1;
+            this._slideTouchId = -1;
+            this._adsTouchId = -1;
             this._joyMoveX = 0;
             this._joyMoveY = 0;
             this._touchFireHeld = false;
+            this._touchAdsHeld = false;
+            this._slideHeld = false;
         };
         this._onTouchStart = (e: TouchEvent) => {
             this._unlockAudio();
@@ -1803,25 +1821,85 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (this._phase !== 'play') return;
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
-                const pt = this._vp.stageToVirtual(t.clientX * Laya.stage.clientScaleX, t.clientY * Laya.stage.clientScaleY);
-                if (Math.hypot(pt.x - (W - 92), pt.y - (H - 188)) <= 42) {
+                const pt = this._touchToVirtual(t);
+                // Right-thumb primary Fire pad (76x76 at W-92, H-178)
+                if (Math.hypot(pt.x - (W - 92), pt.y - (H - 178)) <= 44) {
                     this._fireTouchId = t.identifier;
                     this._touchFireHeld = true;
                     continue;
                 }
-                if (Math.hypot(pt.x - (W - 180), pt.y - (H - 150)) <= 34) {
+                // Right-thumb Grapple pad (60x60 at W-186, H-150)
+                if (Math.hypot(pt.x - (W - 186), pt.y - (H - 150)) <= 35) {
                     this._grappleTouchId = t.identifier;
                     this._grappleQueued = true;
                     this._grappleHeld = true;
                     continue;
                 }
-                if (Math.hypot(pt.x - (W - 180), pt.y - (H - 228)) <= 32) {
+                // Right-thumb Jump pad (58x58 at W-186, H-226)
+                if (Math.hypot(pt.x - (W - 186), pt.y - (H - 226)) <= 34) {
                     this._jumpTouchId = t.identifier;
                     this._jumpQueued = true;
                     this._jumpHeld = true;
                     continue;
                 }
-                if (this._hitTestUi(pt.x, pt.y)) continue;
+                // Right-thumb Parry / Melee [V] pad (58x58 at W-92, H-266)
+                if (Math.hypot(pt.x - (W - 92), pt.y - (H - 266)) <= 34) {
+                    this._parryTouchId = t.identifier;
+                    this._meleeQueued = true;
+                    continue;
+                }
+                // Right-thumb Slide / Dive-Slam [C] pad (58x58 at W-260, H-158)
+                if (Math.hypot(pt.x - (W - 260), pt.y - (H - 158)) <= 34) {
+                    this._slideTouchId = t.identifier;
+                    this._slideQueued = true;
+                    this._slideHeld = true;
+                    continue;
+                }
+                // Right-thumb Air-Slow [ADS] pad (58x58 at W-260, H-234)
+                if (Math.hypot(pt.x - (W - 260), pt.y - (H - 234)) <= 34) {
+                    this._adsTouchId = t.identifier;
+                    this._touchAdsHeld = true;
+                    continue;
+                }
+                const uiHit = this._hitTestUi(pt.x, pt.y);
+                if (uiHit) {
+                    this._lastTouchUiMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                    if (uiHit === 'tac_q') {
+                        this._droneQueued = true;
+                        this._ui.triggerPop('tac_q', TAC_Q_CX, TAC_CY, '#22D3EE', 34);
+                    } else if (uiHit === 'tac_g') {
+                        this._grenadeQueued = true;
+                        this._ui.triggerPop('tac_g', TAC_G_CX, TAC_CY, '#A3E635', 34);
+                    } else if (uiHit === 'tac_v') {
+                        this._meleeQueued = true;
+                        this._ui.triggerPop('tac_v', TAC_V_CX, TAC_CY, '#3B82F6', 34);
+                    } else if (uiHit === 'branch_btn') {
+                        this._branchToggleQueued = true;
+                        this._uiSfx.playClickPop(1.22);
+                    } else if (uiHit === 'pause_btn') {
+                        this._ui.triggerPop('pause_btn', PAUSE_CX, PAUSE_CY, '#FACC15', 36);
+                        this._uiSfx.playClickPop(0.9);
+                        this._setPhase('pause');
+                    } else if (uiHit === 'sound_btn') {
+                        this._sfx.muted = !this._sfx.muted;
+                        this._uiSfx.muted = this._sfx.muted;
+                        this._ui.triggerPop('sound_btn', SOUND_CX, SOUND_CY, '#38BDF8', 36);
+                        if (this._sfx.muted) {
+                            this._sfx.cancelReload();
+                            this._sfx.updateSpeedWind(0, false, false, false);
+                            this._sfx.setBgmState('muted');
+                        } else {
+                            this._unlockAudio();
+                            this._uiSfx.playClickPop(1.2);
+                        }
+                    } else if (uiHit.startsWith('wep_')) {
+                        const wIdx = parseInt(uiHit.slice(4), 10);
+                        if (wIdx >= 0 && wIdx < FPS_WEAPON_ORDER.length) {
+                            this._selectWeapon(FPS_WEAPON_ORDER[wIdx], wIdx);
+                        }
+                    }
+                    continue;
+                }
                 if (!this._joyActive && pt.x < W * 0.46) {
                     this._joyActive = true;
                     this._joyTouchId = t.identifier;
@@ -1841,7 +1919,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._onTouchMove = (e: TouchEvent) => {
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
-                const pt = this._vp.stageToVirtual(t.clientX * Laya.stage.clientScaleX, t.clientY * Laya.stage.clientScaleY);
+                const pt = this._touchToVirtual(t);
                 if (this._joyActive && t.identifier === this._joyTouchId) {
                     const dx = pt.x - this._joyOriginX;
                     const dy = pt.y - this._joyOriginY;
@@ -1886,14 +1964,30 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     this._jumpTouchId = -1;
                     this._jumpHeld = false;
                 }
+                if (id === this._parryTouchId) {
+                    this._parryTouchId = -1;
+                }
+                if (id === this._slideTouchId) {
+                    this._slideTouchId = -1;
+                    this._slideHeld = false;
+                }
+                if (id === this._adsTouchId) {
+                    this._adsTouchId = -1;
+                    this._touchAdsHeld = false;
+                }
             }
             if (e.touches.length === 0) {
                 this._fireTouchId = -1;
                 this._grappleTouchId = -1;
                 this._jumpTouchId = -1;
+                this._parryTouchId = -1;
+                this._slideTouchId = -1;
+                this._adsTouchId = -1;
                 this._touchFireHeld = false;
                 this._grappleHeld = false;
                 this._jumpHeld = false;
+                this._slideHeld = false;
+                this._touchAdsHeld = false;
             }
         };
 
@@ -4380,8 +4474,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }
         if (this._phase === 'mod_draft' && this._model.pendingModDraft) {
             for (let i = 0; i < this._model.pendingModDraft.length; i++) {
-                const x = W * 0.5 - 390 + i * 272;
-                if (VfxDraw.hitRect(px, py, x, 194, 236, 296)) return `mod_${i}`;
+                const x = W * 0.5 - 396 + i * 272;
+                if (VfxDraw.hitRect(px, py, x, 176, 248, 336)) return `mod_${i}`;
             }
             return null;
         }
@@ -4403,12 +4497,13 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (VfxDraw.hitRect(px, py, W * 0.5 + 14, 466, 188, 58)) return 'res_home';
             return null;
         }
-        if (VfxDraw.hitRect(px, py, SOUND_CX - 18, SOUND_CY - 18, 36, 36)) return 'sound_btn';
-        if (VfxDraw.hitRect(px, py, PAUSE_CX - 18, PAUSE_CY - 18, 36, 36)) return 'pause_btn';
-        if (VfxDraw.hitRect(px, py, TAC_Q_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_q';
-        if (VfxDraw.hitRect(px, py, TAC_G_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_g';
-        if (VfxDraw.hitRect(px, py, TAC_V_CX - ABIL_SIZE * 0.5, ABIL_Y, ABIL_SIZE, ABIL_SIZE)) return 'tac_v';
-        if (VfxDraw.hitRect(px, py, WEP_SLOT_X0, H - 74, 64, 22)) return 'branch_btn';
+        const tPad = this._touchMode ? 8 : 0;
+        if (VfxDraw.hitRect(px, py, SOUND_CX - 18 - tPad, SOUND_CY - 18 - tPad, 36 + tPad * 2, 36 + tPad * 2)) return 'sound_btn';
+        if (VfxDraw.hitRect(px, py, PAUSE_CX - 18 - tPad, PAUSE_CY - 18 - tPad, 36 + tPad * 2, 36 + tPad * 2)) return 'pause_btn';
+        if (VfxDraw.hitRect(px, py, TAC_Q_CX - ABIL_SIZE * 0.5 - tPad, ABIL_Y - tPad, ABIL_SIZE + tPad * 2, ABIL_SIZE + tPad * 2)) return 'tac_q';
+        if (VfxDraw.hitRect(px, py, TAC_G_CX - ABIL_SIZE * 0.5 - tPad, ABIL_Y - tPad, ABIL_SIZE + tPad * 2, ABIL_SIZE + tPad * 2)) return 'tac_g';
+        if (VfxDraw.hitRect(px, py, TAC_V_CX - ABIL_SIZE * 0.5 - tPad, ABIL_Y - tPad, ABIL_SIZE + tPad * 2, ABIL_SIZE + tPad * 2)) return 'tac_v';
+        if (VfxDraw.hitRect(px, py, WEP_SLOT_X0 - tPad, H - 74 - tPad, 64 + tPad * 2, 22 + tPad * 2)) return 'branch_btn';
         if (this._model.mode === 'range') {
             const rngIds = ['rng_op', 'rng_forge', 'rng_boss', 'rng_reset'];
             for (let i = 0; i < rngIds.length; i++) {
@@ -4417,9 +4512,18 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         }
         for (let i = 0; i < FPS_WEAPON_ORDER.length; i++) {
             const x = WEP_SLOT_X0 + i * (WEP_SLOT_W + WEP_SLOT_GAP);
-            if (VfxDraw.hitRect(px, py, x, WEP_SLOT_Y, WEP_SLOT_W, WEP_SLOT_H)) return `wep_${i}`;
+            if (VfxDraw.hitRect(px, py, x - tPad * 0.5, WEP_SLOT_Y - tPad, WEP_SLOT_W + tPad, WEP_SLOT_H + tPad * 2)) return `wep_${i}`;
         }
         return null;
+    }
+
+    /** Convert DOM Touch client coordinates into letterboxed virtual HUD coordinates, subtracting canvas offset! */
+    private _touchToVirtual(t: Touch): { x: number; y: number } {
+        const canvas = (Laya.Render as unknown as { canvas?: HTMLCanvasElement })?.canvas;
+        const rect = canvas?.getBoundingClientRect?.();
+        const localX = rect ? t.clientX - rect.left : t.clientX;
+        const localY = rect ? t.clientY - rect.top : t.clientY;
+        return this._vp.stageToVirtual(localX * Laya.stage.clientScaleX, localY * Laya.stage.clientScaleY);
     }
 
     private _onStageMove(): void {
@@ -4431,6 +4535,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _onStageDown(e: Laya.Event): void {
         this._unlockAudio();
         if ((e.nativeEvent as MouseEvent | undefined)?.button === 2) return;
+        const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (this._phase === 'play' && this._touchMode && nowMs - this._lastTouchUiMs < 280) return;
         const pt = this._vp.getPointerVirtual();
         const hit = this._hitTestUi(pt.x, pt.y);
         this._ui.setPressed(hit);
@@ -4958,8 +5064,10 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         if (this._shake > 0.02) this._shake = Math.max(0, this._shake - dt * 18);
         else this._shake = 0;
 
-        // ComfyUI Studio BGM Loop (afps_bgm.m4a) with dynamic gain states + fallback synth BGM gated off once Studio loop is active!
+        // ComfyUI Studio BGM Loop (afps_bgm.m4a) with dynamic gain states + fallback synth BGM routed through masterFilter!
         const mBgm = this._model;
+        const styleOrderBgm: AfpsStyleRankId[] = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
+        const styleRankIdx = Math.max(0, styleOrderBgm.indexOf(mBgm.styleRank));
         this._sfx.setBgmState(this._resolveBgmState());
         this._bgm.tick(
             dt,
@@ -4973,11 +5081,41 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     mBgm.styleRank === 'SS' ||
                     mBgm.styleRank === 'SSS',
                 inCombat: mBgm.getRemainingEnemies() > 0 && (mBgm.stylePoints > 2 || mBgm.playerKills > 0 || mBgm.mode === 'gauntlet'),
+                combo: this._multiKill.count,
             },
             this._sfx.muted || this._sfx.isStudioBgmActive(),
             mBgm.airSlowActive,
-            this._sfx.getAudioContext()
+            this._sfx.getAudioContext(),
+            this._sfx.getMasterInputNode()
         );
+        this._sfx.tickLowHpHeartbeat(
+            dt,
+            this._phase === 'play' && mBgm.alive,
+            mBgm.hp / Math.max(1, mBgm.maxHp) < 0.25,
+            styleRankIdx
+        );
+        // Smooth Boss HP trail bar (120ms pause then 0.62/s drain)
+        if (mBgm.boss && mBgm.boss.alive) {
+            const bRatio = Math.max(0, Math.min(1, mBgm.boss.hp / Math.max(1, mBgm.boss.maxHp)));
+            if (bRatio < this._lastBossHpRatio - 0.002) {
+                this._bossTrailPause = 0.12;
+            } else if (bRatio > this._lastBossHpRatio + 0.05) {
+                this._bossHpTrail = bRatio;
+                this._bossTrailPause = 0;
+            }
+            this._lastBossHpRatio = bRatio;
+            if (this._bossTrailPause > 0) {
+                this._bossTrailPause = Math.max(0, this._bossTrailPause - dt);
+            } else if (this._bossHpTrail > bRatio) {
+                this._bossHpTrail = Math.max(bRatio, this._bossHpTrail - dt * 0.62);
+            } else {
+                this._bossHpTrail = bRatio;
+            }
+        } else {
+            this._bossHpTrail = 1;
+            this._lastBossHpRatio = 1;
+            this._bossTrailPause = 0;
+        }
 
         // Update floating damage popups & Stage 9 Multi-Kill / Directional Threat Arcs
         this._multiKill.tick(dt);
@@ -5171,7 +5309,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 jumpHeld: this._jumpHeld || (gp.connected && gp.a),
                 slidePressed: this._slideQueued,
                 slideHeld: this._slideHeld || gpExtra.slideHeld,
-                adsHeld: this._adsHeld || this._gpAdsHeld,
+                adsHeld: this._adsHeld || this._gpAdsHeld || this._touchAdsHeld,
                 grappleHeld: this._grappleHeld || (gp.connected && gp.lb),
                 grapplePressed: this._grappleQueued,
                 fireHeld: this._mouseDown || this._touchFireHeld || (gp.connected && gp.rt > 0.35),
@@ -5466,13 +5604,16 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
             if (ev.grenadeExploded) {
                 playExplosionOnce();
-                this._shake = Math.min(SHAKE_MAX, 2.0);
-                this._impulseFovVel(-22);
+                const isCoreNuke = Boolean(ev.styleTag && ev.styleTag.includes('CORE NUKE'));
+                this._bgm.triggerDuck(isCoreNuke ? 0.24 : 0.34, isCoreNuke ? 0.12 : 0.07, isCoreNuke ? 0.3 : 0.2);
+                this._shake = Math.min(SHAKE_MAX, isCoreNuke ? 2.6 : 2.0);
+                this._impulseFovVel(isCoreNuke ? -32 : -22);
                 const ex = ev.grenadeExploded;
-                this._spawnImpactStar(ex.x, ex.y + 0.6, ex.z, 2.8);
-                this._spawnShockRing(ex.x, ex.y + 0.08, ex.z, 0.8, 9.5, '#FB923C', 0.44);
+                this._spawnImpactStar(ex.x, ex.y + 0.6, ex.z, isCoreNuke ? 4.2 : 2.8);
+                this._spawnShockRing(ex.x, ex.y + 0.08, ex.z, 0.8, isCoreNuke ? 14.5 : 9.5, isCoreNuke ? '#FDE047' : '#FB923C', isCoreNuke ? 0.56 : 0.44);
                 this._spawnImpactBurst(ex.x, ex.y + 0.6, ex.z, true);
-                this._spawnSparks(ex.x, ex.y + 0.5, ex.z, 16);
+                this._spawnSparks(ex.x, ex.y + 0.5, ex.z, isCoreNuke ? 26 : 16);
+                if (isCoreNuke) this._showBanner('CORE NUKE! +85', '#FDE047');
             }
             if (ev.slamTriggered) {
                 playExplosionOnce();
@@ -5512,6 +5653,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 const pt = ev.parryTriggered;
                 this._sfx.playParryBell();
                 this._sfx.playSiphon();
+                this._bgm.triggerDuck(0.28, 0.08, 0.22);
                 // Brief 1-frame crisp white flash pop + instant shield-flash feedback!
                 this._parryFlash = 1.0;
                 this._siphonFlash = 1.0;
@@ -5580,6 +5722,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             if (ev.bossDefeated) {
                 playExplosionOnce();
                 this._sfx.playStyleRankUp(6);
+                this._impulseFovVel(-36);
+                this._bgm.triggerDuck(0.22, 0.16, 0.36);
                 if (this._settings.rumbleEnabled) this._gamepad.rumble(220, 0.7, 1.0);
                 this._unlockAchievement('titan_slayer');
                 const vBoss = this._model.boss?.variant ?? 'omega';
@@ -5631,6 +5775,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                 this._hurtFlinchRollVel += flinchSign * 44;
                 this._hurtFlinchPitchVel += 0.34;
                 this._sfx.duckOnHurt();
+                this._bgm.triggerHurtMuffle(520, 0.28);
                 if (ev.gutsTriggered) {
                     this._showBanner('LAST STAND · 1 HP!', '#FACC15');
                 }
@@ -6799,27 +6944,40 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const border = opts.border ?? VISOR_WHITE;
         const borderAlpha = opts.borderAlpha ?? 0.24;
         const r = opts.r ?? 2;
-        const path = r > 0 ? roundRectPath(w, h, r) : null;
+        const useChamfer = w >= 28 && h >= 22;
+        const cut = useChamfer ? Math.min(8, Math.floor(Math.min(w, h) * 0.28)) : 0;
+        const path = useChamfer ? chamferPath(w, h, cut, 2, cut, 2) : r > 0 ? roundRectPath(w, h, r) : null;
 
         if (fillAlpha > 0) {
             VfxDraw.withAlpha(g, fillAlpha, () => {
                 if (path) g.drawPath(x, y, path, { fillStyle: fill });
                 else g.drawRect(x, y, w, h, fill);
             });
+            // Subtle 1px top specular sheen for tactical metallic visor depth
+            if (useChamfer) {
+                VfxDraw.withAlpha(g, Math.min(0.22, fillAlpha * 0.32), () => {
+                    g.drawLine(x + cut + 1, y + 1, x + w - 3, y + 1, '#FFFFFF', 1);
+                });
+            }
         }
         if (borderAlpha > 0) {
             VfxDraw.withAlpha(g, borderAlpha, () => {
                 if (path) g.drawPath(x, y, path, undefined, { strokeStyle: border, lineWidth: 1 });
                 else g.drawRect(x, y, w, h, undefined, border, 1);
             });
+            if (w >= 72 && h >= 32) {
+                VfxDraw.withAlpha(g, Math.min(0.75, borderAlpha + 0.16), () => {
+                    UiKit.drawCornerBrackets(g, x, y, w, h, Math.min(8, Math.floor(h * 0.22)), border, 1.2);
+                });
+            }
         }
         if (opts.accentCol && opts.accentEdge && opts.accentEdge !== 'none') {
             if (opts.accentEdge === 'left') {
-                g.drawRect(x, y, 3, h, opts.accentCol);
+                g.drawRect(x, y + (useChamfer ? cut : 0), 3, Math.max(4, h - (useChamfer ? cut : 0)), opts.accentCol);
             } else if (opts.accentEdge === 'top') {
-                g.drawRect(x, y, w, 3, opts.accentCol);
+                g.drawRect(x + (useChamfer ? cut : 0), y, Math.max(4, w - (useChamfer ? cut + 2 : 0)), 3, opts.accentCol);
             } else if (opts.accentEdge === 'bottom') {
-                g.drawRect(x, y + h - 3, w, 3, opts.accentCol);
+                g.drawRect(x + 2, y + h - 3, Math.max(4, w - (useChamfer ? cut + 2 : 0)), 3, opts.accentCol);
             }
         }
     }
@@ -6866,7 +7024,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             r: 2,
         });
         if (o.solid && sp.hoverT > 0.05) {
-            VfxDraw.withAlpha(g, sp.hoverT * 0.16, () => g.drawRect(bx, by, sw, sh, '#FFFFFF'));
+            const c = Math.min(8, Math.floor(Math.min(sw, sh) * 0.28));
+            VfxDraw.withAlpha(g, sp.hoverT * 0.16, () => g.drawPath(bx, by, chamferPath(sw, sh, c, 2, c, 2), { fillStyle: '#FFFFFF' }));
         }
         return { cx: bx + sw * 0.5, cy: by + sh * 0.5, scale, x: bx, y: by, w: sw, h: sh };
     }
@@ -7001,25 +7160,48 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         phaseNotch: number,
         shielded: boolean,
         stunned: boolean,
-        accentCol: string
-    ): void {
+        accentCol: string,
+        subBar?: { ratio: number; color: string; label: string } | null
+    ): number {
         const bx = cx - w * 0.5;
         const barY = y + 16;
-        const bh = 7;
+        const bh = 12;
         const col = shielded ? VISOR_CYAN : stunned ? '#FACC15' : accentCol;
         const ratio = Math.max(0, Math.min(1, hpRatio));
-        VfxDraw.drawText(g, title, cx, y, 'bold 11.5px PingFang SC', stunned ? '#FEF08A' : VISOR_WHITE, VISOR_SMOKE, 2);
-        VfxDraw.withAlpha(g, 0.46, () => g.drawRect(bx, barY, w, bh, VISOR_SMOKE));
-        VfxDraw.withAlpha(g, 0.28, () => g.drawRect(bx, barY, w, bh, undefined, VISOR_WHITE, 1));
-        if (ratio > 0.005) {
-            g.drawRect(bx, barY, w * ratio, bh, col);
-        }
-        g.drawRect(bx - 5, barY - 1, 2.5, bh + 2, col);
-        g.drawRect(bx + w + 2.5, barY - 1, 2.5, bh + 2, col);
+        VfxDraw.drawCrispText(g, title, cx, y, 'bold 12px PingFang SC', stunned ? '#FEF08A' : VISOR_WHITE, 'center', 0.85);
+        UiKit.drawMetallicBar(g, bx, barY, w, bh, ratio, this._bossHpTrail, {
+            fillCol: col,
+            trailCol: '#FEF08A',
+            bgCol: '#090F1E',
+            borderCol: col,
+            phaseNotches: phaseNotch > 0.05 && phaseNotch < 0.95 ? [phaseNotch] : undefined,
+            cut: 4,
+        });
+        // Flanking visor end-brackets
+        g.drawRect(bx - 6, barY - 1, 2.5, bh + 2, col);
+        g.drawRect(bx + w + 3.5, barY - 1, 2.5, bh + 2, col);
+        // 55% Gold diamond phase notch (◆)
         if (phaseNotch > 0.05 && phaseNotch < 0.95) {
             const nx = bx + w * phaseNotch;
-            g.drawLine(nx, barY - 2, nx, barY + bh + 2, VISOR_WHITE, 1.5);
+            const ny = barY + bh * 0.5;
+            const dr = 5.5;
+            g.drawPoly(nx, ny, [0, -dr, dr, 0, 0, dr, -dr, 0], '#FACC15', '#0B1120', 1.4);
+            g.drawPoly(nx, ny, [0, -2.2, 2.2, 0, 0, 2.2, -2.2, 0], '#FFFFFF');
         }
+        let bottomY = barY + bh;
+        // Docked 6px Slam-Telegraph / Stagger x1.45 / Mirage x1.25 countdown sub-bar!
+        if (subBar && subBar.ratio > 0.01) {
+            const subY = barY + bh + 4;
+            const subH = 6;
+            const subW = w * 0.72;
+            const subX = cx - subW * 0.5;
+            const sr = Math.max(0, Math.min(1, subBar.ratio));
+            VfxDraw.withAlpha(g, 0.72, () => g.drawRect(subX, subY, subW, subH, '#090F1E', subBar.color, 1));
+            g.drawRect(subX + 1, subY + 1, Math.max(2, (subW - 2) * sr), subH - 2, subBar.color);
+            VfxDraw.drawCrispText(g, subBar.label, subX + subW + 8, subY - 3, 'bold 9.5px PingFang SC', subBar.color, 'left', 0.85);
+            bottomY = subY + subH;
+        }
+        return bottomY;
     }
 
     private _drawArchetypeIcon(g: Laya.Graphics, cx: number, cy: number, arch: AfpsModArchetype, col: string, r = 16): void {
@@ -7178,19 +7360,19 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             });
         }
 
-        const lowHpGlow = m.alive && m.hp / Math.max(1, m.maxHp) <= 0.3 ? 0.2 + Math.sin(this._time * 7.5) * 0.08 : 0;
-        const redAlpha = Math.max(this._hurtVignette * 0.3, lowHpGlow);
-        if (redAlpha > 0.01) {
-            for (let k = 0; k < 3; k++) {
-                const t = 18 + k * 22;
-                VfxDraw.withAlpha(g, redAlpha * (0.4 - k * 0.12), () => {
-                    g.drawRect(0, 0, W, t, '#DC2626');
-                    g.drawRect(0, H - t, W, t, '#DC2626');
-                    g.drawRect(0, 0, t, H, '#DC2626');
-                    g.drawRect(W - t, 0, t, H, '#DC2626');
-                });
-            }
+        // Directional Edge Threat Glow (replaces full 4-edge red hurt frame with directional screen-edge pulses + low-HP heartbeat edge!)
+        const glowArcs = this._edgeGlowArcs;
+        glowArcs.length = 0;
+        for (let ai = 0; ai < this._dmgArcs.arcs.length; ai++) {
+            const a = this._dmgArcs.arcs[ai];
+            glowArcs.push({
+                angleRad: -Math.PI * 0.5 - a.angleRad,
+                life: a.life,
+                maxLife: a.maxLife,
+                intensity: a.intensity,
+            });
         }
+        UiKit.drawEdgeThreatGlow(g, W, H, glowArcs, m.alive ? m.hp / Math.max(1, m.maxHp) : 1, this._time);
 
         // 1. Escalating High-Ground Sniper Laser (thin amber -> pulsing thick crimson -> white lock flash) + Off-Screen Sniper Chevron!
         for (let i = 0; i < m.bots.length; i++) {
@@ -8417,19 +8599,62 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             });
         }
 
-        // 13c. Mobile Touch Dual-Zone Overlay (ONLY visible when touch input detected)
+        // 13c. Mobile Touch Dual-Zone Overlay (ONLY visible when touch input detected; right-thumb arc >= 56x56 pads!)
         if (this._touchMode && m.alive) {
             if (this._joyActive) {
                 this._drawVisorPanel(g, this._joyOriginX - 46, this._joyOriginY - 46, 92, 92, { fillAlpha: 0.28, border: VISOR_CYAN, borderAlpha: 0.55, r: 4 });
                 this._drawVisorPanel(g, this._joyCurX - 18, this._joyCurY - 18, 36, 36, { fill: VISOR_CYAN, fillAlpha: 0.65, border: VISOR_WHITE, borderAlpha: 0.85, r: 2 });
             }
-            VfxDraw.withAlpha(g, this._touchFireHeld ? 0.92 : 0.68, () => {
-                this._drawVisorPanel(g, W - 128, H - 224, 72, 72, { fill: VISOR_ORANGE, fillAlpha: 0.72, border: VISOR_WHITE, borderAlpha: 0.75, r: 3 });
-                UiIcons.drawTarget(g, W - 92, H - 188, 14, VISOR_WHITE);
-                this._drawVisorPanel(g, W - 208, H - 178, 56, 56, { fillAlpha: 0.58, border: VISOR_CYAN, borderAlpha: 0.78, r: 3 });
-                UiIcons.drawGrappleHook(g, W - 180, H - 150, 11, VISOR_CYAN);
-                this._drawVisorPanel(g, W - 206, H - 254, 52, 52, { fillAlpha: 0.58, border: VISOR_WHITE, borderAlpha: 0.55, r: 3 });
-                UiIcons.drawBolt(g, W - 180, H - 228, 10, VISOR_WHITE);
+            // Primary Fire (76x76 at W-92, H-178)
+            VfxDraw.withAlpha(g, this._touchFireHeld ? 0.94 : 0.72, () => {
+                this._drawVisorPanel(g, W - 130, H - 216, 76, 76, { fill: VISOR_ORANGE, fillAlpha: 0.74, border: VISOR_WHITE, borderAlpha: 0.82, r: 3 });
+                UiIcons.drawTarget(g, W - 92, H - 178, 15, VISOR_WHITE);
+            });
+            // Grapple [E] (60x60 at W-186, H-150)
+            VfxDraw.withAlpha(g, this._grappleHeld ? 0.94 : 0.7, () => {
+                this._drawVisorPanel(g, W - 216, H - 180, 60, 60, { fillAlpha: 0.6, border: VISOR_CYAN, borderAlpha: 0.82, r: 3 });
+                UiIcons.drawGrappleHook(g, W - 186, H - 150, 12, VISOR_CYAN);
+            });
+            // Jump [SPACE] (58x58 at W-186, H-226)
+            VfxDraw.withAlpha(g, this._jumpHeld ? 0.94 : 0.68, () => {
+                this._drawVisorPanel(g, W - 215, H - 255, 58, 58, { fillAlpha: 0.58, border: VISOR_WHITE, borderAlpha: 0.62, r: 3 });
+                UiIcons.drawBolt(g, W - 186, H - 226, 11, VISOR_WHITE);
+            });
+            // Parry / Blue Fist [V] (58x58 at W-92, H-266)
+            VfxDraw.withAlpha(g, m.meleeCooldown <= 0 ? 0.76 : 0.42, () => {
+                this._drawVisorPanel(g, W - 121, H - 295, 58, 58, {
+                    fill: '#1E3A8A',
+                    fillAlpha: 0.68,
+                    border: '#60A5FA',
+                    borderAlpha: 0.86,
+                    r: 3,
+                });
+                UiIcons.drawShield(g, W - 92, H - 270, 10.5, '#93C5FD');
+                VfxDraw.drawCrispText(g, 'V', W - 92, H - 254, 'bold 10px PingFang SC', '#EFF6FF', 'center', 0.8);
+            });
+            // Slide / Dive-Slam [C] (58x58 at W-260, H-158)
+            VfxDraw.withAlpha(g, this._slideHeld || m.diveSlamming ? 0.94 : 0.68, () => {
+                this._drawVisorPanel(g, W - 289, H - 187, 58, 58, {
+                    fillAlpha: 0.6,
+                    border: '#FACC15',
+                    borderAlpha: 0.78,
+                    r: 3,
+                });
+                g.drawLines(W - 260, H - 168, [-7, 0, 0, 6, 7, 0], '#FACC15', 2.2);
+                g.drawLines(W - 260, H - 162, [-6, 0, 0, 5, 6, 0], '#FEF08A', 1.8);
+                VfxDraw.drawCrispText(g, 'C', W - 260, H - 146, 'bold 10px PingFang SC', '#FEF08A', 'center', 0.8);
+            });
+            // Air-Slow [ADS] (58x58 at W-260, H-234)
+            VfxDraw.withAlpha(g, this._touchAdsHeld || m.airSlowActive ? 0.94 : 0.68, () => {
+                this._drawVisorPanel(g, W - 289, H - 263, 58, 58, {
+                    fill: this._touchAdsHeld ? '#0E7490' : VISOR_SMOKE,
+                    fillAlpha: 0.66,
+                    border: '#22D3EE',
+                    borderAlpha: 0.82,
+                    r: 3,
+                });
+                UiIcons.drawCrosshair(g, W - 260, H - 239, 10, '#67E8F9');
+                VfxDraw.drawCrispText(g, 'ADS', W - 260, H - 222, 'bold 9px PingFang SC', '#CFFAFE', 'center', 0.8);
             });
         }
 
@@ -8528,8 +8753,8 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     private _drawTopCenterBar(g: Laya.Graphics): void {
         const m = this._model;
 
-        // STRICTLY 1 ELEMENT AT TOP-CENTER:
-        // If Boss is alive, render ONLY the razor-thin horizontal Boss HP bar (no stacked telemetry bar!).
+        // If Boss is alive: render upgraded 12px metallic Boss HP bar + 55% gold diamond notch + Slam/Stagger/Mirage sub-bar
+        // AND keep a compact room countdown & crystal count chip visible cleanly underneath!
         if (m.boss && m.boss.alive) {
             const boss = m.boss;
             const bCode =
@@ -8554,7 +8779,62 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
                     : boss.shielded
                       ? `${bCode}  ·  SHIELDED`
                       : `${bCode}  ·  P${boss.phase}`;
-            this._drawVisorBossBar(g, W * 0.5, 14, 380, title, boss.hp / boss.maxHp, 0.55, boss.shielded, boss.staggerTimer > 0, bAccent);
+            let subBar: { ratio: number; color: string; label: string } | null = null;
+            if (boss.staggerTimer > 0) {
+                subBar = { ratio: boss.staggerTimer / 4.2, color: '#FACC15', label: 'STAGGER x1.45' };
+            } else if (boss.slamTelegraph > 0) {
+                const denom = Math.max(0.2, boss.slamTelegraphMax || 1.0);
+                subBar = { ratio: 1 - boss.slamTelegraph / denom, color: '#F43F5E', label: 'SLAM TELEGRAPH' };
+            } else if (boss.variant === 'mirage' && m.mirageCounterWindow > 0) {
+                subBar = {
+                    ratio: m.mirageCounterWindow / AFPS_MIRAGE_COUNTER_WINDOW_SEC,
+                    color: '#22D3EE',
+                    label: 'MIRAGE x1.25',
+                };
+            }
+            const bottomY = this._drawVisorBossBar(
+                g,
+                W * 0.5,
+                12,
+                388,
+                title,
+                boss.hp / Math.max(1, boss.maxHp),
+                0.55,
+                boss.shielded,
+                boss.staggerTimer > 0,
+                bAccent,
+                subBar
+            );
+            if (m.mode !== 'range') {
+                let bossCrystals = 0;
+                for (let ci = 0; ci < m.shieldCores.length; ci++) {
+                    if (m.shieldCores[ci].alive && m.shieldCores[ci].isBossCrystal) bossCrystals++;
+                }
+                const isWeekly = m.mode === 'weekly_cup' && Boolean(m.weeklyCup);
+                const isEndless = m.mode === 'endless' || isWeekly || m.mode === 'custom';
+                const mins = Math.floor(m.timeLeft / 60);
+                const secs = Math.floor(m.timeLeft % 60);
+                const timeTxt = isWeekly ? `${m.weeklyScore}` : `${mins}:${String(secs).padStart(2, '0')}`;
+                const chipY = bottomY + 5;
+                const chipW = bossCrystals > 0 ? 186 : 148;
+                const chipX = W * 0.5 - chipW * 0.5;
+                this._drawVisorPanel(g, chipX, chipY, chipW, 22, {
+                    fillAlpha: 0.52,
+                    border: bossCrystals > 0 ? VISOR_CYAN : VISOR_WHITE,
+                    borderAlpha: bossCrystals > 0 ? 0.58 : 0.28,
+                    r: 2,
+                });
+                const stageTxt = isEndless ? `F${m.endlessFloor}` : `R${m.stageIndex + 1}/${AFPS_ROGUELITE_STAGES.length}`;
+                VfxDraw.drawCrispText(g, stageTxt, chipX + 26, chipY + 5, 'bold 10.5px PingFang SC', VISOR_CYAN, 'center', 0.75);
+                VfxDraw.withAlpha(g, 0.25, () => g.drawLine(chipX + 52, chipY + 4, chipX + 52, chipY + 18, VISOR_WHITE, 1));
+                UiIcons.drawClock(g, chipX + 66, chipY + 11, 6.2, VISOR_WHITE);
+                VfxDraw.drawCrispText(g, timeTxt, chipX + 96, chipY + 5, 'bold 11px PingFang SC', VISOR_WHITE, 'center', 0.75);
+                if (bossCrystals > 0) {
+                    VfxDraw.withAlpha(g, 0.25, () => g.drawLine(chipX + 124, chipY + 4, chipX + 124, chipY + 18, VISOR_WHITE, 1));
+                    g.drawPoly(chipX + 142, chipY + 11, [0, -5, 5, 0, 0, 5, -5, 0], '#22D3EE', '#FFFFFF', 1.2);
+                    VfxDraw.drawCrispText(g, `${bossCrystals}`, chipX + 162, chipY + 5, 'bold 11px PingFang SC', '#67E8F9', 'center', 0.8);
+                }
+            }
             return;
         }
 
@@ -9376,11 +9656,48 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         g.restore();
     }
 
+    /** Compact line-wrapper for commercial 5-part Mod Draft description trough (handles EN words & ZH text cleanly). */
+    private _wrapCardDesc(text: string, maxChars: number, maxLines = 3): string[] {
+        const clean = text.trim();
+        if (!clean) return [];
+        const hasSpaces = clean.includes(' ');
+        const lines: string[] = [];
+        if (hasSpaces) {
+            const words = clean.split(/\s+/);
+            let cur = '';
+            for (let i = 0; i < words.length; i++) {
+                const w = words[i];
+                const next = cur ? `${cur} ${w}` : w;
+                if (next.length <= maxChars || !cur) {
+                    cur = next;
+                } else {
+                    lines.push(cur);
+                    cur = w;
+                    if (lines.length >= maxLines - 1) {
+                        const rem = [cur, ...words.slice(i + 1)].join(' ');
+                        lines.push(rem.length > maxChars ? `${rem.slice(0, maxChars - 2)}..` : rem);
+                        return lines;
+                    }
+                }
+            }
+            if (cur) lines.push(cur);
+            return lines.slice(0, maxLines);
+        }
+        for (let i = 0; i < clean.length && lines.length < maxLines; i += maxChars) {
+            let chunk = clean.slice(i, i + maxChars);
+            if (lines.length === maxLines - 1 && i + maxChars < clean.length) {
+                chunk = `${chunk.slice(0, Math.max(1, maxChars - 1))}…`;
+            }
+            lines.push(chunk);
+        }
+        return lines;
+    }
+
     private _drawModDraftModal(g: Laya.Graphics): void {
         const draft = this._model.pendingModDraft;
         if (!draft) return;
         const s = easeOutBack(this._modalAnim);
-        VfxDraw.withAlpha(g, 0.68 * Math.min(1, this._modalAnim * 2), () => g.drawRect(0, 0, W, H, '#050A16'));
+        VfxDraw.withAlpha(g, 0.72 * Math.min(1, this._modalAnim * 2), () => g.drawRect(0, 0, W, H, '#050A16'));
         g.save();
         g.translate(W * 0.5 * (1 - s), H * 0.5 * (1 - s));
         g.scale(s, s);
@@ -9390,38 +9707,129 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         const isFloorRun = m.mode === 'endless' || m.mode === 'weekly_cup' || m.mode === 'custom';
         const badgeTxt = isFloorRun ? `F${m.endlessFloor}` : `R${m.stageIndex + 1}`;
         const badgeW = badgeTxt.length >= 3 ? 50 : 42;
-        g.drawRect(W * 0.5 - 74 - badgeW, 118, badgeW, 26, VISOR_ORANGE);
-        VfxDraw.drawText(g, badgeTxt, W * 0.5 - 74 - badgeW * 0.5, 124, 'bold 13.5px PingFang SC', '#FFFFFF', 'transparent', 0);
-        VfxDraw.drawText(g, tLoc(locM, '战术模组', 'TACTICAL MODS'), W * 0.5 + 24, 116, 'bold 26px PingFang SC', VISOR_WHITE, VISOR_SMOKE, 3);
+        g.drawRect(W * 0.5 - 78 - badgeW, 108, badgeW, 26, VISOR_ORANGE);
+        VfxDraw.drawCrispText(g, badgeTxt, W * 0.5 - 78 - badgeW * 0.5, 114, 'bold 13.5px PingFang SC', '#FFFFFF', 'center', 0.65);
+        VfxDraw.drawCrispText(g, tLoc(locM, '战术模组', 'TACTICAL MODS'), W * 0.5 + 22, 106, 'bold 26px PingFang SC', VISOR_WHITE, 'center', 0.85);
 
         for (let i = 0; i < draft.length; i++) {
             const mod = draft[i];
             const cur = this._model.getModStacks(mod.id);
-            const x = W * 0.5 - 390 + i * 272;
-            const btn = this._drawVisorButton(g, {
-                x,
-                y: 194,
-                w: 236,
-                h: 296,
-                fillAlpha: 0.78,
-                border: mod.color,
-                accentCol: mod.color,
-                accentEdge: 'top',
-                active: this._ui.hoverId === `mod_${i}`,
-                spring: this._ui.getSpring(`mod_${i}`),
-            });
-            this._drawVisorPanel(g, btn.cx - 30, 230, 60, 60, { fillAlpha: 0.56, border: mod.color, borderAlpha: 0.65 });
-            this._drawArchetypeIcon(g, btn.cx, 260, mod.archetype, mod.color, 18);
+            // Detect whether picking this mod completes an uncompleted AFPS_SYNERGIES pair!
+            let completingSyn: (typeof AFPS_SYNERGIES)[number] | null = null;
+            if (cur === 0) {
+                for (let si = 0; si < AFPS_SYNERGIES.length; si++) {
+                    const syn = AFPS_SYNERGIES[si];
+                    if (
+                        (syn.requires[0] === mod.id && m.getModStacks(syn.requires[1]) > 0) ||
+                        (syn.requires[1] === mod.id && m.getModStacks(syn.requires[0]) > 0)
+                    ) {
+                        completingSyn = syn;
+                        break;
+                    }
+                }
+            }
+            const rarity: UiRarityTier = completingSyn ? 'legendary' : mod.maxStacks === 1 || cur > 0 ? 'epic' : 'rare';
+            const accentCol = completingSyn ? '#FACC15' : mod.color;
+            const sp = this._ui.getSpring(`mod_${i}`);
+            const isHover = this._ui.hoverId === `mod_${i}`;
+            const scale = 1 + sp.hoverT * 0.025 - sp.pressT * 0.03 + Math.sin(sp.popT * Math.PI) * 0.04;
+            const baseW = 248;
+            const baseH = 336;
+            const baseX = W * 0.5 - 396 + i * 272;
+            const baseY = 176;
+            const sw = baseW * scale;
+            const sh = baseH * scale;
+            const bx = baseX + (baseW - sw) * 0.5;
+            const by = baseY + (baseH - sh) * 0.5 + sp.pressT * 2;
+            const cx = bx + sw * 0.5;
 
-            VfxDraw.drawText(g, locName(locM, AFPS_EN_MAP, mod.id, mod.name), btn.cx, 314, 'bold 19px PingFang SC', VISOR_WHITE, 'transparent', 0);
+            // 5-Part Commercial Rarity Card Frame (legendary holographic gold for Synergy unlock!)
+            UiKit.drawRarityFrame(g, bx, by, sw, sh, rarity, this._time, { cut: 10, selected: isHover, fillAlpha: 0.91 });
+
+            // Part 1: Top Synergy Unlock OR Archetype Ribbon
+            const ribX = bx + 12;
+            const ribY = by + 11;
+            const ribW = sw - 24;
+            const ribH = 22;
+            if (completingSyn) {
+                const synName = locName(locM, AFPS_EN_MAP, completingSyn.id, completingSyn.name);
+                const synLabel = locM === 'en' ? `* SYNERGY: ${synName}` : `✦ 协同解锁: ${synName}`;
+                VfxDraw.withAlpha(g, 0.94, () => g.drawPath(ribX, ribY, chamferPath(ribW, ribH, 5, 2, 5, 2), { fillStyle: '#FACC15' }));
+                VfxDraw.drawCrispText(g, synLabel, cx, ribY + 4, 'bold 11px PingFang SC', '#0B1120', 'center', 0.25);
+            } else {
+                const archLabel =
+                    mod.archetype === 'mobility'
+                        ? tLoc(locM, '机动协同模组', 'MOBILITY MOD')
+                        : mod.archetype === 'weapon'
+                          ? tLoc(locM, '火力强化模组', 'WEAPON MOD')
+                          : tLoc(locM, '战术反制模组', 'TACTICAL MOD');
+                VfxDraw.withAlpha(g, 0.28, () =>
+                    g.drawPath(ribX, ribY, chamferPath(ribW, ribH, 5, 2, 5, 2), { fillStyle: mod.color }, { strokeStyle: mod.color, lineWidth: 1 })
+                );
+                VfxDraw.drawCrispText(g, archLabel, cx, ribY + 4, 'bold 10.5px PingFang SC', mod.color, 'center', 0.75);
+            }
+
+            // Part 2: Recessed Enamel Icon Well + Name + Stack Pips
+            const iconY = by + 44;
+            this._drawVisorPanel(g, cx - 28, iconY, 56, 56, {
+                fill: '#070C18',
+                fillAlpha: 0.88,
+                border: accentCol,
+                borderAlpha: 0.8,
+            });
+            this._drawArchetypeIcon(g, cx, iconY + 28, mod.archetype, accentCol, 18);
+
+            VfxDraw.drawCrispText(g, locName(locM, AFPS_EN_MAP, mod.id, mod.name), cx, by + 112, 'bold 17.5px PingFang SC', VISOR_WHITE, 'center', 0.85);
 
             const cellSpan = mod.maxStacks * 22;
-            this._drawVisorBar(g, btn.cx - cellSpan * 0.5, 350, cellSpan, 6, cur / mod.maxStacks, cur / mod.maxStacks, mod.maxStacks, '#FACC15', 0.36);
+            this._drawVisorBar(g, cx - cellSpan * 0.5, by + 140, cellSpan, 6, cur / mod.maxStacks, cur / mod.maxStacks, mod.maxStacks, '#FACC15', 0.42);
 
-            this._drawVisorPanel(g, btn.cx - 94, 378, 188, 36, { fillAlpha: 0.52, border: mod.color, borderAlpha: 0.55, accentCol: mod.color, accentEdge: 'left' });
-            VfxDraw.drawText(g, locShort(locM, AFPS_EN_MAP, mod.id, mod.shortStat), btn.cx + 2, 388, 'bold 14px PingFang SC', VISOR_WHITE, 'transparent', 0);
+            // Part 3: Stat Highlight Pill
+            const statY = by + 158;
+            this._drawVisorPanel(g, bx + 16, statY, sw - 32, 32, {
+                fill: '#0A1326',
+                fillAlpha: 0.82,
+                border: accentCol,
+                borderAlpha: 0.68,
+                accentCol,
+                accentEdge: 'left',
+            });
+            VfxDraw.drawCrispText(g, locShort(locM, AFPS_EN_MAP, mod.id, mod.shortStat), cx + 2, statY + 8, 'bold 13.5px PingFang SC', accentCol, 'center', 0.8);
 
-            this._drawVisorKeycap(g, btn.cx, 452, `${i + 1}`, true);
+            // Part 4: Dark Recessed Description Trough with Crisp Wrapped Text
+            const descY = by + 200;
+            const descH = 74;
+            const descW = sw - 32;
+            VfxDraw.withAlpha(g, 0.88, () =>
+                g.drawPath(bx + 16, descY, chamferPath(descW, descH, 6, 2, 6, 2), { fillStyle: '#060B18' }, { strokeStyle: '#283858', lineWidth: 1 })
+            );
+            const rawDesc = locDesc(locM, AFPS_EN_MAP, mod.id, mod.desc);
+            const wrapped = this._wrapCardDesc(rawDesc, locM === 'en' ? 28 : 14, 3);
+            const lineH = 18;
+            const startLineY = descY + Math.max(10, (descH - wrapped.length * lineH) * 0.5);
+            for (let li = 0; li < wrapped.length; li++) {
+                VfxDraw.drawCrispText(g, wrapped[li], cx, startLineY + li * lineH, '11.5px PingFang SC', '#CBD5E1', 'center', 0.75);
+            }
+
+            // Part 5: Bottom CTA Select Bar
+            const ctaY = by + sh - 46;
+            const ctaW = sw - 32;
+            const ctaH = 32;
+            const ctaFill = completingSyn ? '#FACC15' : isHover ? accentCol : '#13203A';
+            const ctaTextCol = completingSyn || isHover ? '#090F1E' : VISOR_WHITE;
+            const ctaLabel = completingSyn
+                ? tLoc(locM, `[${i + 1}] 激活协同!`, `[${i + 1}] UNLOCK SYNERGY!`)
+                : tLoc(locM, `[${i + 1}] 装配模组`, `[${i + 1}] EQUIP MOD`);
+            VfxDraw.withAlpha(g, completingSyn || isHover ? 0.96 : 0.84, () =>
+                g.drawPath(
+                    bx + 16,
+                    ctaY,
+                    chamferPath(ctaW, ctaH, 6, 2, 6, 2),
+                    { fillStyle: ctaFill },
+                    { strokeStyle: accentCol, lineWidth: 1.4 }
+                )
+            );
+            VfxDraw.drawCrispText(g, ctaLabel, cx, ctaY + 8, 'bold 12.5px PingFang SC', ctaTextCol, 'center', completingSyn || isHover ? 0.2 : 0.75);
         }
         g.restore();
     }

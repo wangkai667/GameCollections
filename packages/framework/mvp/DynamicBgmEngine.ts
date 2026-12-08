@@ -28,6 +28,7 @@ export interface BgmContextInput {
     bossPhase: number;
     frenzyTrigger: boolean; // Blood-Moon Overtime, Overclock Surge, or Style Rank >= S
     inCombat: boolean; // Active enemies engaged / combo >= 2 / mid-action
+    combo?: number; // Optional live combo count: >=5 forces percussion, >=15 triggers frenzy lead
 }
 
 export interface BgmSnapshot {
@@ -104,11 +105,12 @@ const BGM_THEMES: Record<BgmThemeId, BgmThemeSpec> = {
 /** Pure deterministic combat state -> adaptive music intensity resolver. */
 export function resolveBgmIntensity(input: BgmContextInput): BgmIntensityState {
     if (!input.playing) return 'explore';
+    const combo = input.combo ?? 0;
     if (input.bossAlive) {
-        return input.bossPhase >= 2 || input.frenzyTrigger ? 'boss_p2' : 'boss_p1';
+        return input.bossPhase >= 2 || input.frenzyTrigger || combo >= 15 ? 'boss_p2' : 'boss_p1';
     }
-    if (input.frenzyTrigger) return 'boss_p2';
-    return input.inCombat ? 'combat' : 'explore';
+    if (input.frenzyTrigger || combo >= 15) return 'boss_p2';
+    return input.inCombat || combo >= 5 ? 'combat' : 'explore';
 }
 
 export class DynamicBgmEngine {
@@ -123,11 +125,15 @@ export class DynamicBgmEngine {
     private _stepAccum = 0;
     private _noiseBuf: AudioBuffer | null = null;
     private _bgmBus: GainNode | null = null;
+    private _duckBus: GainNode | null = null;
     private _bgmFilter: BiquadFilterNode | null = null;
     private _boundCtx: AudioContext | null = null;
     private _boundDest: AudioNode | null = null;
     private _lastFilterFreq = -1;
     private _lastMasterGain = -1;
+    private _hurtMuffleTimer = 0;
+    private _hurtMuffleCutoff = 540;
+    private _hbAccum = 0;
 
     constructor(theme: BgmThemeId) {
         this.theme = theme;
@@ -153,9 +159,12 @@ export class DynamicBgmEngine {
         this._bgmFilter = ctx.createBiquadFilter();
         this._bgmFilter.type = 'lowpass';
         this._bgmFilter.frequency.value = 14000;
+        this._duckBus = ctx.createGain();
+        this._duckBus.gain.value = 1.0;
         this._bgmBus = ctx.createGain();
         this._bgmBus.gain.value = 0.24;
-        this._bgmFilter.connect(this._bgmBus);
+        this._bgmFilter.connect(this._duckBus);
+        this._duckBus.connect(this._bgmBus);
         this._bgmBus.connect(targetDest);
         this._lastFilterFreq = 14000;
         this._lastMasterGain = 0.24;
@@ -165,6 +174,64 @@ export class DynamicBgmEngine {
         const data = buf.getChannelData(0);
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
         this._noiseBuf = buf;
+    }
+
+    /** Sidechain duck BGM briefly on heavy hits/finishers so impact transients punch cleanly. */
+    public triggerDuck(depth = 0.38, holdSec = 0.08, releaseSec = 0.22): void {
+        if (!this._duckBus || !this._boundCtx || this._boundCtx.state !== 'running') return;
+        const now = this._boundCtx.currentTime;
+        const clampedDepth = Math.max(0.15, Math.min(0.85, depth));
+        try {
+            this._duckBus.gain.cancelScheduledValues(now);
+            this._duckBus.gain.setValueAtTime(this._duckBus.gain.value, now);
+            this._duckBus.gain.linearRampToValueAtTime(clampedDepth, now + 0.02);
+            this._duckBus.gain.setValueAtTime(clampedDepth, now + 0.02 + Math.max(0.02, holdSec));
+            this._duckBus.gain.linearRampToValueAtTime(1.0, now + 0.02 + Math.max(0.02, holdSec) + Math.max(0.06, releaseSec));
+        } catch {}
+    }
+
+    /** Muffle BGM through a tight lowpass momentarily when the player takes damage. */
+    public triggerHurtMuffle(cutoffHz = 540, durationSec = 0.26): void {
+        this._hurtMuffleCutoff = Math.max(280, Math.min(1200, cutoffHz));
+        this._hurtMuffleTimer = Math.max(this._hurtMuffleTimer, Math.max(0.1, durationSec));
+        if (this._bgmFilter && this._boundCtx && this._boundCtx.state === 'running') {
+            this._lastFilterFreq = this._hurtMuffleCutoff;
+            this._bgmFilter.frequency.setTargetAtTime(this._hurtMuffleCutoff, this._boundCtx.currentTime, 0.02);
+        }
+    }
+
+    /** Procedural sub-bass lub-dub heartbeat when player HP drops below 28%. */
+    public tickHeartbeat(dt: number, hpRatio: number, muted: boolean): void {
+        if (muted || !this.enabled || hpRatio <= 0 || hpRatio >= 0.28 || !this._boundCtx || !this._boundDest) {
+            this._hbAccum = 0;
+            return;
+        }
+        if (this._boundCtx.state !== 'running') return;
+        const urgency = Math.max(0, Math.min(1, (0.28 - hpRatio) / 0.24));
+        const interval = 0.88 - urgency * 0.34;
+        this._hbAccum += dt;
+        if (this._hbAccum < interval) return;
+        this._hbAccum = 0;
+        const ctx = this._boundCtx;
+        const dest = this._boundDest;
+        const now = ctx.currentTime;
+        const gainAmt = 0.14 + urgency * 0.12;
+        const beats = [0, 0.16];
+        for (let i = 0; i < beats.length; i++) {
+            const t = now + beats[i];
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(i === 0 ? 68 : 58, t);
+            osc.frequency.exponentialRampToValueAtTime(36, t + 0.11);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(i === 0 ? gainAmt : gainAmt * 0.72, t + 0.018);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+            osc.connect(g);
+            g.connect(dest);
+            osc.start(t);
+            osc.stop(t + 0.14);
+        }
     }
 
     public getSnapshot(): BgmSnapshot {
@@ -211,11 +278,25 @@ export class DynamicBgmEngine {
         const quarterSec = stepSec * 4;
         this.beatPhase = (this._stepAccum % quarterSec) / quarterSec;
 
+        if (this._hurtMuffleTimer > 0) {
+            this._hurtMuffleTimer = Math.max(0, this._hurtMuffleTimer - dt);
+        }
         if (this._bgmFilter && this._boundCtx) {
-            const desiredFreq = slowMo ? 950 : target === 'explore' ? 4200 : 14500;
+            const desiredFreq =
+                this._hurtMuffleTimer > 0
+                    ? this._hurtMuffleCutoff
+                    : slowMo
+                      ? 950
+                      : target === 'explore'
+                        ? 4200
+                        : 14500;
             if (Math.abs(desiredFreq - this._lastFilterFreq) > 1) {
                 this._lastFilterFreq = desiredFreq;
-                this._bgmFilter.frequency.setTargetAtTime(desiredFreq, this._boundCtx.currentTime, 0.08);
+                this._bgmFilter.frequency.setTargetAtTime(
+                    desiredFreq,
+                    this._boundCtx.currentTime,
+                    this._hurtMuffleTimer > 0 ? 0.025 : 0.08
+                );
             }
         }
         if (this._bgmBus && this._boundCtx) {

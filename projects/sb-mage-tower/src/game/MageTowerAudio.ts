@@ -55,12 +55,17 @@ export class MageTowerAudio {
     private _bgmGain: GainNode | null = null;
     private _bgmStep = 0;
     private _bgmTimer = 0;
+    private _heartbeatTimer = 0;
+    private _arpTimer = 0;
+    private _arpStep = 0;
     private _muffleTimer = 0;
     private _duckTimer = 0;
     private _lastShootMs = 0;
     private _lastKillMs = 0;
     private _lastLightningMs = 0;
     private _lastHitMs = 0;
+    private _lastShatterMs = 0;
+    private _lastCritMs = 0;
 
     /** Kick off non-blocking background fetch on title load so SFX/BGM are hot on first tap. */
     public prefetch(): void {
@@ -129,7 +134,13 @@ export class MageTowerAudio {
         this._bgmGain.gain.setTargetAtTime(0.38 * this.bgmVolume * depth, now, 0.04);
     }
 
-    public updateBgm(dt: number, activePlay: boolean, bossAlive: boolean): void {
+    public updateBgm(
+        dt: number,
+        activePlay: boolean,
+        bossAlive: boolean,
+        hpRatio = 1,
+        overdriveOrStreak = false
+    ): void {
         if (this.muted || this.bgmVolume <= 0.01) {
             if (this._bank.isLoopPlaying()) this._bank.stopLoop(this._ctx, 0.12);
             return;
@@ -150,6 +161,59 @@ export class MageTowerAudio {
             if (this._duckTimer <= 0) {
                 const targetGain = 0.38 * this.bgmVolume * (bossAlive ? 1.12 : activePlay ? 1.0 : 0.72);
                 this._bgmGain.gain.setTargetAtTime(targetGain, this._ctx.currentTime, 0.16);
+            }
+        }
+
+        // Dynamic Layer 1: Low-HP 62Hz Lub-Dub Heartbeat when castle HP < 25%
+        if (activePlay && hpRatio > 0 && hpRatio < 0.25 && this._master) {
+            this._heartbeatTimer -= dt;
+            if (this._heartbeatTimer <= 0) {
+                this._heartbeatTimer = 0.56 + hpRatio * 1.4;
+                const t = this._ctx.currentTime;
+                const urgency = (0.25 - hpRatio) / 0.25;
+                const vol = (0.14 + urgency * 0.14) * this.bgmVolume;
+                const playBeat = (offset: number, startHz: number, endHz: number, gainScale: number) => {
+                    if (!this._ctx || !this._master) return;
+                    const osc = this._ctx.createOscillator();
+                    const g = this._ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(startHz, t + offset);
+                    osc.frequency.exponentialRampToValueAtTime(endHz, t + offset + 0.11);
+                    g.gain.setValueAtTime(0.0001, t + offset);
+                    g.gain.linearRampToValueAtTime(vol * gainScale, t + offset + 0.015);
+                    g.gain.exponentialRampToValueAtTime(0.0001, t + offset + 0.14);
+                    osc.connect(g);
+                    g.connect(this._master);
+                    osc.start(t + offset);
+                    osc.stop(t + offset + 0.15);
+                };
+                playBeat(0, 62, 42, 1.0);
+                playBeat(0.16, 56, 36, 0.72);
+            }
+        } else {
+            this._heartbeatTimer = Math.min(this._heartbeatTimer, 0.15);
+        }
+
+        // Dynamic Layer 2: Overdrive / 10+ Kill-Streak Shimmering Synth Arp Pulse
+        if (activePlay && overdriveOrStreak) {
+            this._arpTimer -= dt;
+            if (this._arpTimer <= 0) {
+                this._arpTimer = 0.145;
+                const arpNotes = [587.33, 698.46, 880.0, 1046.5, 1174.66, 880.0, 698.46, 1318.51];
+                const f = arpNotes[this._arpStep % arpNotes.length];
+                this._arpStep = (this._arpStep + 1) % arpNotes.length;
+                const t = this._ctx.currentTime;
+                const osc = this._ctx.createOscillator();
+                const g = this._ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(f, t);
+                g.gain.setValueAtTime(0.0001, t);
+                g.gain.linearRampToValueAtTime(0.055, t + 0.012);
+                g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+                osc.connect(g);
+                g.connect(this._bgmFilter);
+                osc.start(t);
+                osc.stop(t + 0.13);
             }
         }
 
@@ -405,6 +469,144 @@ export class MageTowerAudio {
             osc.start(t + idx * 0.22);
             osc.stop(t + idx * 0.22 + 0.38);
         });
+    }
+
+    public playShatter(): void {
+        if (this.sfxVolume <= 0.01) return;
+        const nowMs = Date.now();
+        if (nowMs - this._lastShatterMs < 80) return;
+        this._lastShatterMs = nowMs;
+        const ctx = this._ensureCtx();
+        if (!ctx || !this._sfxBus) return;
+        this._duckBgm(0.32, 0.55);
+
+        const t = ctx.currentTime;
+        // Low impact snap
+        const sub = ctx.createOscillator();
+        const sg = ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(195, t);
+        sub.frequency.exponentialRampToValueAtTime(62, t + 0.15);
+        sg.gain.setValueAtTime(0.24, t);
+        sg.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+        sub.connect(sg);
+        sg.connect(this._sfxBus);
+        sub.start(t);
+        sub.stop(t + 0.18);
+
+        // Crystalline multi-shard chime burst
+        const freqs = [2180, 2940, 3680];
+        for (let i = 0; i < freqs.length; i++) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            const f = freqs[i];
+            osc.frequency.setValueAtTime(f, t + i * 0.018);
+            osc.frequency.exponentialRampToValueAtTime(f * 0.62, t + i * 0.018 + 0.16);
+            g.gain.setValueAtTime(0.085, t + i * 0.018);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + i * 0.018 + 0.18);
+            osc.connect(g);
+            g.connect(this._sfxBus);
+            osc.start(t + i * 0.018);
+            osc.stop(t + i * 0.018 + 0.19);
+        }
+    }
+
+    public playGutsSave(): void {
+        if (this.sfxVolume <= 0.01) return;
+        const ctx = this._ensureCtx();
+        if (!ctx || !this._sfxBus) return;
+        this._duckBgm(0.65, 0.28);
+
+        const t = ctx.currentTime;
+        // Deep resonant barrier anchor
+        const bass = ctx.createOscillator();
+        const bg = ctx.createGain();
+        bass.type = 'sine';
+        bass.frequency.setValueAtTime(110, t);
+        bass.frequency.exponentialRampToValueAtTime(55, t + 0.36);
+        bg.gain.setValueAtTime(0.32, t);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+        bass.connect(bg);
+        bg.connect(this._sfxBus);
+        bass.start(t);
+        bass.stop(t + 0.4);
+
+        // Heroic ascending protective chord
+        const notes = [440, 659.25, 880, 1318.51];
+        for (let i = 0; i < notes.length; i++) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(notes[i], t + i * 0.045);
+            g.gain.setValueAtTime(0.13, t + i * 0.045);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + i * 0.045 + 0.34);
+            osc.connect(g);
+            g.connect(this._sfxBus);
+            osc.start(t + i * 0.045);
+            osc.stop(t + i * 0.045 + 0.36);
+        }
+    }
+
+    public playOverdrive(): void {
+        if (this.sfxVolume <= 0.01) return;
+        const ctx = this._ensureCtx();
+        if (!ctx || !this._sfxBus) return;
+        this._duckBgm(0.35, 0.55);
+
+        const t = ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+        for (let i = 0; i < notes.length; i++) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = i >= 3 ? 'sawtooth' : 'triangle';
+            const start = t + i * 0.038;
+            osc.frequency.setValueAtTime(notes[i], start);
+            osc.frequency.exponentialRampToValueAtTime(notes[i] * 1.08, start + 0.15);
+            g.gain.setValueAtTime(i >= 3 ? 0.08 : 0.12, start);
+            g.gain.exponentialRampToValueAtTime(0.0008, start + 0.18);
+            osc.connect(g);
+            g.connect(this._sfxBus);
+            osc.start(start);
+            osc.stop(start + 0.19);
+        }
+    }
+
+    /** Dual-layer 90Hz punch body + 3.2kHz crisp crack for satisfying critical hits. */
+    public playCritCrack(): void {
+        if (this.sfxVolume <= 0.01) return;
+        const nowMs = Date.now();
+        if (nowMs - this._lastCritMs < 65) return;
+        this._lastCritMs = nowMs;
+        const ctx = this._ensureCtx();
+        if (!ctx || !this._sfxBus) return;
+
+        const t = ctx.currentTime;
+        // Layer 1: 90Hz punch body
+        const body = ctx.createOscillator();
+        const bg = ctx.createGain();
+        body.type = 'sine';
+        body.frequency.setValueAtTime(90, t);
+        body.frequency.exponentialRampToValueAtTime(48, t + 0.075);
+        bg.gain.setValueAtTime(0.18, t);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.082);
+        body.connect(bg);
+        bg.connect(this._sfxBus);
+        body.start(t);
+        body.stop(t + 0.088);
+
+        // Layer 2: 3.2kHz high-frequency crack transient
+        const crack = ctx.createOscillator();
+        const cg = ctx.createGain();
+        crack.type = 'square';
+        crack.frequency.setValueAtTime(3200, t);
+        crack.frequency.exponentialRampToValueAtTime(1180, t + 0.042);
+        cg.gain.setValueAtTime(0.065, t);
+        cg.gain.exponentialRampToValueAtTime(0.0008, t + 0.048);
+        crack.connect(cg);
+        cg.connect(this._sfxBus);
+        crack.start(t);
+        crack.stop(t + 0.052);
     }
 
     public playUiClick(ok = true): void {
