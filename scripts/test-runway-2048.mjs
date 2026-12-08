@@ -29,8 +29,10 @@ globalThis.localStorage = {
 };
 
 console.log('[test-runway-2048] Testing JellyRunModel & JellyAudio...');
-const { JellyRunModel, JellyAudio, format2048, format2048Display, getTierColors, JELLY_SKINS } = await loadModule('projects/wc-jelly-run/src/game/JellyRunModel.ts', 'jelly');
+const { JellyRunModel, JellyAudio, format2048, format2048Display, getTierColors, JELLY_SKINS, JELLY_BIOMES, JELLY_UPGRADES } = await loadModule('projects/wc-jelly-run/src/game/JellyRunModel.ts', 'jelly');
 assert.equal(JELLY_SKINS.length, 4);
+assert.equal(JELLY_BIOMES.length, 4, 'Must define 4 rotating candy biomes');
+assert.equal(JELLY_UPGRADES.length, 3, 'Must define 3 permanent coin upgrades');
 assert.equal(format2048(1024), '1024');
 assert.equal(format2048(2048), '2K');
 assert.equal(format2048(131072), '128K');
@@ -71,5 +73,26 @@ const jm2 = new JellyRunModel();
 jm2.load();
 assert.equal(jm2.equippedSkin, 'watermelon');
 assert.equal(jm2.level, 2);
+
+// Biome rotation, permanent coin upgrades & Candy-Glass Boss Wall Gauntlet tests
+const biomeIds = new Set([1, 2, 3, 4].map((lv) => jm2.getBiomeForLevel(lv).id));
+assert.equal(biomeIds.size, 4, 'Levels 1..4 must rotate across 4 unique candy biomes');
+jm2.coins = 1000;
+const baseStart = jm2.getStartValue();
+const baseFever = jm2.getFeverDuration(6.0);
+const baseMult = jm2.coinBonusMult;
+assert.equal(jm2.buyUpgrade('startVal').ok, true);
+assert.equal(jm2.buyUpgrade('feverDur').ok, true);
+assert.equal(jm2.buyUpgrade('coinBoost').ok, true);
+assert.ok(jm2.getStartValue() === baseStart * 2, 'startVal Lv.1 must double starting cube value');
+assert.ok(jm2.getFeverDuration(6.0) > baseFever + 1.0, 'feverDur Lv.1 must extend Fever duration');
+assert.ok(jm2.coinBonusMult > baseMult * 1.15, 'coinBoost Lv.1 must boost coin multiplier');
+const jm3 = new JellyRunModel();
+jm3.load();
+assert.equal(jm3.upgrades.startVal, 1, 'Permanent upgrades must persist across save/load');
+assert.equal(JellyRunModel.resolveBossWallGauntlet(64).wallsBroken, 0);
+assert.equal(JellyRunModel.resolveBossWallGauntlet(512).wallsBroken, 3);
+assert.equal(JellyRunModel.resolveBossWallGauntlet(2048).wallsBroken, 5);
+assert.ok(JellyRunModel.resolveBossWallGauntlet(2048).bonusCash >= 200);
 
 console.log('[test-runway-2048] ALL JELLY RUN 2048 TESTS PASSED!');

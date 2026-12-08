@@ -157,6 +157,24 @@ export interface ZrAcidPool {
     armMaxTimer?: number;
 }
 
+export interface ZrFireSlick {
+    id: number;
+    x: number;
+    z: number;
+    radius: number;
+    life: number;
+    maxLife: number;
+    tickAccum: number;
+}
+
+export interface ZrCarAlarm {
+    propId: string;
+    x: number;
+    z: number;
+    life: number;
+    maxLife: number;
+}
+
 export interface ZrBloodHive {
     id: number;
     x: number;
@@ -381,6 +399,8 @@ export interface ZrStepEvents {
     blinkWarnings: { x: number; z: number; srcX: number; srcZ: number; kind: 'stalker' | 'voltaic' }[];
     bomberFusesStarted: { x: number; z: number }[];
     collateralHit: { x: number; z: number } | null;
+    carAlarmTriggered: { x: number; z: number } | null;
+    dashExecutionHits: { x: number; z: number; kill: boolean }[];
     soulSaved: { x: number; z: number; savedCount: number; isVip: boolean } | null;
     soulRescuePulse: { x: number; z: number; isVip: boolean } | null;
     draftReady: boolean;
@@ -482,6 +502,10 @@ export class ZombieRescueModel {
     public streetProps: readonly StreetProp[] = ZR_STREET_PROPS;
     public activeEvolution: ZrEvolutionSpec | null = null;
     public acidPools: ZrAcidPool[] = [];
+    public fireSlicks: ZrFireSlick[] = [];
+    public carAlarms: ZrCarAlarm[] = [];
+    private _carAlarmCooldowns = new Map<string, number>();
+    private _dashTaggedIds = new Set<number>();
     public hives: ZrBloodHive[] = [];
     public convoyVan: ZrConvoyVan | null = null;
     public wingman: ZrWingmanState = { active: false, angle: 0, x: 0, z: 0, life: 0, maxLife: 22.0, fireTimer: 0 };
@@ -702,6 +726,10 @@ export class ZombieRescueModel {
         this.activeContracts = options?.contracts ? [...options.contracts] : [];
         this.streetProps = ZR_STREET_PROPS;
         this.acidPools = [];
+        this.fireSlicks = [];
+        this.carAlarms = [];
+        this._carAlarmCooldowns.clear();
+        this._dashTaggedIds.clear();
         this.hives = [];
         this.convoyVan = null;
         this.wingman = { active: false, angle: 0, x: 0, z: 0, life: 0, maxLife: 22.0, fireTimer: 0 };
@@ -903,6 +931,10 @@ export class ZombieRescueModel {
         this.timeLeft = layout.districtSpec.timeLimit;
         this.streetProps = layout.props;
         this.acidPools = [];
+        this.fireSlicks = [];
+        this.carAlarms = [];
+        this._carAlarmCooldowns.clear();
+        this._dashTaggedIds.clear();
         this.holdoutProgress = 0;
         this.holdoutDraftGiven = false;
 
@@ -1746,10 +1778,25 @@ export class ZombieRescueModel {
                 if ((lx - cx) * (lx - cx) + (lz - cz) * (lz - cz) <= radius * radius) {
                     this.collateralPercent = Math.min(100, this.collateralPercent + 7.5 * this.district.collateralMult);
                     ev.collateralHit = { x: pr.x, z: pr.z };
+                    this._tryTriggerCarAlarm(pr, ev);
                     break;
                 }
             }
         }
+    }
+
+    private _tryTriggerCarAlarm(pr: StreetProp, ev: ZrStepEvents): void {
+        if (this.rangeMode) return;
+        if ((this._carAlarmCooldowns.get(pr.id) ?? 0) > 0) return;
+        this._carAlarmCooldowns.set(pr.id, 10.5);
+        this.carAlarms.push({
+            propId: pr.id,
+            x: pr.x,
+            z: pr.z,
+            life: 4.5,
+            maxLife: 4.5,
+        });
+        ev.carAlarmTriggered = { x: pr.x, z: pr.z };
     }
 
     private _checkCollateralFail(ev: ZrStepEvents): boolean {
@@ -1930,6 +1977,8 @@ export class ZombieRescueModel {
             blinkWarnings: [],
             bomberFusesStarted: [],
             collateralHit: null,
+            carAlarmTriggered: null,
+            dashExecutionHits: [],
             soulSaved: null,
             soulRescuePulse: null,
             draftReady: false,
@@ -2076,6 +2125,7 @@ export class ZombieRescueModel {
             this.dashCooldown = this.dashMaxCooldown;
             this.dashIframeTimer = Math.max(this.dashIframeTimer, ZR_DASH_IFRAME_SEC);
             this._phaseDodgeRewardedThisDash = false;
+            this._dashTaggedIds.clear();
             // Panic-save Dash-Cancel: immediately interrupts weapon fire recovery so Flash-Draw shots snap instantly!
             this.fireCooldown = Math.min(this.fireCooldown, 0.05);
             const dxDir = ml > 0.05 ? mx : Math.sin(this.yaw);
@@ -2160,6 +2210,110 @@ export class ZombieRescueModel {
         this.px = Math.max(-ZR_WORLD_HALF_X + 1.5, Math.min(ZR_WORLD_HALF_X - 1.5, this.px + this.vx * dt));
         this.pz = Math.max(-9.2, Math.min(9.2, this.pz + this.vz * dt));
         this._pushOutProps(this, 0.70);
+
+        // Tactical Phase-Cut Dash Execution: dashing directly through zombies breaks shields, staggers & shaves Dash CD!
+        if (this.dashTimer > 0 && this.dashIframeTimer > 0) {
+            for (let zi = 0; zi < this.zombies.length; zi++) {
+                const z = this.zombies[zi];
+                if (!z.alive || this._dashTaggedIds.has(z.id)) continue;
+                const d = Math.hypot(z.x - this.px, z.z - this.pz);
+                if (d <= z.radius + 1.15) {
+                    this._dashTaggedIds.add(z.id);
+                    const cutDmg = 28 + this.upgrades.dashCd * 8;
+                    z.hp -= cutDmg;
+                    z.shieldBroken = true;
+                    z.flashTimer = ZR_HIT_FLASH_SEC * 1.4;
+                    z.hitRecoilTimer = 0.36;
+                    this.dashCooldown = Math.max(0.18, this.dashCooldown - 0.35);
+                    const kill = z.hp <= 0;
+                    const nx = d > 0.01 ? (z.x - this.px) / d : Math.sin(this.yaw);
+                    const nz = d > 0.01 ? (z.z - this.pz) / d : Math.cos(this.yaw);
+                    if (kill) {
+                        z.alive = false;
+                        this.kills++;
+                        this.combo++;
+                        this.comboTimer = ZR_COMBO_WINDOW_SEC;
+                        if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+                        this.soulEnergy = Math.min(99, this.soulEnergy + 3);
+                        if (z.kind === 'bomber') this.queueBomberDetonation(z.x, z.z, z.id, 1);
+                    } else {
+                        z.vx += nx * 10.5;
+                        z.vz += nz * 10.5;
+                    }
+                    ev.dashExecutionHits.push({ x: z.x, z: z.z, kill });
+                    ev.hits.push({
+                        zombieId: z.id,
+                        zombieKind: z.kind,
+                        x: z.x,
+                        z: z.z,
+                        dmg: cutDmg,
+                        kill,
+                        crit: true,
+                        blocked: false,
+                        knockX: nx,
+                        knockZ: nz,
+                        combo: this.combo,
+                        knockbackPower: 12.5,
+                        overkill: kill,
+                    });
+                }
+            }
+        }
+
+        // Tick Car Alarm Decoys & Burning Plasma Fuel Slicks!
+        for (const [k, cd] of this._carAlarmCooldowns) {
+            if (cd <= dt) this._carAlarmCooldowns.delete(k);
+            else this._carAlarmCooldowns.set(k, cd - dt);
+        }
+        for (let ai = this.carAlarms.length - 1; ai >= 0; ai--) {
+            this.carAlarms[ai].life -= dt;
+            if (this.carAlarms[ai].life <= 0) this.carAlarms.splice(ai, 1);
+        }
+        for (let fi = this.fireSlicks.length - 1; fi >= 0; fi--) {
+            const fs = this.fireSlicks[fi];
+            fs.life -= dt;
+            if (fs.life <= 0) {
+                this.fireSlicks.splice(fi, 1);
+                continue;
+            }
+            fs.tickAccum += dt;
+            if (fs.tickAccum >= 0.25) {
+                fs.tickAccum -= 0.25;
+                for (let zi = 0; zi < this.zombies.length; zi++) {
+                    const z = this.zombies[zi];
+                    if (!z.alive) continue;
+                    if (Math.hypot(z.x - fs.x, z.z - fs.z) <= fs.radius + z.radius * 0.5) {
+                        const burnDmg = 9;
+                        z.hp -= burnDmg;
+                        z.flashTimer = Math.max(z.flashTimer, 0.045);
+                        z.slowTimer = Math.max(z.slowTimer ?? 0, 0.45);
+                        const kill = z.hp <= 0;
+                        if (kill) {
+                            z.alive = false;
+                            this.kills++;
+                            this.combo++;
+                            this.comboTimer = ZR_COMBO_WINDOW_SEC;
+                            if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+                            this.soulEnergy = Math.min(99, this.soulEnergy + 2);
+                            if (z.kind === 'bomber') this.queueBomberDetonation(z.x, z.z, z.id, 1);
+                            ev.hits.push({
+                                zombieId: z.id,
+                                zombieKind: z.kind,
+                                x: z.x,
+                                z: z.z,
+                                dmg: burnDmg,
+                                kill: true,
+                                crit: false,
+                                blocked: false,
+                                knockX: 0,
+                                knockZ: 0,
+                                combo: this.combo,
+                            });
+                        }
+                    }
+                }
+            }
+        }
 
         // Stage 13: Hidden 3D Intel Tape pickup proximity check!
         if (this.intelTape && !this.intelTape.collected) {
@@ -3146,6 +3300,7 @@ export class ZombieRescueModel {
                     const hitX = b.prevX + (b.x - b.prevX) * hitT;
                     const hitZ = b.prevZ + (b.z - b.prevZ) * hitT;
                     ev.collateralHit = { x: hitX, z: hitZ };
+                    if (pr.kind === 'car') this._tryTriggerCarAlarm(pr, ev);
                     if (this._checkCollateralFail(ev)) return ev;
                     break;
                 }
@@ -3214,7 +3369,24 @@ export class ZombieRescueModel {
             const dx = this.px - z.x;
             const dz = this.pz - z.z;
             const dist = Math.hypot(dx, dz) || 1;
-            z.yaw = Math.atan2(dx, dz);
+            // Car Alarm Decoy Lure: nearby zombies within 12m (not already biting the player!) swarm the blaring alarmed vehicle!
+            let moveDx = dx;
+            let moveDz = dz;
+            let moveDist = dist;
+            if (this.carAlarms.length > 0 && z.kind !== 'stalker' && dist > 2.2) {
+                let bestAlarmDist = 12.5;
+                for (let ai = 0; ai < this.carAlarms.length; ai++) {
+                    const al = this.carAlarms[ai];
+                    const ad = Math.hypot(al.x - z.x, al.z - z.z);
+                    if (ad < bestAlarmDist && ad > 2.0) {
+                        bestAlarmDist = ad;
+                        moveDx = al.x - z.x;
+                        moveDz = al.z - z.z;
+                        moveDist = ad;
+                    }
+                }
+            }
+            z.yaw = Math.atan2(moveDx, moveDz);
 
             let sepX = 0;
             let sepZ = 0;
@@ -3247,8 +3419,8 @@ export class ZombieRescueModel {
                 cupSpdMult *
                 (z.kind === 'spitter' && dist < 9.5 && dist > 4.2 ? 0.25 : 1.0);
             const damp = z.hitRecoilTimer > 0 ? 11 : 6;
-            z.vx += ((dx / dist) * desiredSpd + sepX - z.vx) * Math.min(1, dt * damp);
-            z.vz += ((dz / dist) * desiredSpd + sepZ - z.vz) * Math.min(1, dt * damp);
+            z.vx += ((moveDx / moveDist) * desiredSpd + sepX - z.vx) * Math.min(1, dt * damp);
+            z.vz += ((moveDz / moveDist) * desiredSpd + sepZ - z.vz) * Math.min(1, dt * damp);
             z.x += z.vx * dt;
             z.z += z.vz * dt;
             this._pushOutProps(z, z.radius);
@@ -3871,6 +4043,16 @@ export class ZombieRescueModel {
         br.ignited = false;
         const radius = 4.6;
         ev.explosions.push({ x: br.x, z: br.z, radius, kind: 'fire', chainDepth });
+        if (this.fireSlicks.length >= 6) this.fireSlicks.shift();
+        this.fireSlicks.push({
+            id: this._nextId++,
+            x: br.x,
+            z: br.z,
+            radius: 3.5,
+            life: 3.8,
+            maxLife: 3.8,
+            tickAccum: 0,
+        });
         ev.hitstopSec = Math.max(ev.hitstopSec, Math.min(0.095, 0.062 + chainDepth * 0.012));
         for (let i = 0; i < this.zombies.length; i++) {
             const z = this.zombies[i];

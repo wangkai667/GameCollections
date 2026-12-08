@@ -50,6 +50,22 @@ export const ZAPPER_CHAIN_RADIUS = 235;
 export const ZAPPER_CHAIN_MAX = 2;
 
 export type SlapWeaponId = 'hands' | 'book' | 'zapper';
+export type MosqGearId = 'radius' | 'chain' | 'focus' | 'quiet';
+
+export interface MosqGearSpec {
+    id: MosqGearId;
+    name: string;
+    shortDesc: string;
+    baseCost: number;
+    maxLevel: number;
+}
+
+export const MOSQ_GEAR_SPECS: readonly MosqGearSpec[] = [
+    { id: 'radius', name: '掌风扩容', shortDesc: '+8% 拍击范围', baseCost: 30, maxLevel: 4 },
+    { id: 'chain', name: '高压电容', shortDesc: '+1 电拍连锁', baseCost: 40, maxLevel: 4 },
+    { id: 'focus', name: '薄荷提神', shortDesc: '+20% 屏息回能', baseCost: 35, maxLevel: 4 },
+    { id: 'quiet', name: '静音软垫', shortDesc: '-12% 拍击噪音', baseCost: 30, maxLevel: 4 },
+];
 
 export interface SlapWeaponSpec {
     id: SlapWeaponId;
@@ -421,6 +437,7 @@ export interface SlapResolution {
     shockedTargets: MosquitoEntity[];
     chainArcs: Array<{ x1: number; y1: number; x2: number; y2: number }>;
     comboAfter: number;
+    chargedPower?: boolean;
 }
 
 const SAVE_KEY = 'sb_mosquito_slap_v2';
@@ -459,6 +476,8 @@ export class MosquitoNightModel {
     public endlessMode = false;
     public endlessNight = 6;
     public bestEndlessNight = 0;
+    public coins = 0;
+    public gearLevels: Record<MosqGearId, number> = { radius: 0, chain: 0, focus: 0, quiet: 0 };
     public activeMutator: NightMutatorId = 'none';
     public activeMutators: NightMutatorId[] = [];
     public endlessThreat: EndlessThreatProfile | null = null;
@@ -561,6 +580,8 @@ export class MosquitoNightModel {
                 nightGrades?: string[];
                 muted?: boolean;
                 bestEndlessNight?: number;
+                coins?: number;
+                gearLevels?: Partial<Record<MosqGearId, number>>;
             };
             if (typeof parsed.highestUnlockedNight === 'number') {
                 this.highestUnlockedNight = Math.max(0, Math.min(NIGHT_SPECS.length - 1, parsed.highestUnlockedNight));
@@ -572,6 +593,17 @@ export class MosquitoNightModel {
             if (typeof parsed.muted === 'boolean') this.muted = parsed.muted;
             if (typeof parsed.bestEndlessNight === 'number' && parsed.bestEndlessNight >= 0) {
                 this.bestEndlessNight = Math.floor(parsed.bestEndlessNight);
+            }
+            if (typeof parsed.coins === 'number' && Number.isFinite(parsed.coins)) {
+                this.coins = Math.max(0, Math.floor(parsed.coins));
+            }
+            if (parsed.gearLevels && typeof parsed.gearLevels === 'object') {
+                for (const sp of MOSQ_GEAR_SPECS) {
+                    const lv = parsed.gearLevels[sp.id];
+                    if (typeof lv === 'number' && Number.isFinite(lv)) {
+                        this.gearLevels[sp.id] = Math.max(0, Math.min(sp.maxLevel, Math.floor(lv)));
+                    }
+                }
             }
         } catch {
             // ignore corrupt save
@@ -589,12 +621,58 @@ export class MosquitoNightModel {
                         nightGrades: this.nightGrades,
                         muted: this.muted,
                         bestEndlessNight: this.bestEndlessNight,
+                        coins: this.coins,
+                        gearLevels: this.gearLevels,
                     })
                 );
             }
         } catch {
             // ignore storage quota errors
         }
+    }
+
+    public getGearUpgradeCost(id: MosqGearId): number {
+        const spec = MOSQ_GEAR_SPECS.find((s) => s.id === id);
+        if (!spec) return 9999;
+        const lv = this.gearLevels[id] ?? 0;
+        return spec.baseCost * (lv + 1);
+    }
+
+    public buyGearUpgrade(id: MosqGearId): { ok: boolean; cost: number; level: number } {
+        const spec = MOSQ_GEAR_SPECS.find((s) => s.id === id);
+        if (!spec) return { ok: false, cost: 0, level: 0 };
+        const cur = this.gearLevels[id] ?? 0;
+        if (cur >= spec.maxLevel) return { ok: false, cost: 0, level: cur };
+        const cost = this.getGearUpgradeCost(id);
+        if (this.coins < cost) return { ok: false, cost, level: cur };
+        this.coins -= cost;
+        this.gearLevels[id] = cur + 1;
+        this.saveProgress();
+        return { ok: true, cost, level: cur + 1 };
+    }
+
+    public getOffscreenBuzzSummary(camX: number, halfViewW = 560): {
+        leftCount: number;
+        rightCount: number;
+        leftDiving: boolean;
+        rightDiving: boolean;
+    } {
+        let leftCount = 0;
+        let rightCount = 0;
+        let leftDiving = false;
+        let rightDiving = false;
+        for (let i = 0; i < this.mosquitoes.length; i++) {
+            const m = this.mosquitoes[i];
+            if (!m.alive) continue;
+            if (m.x < camX - halfViewW) {
+                leftCount++;
+                if (m.state === 'dive' || m.kind === 'queen') leftDiving = true;
+            } else if (m.x > camX + halfViewW) {
+                rightCount++;
+                if (m.state === 'dive' || m.kind === 'queen') rightDiving = true;
+            }
+        }
+        return { leftCount, rightCount, leftDiving, rightDiving };
     }
 
     public isWeaponUnlocked(w: SlapWeaponId): boolean {
@@ -806,9 +884,13 @@ export class MosquitoNightModel {
         return 'B';
     }
 
-    /** Resolve a player slap at world coordinates (wx, wy) with Silent Kill, Zapper Chain, Fever & Counter-Slap! */
-    public performSlap(wx: number, wy: number): SlapResolution {
+    /** Resolve a player slap at world coordinates (wx, wy) with Charged Thunder-Clap, Zapper Overcharge & Seismic Book Slam! */
+    public performSlap(wx: number, wy: number, chargeRatio = 0): SlapResolution {
         const w = SLAP_WEAPONS[this.weapon];
+        const chargedPower =
+            (this.weapon === 'hands' && chargeRatio >= 0.7) ||
+            (this.weapon === 'zapper' && chargeRatio >= 0.55) ||
+            (this.weapon === 'book' && chargeRatio >= 0.6);
         const hits: MosquitoEntity[] = [];
         const kills: MosquitoEntity[] = [];
         const chainArcs: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
@@ -867,7 +949,9 @@ export class MosquitoNightModel {
         const chainStacks = this.getPerkStacks('chain_surge');
         const zenStacks = this.getPerkStacks('zen_focus');
         const feverStacks = this.getPerkStacks('fever_spark');
-        const weaponRadiusMult = this.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0;
+        const gearRadMult = 1 + 0.08 * (this.gearLevels.radius ?? 0);
+        const chargeRadMult = chargedPower && this.weapon === 'hands' ? 1.42 : chargedPower ? 1.18 : 1.0;
+        const weaponRadiusMult = (this.weapon === 'hands' ? 1 + 0.22 * silentStacks : 1.0) * gearRadMult * chargeRadMult;
 
         for (const m of this.mosquitoes) {
             if (!m.alive) continue;
@@ -880,7 +964,8 @@ export class MosquitoNightModel {
                 const vulnCrit = m.kind === 'queen' && (m.state === 'perch' || m.state === 'stunned') && this.weapon !== 'hands';
                 const parryCrit = wasDiving && m.maxHp > 1;
                 const baseDmg = m.kind === 'queen' && this.weapon === 'book' ? 2 : w.damage;
-                const dmg = baseDmg + (vulnCrit || parryCrit ? 1 : 0);
+                const chargeBonusDmg = chargedPower ? 1 : 0;
+                const dmg = baseDmg + chargeBonusDmg + (vulnCrit || parryCrit ? 1 : 0);
                 hits.push(m);
                 m.hp -= dmg;
                 m.flashTimer = 0.14;
@@ -910,12 +995,14 @@ export class MosquitoNightModel {
             }
         }
 
-        // Electric Zapper High-Voltage Chain Lightning (nearest-first, amplified by chain_surge + thunderstorm!)
+        // Electric Zapper High-Voltage Chain Lightning (nearest-first, amplified by chain_surge, Gear Capacitor, Charged Surge & thunderstorm!)
         if (this.weapon === 'zapper' && hits.length > 0) {
             const anchor = hits[0];
             const isStorm = this.hasMutator('thunderstorm');
-            const chainMax = ZAPPER_CHAIN_MAX + 2 * chainStacks + (isStorm ? 2 : 0);
-            const chainRadius = ZAPPER_CHAIN_RADIUS + 70 * chainStacks + (isStorm ? 60 : 0);
+            const gearChain = this.gearLevels.chain ?? 0;
+            const chargeChain = chargedPower ? 1 : 0;
+            const chainMax = ZAPPER_CHAIN_MAX + 2 * chainStacks + gearChain + chargeChain + (isStorm ? 2 : 0);
+            const chainRadius = ZAPPER_CHAIN_RADIUS + 70 * chainStacks + (chargedPower ? 80 : 0) + (isStorm ? 60 : 0);
             const candidates: Array<{ m: MosquitoEntity; d: number }> = [];
             for (const m of this.mosquitoes) {
                 if (!m.alive || hits.includes(m)) continue;
@@ -949,13 +1036,18 @@ export class MosquitoNightModel {
             }
         }
 
-        // Book slam & Zapper shockwave knocks nearby wall-campers into dizzy stunned float!
-        if (this.weapon === 'book' || this.weapon === 'zapper' || this.feverTimer > 0) {
-            const shockMult = this.weapon === 'book' ? 2.35 + 0.35 * tomeStacks : 2.15;
-            const shockDur = this.weapon === 'book' ? 1.85 : 1.65;
+        // Book Seismic Slam, Zapper shockwave & Charged Hands Thunder-Clap knock nearby campers into dizzy stunned float!
+        if (this.weapon === 'book' || this.weapon === 'zapper' || this.feverTimer > 0 || (this.weapon === 'hands' && chargedPower)) {
+            const shockMult =
+                this.weapon === 'book'
+                    ? (chargedPower ? 2.75 : 2.35) + 0.35 * tomeStacks
+                    : this.weapon === 'hands'
+                      ? 3.35
+                      : 2.15;
+            const shockDur = this.weapon === 'book' ? (chargedPower ? 2.25 : 1.85) : 1.65;
             for (const m of this.mosquitoes) {
                 if (!m.alive || hits.includes(m)) continue;
-                if (Math.hypot(m.x - wx, m.y - wy) <= w.radius * shockMult && (m.state === 'perch' || this.weapon === 'zapper' || this.feverTimer > 0)) {
+                if (Math.hypot(m.x - wx, m.y - wy) <= w.radius * shockMult && (m.state === 'perch' || this.weapon === 'zapper' || this.feverTimer > 0 || chargedPower)) {
                     m.state = 'stunned';
                     m.stateTimer = Math.max(m.stateTimer, shockDur);
                     m.vx = 0;
@@ -966,10 +1058,11 @@ export class MosquitoNightModel {
             }
         }
 
-        // Silent bare-hand perch execution & Fever suppress noise completely! Heavy Tome reduces Book noise!
+        // Silent bare-hand perch execution & Fever suppress noise completely! Heavy Tome & Silent Pads reduce noise!
         const rawNoise = hits.length > 0 ? w.noiseHit : w.noiseMiss;
         const tomeNoiseScale = this.weapon === 'book' && tomeStacks > 0 ? Math.max(0.2, 1 - 0.4 * tomeStacks) : 1.0;
-        const noiseAdded = silentKill || this.feverTimer > 0 ? 0 : Math.round(rawNoise * tomeNoiseScale);
+        const gearQuietScale = Math.max(0.45, 1 - 0.12 * (this.gearLevels.quiet ?? 0));
+        const noiseAdded = silentKill || this.feverTimer > 0 ? 0 : Math.round(rawNoise * tomeNoiseScale * gearQuietScale);
         if (silentKill) {
             this.noisePercent = Math.max(0, this.noisePercent - 4);
             this.focusEnergy = Math.min(100, this.focusEnergy + 18);
@@ -995,8 +1088,15 @@ export class MosquitoNightModel {
             }
         }
 
-        // Combo Streak, Clap Fever & Counter-Slap / Parry Rewards!
+        // Combo Streak, Clap Fever, Bounty Coins & Counter-Slap / Parry Rewards!
         if (kills.length > 0) {
+            let coinGain = 0;
+            for (let ki = 0; ki < kills.length; ki++) {
+                coinGain += kills[ki].kind === 'queen' ? 24 : 8;
+            }
+            if (counterKill) coinGain += 12;
+            if (chargedPower) coinGain += 4;
+            this.coins += coinGain;
             const prevFever = this.feverTimer > 0;
             this.comboCount = this.comboTimer > 0 ? this.comboCount + kills.length : kills.length;
             this.comboTimer = COMBO_WINDOW_SEC;
@@ -1030,6 +1130,10 @@ export class MosquitoNightModel {
             headline = 'COUNTER SLAP!!';
             subline = '极限反杀 · 止痒 -8% · 血脉狂热！';
             this.noteText = 'INSANE COUNTER! That felt SO good!';
+        } else if (chargedPower && kills.length > 0) {
+            headline = this.weapon === 'hands' ? 'THUNDER CLAP!!' : this.weapon === 'zapper' ? 'ZAPPER SURGE!!' : 'SEISMIC SLAM!!';
+            subline = '蓄力重击 · 范围破甲震撼全屋！';
+            this.noteText = 'CHARGED STRIKE!! Pure midnight mastery!';
         } else if (counterParry && kills.length === 0) {
             headline = 'PARRY!!';
             subline = '完美弹反 · 止痒 -4% · 眩晕破防！';
@@ -1138,7 +1242,7 @@ export class MosquitoNightModel {
             }
         } else {
             this.focusing = false;
-            const regen = FOCUS_REGEN_PER_SEC * (1 + 0.65 * zenStacks);
+            const regen = FOCUS_REGEN_PER_SEC * (1 + 0.65 * zenStacks + 0.20 * (this.gearLevels.focus ?? 0));
             this.focusEnergy = Math.min(100, this.focusEnergy + regen * rawDt);
             if (this.focusLockout && this.focusEnergy >= 18) {
                 this.focusLockout = false;
@@ -1437,6 +1541,7 @@ export class MosquitoNightModel {
                     this.highestUnlockedNight = Math.min(NIGHT_SPECS.length - 1, this.nightIndex + 1);
                 }
             }
+            this.coins += 40 + (this.endlessMode ? this.endlessNight * 5 : this.nightIndex * 10);
             this.saveProgress();
         } else if (lost) {
             this.saveProgress();

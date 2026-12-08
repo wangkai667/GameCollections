@@ -56,10 +56,25 @@ export const MT_WAVE_BREATHER_SEC = 2.2;
 export const MT_ULT_METEOR_CD = 16;
 export const MT_ULT_FROST_CD = 18;
 export const MT_REVIVE_COUNTDOWN_SEC = 6.5;
+export const MT_SMITE_CD_SEC = 0.55;
+export const MT_OVERDRIVE_DURATION_SEC = 5.5;
+export const MT_CRYSTAL_SPAWN_SEC = 13.0;
+export const MT_CRYSTAL_LIFE_SEC = 14.0;
 
 export type MtEnemyKind = 'goblin' | 'imp' | 'caster' | 'golem' | 'boss';
 export type MtBulkMode = 1 | 5 | 99;
 export type MtSpeedMode = 1 | 2 | 3;
+export type MtTargetPriority = 'closest' | 'strongest' | 'boss' | 'low_hp';
+
+export interface MtFieldCrystal {
+    id: number;
+    x: number;
+    z: number;
+    life: number;
+    maxLife: number;
+    alive: boolean;
+    kind: 'mana' | 'gold';
+}
 
 export interface MtEnemy {
     id: number;
@@ -216,6 +231,10 @@ export interface MtCombatEvent {
         | 'wave_skip'
         | 'boon_ready'
         | 'upgrade'
+        | 'smite'
+        | 'crystal_spawn'
+        | 'crystal_shatter'
+        | 'overdrive'
         | 'revive_prompt'
         | 'defeat';
     x?: number;
@@ -319,6 +338,17 @@ export class MageTowerModel {
     public speedMode: MtSpeedMode = 1;
     public bulkMode: MtBulkMode = 1;
     public activeTab: MtUpgradeTab = 'attack';
+    public targetPriority: MtTargetPriority = 'closest';
+    public focusTargetId: number | null = null;
+    public manualSmiteCd = 0;
+    public overdriveTimer = 0;
+    public crystalSpawnTimer = 2.6;
+    public readonly crystals: MtFieldCrystal[] = [];
+    public crystalsShatteredRun = 0;
+    public manualSmitesRun = 0;
+    public liveDps = 0;
+    private _dpsBucket = 0;
+    private _dpsSampleTimer = 0;
 
     public shootCooldown = 0;
     public flameRingTimer = 2.0;
@@ -416,6 +446,16 @@ export class MageTowerModel {
         this.drops.length = 0;
         this.edgeThreats.length = 0;
         this.events.length = 0;
+        this.crystals.length = 0;
+        this.focusTargetId = null;
+        this.manualSmiteCd = 0;
+        this.overdriveTimer = 0;
+        this.crystalSpawnTimer = 2.6;
+        this.crystalsShatteredRun = 0;
+        this.manualSmitesRun = 0;
+        this.liveDps = 0;
+        this._dpsBucket = 0;
+        this._dpsSampleTimer = 0;
 
         this.totalGoldEarned = 0;
         this.soulsEarned = 0;
@@ -783,13 +823,13 @@ export class MageTowerModel {
             const t = targets[i % Math.max(1, targets.length)];
             const tx = t ? t.x : (rng() - 0.5) * 9;
             const tz = t ? t.z : (rng() - 0.5) * 9;
-            this._triggerMeteorAt(tx, tz, meteorDmg, 2.55);
+            this._triggerMeteorAt(tx, tz, meteorDmg, 2.55, rng);
         }
         this.events.push({ type: 'meteor', x: 0, z: 0, value: beamCount });
         return true;
     }
 
-    public castUltFrost(): boolean {
+    public castUltFrost(rng: () => number = Math.random): boolean {
         if (this.runOver || this.awaitingRevive || this.pendingBoons.length > 0) return false;
         if (this.ultFrostCd > 0) return false;
 
@@ -813,9 +853,143 @@ export class MageTowerModel {
             }
         }
 
-        this._triggerFrostDomePulse(st.range * 0.92, st.damage * (2.1 + frostLv * 0.35), 4.2, 4.0);
+        this._triggerFrostDomePulse(st.range * 0.92, st.damage * (2.1 + frostLv * 0.35), 4.2, 4.0, rng);
         this.drops.push({ x: 0, y: 2.5, z: 0, text: `护盾 +${shieldGrant}`, kind: 'heal', timer: 1.0, maxTimer: 1.0 });
         return true;
+    }
+
+    public setTargetPriority(mode: MtTargetPriority): void {
+        this.targetPriority = mode;
+    }
+
+    public cycleTargetPriority(): MtTargetPriority {
+        const order: MtTargetPriority[] = ['closest', 'strongest', 'boss', 'low_hp'];
+        const next = order[(order.indexOf(this.targetPriority) + 1) % order.length];
+        this.targetPriority = next;
+        return next;
+    }
+
+    public setFocusTarget(enemyId: number | null): void {
+        this.focusTargetId = enemyId;
+    }
+
+    public triggerOverdrive(durationSec = MT_OVERDRIVE_DURATION_SEC): void {
+        const wasActive = this.overdriveTimer > 0.2;
+        this.overdriveTimer = Math.max(this.overdriveTimer, durationSec);
+        if (!wasActive) {
+            this.drops.push({ x: 0, y: 3.3, z: 0, text: '⚡ 星穹超载!', kind: 'crit', timer: 1.15, maxTimer: 1.15 });
+            this.events.push({ type: 'overdrive', x: 0, z: 0, value: durationSec, label: '星穹超载！攻速×1.65 · 暴击+25%' });
+        }
+    }
+
+    public spawnFieldCrystal(rng: () => number = Math.random): MtFieldCrystal {
+        const angle = rng() * Math.PI * 2;
+        const r = 5.2 + rng() * 2.8;
+        const crystal: MtFieldCrystal = {
+            id: this._nextId++,
+            x: Math.cos(angle) * r,
+            z: Math.sin(angle) * r,
+            life: MT_CRYSTAL_LIFE_SEC,
+            maxLife: MT_CRYSTAL_LIFE_SEC,
+            alive: true,
+            kind: rng() < 0.35 ? 'gold' : 'mana',
+        };
+        this.crystals.push(crystal);
+        this.events.push({ type: 'crystal_spawn', x: crystal.x, z: crystal.z });
+        return crystal;
+    }
+
+    /** Active 3D Battlefield Tap: Shatter Mana Shrines for instant Overdrive, or Tap-Smite & Focus-Lock enemies! */
+    public castManualSmiteAt(
+        wx: number,
+        wz: number,
+        profile: MtProfileData,
+        rng: () => number = Math.random,
+        forcedEnemyId?: number | null
+    ): { hitCrystal: boolean; hitEnemy: boolean; focusedId: number | null; smote: boolean } {
+        if (this.runOver || this.awaitingRevive || this.pendingBoons.length > 0) {
+            return { hitCrystal: false, hitEnemy: false, focusedId: this.focusTargetId, smote: false };
+        }
+        const st = this.stats;
+
+        // 1. Check interactive 3D Arcane Mana Shrines first (instant click reward, ignores smite CD!)
+        for (let i = 0; i < this.crystals.length; i++) {
+            const c = this.crystals[i];
+            if (!c.alive) continue;
+            if (Math.hypot(c.x - wx, c.z - wz) <= 2.35) {
+                c.alive = false;
+                this.crystalsShatteredRun++;
+                const goldGain = Math.max(12, Math.round((24 + this.wave * 9) * st.goldKillMult * (c.kind === 'gold' ? 1.65 : 1.0)));
+                const soulGain = Math.max(1, Math.round((1.5 + this.wave * 0.25) * st.soulMult));
+                this.gold += goldGain;
+                this.totalGoldEarned += goldGain;
+                this.soulsEarned += soulGain;
+                this.ultMeteorCd = Math.max(0, this.ultMeteorCd - 4.5);
+                this.ultFrostCd = Math.max(0, this.ultFrostCd - 4.5);
+                this.beams.push({ x: c.x, z: c.z, radius: 3.4, timer: 0.42, maxTimer: 0.42, colorHex: '#38BDF8' });
+                const blastDmg = st.damage * 3.4;
+                for (let j = 0; j < this.enemies.length; j++) {
+                    const e = this.enemies[j];
+                    if (e.alive && Math.hypot(e.x - c.x, e.z - c.z) <= 4.3 + e.radius) {
+                        this._damageEnemy(e, blastDmg, true, 'spell', 1.9, profile, rng);
+                    }
+                }
+                this.drops.push({ x: c.x, y: 1.9, z: c.z, text: `+${goldGain}`, kind: 'gold', timer: 1.0, maxTimer: 1.0 });
+                this.drops.push({ x: c.x + 0.5, y: 2.35, z: c.z, text: `+${soulGain}`, kind: 'soul', timer: 1.1, maxTimer: 1.1 });
+                this.events.push({ type: 'crystal_shatter', x: c.x, z: c.z, value: goldGain, label: '魔晶破阵！大招冷却 -4.5s' });
+                this.triggerOverdrive(MT_OVERDRIVE_DURATION_SEC);
+                return { hitCrystal: true, hitEnemy: true, focusedId: this.focusTargetId, smote: true };
+            }
+        }
+
+        // 2. Find enemy to focus-lock (prefer explicit screen-picked enemy, else nearest within 2.6u)
+        let target: MtEnemy | null = null;
+        if (forcedEnemyId !== undefined && forcedEnemyId !== null) {
+            target = this.enemies.find((e) => e.alive && e.id === forcedEnemyId) ?? null;
+        }
+        if (!target) {
+            let bestDist = 2.65;
+            for (let i = 0; i < this.enemies.length; i++) {
+                const e = this.enemies[i];
+                if (!e.alive) continue;
+                const d = Math.hypot(e.x - wx, e.z - wz);
+                if (d < bestDist + e.radius * 0.5) {
+                    bestDist = d;
+                    target = e;
+                }
+            }
+        }
+        if (target) {
+            this.focusTargetId = target.id;
+        }
+
+        if (this.manualSmiteCd > 0) {
+            return { hitCrystal: false, hitEnemy: Boolean(target), focusedId: this.focusTargetId, smote: false };
+        }
+
+        // 3. Cast tactile Arcane Tap-Smite bolt!
+        const sx = target ? target.x : wx;
+        const sz = target ? target.z : wz;
+        this.manualSmiteCd = MT_SMITE_CD_SEC;
+        this.manualSmitesRun++;
+        this.mageYawRad = Math.atan2(sx, sz);
+        this.mageCastRecoil = Math.max(this.mageCastRecoil, 0.85);
+        this.beams.push({ x: sx, z: sz, radius: 1.65, timer: 0.24, maxTimer: 0.24, colorHex: '#38BDF8' });
+
+        const smiteDmg = st.damage * (this.overdriveTimer > 0 ? 1.85 : 1.38);
+        let hitAny = false;
+        for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
+            if (!e.alive) continue;
+            const d = Math.hypot(e.x - sx, e.z - sz);
+            if (d <= 2.35 + e.radius) {
+                const isDirect = target !== null && e.id === target.id;
+                this._damageEnemy(e, isDirect ? smiteDmg * 1.25 : smiteDmg * 0.8, isDirect, 'spell', isDirect ? 1.1 : 0.55, profile, rng);
+                hitAny = true;
+            }
+        }
+        this.events.push({ type: 'smite', x: sx, z: sz, value: smiteDmg });
+        return { hitCrystal: false, hitEnemy: hitAny || Boolean(target), focusedId: this.focusTargetId, smote: true };
     }
 
     public chooseBoon(boonId: MtBoonId): boolean {
@@ -881,7 +1055,7 @@ export class MageTowerModel {
     }
 
     /** TapTap Voluntary IAA Revival (1x per run): full HP + shield + knockback screen clear! */
-    public reviveWithShield(): boolean {
+    public reviveWithShield(rng: () => number = Math.random): boolean {
         if (!this.awaitingRevive || this.reviveUsed) return false;
         this.reviveUsed = true;
         this.awaitingRevive = false;
@@ -890,7 +1064,7 @@ export class MageTowerModel {
         this.shield = Math.round(this.maxHp * 0.5);
         this.hpTrail = 1;
         this.gutsInvulnTimer = 2.5;
-        this._triggerFrostDomePulse(this.stats.range * 1.15, this.stats.damage * 4.0, 5.8, 4.5);
+        this._triggerFrostDomePulse(this.stats.range * 1.15, this.stats.damage * 4.0, 5.8, 4.5, rng);
         this.events.push({ type: 'guts', label: '圣盾满血复活！' });
         return true;
     }
@@ -1005,20 +1179,53 @@ export class MageTowerModel {
         if (this.gutsInvulnTimer > 0) this.gutsInvulnTimer = Math.max(0, this.gutsInvulnTimer - dt);
         if (this.ultMeteorCd > 0) this.ultMeteorCd = Math.max(0, this.ultMeteorCd - dt);
         if (this.ultFrostCd > 0) this.ultFrostCd = Math.max(0, this.ultFrostCd - dt);
+        if (this.manualSmiteCd > 0) this.manualSmiteCd = Math.max(0, this.manualSmiteCd - clampedDt);
+        if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
         if (this.mageCastRecoil > 0) this.mageCastRecoil = Math.max(0, this.mageCastRecoil - clampedDt * 6.5);
         if (this.killStreakTimer > 0) {
             this.killStreakTimer -= dt;
             if (this.killStreakTimer <= 0) this.killStreak = 0;
         }
 
+        // Rolling Live DPS tracker (zero-GC EMA updated 4x/sec)
+        this._dpsSampleTimer += dt;
+        if (this._dpsSampleTimer >= 0.25) {
+            const instDps = this._dpsBucket / Math.max(0.05, this._dpsSampleTimer);
+            this.liveDps = this.liveDps <= 1 ? instDps : this.liveDps * 0.62 + instDps * 0.38;
+            this._dpsBucket = 0;
+            this._dpsSampleTimer = 0;
+        }
+
+        // Interactive 3D Arcane Mana Shrines lifecycle
+        for (let i = this.crystals.length - 1; i >= 0; i--) {
+            const c = this.crystals[i];
+            if (!c.alive) {
+                this.crystals.splice(i, 1);
+                continue;
+            }
+            c.life -= dt;
+            if (c.life <= 0) {
+                c.alive = false;
+                this.crystals.splice(i, 1);
+            }
+        }
+        if (this.crystals.length < 2) {
+            this.crystalSpawnTimer -= dt;
+            if (this.crystalSpawnTimer <= 0) {
+                this.crystalSpawnTimer = MT_CRYSTAL_SPAWN_SEC;
+                this.spawnFieldCrystal(rng);
+            }
+        }
+
         // Wave tension-release-breather pacing (Game-Feel 3.3)
         this._stepWaveSpawning(dt, st, rng);
 
-        // Auto-attack primary bolt
+        // Auto-attack primary bolt (accelerated 1.65x during Arcane Overdrive!)
         this.shootCooldown -= dt;
         if (this.shootCooldown <= 0) {
             const fired = this._tryFirePrimary(st, rng);
-            this.shootCooldown = fired ? 1 / Math.max(0.4, st.atkSpeed) : 0.08;
+            const overdriveSpd = this.overdriveTimer > 0 ? 1.65 : 1.0;
+            this.shootCooldown = fired ? 1 / Math.max(0.4, st.atkSpeed * overdriveSpd) : 0.08;
         }
 
         // Auto-cast Skill Tree spells
@@ -1284,28 +1491,48 @@ export class MageTowerModel {
     private _tryFirePrimary(st: MtDerivedStats, rng: () => number): boolean {
         const rangeSq = st.range * st.range;
         const inRange: Array<{ enemy: MtEnemy; distSq: number }> = [];
+        let focusAlive = false;
         for (let i = 0; i < this.enemies.length; i++) {
             const e = this.enemies[i];
             if (!e.alive) continue;
+            if (e.id === this.focusTargetId) focusAlive = true;
             const dSq = e.x * e.x + e.z * e.z;
             if (dSq <= rangeSq) {
                 inRange.push({ enemy: e, distSq: dSq });
             }
         }
+        if (this.focusTargetId !== null && !focusAlive) {
+            this.focusTargetId = null;
+        }
         if (inRange.length === 0) return false;
-        inRange.sort((a, b) => a.distSq - b.distSq);
+
+        const focusId = this.focusTargetId;
+        const prio = this.targetPriority;
+        const rankBoss = (e: MtEnemy): number => (e.kind === 'boss' ? 3 : e.elite ? 2 : e.kind === 'golem' ? 1 : 0);
+        inRange.sort((a, b) => {
+            if (focusId !== null) {
+                if (a.enemy.id === focusId && b.enemy.id !== focusId) return -1;
+                if (b.enemy.id === focusId && a.enemy.id !== focusId) return 1;
+            }
+            if (prio === 'strongest') return b.enemy.hp - a.enemy.hp || a.distSq - b.distSq;
+            if (prio === 'boss') return rankBoss(b.enemy) - rankBoss(a.enemy) || a.distSq - b.distSq;
+            if (prio === 'low_hp') return a.enemy.hp - b.enemy.hp || a.distSq - b.distSq;
+            return a.distSq - b.distSq;
+        });
 
         const isMulti = rng() < st.multishotChance;
         const targetCount = isMulti ? Math.min(st.multishotTargets, inRange.length) : 1;
         const first = inRange[0].enemy;
         this.mageYawRad = Math.atan2(first.x, first.z);
         this.mageCastRecoil = 1;
+        const effCritChance = this.overdriveTimer > 0 ? Math.min(0.95, st.critChance + 0.25) : st.critChance;
 
         for (let i = 0; i < targetCount; i++) {
             const target = inRange[i].enemy;
-            const isCrit = rng() < st.critChance;
+            const isCrit = rng() < effCritChance;
             const dist = Math.sqrt(inRange[i].distSq);
             let dmg = st.damage * (1 + dist * st.dmgPerMeter);
+            if (focusId !== null && target.id === focusId) dmg *= 1.15;
             if (isCrit) {
                 const shatterBonus = target.chillTimer > 0 ? 1 + (this.boonStacks.boon_shatter_chill ?? 0) * 0.45 : 1;
                 dmg *= st.critFactor * shatterBonus;
@@ -1377,7 +1604,7 @@ export class MageTowerModel {
                 if (targets.length > 0) {
                     const dmg = st.damage * (2.6 + meteorLv * 0.52);
                     for (let i = 0; i < Math.min(beams, targets.length); i++) {
-                        this._triggerMeteorAt(targets[i].x, targets[i].z, dmg, 2.2);
+                        this._triggerMeteorAt(targets[i].x, targets[i].z, dmg, 2.2, rng);
                     }
                     this.events.push({ type: 'meteor', x: targets[0].x, z: targets[0].z, value: beams });
                 }
@@ -1391,24 +1618,24 @@ export class MageTowerModel {
                 this.frostDomeTimer = 7.4 * st.spellCdMult;
                 const shieldAmt = Math.round(st.maxHp * (0.14 + frostLv * 0.025));
                 this.shield = Math.min(this.maxHp, this.shield + shieldAmt);
-                this._triggerFrostDomePulse(Math.min(st.range * 0.72, 6.2 + frostLv * 0.22), st.damage * (1.1 + frostLv * 0.25), 2.4, 3.0);
+                this._triggerFrostDomePulse(Math.min(st.range * 0.72, 6.2 + frostLv * 0.22), st.damage * (1.1 + frostLv * 0.25), 2.4, 3.0, rng);
             }
         }
     }
 
-    private _triggerMeteorAt(tx: number, tz: number, dmg: number, radius: number): void {
+    private _triggerMeteorAt(tx: number, tz: number, dmg: number, radius: number, rng: () => number = Math.random): void {
         this.beams.push({ x: tx, z: tz, radius, timer: 0.42, maxTimer: 0.42, colorHex: '#FBBF24' });
         const profile = this._profileRef;
         for (let i = 0; i < this.enemies.length; i++) {
             const e = this.enemies[i];
             if (!e.alive) continue;
             if (Math.hypot(e.x - tx, e.z - tz) <= radius + e.radius) {
-                this._damageEnemy(e, dmg * (e.kind === 'boss' ? this.stats.bossDmgMult : 1), false, 'spell', 0.8, profile, Math.random);
+                this._damageEnemy(e, dmg * (e.kind === 'boss' ? this.stats.bossDmgMult : 1), false, 'spell', 0.8, profile, rng);
             }
         }
     }
 
-    private _triggerFrostDomePulse(radius: number, dmg: number, knockForce: number, chillSec: number): void {
+    private _triggerFrostDomePulse(radius: number, dmg: number, knockForce: number, chillSec: number, rng: () => number = Math.random): void {
         this.rings.push({ radius: 1.6, maxRadius: radius, timer: 0.55, maxTimer: 0.55, kind: 'frost' });
         const profile = this._profileRef;
         for (let i = 0; i < this.enemies.length; i++) {
@@ -1416,7 +1643,7 @@ export class MageTowerModel {
             if (!e.alive) continue;
             if (Math.hypot(e.x, e.z) <= radius + e.radius) {
                 e.chillTimer = Math.max(e.chillTimer, chillSec);
-                this._damageEnemy(e, dmg, false, 'spell', knockForce, profile, Math.random);
+                this._damageEnemy(e, dmg, false, 'spell', knockForce, profile, rng);
             }
         }
         this.events.push({ type: 'frost_dome', x: 0, z: 0 });
@@ -1464,7 +1691,7 @@ export class MageTowerModel {
                 if (Math.hypot(p.x, p.z) <= MT_TOWER_RADIUS * 0.88) {
                     // Player-favored hurtbox: slightly smaller than visual tower (Game-Feel 4.1)
                     const angle = Math.atan2(p.z, p.x);
-                    this._damageTower(p.damage, null, angle, profile);
+                    this._damageTower(p.damage, null, angle, profile, rng);
                     this.projectiles.splice(i, 1);
                 }
                 continue;
@@ -1613,7 +1840,7 @@ export class MageTowerModel {
                         e.attackTimer = e.attackCd * 1.15;
                         const angle = Math.atan2(e.z, e.x);
                         this.rings.push({ radius: 1.0, maxRadius: 4.8, timer: 0.45, maxTimer: 0.45, kind: 'boss_slam' });
-                        this._damageTower(e.damage * 1.45, e, angle, profile);
+                        this._damageTower(e.damage * 1.45, e, angle, profile, rng);
                     }
                 } else {
                     // Standard anticipation telegraph windup in the final 0.32s before strike
@@ -1656,7 +1883,7 @@ export class MageTowerModel {
                                 alive: true,
                             });
                         } else {
-                            this._damageTower(e.damage, e, angle, profile);
+                            this._damageTower(e.damage, e, angle, profile, rng);
                         }
                     }
                 }
@@ -1687,6 +1914,7 @@ export class MageTowerModel {
         if (source === 'primary') this.dmgFromPrimary += amount;
         else if (source === 'spell') this.dmgFromSpells += amount;
         else this.dmgFromOrbsThorns += amount;
+        this._dpsBucket += amount;
 
         // Pyro execute boon (below 18% HP non-boss instant execute)
         const pyroExec = this.boonStacks.boon_pyro_execute ?? 0;
@@ -1728,7 +1956,11 @@ export class MageTowerModel {
 
         const st = this.stats;
         const streakBonus = 1 + Math.min(0.4, this.killStreak * 0.015);
-        const goldGain = Math.max(1, Math.round(e.goldReward * st.goldKillMult * streakBonus));
+        const overdriveGold = this.overdriveTimer > 0 ? 1.2 : 1.0;
+        const goldGain = Math.max(1, Math.round(e.goldReward * st.goldKillMult * streakBonus * overdriveGold));
+        if (this.killStreak > 0 && this.killStreak % 12 === 0) {
+            this.triggerOverdrive(4.5);
+        }
         this.gold += goldGain;
         this.totalGoldEarned += goldGain;
 
@@ -1782,7 +2014,7 @@ export class MageTowerModel {
         }
     }
 
-    private _damageTower(rawDmg: number, attacker: MtEnemy | null, angleRad: number, profile: MtProfileData): void {
+    private _damageTower(rawDmg: number, attacker: MtEnemy | null, angleRad: number, profile: MtProfileData, rng: () => number = Math.random): void {
         if (this.gutsInvulnTimer > 0 || this.runOver || this.awaitingRevive) return;
 
         const st = this.stats;
@@ -1797,7 +2029,7 @@ export class MageTowerModel {
         if (attacker && attacker.alive && st.thornsPct > 0) {
             const thornDmg = attacker.maxHp * st.thornsPct * (attacker.kind === 'boss' ? 0.35 : 0.72);
             const extraKb = (this.boonStacks.boon_thorn_bastion ?? 0) > 0 ? 2.4 : 0.4;
-            this._damageEnemy(attacker, thornDmg, false, 'orb', extraKb, profile, Math.random);
+            this._damageEnemy(attacker, thornDmg, false, 'orb', extraKb, profile, rng);
         }
 
         // Absorb with Shield first

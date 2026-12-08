@@ -23,6 +23,7 @@ import {
     FEVER_DURATION_SEC,
     isPointOnCactus,
     MOSQ_FIXED_DT,
+    MOSQ_GEAR_SPECS,
     MOSQ_HITSTOP_COUNTER_SEC,
     MOSQ_HITSTOP_KILL_SEC,
     MOSQ_MAX_FRAME_DT,
@@ -30,6 +31,7 @@ import {
     MOSQ_WORLD_H,
     MOSQ_WORLD_W,
     MosqBgmState,
+    MosqGearId,
     MosqPerkIcon,
     MosquitoAudio,
     MosquitoEntity,
@@ -329,6 +331,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _reticleLockLerp = 0;
 
     private _camX = 680;
+    private _camSnapTargetX: number | null = null;
+    private _chargeHolding = false;
+    private _chargeSec = 0;
+    private _pendingChargeRatio = 0;
     private _camY = 470;
     private _prevCamX = 680;
     private _prevCamY = 470;
@@ -1106,6 +1112,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
     private _hitTestUi(px: number, py: number): string | null {
         if (this._phase === 'title') {
             if (Math.hypot(px - TITLE_SOUND_CX, py - TITLE_SOUND_CY) <= 24) return 'sound_btn';
+            for (let gi = 0; gi < MOSQ_GEAR_SPECS.length; gi++) {
+                const gx = W * 0.5 - 326 + gi * 166;
+                if (VfxDraw.hitRect(px, py, gx, 464, 156, 46)) return `gear_${MOSQ_GEAR_SPECS[gi].id}`;
+            }
             for (let i = 0; i < NIGHT_SPECS.length; i++) {
                 const bx = TITLE_ROW_X0 + i * (TITLE_BTN_W + TITLE_BTN_GAP);
                 if (VfxDraw.hitRect(px, py, bx, TITLE_ROW_Y, TITLE_BTN_W, TITLE_BTN_H)) return `night_${i}`;
@@ -1154,6 +1164,10 @@ export class MosquitoGameEntry extends BaseGameEntry {
         }
         if (Math.hypot(px - FOCUS_CX, py - FOCUS_CY) <= 34) return 'focus_btn';
         if (Math.hypot(px - CLAP_CX, py - CLAP_CY) <= 34) return 'clap_btn';
+        if (VfxDraw.hitRect(px, py, 82, H - 64, 98, 42)) return 'snap_study';
+        if (VfxDraw.hitRect(px, py, W - 118, H - 64, 98, 42)) return 'snap_dining';
+        if (VfxDraw.hitRect(px, py, 10, H * 0.5 - 34, 118, 44)) return 'radar_left';
+        if (VfxDraw.hitRect(px, py, W - 128, H * 0.5 - 34, 118, 44)) return 'radar_right';
         return null;
     }
 
@@ -1173,6 +1187,16 @@ export class MosquitoGameEntry extends BaseGameEntry {
 
     private _onUp(): void {
         this._ui.setPressed(null);
+        if (this._chargeHolding && this._phase === 'play' && this._victoryDelay <= 0) {
+            this._chargeHolding = false;
+            const cr = Math.max(0, Math.min(1, (this._chargeSec - 0.11) / 0.25));
+            this._chargeSec = 0;
+            this._pendingChargeRatio = cr;
+            this._slapBuffer = MOSQ_SLAP_BUFFER_SEC;
+        } else {
+            this._chargeHolding = false;
+            this._chargeSec = 0;
+        }
     }
 
     private _onOut(): void {
@@ -1197,6 +1221,18 @@ export class MosquitoGameEntry extends BaseGameEntry {
         if (this._phase === 'title') {
             if (hit === 'sound_btn') {
                 this._toggleSoundAction(TITLE_SOUND_CX, TITLE_SOUND_CY);
+                return;
+            }
+            if (hit && hit.startsWith('gear_')) {
+                const gid = hit.slice(5) as MosqGearId;
+                const r = this._model.buyGearUpgrade(gid);
+                if (r.ok) {
+                    this._ui.triggerPop(hit, pt.x, pt.y, LAMP_BRIGHT, 28);
+                    this._uiSfx.playClickPop(1.24);
+                } else {
+                    this._ui.triggerReject(hit);
+                    this._uiSfx.playReject();
+                }
                 return;
             }
             if (hit === 'night_endless') {
@@ -1309,8 +1345,21 @@ export class MosquitoGameEntry extends BaseGameEntry {
             }
             return;
         }
+        if (hit === 'snap_study' || hit === 'radar_left') {
+            this._camSnapTargetX = 640;
+            this._ui.triggerPop('snap_study', 69, H - 43, LAMP_BRIGHT, 26);
+            this._uiSfx.playClickPop(1.12);
+            return;
+        }
+        if (hit === 'snap_dining' || hit === 'radar_right') {
+            this._camSnapTargetX = 1400;
+            this._ui.triggerPop('snap_dining', W - 69, H - 43, '#38BDF8', 26);
+            this._uiSfx.playClickPop(1.12);
+            return;
+        }
         if (hit === 'clap_btn') {
             this._ui.triggerPop('clap_btn', CLAP_CX, CLAP_CY, LAMP_BRIGHT, 30);
+            this._pendingChargeRatio = 0;
             this._slapBuffer = MOSQ_SLAP_BUFFER_SEC;
             return;
         }
@@ -1333,7 +1382,9 @@ export class MosquitoGameEntry extends BaseGameEntry {
             return;
         }
 
-        this._slapBuffer = MOSQ_SLAP_BUFFER_SEC;
+        // Start tactile Hold-to-Charge (quick click releases instantly; hold >= 0.24s unleashes Charged Thunder-Clap / Overcharge Zapper / Seismic Slam!)
+        this._chargeHolding = true;
+        this._chargeSec = 0;
         this._ui.triggerPop('clap_btn', pt.x, pt.y, PAPER_CREAM, 22);
     }
 
@@ -1782,6 +1833,18 @@ export class MosquitoGameEntry extends BaseGameEntry {
         const maxCamX = MOSQ_WORLD_W - W * 0.5;
         const minCamY = H * 0.5;
         const maxCamY = MOSQ_WORLD_H - H * 0.5;
+        if (this._chargeHolding && this._phase === 'play') {
+            this._chargeSec = Math.min(0.6, this._chargeSec + dt);
+        }
+        if (this._camSnapTargetX !== null && this._phase === 'play') {
+            const diff = this._camSnapTargetX - this._camX;
+            if (Math.abs(diff) < 8) {
+                this._camX = this._camSnapTargetX;
+                this._camSnapTargetX = null;
+            } else {
+                this._camX += diff * Math.min(1, dt * 11);
+            }
+        }
         const nextCamX = this._camX + this._camVx * dt;
         const nextCamY = this._camY + this._camVy * dt;
         if (nextCamX <= minCamX || nextCamX >= maxCamX) this._camVx = 0;
@@ -1846,7 +1909,9 @@ export class MosquitoGameEntry extends BaseGameEntry {
 
             // 55ms coyote hit-frame forgiveness when a darting mosquito just slipped off the crosshair edge
             const slapAim = this._applyCoyoteHitForgiveness(aimWorldX, aimWorldY);
-            const res = this._model.performSlap(slapAim.x, slapAim.y);
+            const chargeRatio = this._pendingChargeRatio;
+            this._pendingChargeRatio = 0;
+            const res = this._model.performSlap(slapAim.x, slapAim.y, chargeRatio);
             const killedQueen = res.kills.some((k) => k.kind === 'queen');
             const isDramatic = res.counterKill || res.counterParry || killedQueen;
             this._lastSlapHit = res.hits.length > 0;
@@ -4917,20 +4982,9 @@ export class MosquitoGameEntry extends BaseGameEntry {
             });
         }
 
-        // Off-Screen Pure-Icon Buzz Sticker Radar (yields to dive alert if active on that side)
-        const radarGoRight = this._nearestDx > 0;
-        const radarBlocked = radarGoRight ? diveAlertRight : diveAlertLeft;
-        if (this._phase === 'play' && !radarBlocked && this._nearestDist > 520 && Math.abs(this._nearestDx) > 360) {
-            const goRight = radarGoRight;
-            const ix = goRight ? W - 44 : 44;
-            const iy = H * 0.48;
-            const pulse = 0.78 + Math.sin(this._time * 8) * 0.18;
-            VfxDraw.withAlpha(g, pulse, () => {
-                this._drawStickerBox(g, ix - 28, iy - 22, 56, 44, 14, PAPER_CREAM, 3.5, COMIC_INK, 2.4);
-                VfxDraw.drawSpriteFit(g, this._atlas, 'mosq_0', ix + (goRight ? -7 : 7), iy + 9.5, 58, 58, 0, 1, !goRight);
-                VfxDraw.drawText(g, goRight ? '›' : '‹', ix + (goRight ? 15 : -15), iy - 12, 'bold 22px PingFang SC', PLUM_WOOD, 'transparent', 0);
-            });
-        }
+        // Off-Screen Buzz Radar handled cleanly by clickable directional count badges below (zero stacked decals!)
+        void diveAlertLeft;
+        void diveAlertRight;
 
         // ===== 4. Bottom-Center: Round [Shift] Eye-Focus Pod + Comic Sticker Weapon Tray + Round CLAP Sticker =====
         const focusRatio = this._model.focusEnergy / 100;
@@ -5073,6 +5127,51 @@ export class MosquitoGameEntry extends BaseGameEntry {
         });
         UiIcons.drawClapBurst(g, clapRes.cx, clapRes.cy, 16 * clapRes.scale, ready ? PAPER_CREAM : '#94A3B8');
 
+        // Quick Room-Snap Pills (📖 书房 cleanly right of Hub Back circle / 🍽 餐厅) + Directional Offscreen Buzz Radar + Hold-to-Charge Ring!
+        if (this._phase === 'play') {
+            const inStudy = this._camX < 1020;
+            this._drawStickerBox(g, 82, H - 64, 98, 42, 14, inStudy ? LAMP_GOLD : PLUM_MID, 3, COMIC_INK, 2.2);
+            VfxDraw.drawText(g, '📖 书房', 131, H - 51, 'bold 14px PingFang SC', inStudy ? COMIC_INK : PAPER_CREAM, 'transparent', 0, 'center');
+            this._drawStickerBox(g, W - 118, H - 64, 98, 42, 14, !inStudy ? '#38BDF8' : PLUM_MID, 3, COMIC_INK, 2.2);
+            VfxDraw.drawText(g, '🍽 餐厅', W - 69, H - 51, 'bold 14px PingFang SC', !inStudy ? COMIC_INK : PAPER_CREAM, 'transparent', 0, 'center');
+
+            const radar = this._model.getOffscreenBuzzSummary(this._camX, W * 0.45);
+            const pulse = 0.78 + Math.sin(this._time * 8) * 0.22;
+            if (radar.leftCount > 0) {
+                VfxDraw.withAlpha(g, pulse, () => {
+                    this._drawStickerBox(g, 14, H * 0.5 - 24, 108, 36, 12, radar.leftDiving ? '#EF4444' : PLUM_WOOD, 3, COMIC_INK, 2.0);
+                    VfxDraw.drawText(g, `◄ 嗡嗡 ×${radar.leftCount}`, 68, H * 0.5 - 14, 'bold 13px PingFang SC', LAMP_BRIGHT, 'transparent', 0, 'center');
+                });
+            }
+            if (radar.rightCount > 0) {
+                VfxDraw.withAlpha(g, pulse, () => {
+                    this._drawStickerBox(g, W - 122, H * 0.5 - 24, 108, 36, 12, radar.rightDiving ? '#EF4444' : PLUM_WOOD, 3, COMIC_INK, 2.0);
+                    VfxDraw.drawText(g, `嗡嗡 ×${radar.rightCount} ►`, W - 68, H * 0.5 - 14, 'bold 13px PingFang SC', LAMP_BRIGHT, 'transparent', 0, 'center');
+                });
+            }
+
+            // Hold-to-Charge Radial Reticle Meter!
+            if (this._chargeHolding && this._chargeSec >= 0.08) {
+                const cr = Math.max(0, Math.min(1, (this._chargeSec - 0.11) / 0.25));
+                const full = cr >= 0.7;
+                UiKit.drawArcMeter(
+                    g,
+                    this._reticleX,
+                    this._reticleY,
+                    full ? 42 : 36,
+                    -90,
+                    270,
+                    Math.max(0.08, cr),
+                    full ? '#FACC15' : '#38BDF8',
+                    COMIC_INK,
+                    full ? 5 : 3.5
+                );
+                if (full) {
+                    VfxDraw.drawText(g, '⚡蓄满松手!', this._reticleX, this._reticleY - 60, 'bold 12.5px PingFang SC', '#FEF08A', COMIC_INK, 2.2, 'center');
+                }
+            }
+        }
+
         // Short hover-only comic sticker tooltips for Top-Right wall-switches, Mutator pips & Mini Active Perks
         if (this._phase === 'play') {
             if (this._ui.hoverId === 'lamp_btn') {
@@ -5149,6 +5248,32 @@ export class MosquitoGameEntry extends BaseGameEntry {
         UiIcons.drawSound(g, soundRes.cx, soundRes.cy, 11 * soundRes.scale, this._model.muted, PLUM_WOOD);
         if (this._ui.hoverId === 'sound_btn') {
             this._drawStickerTooltip(g, TITLE_SOUND_CX, TITLE_SOUND_CY + 24, this._model.muted ? '开音' : '静音', true);
+        }
+
+        // Midnight Gear Upgrade Shop Bar (Coins + 4 Permanent 1-Tap Upgrades right above Night buttons!)
+        this._drawStickerBox(g, W * 0.5 - 336, 434, 672, 82, 16, PLUM_WOOD, 4, COMIC_INK, 2.4);
+        VfxDraw.drawText(g, `🪙 赏金 ${this._model.coins}  ·  长按蓄力可触发雷霆重拍 / 电弧过载!`, W * 0.5, 441, 'bold 12.5px PingFang SC', LAMP_BRIGHT, 'transparent', 0, 'center');
+        for (let gi = 0; gi < MOSQ_GEAR_SPECS.length; gi++) {
+            const sp = MOSQ_GEAR_SPECS[gi];
+            const lv = this._model.gearLevels[sp.id] ?? 0;
+            const maxed = lv >= sp.maxLevel;
+            const cost = this._model.getGearUpgradeCost(sp.id);
+            const afford = !maxed && this._model.coins >= cost;
+            const gx = W * 0.5 - 326 + gi * 166;
+            const gy = 464;
+            this._drawStickerBox(g, gx, gy, 156, 46, 11, maxed ? '#14532D' : afford ? '#FEF3C7' : PLUM_MID, 2.5, COMIC_INK, 2.0);
+            VfxDraw.drawText(g, `${sp.name} Lv.${lv}`, gx + 78, gy + 7, 'bold 12px PingFang SC', afford ? COMIC_INK : PAPER_CREAM, 'transparent', 0, 'center');
+            VfxDraw.drawText(
+                g,
+                maxed ? '已满级' : `${sp.shortDesc} · ${cost}金`,
+                gx + 78,
+                gy + 26,
+                'bold 10.5px PingFang SC',
+                maxed ? '#86EFAC' : afford ? '#92400E' : '#CBD5E1',
+                'transparent',
+                0,
+                'center'
+            );
         }
 
         // Bottom-Center Compact Night/Endless Sticker Toggles (N1..N5 + ∞)

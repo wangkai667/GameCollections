@@ -379,6 +379,12 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
 
     // Shared stage, team & procedural decal materials
     private _fighterPrefab: Laya.Prefab | null = null;
+    private _dronePrefab: Laya.Prefab | null = null;
+    private _jumpPadPrefab: Laya.Prefab | null = null;
+    private _grapplePylonPrefab: Laya.Prefab | null = null;
+    private _droneFallback: Laya.Sprite3D | null = null;
+    private readonly _jumpPadHolders: Array<{ holder: Laya.Sprite3D; fallback: Laya.Sprite3D }> = [];
+    private readonly _pylonHolders: Array<{ holder: Laya.Sprite3D; fallback: Laya.Sprite3D; sy: number }> = [];
     private readonly _bossPrefabs: Partial<Record<AfpsBossVariant, Laya.Prefab>> = {};
     private _matTeamBlue!: Laya.BlinnPhongMaterial;
     private _matTeamRed!: Laya.BlinnPhongMaterial;
@@ -2362,6 +2368,46 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             }
         });
 
+        // Tripo Cyber Hover Combat Drone (enemy drone bots + player [Q] hover drone!)
+        Scene3DHelper.loadGlbPrefab('assets/models/enemy_drone.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._dronePrefab = prefab;
+            for (const rig of this._botVis.values()) {
+                if (rig.role === 'drone') this._attachFighterGlb(rig);
+            }
+            if (this._droneNode && !this._droneNode.destroyed) {
+                Scene3DHelper.instantiateGlb(prefab, this._droneNode, 1.12, 0, 0);
+                if (this._droneFallback) this._droneFallback.active = false;
+            }
+        });
+
+        // Tripo Kinetic Jump Pad Platform (replaces primitive cylinder pads across all arenas!)
+        Scene3DHelper.loadGlbPrefab('assets/models/prop_jump_pad.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._jumpPadPrefab = prefab;
+            for (let i = 0; i < this._jumpPadHolders.length; i++) {
+                const jp = this._jumpPadHolders[i];
+                if (!jp.holder.destroyed) {
+                    Scene3DHelper.instantiateGlb(prefab, jp.holder, 0.36, 0, 0);
+                    jp.fallback.active = false;
+                }
+            }
+        });
+
+        // Tripo Industrial Grapple Anchor Pylon (replaces primitive yellow pipes!)
+        Scene3DHelper.loadGlbPrefab('assets/models/prop_grapple_pylon.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._grapplePylonPrefab = prefab;
+            for (let i = 0; i < this._pylonHolders.length; i++) {
+                const py = this._pylonHolders[i];
+                if (!py.holder.destroyed) {
+                    const inst = Scene3DHelper.instantiateGlb(prefab, py.holder, 1.0, 0, 0);
+                    inst.root.transform.localScale = new Laya.Vector3(1.45, py.sy, 1.45);
+                    py.fallback.active = false;
+                }
+            }
+        });
+
         const weaponFiles: Array<{ id: FpsWeaponId; path: string }> = [
             { id: 'rifle', path: 'assets/models/rifle.glb' },
             { id: 'smg', path: 'assets/models/smg.glb' },
@@ -2408,7 +2454,15 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
     }
 
     private _attachFighterGlb(rig: BotVisual3D): void {
-        if (!this._fighterPrefab || rig.glb || rig.role === 'drone') return;
+        if (rig.glb) return;
+        if (rig.role === 'drone') {
+            if (!this._dronePrefab) return;
+            const inst = Scene3DHelper.instantiateGlb(this._dronePrefab, rig.animRoot, 1.65, 0, 0.95);
+            rig.glb = inst;
+            rig.fallbackRoot.active = false;
+            return;
+        }
+        if (!this._fighterPrefab) return;
         const inst = Scene3DHelper.instantiateGlb(this._fighterPrefab, rig.animRoot, 2.05, -90, 0);
         const startClip = rig.role === 'target' ? 'idle' : 'run';
         Scene3DHelper.playGlbAnim(inst, startClip, rig.role === 'target' ? 0.9 : 1.25, true);
@@ -2897,15 +2951,28 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             Scene3DHelper.addBox(this._stageRoot, r.sx - 0.1, dy * 0.52, dz * 0.55, this._matPlat, r.x, dy * 0.26, r.zHigh + dz * 0.28);
         }
 
+        this._jumpPadHolders.length = 0;
+        this._pylonHolders.length = 0;
         for (let i = 0; i < this._model.activeBlocks.length; i++) {
             const blk = this._model.activeBlocks[i];
             if (blk.accent === 'yellow') {
-                Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 0.78, blk.sy, this._matYellowPipe, blk.x, blk.y, blk.z);
-                Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.05, 0.36, this._matYellowCollar, blk.x, blk.y + blk.sy * 0.38, blk.z);
-                Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.05, 0.36, this._matYellowCollar, blk.x, blk.y - blk.sy * 0.38, blk.z);
-                // Glowing anchor lock-on collars on yellow grapple pipes!
-                Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.16, 0.12, this._matPipeGlowCollar, blk.x, blk.y + blk.sy * 0.22, blk.z);
-                Scene3DHelper.addCylinder(this._stageRoot, blk.sx * 1.16, 0.12, this._matPipeGlowCollar, blk.x, blk.y - blk.sy * 0.05, blk.z);
+                const pylonHolder = new Laya.Sprite3D();
+                pylonHolder.transform.localPosition = new Laya.Vector3(blk.x, blk.y - blk.sy * 0.5, blk.z);
+                this._stageRoot.addChild(pylonHolder);
+                const pylonFb = new Laya.Sprite3D();
+                pylonHolder.addChild(pylonFb);
+                Scene3DHelper.addCylinder(pylonFb, blk.sx * 0.78, blk.sy, this._matYellowPipe, 0, blk.sy * 0.5, 0);
+                Scene3DHelper.addCylinder(pylonFb, blk.sx * 1.05, 0.36, this._matYellowCollar, 0, blk.sy * 0.88, 0);
+                Scene3DHelper.addCylinder(pylonFb, blk.sx * 1.05, 0.36, this._matYellowCollar, 0, blk.sy * 0.12, 0);
+                // Glowing anchor lock-on collars remain visible atop sculpted Tripo Grapple Pylon!
+                Scene3DHelper.addCylinder(pylonHolder, blk.sx * 1.18, 0.12, this._matPipeGlowCollar, 0, blk.sy * 0.72, 0);
+                Scene3DHelper.addCylinder(pylonHolder, blk.sx * 1.18, 0.12, this._matPipeGlowCollar, 0, blk.sy * 0.45, 0);
+                if (this._grapplePylonPrefab) {
+                    const inst = Scene3DHelper.instantiateGlb(this._grapplePylonPrefab, pylonHolder, 1.0, 0, 0);
+                    inst.root.transform.localScale = new Laya.Vector3(1.45, blk.sy, 1.45);
+                    pylonFb.active = false;
+                }
+                this._pylonHolders.push({ holder: pylonHolder, fallback: pylonFb, sy: blk.sy });
             } else {
                 const mat = blk.accent === 'wall' || blk.accent === 'parapet' ? this._matWall : this._matPlat;
                 Scene3DHelper.addBox(this._stageRoot, blk.sx, blk.sy, blk.sz, mat, blk.x, blk.y, blk.z);
@@ -2943,13 +3010,20 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
         this._overclockNode = null;
         this._bossVis = null;
 
-        // 1. Kinetic Jump Pads + Rising Translucent Kinetic Chevrons!
+        // 1. Kinetic Jump Pads (Tripo prop_jump_pad.glb + Rising Translucent Kinetic Chevrons!)
         for (let i = 0; i < this._model.jumpPads.length; i++) {
             const jp = this._model.jumpPads[i];
             const holder = new Laya.Sprite3D();
             holder.transform.localPosition = new Laya.Vector3(jp.x, jp.y, jp.z);
-            Scene3DHelper.addCylinder(holder, 2.2, 0.16, this._matPadBase, 0, 0.08, 0);
-            Scene3DHelper.addCylinder(holder, 1.55, 0.18, this._matPadGlow, 0, 0.12, 0);
+            const padFb = new Laya.Sprite3D();
+            holder.addChild(padFb);
+            Scene3DHelper.addCylinder(padFb, 2.2, 0.16, this._matPadBase, 0, 0.08, 0);
+            Scene3DHelper.addCylinder(padFb, 1.55, 0.18, this._matPadGlow, 0, 0.12, 0);
+            if (this._jumpPadPrefab) {
+                Scene3DHelper.instantiateGlb(this._jumpPadPrefab, holder, 0.36, 0, 0);
+                padFb.active = false;
+            }
+            this._jumpPadHolders.push({ holder, fallback: padFb });
             this._stageRoot.addChild(holder);
             for (let c = 0; c < 3; c++) {
                 const chev = new Laya.Sprite3D();
@@ -3327,14 +3401,17 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             const streakMr = streak.getComponent(Laya.MeshRenderer);
             if (outerMr && innerMr && streakMr) this._orbNodes.push({ root: oRoot, outerMr, innerMr, streakMr });
         }
-        // Tactical Stasis Hover-Drone [Q] (Clean silhouette, zero oversized ground ring!)
+        // Tactical Stasis Hover-Drone [Q] (Upgrades seamlessly to Tripo enemy_drone.glb!)
         this._droneNode = new Laya.Sprite3D();
+        const droneFb = new Laya.Sprite3D();
+        this._droneNode.addChild(droneFb);
+        this._droneFallback = droneFb;
         const matDroneBody = Scene3DHelper.makeLitMat('#E2E8F0', null, 1, 1, 0.4, 0.5);
         const matDroneEye = Scene3DHelper.makeUnlitMat('#22D3EE');
-        Scene3DHelper.addSphere(this._droneNode, 0.48, matDroneBody, 0, 0, 0);
-        Scene3DHelper.addBox(this._droneNode, 1.05, 0.08, 0.20, matDroneEye, 0, 0.08, 0);
-        Scene3DHelper.addBox(this._droneNode, 0.20, 0.08, 1.05, matDroneEye, 0, 0.08, 0);
-        Scene3DHelper.addSphere(this._droneNode, 0.22, matDroneEye, 0, 0, 0.24);
+        Scene3DHelper.addSphere(droneFb, 0.48, matDroneBody, 0, 0, 0);
+        Scene3DHelper.addBox(droneFb, 1.05, 0.08, 0.20, matDroneEye, 0, 0.08, 0);
+        Scene3DHelper.addBox(droneFb, 0.20, 0.08, 1.05, matDroneEye, 0, 0.08, 0);
+        Scene3DHelper.addSphere(droneFb, 0.22, matDroneEye, 0, 0, 0.24);
         this._droneNode.active = false;
         this._scene.addChild(this._droneNode);
 
@@ -3521,7 +3598,7 @@ export class ArenaFpsGameEntry extends BaseGameEntry {
             dyingYaw: bot.yaw,
             dyingVy: 0,
         };
-        if (this._fighterPrefab && bot.role !== 'drone') this._attachFighterGlb(vis);
+        if (bot.role === 'drone' ? this._dronePrefab : this._fighterPrefab) this._attachFighterGlb(vis);
         return vis;
     }
 

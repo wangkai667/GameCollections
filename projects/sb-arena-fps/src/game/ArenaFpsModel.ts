@@ -2167,8 +2167,13 @@ export class ArenaFpsModel {
             mods.push('AIRSHOT');
         }
         if (this.slingshotTimer > 0) {
-            pts += 18;
+            pts += 22;
             mods.push('SLINGSHOT');
+        }
+        if ((!bot.grounded && bot.y > 0.65) || bot.role === 'drone') {
+            pts += 30;
+            mods.push('AIR-JUGGLE');
+            this.airSlowEnergy = Math.min(this.airSlowMax, this.airSlowEnergy + this.airSlowMax * 0.35);
         }
         if (headshot && !viaMelee) {
             pts += 15 + this.getModStacks('headhunter') * 15;
@@ -2827,7 +2832,7 @@ export class ArenaFpsModel {
                     this.vy = (this.vy / vSpd) * 27.5;
                     this.vz = (this.vz / vSpd) * 27.5;
                 }
-                this.slingshotTimer = 1.8;
+                this.slingshotTimer = 2.4;
                 ev.grappleVaulted = true;
                 this._addStyle(25, 'SLINGSHOT +25', ev);
             } else if (!input.grappleHeld && this.grappling) {
@@ -2837,9 +2842,9 @@ export class ArenaFpsModel {
                 this._jumpCuttable = false;
                 if (!this.grounded && Math.hypot(this.vx, this.vy, this.vz) > 8.5) {
                     this.vy = Math.max(this.vy + AFPS_GRAPPLE_RELEASE_BOOST, AFPS_GRAPPLE_RELEASE_BOOST * 1.45);
-                    this.vx += fwdX * 2.4;
-                    this.vz += fwdZ * 2.4;
-                    this.slingshotTimer = 1.6;
+                    this.vx += fwdX * 3.4;
+                    this.vz += fwdZ * 3.4;
+                    this.slingshotTimer = 2.2;
                     ev.grappleVaulted = true;
                 }
             }
@@ -3471,6 +3476,9 @@ export class ArenaFpsModel {
 
                                 const backstabMult = this.operatorId === 'phantom' ? 1.8 : 1.55;
                                 const effectiveHeadshot = hh.headshot || slideWallAutoCrit;
+                                const slingshotDmgMult = this.slingshotTimer > 0 ? 1.22 : 1.0;
+                                const isAirJuggle = !bot.grounded && bot.y > 0.65 && bot.role !== 'target';
+                                const airJuggleMult = isAirJuggle ? 1.30 : 1.0;
                                 const rawDmg =
                                     effDmgBase *
                                     upgDmgMult *
@@ -3478,11 +3486,16 @@ export class ArenaFpsModel {
                                     airSlowDmgMult *
                                     mutDmgMult *
                                     railAirMult *
+                                    slingshotDmgMult *
+                                    airJuggleMult *
                                     (effectiveHeadshot ? headMult : backstab ? backstabMult : nonHeadMult) *
                                     (coreShieldActive ? 0.65 : 1.0);
                                 const dmg = blocked ? Math.max(3, Math.round(rawDmg * 0.2)) : Math.round(rawDmg);
                                 if (backstab && !blocked && hi === 0 && p === 0) {
                                     this._addStyle(25, 'BACKSTAB +25', ev);
+                                } else if (isAirJuggle && !blocked && hi === 0 && p === 0) {
+                                    this._addStyle(15, 'AIR-JUGGLE +15', ev);
+                                    if (bot.role !== 'drone') bot.vy = Math.max(bot.vy, 5.2);
                                 }
                                 bot.hp -= dmg;
                                 bot.flashTimer = AFPS_HIT_FLASH_SEC;

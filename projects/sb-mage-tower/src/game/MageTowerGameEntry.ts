@@ -70,12 +70,14 @@ import {
     MT_MAX_ENEMIES,
     MT_MAX_FRAME_DT,
     MT_REVIVE_COUNTDOWN_SEC,
+    MT_SMITE_CD_SEC,
     MT_ULT_FROST_CD,
     MT_ULT_METEOR_CD,
     MtBulkMode,
     MtEnemy,
     MtEnemyKind,
     MtRunePullItem,
+    MtTargetPriority,
     pullRunesGacha,
     startLabResearch,
     tickLabQueue,
@@ -108,6 +110,8 @@ interface EnemyPoolSlot {
     accentBMr: Laya.MeshRenderer;
     glbHolder: Laya.Sprite3D;
     glbGoblin: GlbInstance | null;
+    glbCaster: GlbInstance | null;
+    glbGolem: GlbInstance | null;
     glbBoss: GlbInstance | null;
     // Distinct 3D archetype silhouette attachments (R06, aligned to +Z forward)
     impProps: Laya.Sprite3D;
@@ -120,6 +124,15 @@ interface EnemyPoolSlot {
     activeKind: MtEnemyKind | null;
     flashing: boolean;
     chilled: boolean;
+}
+
+interface CrystalPoolSlot {
+    root: Laya.Sprite3D;
+    fallback: Laya.Sprite3D;
+    glbHolder: Laya.Sprite3D;
+    glbInst: GlbInstance | null;
+    ring: Laya.Sprite3D;
+    beacon: Laya.Sprite3D;
 }
 
 interface DeathBurstSlot {
@@ -286,7 +299,16 @@ export class MageTowerGameEntry extends BaseGameEntry {
     private _castleGlb: GlbInstance | null = null;
     private _mageGlb: GlbInstance | null = null;
     private _goblinPrefab: Laya.Prefab | null = null;
+    private _casterPrefab: Laya.Prefab | null = null;
+    private _golemPrefab: Laya.Prefab | null = null;
     private _bossPrefab: Laya.Prefab | null = null;
+    private _treePrefab: Laya.Prefab | null = null;
+    private _obeliskPrefab: Laya.Prefab | null = null;
+    private readonly _crystalPool: CrystalPoolSlot[] = [];
+    private _lastRawClientX = 0;
+    private _lastRawClientY = 0;
+    private readonly _rayScratch = new Laya.Ray(new Laya.Vector3(), new Laya.Vector3());
+    private readonly _rayPtScratch = new Laya.Vector2();
     private _mageCastAnimTimer = 0;
     private _mageVisualYawRad = 0;
     private _mageUltPulse = 0;
@@ -673,6 +695,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 accentBMr: accentB.getComponent(Laya.MeshRenderer)!,
                 glbHolder,
                 glbGoblin: null,
+                glbCaster: null,
+                glbGolem: null,
                 glbBoss: null,
                 impProps,
                 casterProps,
@@ -725,6 +749,30 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 maxLife: 0.32,
             });
         }
+        // Interactive 3D Arcane Mana Shrines Pool (3, zero-GC, backed by Tripo prop_rune_obelisk.glb)
+        const shrineCoreMat = Scene3DHelper.makeUnlitMat('#38BDF8', 0.96);
+        const shrineGoldMat = Scene3DHelper.makeUnlitMat('#FACC15', 0.96);
+        for (let i = 0; i < 3; i++) {
+            const cRoot = new Laya.Sprite3D();
+            cRoot.active = false;
+            const cFallback = new Laya.Sprite3D();
+            Scene3DHelper.addBox(cFallback, 0.72, 1.9, 0.72, shrineCoreMat, 0, 0.95, 0, 45);
+            cRoot.addChild(cFallback);
+            const cGlbHolder = new Laya.Sprite3D();
+            cRoot.addChild(cGlbHolder);
+            const cRing = Scene3DHelper.addGroundDecal(cRoot, 2.7, 2.7, this._matCasterAura, 0, 0.08, 0);
+            const cBeacon = Scene3DHelper.addSphere(cRoot, 0.42, shrineGoldMat, 0, 2.55, 0);
+            this._scene.addChild(cRoot);
+            this._crystalPool.push({
+                root: cRoot,
+                fallback: cFallback,
+                glbHolder: cGlbHolder,
+                glbInst: null,
+                ring: cRing,
+                beacon: cBeacon,
+            });
+        }
+
         // R21–R34: Small Magic Multi-Layer 3D VFX Engine (Sky Dome, Astrolabe Runes, Hex Frost Dome, Solar Meteor, Trails, Loot Arcs)
         this._vfx = new MageTowerVfx(this._scene);
         this._vfx.qualityMode = this._profile.qualityPref;
@@ -898,42 +946,105 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 }
             }
         });
+
+        // 5. Tripo Mixamo-Rigged Arcane Cultist Caster (2,015 tris, 65 mixamorig bones, 'walk' + 'cast' clips)
+        Scene3DHelper.loadGlbPrefab('assets/models/enemy_caster.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._casterPrefab = prefab;
+            for (const slot of this._enemyPool) {
+                if (slot.root.active && slot.activeKind === 'caster') {
+                    this._ensureEnemyGlbAttached(slot, 'caster');
+                }
+            }
+        });
+
+        // 6. Tripo Mixamo-Rigged Molten Stone Golem (2,014 tris, 65 mixamorig bones, 'walk' + 'slash' clips)
+        Scene3DHelper.loadGlbPrefab('assets/models/enemy_golem.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._golemPrefab = prefab;
+            for (const slot of this._enemyPool) {
+                if (slot.root.active && slot.activeKind === 'golem') {
+                    this._ensureEnemyGlbAttached(slot, 'golem');
+                }
+            }
+        });
+
+        // 7. Tripo Stylized Fantasy Pine Tree (2,068 tris, bottom-center pivot, height 1.0)
+        Scene3DHelper.loadGlbPrefab('assets/models/prop_fantasy_tree.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._treePrefab = prefab;
+            this._applyWorldBiome(this._profile.selectedWorld);
+        });
+
+        // 8. Tripo Glowing Rune Obelisk Monument & Interactive Mana Shrine (2,067 tris, bottom-center pivot, height 1.0)
+        Scene3DHelper.loadGlbPrefab('assets/models/prop_rune_obelisk.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._obeliskPrefab = prefab;
+            for (const cSlot of this._crystalPool) {
+                if (!cSlot.glbInst) {
+                    cSlot.glbInst = Scene3DHelper.instantiateGlb(prefab, cSlot.glbHolder, 2.25, 0, 0);
+                    cSlot.fallback.active = false;
+                }
+            }
+            this._applyWorldBiome(this._profile.selectedWorld);
+        });
     }
 
     private _ensureEnemyGlbAttached(slot: EnemyPoolSlot, kind: MtEnemyKind): GlbInstance | null {
-        const useBossRig = kind === 'boss' || kind === 'golem';
-        if (useBossRig) {
-            if (slot.glbGoblin) slot.glbGoblin.root.active = false;
+        if (slot.glbGoblin) slot.glbGoblin.root.active = false;
+        if (slot.glbCaster) slot.glbCaster.root.active = false;
+        if (slot.glbGolem) slot.glbGolem.root.active = false;
+        if (slot.glbBoss) slot.glbBoss.root.active = false;
+
+        if (kind === 'boss') {
             if (!slot.glbBoss && this._bossPrefab) {
-                // R02: rotYDeg=-90 aligns Tripo Mixamo +X forward vector strictly onto local +Z travel axis
                 slot.glbBoss = Scene3DHelper.instantiateGlb(this._bossPrefab, slot.glbHolder, 1.0, -90, 0);
                 Scene3DHelper.playGlbAnim(slot.glbBoss, 'walk', 1.0, true);
             }
             if (slot.glbBoss) {
                 slot.glbBoss.root.active = true;
-                const sc = kind === 'boss' ? 3.2 : 2.05;
-                this._tmpV1.setValue(sc, sc, sc);
+                this._tmpV1.setValue(3.2, 3.2, 3.2);
                 slot.glbBoss.root.transform.localScale = this._tmpV1;
                 slot.fallbackRoot.active = false;
                 return slot.glbBoss;
             }
-            slot.fallbackRoot.active = true;
-            return null;
-        }
-
-        if (slot.glbBoss) slot.glbBoss.root.active = false;
-        if (!slot.glbGoblin && this._goblinPrefab) {
-            // R02: rotYDeg=-90 aligns Tripo Mixamo +X forward vector strictly onto local +Z travel axis
-            slot.glbGoblin = Scene3DHelper.instantiateGlb(this._goblinPrefab, slot.glbHolder, 1.0, -90, 0);
-            Scene3DHelper.playGlbAnim(slot.glbGoblin, 'run', 1.15, true);
-        }
-        if (slot.glbGoblin) {
-            slot.glbGoblin.root.active = true;
-            const sc = kind === 'imp' ? 1.28 : kind === 'caster' ? 1.72 : 1.52;
-            this._tmpV1.setValue(sc, sc, sc);
-            slot.glbGoblin.root.transform.localScale = this._tmpV1;
-            slot.fallbackRoot.active = false;
-            return slot.glbGoblin;
+        } else if (kind === 'golem') {
+            if (!slot.glbGolem && this._golemPrefab) {
+                slot.glbGolem = Scene3DHelper.instantiateGlb(this._golemPrefab, slot.glbHolder, 1.0, -90, 0);
+                Scene3DHelper.playGlbAnim(slot.glbGolem, 'walk', 1.0, true);
+            }
+            if (slot.glbGolem) {
+                slot.glbGolem.root.active = true;
+                this._tmpV1.setValue(2.25, 2.25, 2.25);
+                slot.glbGolem.root.transform.localScale = this._tmpV1;
+                slot.fallbackRoot.active = false;
+                return slot.glbGolem;
+            }
+        } else if (kind === 'caster') {
+            if (!slot.glbCaster && this._casterPrefab) {
+                slot.glbCaster = Scene3DHelper.instantiateGlb(this._casterPrefab, slot.glbHolder, 1.0, -90, 0);
+                Scene3DHelper.playGlbAnim(slot.glbCaster, 'walk', 1.0, true);
+            }
+            if (slot.glbCaster) {
+                slot.glbCaster.root.active = true;
+                this._tmpV1.setValue(1.88, 1.88, 1.88);
+                slot.glbCaster.root.transform.localScale = this._tmpV1;
+                slot.fallbackRoot.active = false;
+                return slot.glbCaster;
+            }
+        } else {
+            if (!slot.glbGoblin && this._goblinPrefab) {
+                slot.glbGoblin = Scene3DHelper.instantiateGlb(this._goblinPrefab, slot.glbHolder, 1.0, -90, 0);
+                Scene3DHelper.playGlbAnim(slot.glbGoblin, 'run', 1.15, true);
+            }
+            if (slot.glbGoblin) {
+                slot.glbGoblin.root.active = true;
+                const sc = kind === 'imp' ? 1.28 : 1.52;
+                this._tmpV1.setValue(sc, sc, sc);
+                slot.glbGoblin.root.transform.localScale = this._tmpV1;
+                slot.fallbackRoot.active = false;
+                return slot.glbGoblin;
+            }
         }
         slot.fallbackRoot.active = true;
         return null;
@@ -949,16 +1060,12 @@ export class MageTowerGameEntry extends BaseGameEntry {
         this._mageEyeLMr.sharedMaterial = eyeMat;
         this._mageEyeRMr.sharedMaterial = eyeMat;
         this._mageStaffOrbMr.sharedMaterial = orbMat;
+        // Preserve full sculpted PBR textures on mage_hero.glb; express skin through glowing aura/orb palette!
         if (this._mageGlb) {
-            const override =
-                skinId === 'solar_archmage'
-                    ? this._matSkinSolar
-                    : skinId === 'frost_oracle'
-                      ? this._matSkinFrost
-                      : skinId === 'celestial_gold'
-                        ? this._matSkinGold
-                        : null;
-            Scene3DHelper.setGlbOverrideMat(this._mageGlb, override);
+            Scene3DHelper.setGlbOverrideMat(this._mageGlb, null);
+        }
+        if (this._mageFootHaloMat) {
+            this._mageFootHaloMat.albedoColor = Scene3DHelper.hexColor(skin.staffHex, 0.42);
         }
     }
 
@@ -995,24 +1102,50 @@ export class MageTowerGameEntry extends BaseGameEntry {
             const scale = 0.85 + (i % 4) * 0.22;
 
             if (worldIndex === 0) {
-                // Emerald Glade: stylized layered pine & boulders
-                Scene3DHelper.addCylinder(this._biomePropsRoot, 0.45 * scale, 1.2 * scale, trunkMat, px, 0.6 * scale, pz);
-                Scene3DHelper.addSphere(this._biomePropsRoot, 1.9 * scale, mainMat, px, 1.65 * scale, pz);
-                Scene3DHelper.addSphere(this._biomePropsRoot, 1.3 * scale, mainMat, px, 2.55 * scale, pz);
+                // Emerald Glade: sculpted Tripo Fantasy Pine Trees + Cardinal Arcane Rune Obelisks
+                if (i % 7 === 0 && this._obeliskPrefab) {
+                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 3.1 * scale, i * 43, 0);
+                    ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
+                } else if (this._treePrefab) {
+                    const tr = Scene3DHelper.instantiateGlb(this._treePrefab, this._biomePropsRoot, 3.2 * scale, i * 57, 0);
+                    tr.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
+                } else {
+                    Scene3DHelper.addCylinder(this._biomePropsRoot, 0.45 * scale, 1.2 * scale, trunkMat, px, 0.6 * scale, pz);
+                    Scene3DHelper.addSphere(this._biomePropsRoot, 1.9 * scale, mainMat, px, 1.65 * scale, pz);
+                    Scene3DHelper.addSphere(this._biomePropsRoot, 1.3 * scale, mainMat, px, 2.55 * scale, pz);
+                }
                 if (i % 3 === 0) {
                     Scene3DHelper.addSphere(this._biomePropsRoot, 1.15 * scale, accentMat, px + 1.1, 0.45, pz - 0.8);
                 }
             } else if (worldIndex === 1) {
-                // Sunlit Dunes: sandstone monoliths & weathered rock clusters
-                Scene3DHelper.addBox(this._biomePropsRoot, 1.4 * scale, 2.6 * scale, 1.2 * scale, mainMat, px, 1.3 * scale, pz, i * 27);
+                // Sunlit Dunes: sculpted Tripo Rune Obelisk monoliths & weathered rock clusters
+                if (this._obeliskPrefab) {
+                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 2.9 * scale, i * 37, 0);
+                    ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
+                } else {
+                    Scene3DHelper.addBox(this._biomePropsRoot, 1.4 * scale, 2.6 * scale, 1.2 * scale, mainMat, px, 1.3 * scale, pz, i * 27);
+                }
                 Scene3DHelper.addBox(this._biomePropsRoot, 0.9 * scale, 1.4 * scale, 0.9 * scale, accentMat, px + 0.9, 0.7 * scale, pz + 0.6, i * 19);
             } else if (worldIndex === 2) {
-                // Frost Tundra: crystalline spires & snow rocks
-                Scene3DHelper.addBox(this._biomePropsRoot, 0.85 * scale, 2.8 * scale, 0.85 * scale, crystalGlow, px, 1.35 * scale, pz, i * 33);
+                // Frost Tundra: sculpted crystalline rune obelisk spires & snow boulders
+                if (this._obeliskPrefab && i % 2 === 0) {
+                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 3.3 * scale, i * 41, 0);
+                    ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
+                } else if (this._treePrefab) {
+                    const tr = Scene3DHelper.instantiateGlb(this._treePrefab, this._biomePropsRoot, 2.8 * scale, i * 63, 0);
+                    tr.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
+                } else {
+                    Scene3DHelper.addBox(this._biomePropsRoot, 0.85 * scale, 2.8 * scale, 0.85 * scale, crystalGlow, px, 1.35 * scale, pz, i * 33);
+                }
                 Scene3DHelper.addSphere(this._biomePropsRoot, 1.45 * scale, mainMat, px - 0.8, 0.55, pz + 0.7);
             } else {
-                // Obsidian Rift: levitating violet rune obelisks
-                Scene3DHelper.addBox(this._biomePropsRoot, 0.9 * scale, 3.0 * scale, 0.9 * scale, mainMat, px, 1.85 * scale, pz, i * 25);
+                // Obsidian Rift: levitating sculpted Tripo Rune Obelisks with glowing crowns
+                if (this._obeliskPrefab) {
+                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 3.5 * scale, i * 29, 0.45);
+                    ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
+                } else {
+                    Scene3DHelper.addBox(this._biomePropsRoot, 0.9 * scale, 3.0 * scale, 0.9 * scale, mainMat, px, 1.85 * scale, pz, i * 25);
+                }
                 Scene3DHelper.addBox(this._biomePropsRoot, 0.42 * scale, 0.42 * scale, 0.42 * scale, crystalGlow, px, 3.85 * scale, pz, 45);
             }
         }
@@ -1292,6 +1425,43 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 case 'upgrade':
                     this._audio.playUpgrade();
                     break;
+                case 'smite':
+                    this._audio.playLightning();
+                    this._trauma = Math.min(1, this._trauma + 0.14);
+                    this._mageCastAnimTimer = Math.max(this._mageCastAnimTimer, 0.45);
+                    if (ev.x !== undefined && ev.z !== undefined) {
+                        this._spawnSparks(ev.x, 1.1, ev.z, 7, 'cyan');
+                        this._vfx?.spawnCritStarburst(ev.x, 1.25, ev.z, 1.45);
+                    }
+                    break;
+                case 'crystal_spawn':
+                    if (ev.x !== undefined && ev.z !== undefined) {
+                        this._spawnSparks(ev.x, 1.3, ev.z, 8, 'cyan');
+                    }
+                    break;
+                case 'crystal_shatter':
+                    this._audio.playMeteor();
+                    this._trauma = Math.min(1, this._trauma + 0.42);
+                    this._fovPunch = Math.max(this._fovPunch, 2.4);
+                    this._bridge.vibrateNative(50, 0.75);
+                    if (ev.x !== undefined && ev.z !== undefined) {
+                        this._spawnSparks(ev.x, 1.4, ev.z, 16, 'gold');
+                        this._vfx?.spawnCritStarburst(ev.x, 1.6, ev.z, 2.1);
+                        this._vfx?.spawnLootArc(ev.x, ev.z, 'gold');
+                        this._vfx?.spawnLootArc(ev.x + 0.4, ev.z, 'soul');
+                    }
+                    this._showToast(ev.label ?? '魔晶破阵！', '#38BDF8');
+                    break;
+                case 'overdrive':
+                    this._audio.playUpgrade();
+                    this._fovPunch = Math.max(this._fovPunch, 2.0);
+                    this._mageUltPulse = Math.max(this._mageUltPulse, 0.9);
+                    this._mageUltKind = 'meteor';
+                    this._waveBannerText = '⚡ 星穹超载触发！';
+                    this._waveBannerSub = '攻速 ×1.65 · 暴击率 +25% · 击杀金币 +20%';
+                    this._waveBannerColor = '#FACC15';
+                    this._waveBannerTimer = 2.0;
+                    break;
             }
         }
     }
@@ -1339,13 +1509,22 @@ export class MageTowerGameEntry extends BaseGameEntry {
         this._tmpV2.setValue(0, 3.25 + Math.sin(this._time * 2.4) * 0.08 + this._mageUltPulse * 0.22, 0);
         this._mageGrimoireRoot.transform.localPosition = this._tmpV2;
 
-        const haloScale = 2.15 + this._mageUltPulse * 1.25 + Math.sin(this._time * 3.2) * 0.08;
+        const skinAccent = (MT_SKIN_MAP[this._profile.equippedSkin] ?? MT_SKIN_MAP.arcane_violet).staffHex;
+        const isOverdrive = this._phase === 'play' && this._model.overdriveTimer > 0;
+        const haloScale = 2.15 + this._mageUltPulse * 1.25 + (isOverdrive ? 0.55 : 0) + Math.sin(this._time * (isOverdrive ? 8 : 3.2)) * 0.1;
         this._tmpV1.setValue(haloScale, 1, haloScale);
         this._mageFootHalo.transform.localScale = this._tmpV1;
-        this._tmpV2.setValue(0, -this._time * 28, 0);
+        this._tmpV2.setValue(0, -this._time * (isOverdrive ? 76 : 28), 0);
         this._mageFootHalo.transform.localRotationEuler = this._tmpV2;
-        const haloColor = this._mageUltPulse > 0.05 ? (this._mageUltKind === 'frost' ? '#38BDF8' : '#FACC15') : '#C084FC';
-        const haloAlpha = 0.24 + this._mageUltPulse * 0.62;
+        const haloColor =
+            this._mageUltPulse > 0.05
+                ? this._mageUltKind === 'frost'
+                    ? '#38BDF8'
+                    : '#FACC15'
+                : isOverdrive
+                  ? '#FACC15'
+                  : skinAccent;
+        const haloAlpha = 0.28 + this._mageUltPulse * 0.58 + (isOverdrive ? 0.36 : 0);
         this._mageFootHaloMat.albedoColor = Scene3DHelper.hexColor(haloColor, haloAlpha);
 
         // R03: Smooth Mage angular tracking (shortestAngleDiff) + cast recoil lunge + ult levitation
@@ -1516,8 +1695,22 @@ export class MageTowerGameEntry extends BaseGameEntry {
 
                 // Drive Mixamo skeletal animations cleanly based on enemy combat state!
                 if (glb) {
-                    const useBossRig = e.kind === 'boss' || e.kind === 'golem';
-                    const clip = useBossRig ? (e.phase2 || attacking ? 'roar' : 'walk') : attacking ? 'slash' : 'run';
+                    const clip =
+                        e.kind === 'boss'
+                            ? e.phase2 || attacking
+                                ? 'roar'
+                                : 'walk'
+                            : e.kind === 'golem'
+                              ? attacking
+                                  ? 'slash'
+                                  : 'walk'
+                              : e.kind === 'caster'
+                                ? attacking
+                                    ? 'cast'
+                                    : 'walk'
+                                : attacking
+                                  ? 'slash'
+                                  : 'run';
                     const animSpd = e.chillTimer > 0 ? 0.55 : e.kind === 'imp' ? 1.55 : e.kind === 'boss' ? 1.05 : 1.22;
                     Scene3DHelper.playGlbAnim(glb, clip, animSpd, false, 0.14);
                 }
@@ -1586,6 +1779,30 @@ export class MageTowerGameEntry extends BaseGameEntry {
             const ringSc = d.scale * (0.9 + t * 2.4);
             this._tmpV1.setValue(ringSc, 1, ringSc);
             d.ring.transform.localScale = this._tmpV1;
+        }
+
+        // Sync Interactive 3D Arcane Mana Shrines (Tripo prop_rune_obelisk.glb)
+        const crystals = this._phase === 'title' ? [] : this._model.crystals;
+        for (let i = 0; i < this._crystalPool.length; i++) {
+            const cSlot = this._crystalPool[i];
+            if (i < crystals.length && crystals[i].alive) {
+                const c = crystals[i];
+                cSlot.root.active = true;
+                const bobY = Math.sin(this._time * 3.4 + c.id) * 0.12;
+                this._tmpV1.setValue(c.x, 0, c.z);
+                cSlot.root.transform.localPosition = this._tmpV1;
+                this._tmpV2.setValue(0, bobY, 0);
+                cSlot.glbHolder.transform.localPosition = this._tmpV2;
+                this._tmpV3.setValue(0, this._time * 48 + c.id * 37, 0);
+                cSlot.glbHolder.transform.localRotationEuler = this._tmpV3;
+                const rPulse = 2.45 + Math.sin(this._time * 6.2 + c.id) * 0.35;
+                this._tmpV1.setValue(rPulse, 1, rPulse);
+                cSlot.ring.transform.localScale = this._tmpV1;
+                this._tmpV2.setValue(0, 2.55 + Math.sin(this._time * 5 + c.id) * 0.2, 0);
+                cSlot.beacon.transform.localPosition = this._tmpV2;
+            } else {
+                cSlot.root.active = false;
+            }
         }
 
         // Smooth Boss HP trail & update Small Magic multi-layer 3D VFX engine!
@@ -2044,6 +2261,39 @@ export class MageTowerGameEntry extends BaseGameEntry {
             });
         }
 
+        // Interactive 3D Arcane Mana Shrine floating prompt badges + Focus Lock Target Reticle
+        for (let i = 0; i < this._model.crystals.length; i++) {
+            const c = this._model.crystals[i];
+            if (!c.alive) continue;
+            Scene3DHelper.projectToVirtualInto(this._camera, this._vp, c.x, 2.95, c.z, this._projScratch);
+            if (this._projScratch.visible) {
+                const cx = this._projScratch.x;
+                const cy = this._projScratch.y + Math.sin(this._time * 6 + i) * 4;
+                const col = c.kind === 'gold' ? '#FACC15' : '#38BDF8';
+                g.drawPath(cx - 56, cy - 13, roundRectPath(112, 24, 12), { fillStyle: 'rgba(10,16,30,0.88)' }, { strokeStyle: col, lineWidth: 1.5 });
+                VfxDraw.drawText(g, c.kind === 'gold' ? '✦ 点破金晶!' : '⚡ 点破超载!', cx, cy - 8, 'bold 11.5px', col, '#050811', 1.4, 'center');
+            }
+        }
+
+        if (this._model.focusTargetId !== null) {
+            const focusEnemy = this._model.enemies.find((e) => e.alive && e.id === this._model.focusTargetId);
+            if (focusEnemy) {
+                const topY = focusEnemy.kind === 'boss' ? 3.4 : focusEnemy.kind === 'golem' ? 2.4 : 1.85;
+                Scene3DHelper.projectToVirtualInto(this._camera, this._vp, focusEnemy.x, topY, focusEnemy.z, this._projScratch);
+                if (this._projScratch.visible) {
+                    const fx = this._projScratch.x;
+                    const fy = this._projScratch.y;
+                    const r = 14 + Math.sin(this._time * 10) * 2;
+                    g.drawCircle(fx, fy, r, undefined, '#FACC15', 2);
+                    g.drawLine(fx - r - 4, fy, fx - r + 4, fy, '#FACC15', 2);
+                    g.drawLine(fx + r - 4, fy, fx + r + 4, fy, '#FACC15', 2);
+                    g.drawLine(fx, fy - r - 4, fx, fy - r + 4, '#FACC15', 2);
+                    g.drawLine(fx, fy + r - 4, fx, fy + r + 4, '#FACC15', 2);
+                    VfxDraw.drawText(g, '集火 +15%', fx, fy - r - 17, 'bold 10.5px', '#FEF08A', '#070B14', 1.6, 'center');
+                }
+            }
+        }
+
         // Floating Currency & Crit Starburst Drops
         for (let i = 0; i < this._model.drops.length; i++) {
             const d = this._model.drops[i];
@@ -2263,6 +2513,60 @@ export class MageTowerGameEntry extends BaseGameEntry {
             VfxDraw.drawText(g, t.key, tx + 17, ty + 11, 'bold 11px', active ? '#090D16' : MT_THEME.mutedText, 'transparent', 0, 'center');
             VfxDraw.drawText(g, t.label, tx + 74, ty + 10, 'bold 14px', active ? MT_THEME.ivoryText : MT_THEME.mutedText, 'transparent', 0, 'center');
         });
+
+        // Tactical Target Priority Strip + Live DPS / Overdrive Pill (floating cleanly between Tabs and Bulk-Buy!)
+        const prioModes: Array<{ id: MtTargetPriority; label: string }> = [
+            { id: 'closest', label: '最近' },
+            { id: 'strongest', label: '最强' },
+            { id: 'boss', label: '首领' },
+            { id: 'low_hp', label: '残血' },
+        ];
+        prioModes.forEach((pm, idx) => {
+            const px = 428 + idx * 58;
+            const py = deckY - 32;
+            const active = this._model.targetPriority === pm.id;
+            const hov = this._registerHit(
+                `prio_${pm.id}`,
+                px,
+                py,
+                54,
+                28,
+                () => {
+                    this._model.setTargetPriority(pm.id);
+                    this._audio.playUiClick(true);
+                },
+                { tooltip: `锁敌优先级 [F切换]：${pm.label}` }
+            );
+            MtUiDraw.drawButton(g, px, py, 54, 28, pm.label, {
+                variant: active ? 'gold' : 'secondary',
+                hovered: hov,
+                cut: 5,
+                fontSize: 11.5,
+            });
+        });
+
+        const odActive = this._model.overdriveTimer > 0;
+        const dpsLabel = odActive
+            ? `⚡ 超载 ${this._model.overdriveTimer.toFixed(1)}s · ${formatCompactNumber(Math.round(this._model.liveDps))}/s`
+            : `秒伤 ${formatCompactNumber(Math.round(this._model.liveDps))}/s · 点战场天雷`;
+        g.drawPath(
+            672,
+            deckY - 32,
+            chamferPath(264, 28, 6),
+            { fillStyle: odActive ? '#3B2308' : '#0E1629' },
+            { strokeStyle: odActive ? '#FACC15' : 'rgba(56,189,248,0.52)', lineWidth: odActive ? 1.8 : 1.2 }
+        );
+        VfxDraw.drawText(
+            g,
+            dpsLabel,
+            804,
+            deckY - 25,
+            'bold 11.5px',
+            odActive ? '#FEF08A' : '#7DD3FC',
+            '#070B14',
+            1.2,
+            'center'
+        );
 
         // Bulk-Buy Mode Toggle ([×1] [×5] [MAX]) on top-right of deck
         const bulks: Array<{ mode: MtBulkMode; label: string }> = [
@@ -3431,6 +3735,65 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 return;
             }
         }
+        // Direct 3D Battlefield Tap-to-Smite, Focus-Lock & Shatter 3D Arcane Mana Shrines!
+        if (this._phase === 'play' && !this._paused && !this._settingsOpenInBattle && vy > 54 && vy < H - 210) {
+            this._handleBattlefieldTap(vx, vy);
+        }
+    }
+
+    private _handleBattlefieldTap(vx: number, vy: number): void {
+        // 1. Forgiving 2D screen-space pick on active 3D Arcane Mana Shrines
+        for (let i = 0; i < this._model.crystals.length; i++) {
+            const c = this._model.crystals[i];
+            if (!c.alive) continue;
+            Scene3DHelper.projectToVirtualInto(this._camera, this._vp, c.x, 1.35, c.z, this._projScratch);
+            if (this._projScratch.visible && Math.hypot(this._projScratch.x - vx, this._projScratch.y - vy) <= 62) {
+                this._model.castManualSmiteAt(c.x, c.z, this._profile);
+                this._processCombatEvents();
+                return;
+            }
+        }
+
+        // 2. Forgiving 2D screen-space pick on enemies for instant Focus Lock + Arcane Smite
+        let bestEnemy: MtEnemy | null = null;
+        let bestDistPx = 48;
+        for (let i = 0; i < this._model.enemies.length; i++) {
+            const e = this._model.enemies[i];
+            if (!e.alive) continue;
+            const pickY = e.kind === 'boss' ? 1.5 : 0.95;
+            Scene3DHelper.projectToVirtualInto(this._camera, this._vp, e.x, pickY, e.z, this._projScratch);
+            if (!this._projScratch.visible) continue;
+            const dPx = Math.hypot(this._projScratch.x - vx, this._projScratch.y - vy);
+            const bonus = e.kind === 'boss' ? 28 : e.kind === 'golem' ? 14 : 0;
+            if (dPx < bestDistPx + bonus) {
+                bestDistPx = dPx;
+                bestEnemy = e;
+            }
+        }
+        if (bestEnemy) {
+            this._model.castManualSmiteAt(bestEnemy.x, bestEnemy.z, this._profile, Math.random, bestEnemy.id);
+            this._processCombatEvents();
+            return;
+        }
+
+        // 3. Exact 3D Camera Raycast onto Ground Plane (y = 0) for AoE Arcane Smite anywhere on arena!
+        this._rayPtScratch.setValue(this._lastRawClientX, this._lastRawClientY);
+        this._camera.viewportPointToRay(this._rayPtScratch, this._rayScratch);
+        const dirY = this._rayScratch.direction.y;
+        if (Math.abs(dirY) > 0.001) {
+            const t = -this._rayScratch.origin.y / dirY;
+            if (t > 0 && t < 120) {
+                let wx = this._rayScratch.origin.x + this._rayScratch.direction.x * t;
+                let wz = this._rayScratch.origin.z + this._rayScratch.direction.z * t;
+                const r = Math.hypot(wx, wz);
+                if (r > 14.5) {
+                    wx = (wx / r) * 14.5;
+                    wz = (wz / r) * 14.5;
+                }
+                this._model.castManualSmiteAt(wx, wz, this._profile);
+                this._processCombatEvents();
+            }
+        }
     }
 
     private _handlePointerRelease(): void {
@@ -3467,6 +3830,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
         };
         this._onMouseDown = (e: MouseEvent) => {
             if (e.button !== 0) return;
+            this._lastRawClientX = e.clientX;
+            this._lastRawClientY = e.clientY;
             const pt = this._vp.stageToVirtual(e.clientX, e.clientY);
             this._updateHover(pt.x, pt.y);
             this._handlePointerClick(pt.x, pt.y);
@@ -3477,6 +3842,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
         this._onTouchStart = (e: TouchEvent) => {
             if (e.touches.length === 0) return;
             const t = e.touches[0];
+            this._lastRawClientX = t.clientX;
+            this._lastRawClientY = t.clientY;
             const pt = this._vp.stageToVirtual(t.clientX, t.clientY);
             this._updateHover(pt.x, pt.y);
             this._handlePointerClick(pt.x, pt.y);
@@ -3533,6 +3900,11 @@ export class MageTowerGameEntry extends BaseGameEntry {
                         this._bufFrostTimer = 0.14;
                         this._ui.triggerWiggle('ult_frost');
                     }
+                } else if (e.code === 'KeyF') {
+                    const next = this._model.cycleTargetPriority();
+                    const names: Record<MtTargetPriority, string> = { closest: '最近威胁', strongest: '最高生命', boss: '首领精英优先', low_hp: '残血收割' };
+                    this._showToast(`锁敌策略切换：${names[next]}`, '#FACC15');
+                    this._audio.playUiClick(true);
                 } else if (e.code === 'Space') {
                     const has3x = (this._profile.skillLevels.chrono_clock ?? 0) > 0;
                     const maxSpd = has3x ? 3 : 2;
@@ -3702,6 +4074,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             this._model.boonStacks.boon_inferno_ring = 1;
             this._model.boonStacks.boon_glacier_dome = 1;
             this._model.markStatsDirty();
+            this._model.crystals.push({ id: 9901, x: 4.9, z: 3.8, life: 12, maxLife: 14, alive: true, kind: 'mana' });
             this._phase = 'play';
         } else if (q.includes('showcase=boon')) {
             this._model.startRun(this._profile, 0);

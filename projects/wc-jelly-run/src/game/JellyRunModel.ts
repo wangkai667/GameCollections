@@ -1,8 +1,94 @@
 import { SfxBank } from '../framework/mvp/SfxBank';
 
 export type JellySkinId = 'classic' | 'watermelon' | 'rainbow' | 'gold';
+export type JellyUpgradeId = 'startVal' | 'feverDur' | 'coinBoost';
 export type JellySfxKey = 'jelly_bgm' | 'jelly_merge' | 'jelly_split' | 'jelly_slice' | 'jelly_bounce' | 'jelly_win';
 export type JellyBgmState = 'ready' | 'run' | 'fever' | 'win' | 'muted';
+
+export interface JellyBiomeSpec {
+    id: string;
+    name: string;
+    skyTop: string;
+    skyMid: string;
+    skyLow: string;
+    horizonMist: string;
+    seaTop: string;
+    seaBot: string;
+    sunColor: string;
+    backHill: string;
+    frontHill: string;
+}
+
+export const JELLY_BIOMES: readonly JellyBiomeSpec[] = [
+    {
+        id: 'tropical_cyan',
+        name: '热带蓝莓海',
+        skyTop: '#38BDF8',
+        skyMid: '#67E8F9',
+        skyLow: '#BAE6FD',
+        horizonMist: '#FEF9C3',
+        seaTop: '#99F6E4',
+        seaBot: '#67E8F9',
+        sunColor: '#FEF08A',
+        backHill: '#DDD6FE',
+        frontHill: '#A7F3D0',
+    },
+    {
+        id: 'sunset_sorbet',
+        name: '蜜桃夕阳冰沙',
+        skyTop: '#FB7185',
+        skyMid: '#FDBA74',
+        skyLow: '#FDE68A',
+        horizonMist: '#FFFBEB',
+        seaTop: '#FECDD3',
+        seaBot: '#FDA4AF',
+        sunColor: '#FFF7ED',
+        backHill: '#F5D0FE',
+        frontHill: '#FDE68A',
+    },
+    {
+        id: 'mint_glacier',
+        name: '薄荷冰川汽水',
+        skyTop: '#0EA5E9',
+        skyMid: '#5EEAD4',
+        skyLow: '#CCFBF1',
+        horizonMist: '#F0FDF4',
+        seaTop: '#A5F3FC',
+        seaBot: '#38BDF8',
+        sunColor: '#ECFDF5',
+        backHill: '#BAE6FD',
+        frontHill: '#99F6E4',
+    },
+    {
+        id: 'neon_soda',
+        name: '星夜葡萄苏打',
+        skyTop: '#312E81',
+        skyMid: '#7C3AED',
+        skyLow: '#C084FC',
+        horizonMist: '#F5D0FE',
+        seaTop: '#6366F1',
+        seaBot: '#4338CA',
+        sunColor: '#FDE047',
+        backHill: '#6D28D9',
+        frontHill: '#A78BFA',
+    },
+];
+
+export interface JellyUpgradeSpec {
+    id: JellyUpgradeId;
+    name: string;
+    shortDesc: string;
+    baseCost: number;
+    maxLevel: number;
+}
+
+export const JELLY_UPGRADES: readonly JellyUpgradeSpec[] = [
+    { id: 'startVal', name: '起步翻倍', shortDesc: '开局果冻 ×2', baseCost: 120, maxLevel: 3 },
+    { id: 'feverDur', name: '狂热续航', shortDesc: '狂热 +1.2s', baseCost: 100, maxLevel: 3 },
+    { id: 'coinBoost', name: '糖果掘金', shortDesc: '金币 +18%', baseCost: 110, maxLevel: 3 },
+];
+
+export const BOSS_WALL_THRESHOLDS: readonly number[] = [128, 256, 512, 1024, 2048];
 
 const JELLY_SFX_MANIFEST: Record<JellySfxKey, string> = {
     jelly_bgm: './assets/audio/jelly_bgm.m4a',
@@ -28,6 +114,7 @@ export interface JellySaveData {
     endlessBest: number;
     ownedSkins: JellySkinId[];
     equippedSkin: JellySkinId;
+    upgrades?: Partial<Record<JellyUpgradeId, number>>;
     muted: boolean;
 }
 
@@ -92,6 +179,7 @@ export class JellyRunModel {
     public endlessBest = 2;
     public ownedSkins: JellySkinId[] = ['classic'];
     public equippedSkin: JellySkinId = 'classic';
+    public upgrades: Record<JellyUpgradeId, number> = { startVal: 0, feverDur: 0, coinBoost: 0 };
     public endlessMode = false;
     public muted = false;
 
@@ -99,9 +187,56 @@ export class JellyRunModel {
     public mergeChain = 0;
 
     public get coinBonusMult(): number {
-        if (this.equippedSkin === 'gold') return 1.3;
-        if (this.equippedSkin === 'rainbow') return 1.15;
-        return 1.0;
+        const skinMult = this.equippedSkin === 'gold' ? 1.3 : this.equippedSkin === 'rainbow' ? 1.15 : 1.0;
+        return skinMult * (1 + (this.upgrades.coinBoost ?? 0) * 0.18);
+    }
+
+    public getBiomeForLevel(levelOverride?: number): JellyBiomeSpec {
+        const lv = Math.max(1, Math.floor(levelOverride ?? this.level));
+        return JELLY_BIOMES[(lv - 1) % JELLY_BIOMES.length];
+    }
+
+    public getStartValue(): number {
+        const base = this.endlessMode ? 8 : Math.min(32, Math.pow(2, 1 + Math.floor((this.level - 1) / 3)));
+        const bonusPow = Math.pow(2, this.upgrades.startVal ?? 0);
+        return Math.min(128, base * bonusPow);
+    }
+
+    public getFeverDuration(baseDuration: number): number {
+        return baseDuration + (this.upgrades.feverDur ?? 0) * 1.2;
+    }
+
+    public getUpgradeCost(id: JellyUpgradeId): number {
+        const spec = JELLY_UPGRADES.find((u) => u.id === id);
+        if (!spec) return 9999;
+        const lv = this.upgrades[id] ?? 0;
+        return Math.round(spec.baseCost * Math.pow(1.85, lv));
+    }
+
+    public buyUpgrade(id: JellyUpgradeId): { ok: boolean; level: number; cost: number } {
+        const spec = JELLY_UPGRADES.find((u) => u.id === id);
+        if (!spec) return { ok: false, level: 0, cost: 0 };
+        const cur = this.upgrades[id] ?? 0;
+        if (cur >= spec.maxLevel) return { ok: false, level: cur, cost: 0 };
+        const cost = this.getUpgradeCost(id);
+        if (this.coins < cost) return { ok: false, level: cur, cost };
+        this.coins -= cost;
+        this.upgrades[id] = cur + 1;
+        this.save();
+        return { ok: true, level: cur + 1, cost };
+    }
+
+    /** Compute Candy-Glass Boss Wall Gauntlet breaks at finish based on final merged cube value! */
+    public static resolveBossWallGauntlet(finalVal: number): { wallsBroken: number; bonusCash: number; extraMult: number } {
+        let wallsBroken = 0;
+        for (let i = 0; i < BOSS_WALL_THRESHOLDS.length; i++) {
+            if (finalVal >= BOSS_WALL_THRESHOLDS[i]) wallsBroken++;
+        }
+        return {
+            wallsBroken,
+            bonusCash: wallsBroken * 45,
+            extraMult: Number((wallsBroken * 0.25).toFixed(2)),
+        };
     }
 
     public load(): void {
@@ -121,6 +256,14 @@ export class JellyRunModel {
             if (typeof d.equippedSkin === 'string' && this.ownedSkins.includes(d.equippedSkin as JellySkinId)) {
                 this.equippedSkin = d.equippedSkin as JellySkinId;
             }
+            if (d.upgrades && typeof d.upgrades === 'object') {
+                for (const u of JELLY_UPGRADES) {
+                    const lv = d.upgrades[u.id];
+                    if (typeof lv === 'number' && Number.isFinite(lv)) {
+                        this.upgrades[u.id] = Math.max(0, Math.min(u.maxLevel, Math.floor(lv)));
+                    }
+                }
+            }
             if (typeof d.muted === 'boolean') this.muted = d.muted;
         } catch {
             // Safe defaults
@@ -135,6 +278,7 @@ export class JellyRunModel {
             endlessBest: this.endlessBest,
             ownedSkins: this.ownedSkins,
             equippedSkin: this.equippedSkin,
+            upgrades: this.upgrades,
             muted: this.muted,
         };
         try {

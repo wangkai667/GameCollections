@@ -225,7 +225,7 @@ export async function buildSandbox3() {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-  <title>横屏精品游戏合集 — 4 款 2D/3D 实机可玩 (LayaAir 3.4)</title>
+  <title>横屏精品游戏合集 — 5 款 2D/3D 实机可玩 (LayaAir 3.4)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -267,8 +267,8 @@ export async function buildSandbox3() {
   <div class="wrap">
     <header>
       <div>
-        <h1>横屏精品游戏合集 · 4 款 2D &amp; 3D 实机可玩 (LayaAir 3.4)</h1>
-        <p class="sub">含 2 款真 3D 射击游戏（暗夜街区双枪 / 灰盒钩索 FPS）+ 2 款 2D 精品游戏（深夜拍蚊子 / 彩虹引力画线）</p>
+        <h1>横屏精品游戏合集 · 5 款 2D &amp; 3D 实机可玩 (LayaAir 3.4)</h1>
+        <p class="sub">含 3 款真 3D 精品（星穹魔塔 / 暗夜街区双枪 / 灰盒钩索 FPS）+ 2 款 2D 精品（深夜拍蚊子 / 彩虹引力画线）</p>
       </div>
       <div class="links">
         <a class="link-btn" href="../index.html">← 返回全部合集总览</a>

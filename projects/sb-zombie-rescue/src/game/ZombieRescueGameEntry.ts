@@ -572,13 +572,20 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
     // Tripo + Blender 4.2 GLB prefabs
     private _heroPrefab: Laya.Prefab | null = null;
     private _zombiePrefab: Laya.Prefab | null = null;
+    private _brutePrefab: Laya.Prefab | null = null;
     private _suvPrefab: Laya.Prefab | null = null;
+    private _barricadePrefab: Laya.Prefab | null = null;
+    private _cyberLampPrefab: Laya.Prefab | null = null;
     private _cryoPrefab: Laya.Prefab | null = null;
     private _chakramPrefab: Laya.Prefab | null = null;
     private readonly _bossPrefabs: Partial<Record<ZrBossVariant, Laya.Prefab>> = {};
     private _heroCryoMount: Laya.Sprite3D | null = null;
     private _heroChakramMount: Laya.Sprite3D | null = null;
     private readonly _chakramBulletNodes: Laya.Sprite3D[] = [];
+    private readonly _zombiePool: Partial<Record<ZombieKind, ZombieVisual[]>> = {};
+    private readonly _streetLampFallbacks: Laya.Sprite3D[] = [];
+    private readonly _streetLampHolders: Array<{ holder: Laya.Sprite3D; rotY: number }> = [];
+    private readonly _fireSlickNodes: Laya.Sprite3D[] = [];
 
     private _heroVis!: HeroVisual;
     private _heroOverdriveHalo!: Laya.Sprite3D;
@@ -2505,10 +2512,35 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             }
         });
 
+        Scene3DHelper.loadGlbPrefab('assets/models/enemy_brute.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._brutePrefab = prefab;
+            for (const rig of this._zombieVis.values()) {
+                this._attachZombieGlb(rig);
+            }
+        });
+
+        Scene3DHelper.loadGlbPrefab('assets/models/prop_cyber_lamp.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._cyberLampPrefab = prefab;
+            for (let i = 0; i < this._streetLampHolders.length; i++) {
+                const slot = this._streetLampHolders[i];
+                Scene3DHelper.instantiateGlb(prefab, slot.holder, 4.9, slot.rotY, 0);
+                if (this._streetLampFallbacks[i]) this._streetLampFallbacks[i].active = false;
+            }
+        });
+
+        Scene3DHelper.loadGlbPrefab('assets/models/prop_neon_barricade.glb').then((prefab) => {
+            if (!prefab || !this._scene || this._scene.destroyed) return;
+            this._barricadePrefab = prefab;
+            this._rebuildStreetProps3D();
+        });
+
         Scene3DHelper.loadGlbPrefab('assets/models/suv.glb').then((prefab) => {
             if (!prefab || !this._scene || this._scene.destroyed) return;
             this._suvPrefab = prefab;
-            if (this._model.activeBiome === 'suburbs') {
+            const bm = this._model.activeBiome;
+            if (bm === 'suburbs' || bm === 'hospital_lot' || bm === 'neon_plaza') {
                 for (const slot of this._carSlots) {
                     const scale = slot.sx * 1.04;
                     Scene3DHelper.instantiateGlb(prefab, slot.group, scale, 90, scale * 0.27);
@@ -2648,11 +2680,30 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         return cloned;
     }
 
+    private static _usesBruteRig(kind: ZombieKind): boolean {
+        return kind === 'brute' || kind === 'bomber' || kind === 'shield' || kind === 'howler';
+    }
+
     private _attachZombieGlb(rig: ZombieVisual): void {
-        if (!this._zombiePrefab || rig.glb) return;
-        const inst = Scene3DHelper.instantiateGlb(this._zombiePrefab, rig.root, rig.scale * 1.9, -90, 0);
-        Scene3DHelper.playGlbAnim(inst, 'walk', 1.15, true);
-        if (rig.kind !== 'shambler' && inst.renderers.length > 0) {
+        const wantBrute = ZombieRescueGameEntry._usesBruteRig(rig.kind);
+        const prefab = wantBrute ? this._brutePrefab ?? this._zombiePrefab : this._zombiePrefab;
+        if (!prefab) return;
+        // Upgrade heavy zombies from temporary zombie.glb fallback to sculpted enemy_brute.glb seamlessly
+        if (rig.glb) {
+            if (wantBrute && this._brutePrefab && rig.glb.animator && !rig.glb.currentClip.startsWith('brute_')) {
+                rig.glb.root.destroy(true);
+                rig.glb = null;
+            } else {
+                return;
+            }
+        }
+        const scaleMult = wantBrute && this._brutePrefab ? 1.82 : 1.9;
+        const inst = Scene3DHelper.instantiateGlb(prefab, rig.root, rig.scale * scaleMult, -90, 0);
+        Scene3DHelper.playGlbAnim(inst, 'walk', wantBrute ? 0.96 : 1.15, true);
+        if (wantBrute && this._brutePrefab) {
+            inst.currentClip = 'brute_walk';
+        }
+        if (rig.kind !== 'shambler' && !(wantBrute && this._brutePrefab && rig.kind === 'brute') && inst.renderers.length > 0) {
             const kindMat = this._getOrCreateZombieKindMat(rig.kind, inst.renderers[0].orig[0]);
             if (kindMat) {
                 for (let i = 0; i < inst.renderers.length; i++) {
@@ -2674,6 +2725,55 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             Scene3DHelper.setGlbOverrideMat(inst, this._matMeleeAmber);
         } else if (rig.flashPhase === 5) {
             Scene3DHelper.setGlbOverrideMat(inst, this._matHitCrimson);
+        }
+    }
+
+    private _acquireZombieVisual(z: ZombieEntity): ZombieVisual {
+        const bucket = this._zombiePool[z.kind];
+        if (bucket && bucket.length > 0) {
+            const rig = bucket.pop()!;
+            rig.root.active = true;
+            rig.shadowNode.active = true;
+            rig.flashPhase = 0;
+            rig.barrelFlashState = 0;
+            if (rig.fuseRing) rig.fuseRing.active = false;
+            if (rig.shieldNode) rig.shieldNode.active = !z.shieldBroken;
+            if (rig.barrelNode) {
+                this._tmpV1.setValue(1, 1, 1);
+                rig.barrelNode.transform.localScale = this._tmpV1;
+                if (rig.barrelRenderer) rig.barrelRenderer.sharedMaterial = this._matBarrel;
+            }
+            this._tmpV1.setValue(0, 0, 0);
+            rig.root.transform.localRotationEuler = this._tmpV1;
+            this._tmpV1.setValue(1, 1, 1);
+            rig.root.transform.localScale = this._tmpV1;
+            if (rig.glb) {
+                Scene3DHelper.setGlbOverrideMat(rig.glb, null);
+                this._attachZombieGlb(rig);
+            } else {
+                rig.fallbackMat.albedoColor = this._cachedHexColor(rig.baseHex);
+                this._attachZombieGlb(rig);
+            }
+            return rig;
+        }
+        return this._createZombieVisual(z);
+    }
+
+    private _releaseZombieVisual(rig: ZombieVisual): void {
+        rig.root.active = false;
+        rig.shadowNode.active = false;
+        if (rig.fuseRing) rig.fuseRing.active = false;
+        if (rig.glb) Scene3DHelper.setGlbOverrideMat(rig.glb, null);
+        rig.flashPhase = 0;
+        let bucket = this._zombiePool[rig.kind];
+        if (!bucket) {
+            bucket = [];
+            this._zombiePool[rig.kind] = bucket;
+        }
+        if (bucket.length < 28) {
+            bucket.push(rig);
+        } else {
+            rig.root.destroy(true);
         }
     }
 
@@ -3168,9 +3268,16 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             for (const lz of [-6.4, 6.4]) {
                 const bulbMat = Scene3DHelper.makeUnlitMat('#FEF08A');
                 const poolMat = Scene3DHelper.makeDecalMat(texLightPool, '#FFE599', 1.0, true);
-                Scene3DHelper.addCylinder(this._scene, 0.16, 4.8, matLampPost, lx, 2.4, lz);
-                Scene3DHelper.addBox(this._scene, 0.85, 0.16, 0.24, matLampPost, lx + (lz < 0 ? 0.35 : -0.35), 4.75, lz);
-                Scene3DHelper.addSphere(this._scene, 0.46, bulbMat, lx + (lz < 0 ? 0.65 : -0.65), 4.66, lz);
+                const lampHolder = new Laya.Sprite3D();
+                lampHolder.transform.localPosition = new Laya.Vector3(lx, 0, lz);
+                this._scene.addChild(lampHolder);
+                const lampFb = new Laya.Sprite3D();
+                lampHolder.addChild(lampFb);
+                Scene3DHelper.addCylinder(lampFb, 0.16, 4.8, matLampPost, 0, 2.4, 0);
+                Scene3DHelper.addBox(lampFb, 0.85, 0.16, 0.24, matLampPost, lz < 0 ? 0.35 : -0.35, 4.75, 0);
+                Scene3DHelper.addSphere(lampFb, 0.46, bulbMat, lz < 0 ? 0.65 : -0.65, 4.66, 0);
+                this._streetLampFallbacks.push(lampFb);
+                this._streetLampHolders.push({ holder: lampHolder, rotY: lz < 0 ? 0 : 180 });
                 // Warm golden twilight light pool cast onto the dark street beneath every lamp!
                 Scene3DHelper.addGroundDecal(
                     this._scene,
@@ -3274,6 +3381,14 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             ZR_EXTRACT_Z
         );
         this._extractRingNode.active = false;
+
+        // Pooled 3D Burning Plasma Fuel Slick ground decals (zero-GC)
+        const matFireSlick = Scene3DHelper.makeDecalMat(texLightPool, '#FF5A1F', 0.78, true);
+        for (let fi = 0; fi < 6; fi++) {
+            const fsNode = Scene3DHelper.addGroundDecal(this._scene, 6.8, 6.8, matFireSlick, 0, 0.068, 0);
+            fsNode.active = false;
+            this._fireSlickNodes.push(fsNode);
+        }
 
         this._heroVis = this._createHeroVisual();
     }
@@ -3421,7 +3536,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 hazardNode.active = false;
                 group.addChild(hazardNode);
 
-                if (biome === 'suburbs' && this._suvPrefab) {
+                if ((biome === 'suburbs' || biome === 'hospital_lot' || biome === 'neon_plaza') && this._suvPrefab) {
                     const scale = pr.sx * 1.04;
                     Scene3DHelper.instantiateGlb(this._suvPrefab, group, scale, 90, scale * 0.27);
                     fallback.active = false;
@@ -3517,6 +3632,22 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 }
             }
             this._streetPropRoot.addChild(group);
+        }
+
+        // Sculpted Tripo Neon Tactical Street Barricades framing road edges & checkpoints across all 6 biomes!
+        if (this._barricadePrefab) {
+            const spots: Array<[number, number, number]> = [
+                [-19.8, -6.5, 8],
+                [-19.8, 6.6, -12],
+                [19.8, -6.5, -10],
+                [19.8, 6.6, 14],
+                [-9.8, -7.2, 4],
+                [9.8, 7.2, -6],
+            ];
+            for (const [bx, bz, rotY] of spots) {
+                const inst = Scene3DHelper.instantiateGlb(this._barricadePrefab, this._streetPropRoot, 1.48, rotY, 0);
+                inst.root.transform.localPosition = new Laya.Vector3(bx, 0, bz);
+            }
         }
     }
 
@@ -4445,7 +4576,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         if (rig.fuseRing) rig.fuseRing.active = false;
         if (this._dyingZombies.length >= MAX_DYING_ZOMBIES) {
             const oldest = this._dyingZombies.shift();
-            if (oldest) oldest.rig.root.destroy(true);
+            if (oldest) this._releaseZombieVisual(oldest.rig);
         }
         if (rig.glb) {
             Scene3DHelper.setGlbOverrideMat(rig.glb, this._matHitWhite);
@@ -4637,7 +4768,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             hf.active = false;
             hf.node.active = false;
         }
-        for (const dz of this._dyingZombies) dz.rig.root.destroy(true);
+        for (const dz of this._dyingZombies) this._releaseZombieVisual(dz.rig);
         this._dyingZombies.length = 0;
         for (const ab of this._arcBolts) ab.active = false;
         for (const bt of this._beamTracers) bt.active = false;
@@ -4668,8 +4799,9 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         this._camRecoilZ = 0;
         this._lastBossState = '';
         for (const b of this._starbursts) b.active = false;
-        for (const r of this._zombieVis.values()) r.root.destroy(true);
+        for (const r of this._zombieVis.values()) this._releaseZombieVisual(r);
         this._zombieVis.clear();
+        for (const fs of this._fireSlickNodes) fs.active = false;
         for (const s of this._soulNodes.values()) s.destroy(true);
         this._soulNodes.clear();
         for (const b of this._barrelNodes.values()) b.destroy(true);
@@ -6001,7 +6133,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             const dz = this._dyingZombies[i];
             dz.life -= vfxDt;
             if (dz.life <= 0) {
-                dz.rig.root.destroy(true);
+                this._releaseZombieVisual(dz.rig);
                 this._dyingZombies.splice(i, 1);
                 continue;
             }
@@ -6888,6 +7020,24 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                 }
                 // Urban street destruction reactivity: rock all parked SUVs within 8.5m without adding collateral penalty!
                 this._rockNearbyCars(ex.x, ex.z, 8.5, Math.min(1.3, Math.max(0.75, ex.radius / 3.4)), kind === 'cryo');
+            }
+            if (ev.carAlarmTriggered) {
+                const ca = ev.carAlarmTriggered;
+                this._spawnRing(ca.x, ca.z, 1.4, 11.5, 0.55, this._matRingBomber);
+                this._spawnStarburst(ca.x, 2.35, ca.z, '🚨 警报引怪!', true, true, '#FACC15', true);
+                this._showBanner('警报引怪！趁尸潮聚拢引爆油桶 / 灵魂爆破!', '#FACC15');
+                for (let ci = 0; ci < this._carSlots.length; ci++) {
+                    const c = this._carSlots[ci];
+                    if (Math.hypot(c.x - ca.x, c.z - ca.z) <= c.sx) {
+                        c.hazardTimer = Math.max(c.hazardTimer, 4.5);
+                        break;
+                    }
+                }
+            }
+            for (let di = 0; di < ev.dashExecutionHits.length; di++) {
+                const dh = ev.dashExecutionHits[di];
+                this._spawnSparks(dh.x, 1.2, dh.z, 0, 0, dh.kill ? 10 : 6, this._matSparkCyan);
+                this._spawnStarburst(dh.x, 2.15, dh.z, dh.kill ? '⚡ 瞬斩!' : '⚡ 破防!', true, true, '#38BDF8', dh.kill);
             }
             if (ev.collateralHit) {
                 this._sfx.playCarHit(this._panFromWorldX(ev.collateralHit.x));
@@ -7877,7 +8027,7 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
             aliveIds.add(z.id);
             let rig = this._zombieVis.get(z.id);
             if (!rig) {
-                rig = this._createZombieVisual(z);
+                rig = this._acquireZombieVisual(z);
                 this._zombieVis.set(z.id, rig);
             }
             const recoilF = z.hitRecoilTimer > 0 ? Math.min(1, z.hitRecoilTimer / 0.14) : 0;
@@ -7948,8 +8098,10 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
                           ? 3
                           : 0;
             if (rig.glb) {
-                const animSpd = (z.kind === 'runner' ? 1.8 : z.kind === 'brute' ? 0.85 : 1.15) * (isChilled ? 0.52 : 1);
-                Scene3DHelper.playGlbAnim(rig.glb, 'walk', animSpd);
+                const isBruteRig = ZombieRescueGameEntry._usesBruteRig(z.kind) && Boolean(this._brutePrefab);
+                const wantClip = isBruteRig && windupOn ? 'slash' : 'walk';
+                const animSpd = (z.kind === 'runner' ? 1.8 : z.kind === 'brute' ? 0.92 : 1.15) * (isChilled ? 0.52 : 1);
+                Scene3DHelper.playGlbAnim(rig.glb, wantClip, animSpd, false, 0.12);
                 if (nextPhase !== rig.flashPhase) {
                     if (nextPhase === 1) Scene3DHelper.setGlbOverrideMat(rig.glb, this._matHitWhite);
                     else if (nextPhase === 2) Scene3DHelper.setGlbOverrideMat(rig.glb, this._matHitYellow);
@@ -7985,8 +8137,27 @@ export class ZombieRescueGameEntry extends BaseGameEntry {
         }
         for (const [id, rig] of this._zombieVis) {
             if (!aliveIds.has(id)) {
-                rig.root.destroy(true);
+                this._releaseZombieVisual(rig);
                 this._zombieVis.delete(id);
+            }
+        }
+
+        // Sync Burning Plasma Fuel Slicks & Pulsing Car Alarm Sonar Rings
+        for (let fi = 0; fi < this._fireSlickNodes.length; fi++) {
+            const node = this._fireSlickNodes[fi];
+            if (fi < m.fireSlicks.length) {
+                const fs = m.fireSlicks[fi];
+                node.active = true;
+                const pulse = fs.radius * 2 * (0.94 + Math.sin(this._time * 14 + fi) * 0.06) * Math.min(1, fs.life * 1.4);
+                this._tmpV1.setValue(fs.x, 0.068, fs.z);
+                node.transform.localPosition = this._tmpV1;
+                this._tmpV1.setValue(pulse, 1, pulse);
+                node.transform.localScale = this._tmpV1;
+                if (Math.random() < 0.14) {
+                    this._spawnSparks(fs.x + (Math.random() - 0.5) * fs.radius, 0.25, fs.z + (Math.random() - 0.5) * fs.radius, 0, 0, 1, this._matSparkEmber);
+                }
+            } else {
+                node.active = false;
             }
         }
 

@@ -17,12 +17,14 @@ import {
     format2048Display,
     getTierColors,
     JELLY_SKINS,
+    JELLY_UPGRADES,
     JellyAudio,
     JellyRunModel,
     JellySkinId,
+    JellyUpgradeId,
 } from './JellyRunModel';
 
-type TrackObjKind = 'cube' | 'barrier' | 'wedge' | 'roller' | 'saw' | 'ring' | 'cash' | 'gate';
+type TrackObjKind = 'cube' | 'barrier' | 'wedge' | 'roller' | 'saw' | 'ring' | 'cash' | 'gate' | 'wildcard' | 'shield';
 type GateOp = 'mul2' | 'addHalf' | 'div2';
 type CubeSyncRole = 'none' | 'match' | 'half' | 'double';
 type TrackLayout = 'full' | 'narrow' | 'split_rails';
@@ -229,7 +231,7 @@ const GESTURE_DEBOUNCE = 0.18;
 const SHOP_CARD_X = 46;
 const SHOP_CARD_Y = 174;
 const SHOP_CARD_W = W - 92;
-const SHOP_CARD_H = 796;
+const SHOP_CARD_H = 942;
 const WIN_BTN_TOP = 606;
 const WIN_BTN_SECOND = 694;
 const FAIL_BTN_TOP = 604;
@@ -315,6 +317,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
     private _streak = 0;
     private _comboTimer = 0;
     private _feverTimer = 0;
+    private _bubbleShield = false;
     private _closeCalls = 0;
     private _cliffDanger = 0;
     private _sprintBoosted = false;
@@ -692,10 +695,9 @@ export class JellyRunGameEntry extends BaseGameEntry {
         this._keyLeft = false;
         this._keyRight = false;
 
-        const startVal = this._model.endlessMode
-            ? 8
-            : Math.min(32, Math.pow(2, 1 + Math.floor((this._model.level - 1) / 3)));
+        const startVal = this._model.getStartValue();
         this._cubes = [this._makePlayerCube(0, startVal)];
+        this._bubbleShield = false;
         this._splitHeld = false;
         this._splitSpread = 0;
         this._steerX = 0;
@@ -1048,6 +1050,9 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     hasBridgePlank: false,
                 });
                 this._objects.push(this._makeObj(z + 170, 0, 0.36, 'cube', curVal, 'match'));
+                if (this._segCounter % 2 === 1) {
+                    this._objects.push(this._makeObj(z + 290, 0, 0.38, 'shield', 0));
+                }
             } else if (pattern === 4 && curVal >= 4) {
                 // Spinning Saw-Blade Slicer + Dual-Lane Flank Half-Cubes (alternate with Center Barrier!)
                 if (Math.floor(this._segCounter / 9) % 2 === 0) {
@@ -1110,6 +1115,10 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     const side = this._segCounter % 2 === 0 ? -0.46 : 0.46;
                     this._objects.push(this._makeObj(z + 150, side, 0.36, 'cube', curVal, 'match'));
                     this._objects.push(this._makeObj(z + 225, -side, 0.34, 'cash', 60));
+                }
+                // Rainbow Wildcard Power-Up Cube (merges with ANY value for guaranteed instant ×2!)
+                if (this._segCounter >= 5) {
+                    this._objects.push(this._makeObj(z + 340, this._segCounter % 2 === 0 ? 0.36 : -0.36, 0.38, 'wildcard', 0));
                 }
             }
 
@@ -1342,7 +1351,8 @@ export class JellyRunGameEntry extends BaseGameEntry {
         const wasFever = this._isFever;
         const feverJustTriggered = !wasFever && this._model.mergeChain >= FEVER_CHAIN_REQ;
         if (feverJustTriggered) {
-            this._feverTimer = FEVER_DURATION;
+            const effFeverDur = this._model.getFeverDuration(FEVER_DURATION);
+            this._feverTimer = effFeverDur;
             this._sfx.playFever();
             this._hitstopTimer = Math.max(this._hitstopTimer, 0.048);
             this._camZoomPunch = 0.09;
@@ -1354,7 +1364,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
             for (let i = 0; i < this._cubes.length; i++) {
                 this._cubes[i].flashT = 1.0;
                 this._cubes[i].expr = 'fever';
-                this._cubes[i].exprTimer = FEVER_DURATION;
+                this._cubes[i].exprTimer = effFeverDur;
             }
         } else {
             this._sfx.playMerge(Math.max(0, this._model.mergeChain - 1), this._isFever);
@@ -1615,6 +1625,10 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 const cy = 286 + row * 336;
                 if (VfxDraw.hitRect(px, py, cx, cy, 276, 314)) return `skin_${i}`;
             }
+            for (let u = 0; u < JELLY_UPGRADES.length; u++) {
+                const ux = 74 + u * 194;
+                if (VfxDraw.hitRect(px, py, ux, 956, 184, 134)) return `upg_${JELLY_UPGRADES[u].id}`;
+            }
             return null;
         }
 
@@ -1662,6 +1676,21 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._uiAudio.playClickPop(0.95);
                 this._shopOpen = false;
                 this._syncBgmState();
+                return;
+            }
+            if (hitId && hitId.startsWith('upg_')) {
+                const uid = hitId.slice(4) as JellyUpgradeId;
+                const uRes = this._model.buyUpgrade(uid);
+                if (uRes.ok) {
+                    this._uiState.triggerPop(hitId, pt.x, pt.y, CANDY_LEMON, 52);
+                    this._sfx.playWin();
+                    this._spawnConfetti(pt.x, pt.y - 24, 16, 170, 220);
+                    if (this._phase === 'ready') this._resetRun(false);
+                } else {
+                    this._uiState.triggerReject(hitId);
+                    this._uiAudio.playReject();
+                    this._pushFloat(W * 0.5, 250, uRes.cost === 0 ? '已满级!' : '金币不足!', OUTLINE, 22, 0.9, true, CANDY_PINK_LIP);
+                }
                 return;
             }
             if (hitId && hitId.startsWith('skin_')) {
@@ -2556,6 +2585,35 @@ export class JellyRunGameEntry extends BaseGameEntry {
                     break;
                 }
 
+                if (o.kind === 'wildcard') {
+                    o.hit = true;
+                    c.value *= 2;
+                    c.sx = 1.48;
+                    c.vsx = -5.8;
+                    c.vyLift = Math.max(c.vyLift, 210);
+                    c.flashT = 1.0;
+                    c.expr = 'fever';
+                    c.exprTimer = 0.95;
+                    this._registerMergeSuccess(sx, this._camPlayerY - c.yLift - 25, c.value, true, 35);
+                    this._syncFarTrackCubes();
+                    this._ensureUnequalPairRescue();
+                    this._spawnConfetti(sx, this._camPlayerY - 50, 22, 260, 280);
+                    this._pushFloat(sx, this._camPlayerY - 148, `🌈 万能翻倍 → ${format2048Display(c.value)}!`, CANDY_LEMON, 31, 0.95);
+                    break;
+                }
+
+                if (o.kind === 'shield') {
+                    o.hit = true;
+                    this._bubbleShield = true;
+                    this._sfx.playCash();
+                    c.expr = 'happy';
+                    c.exprTimer = 0.8;
+                    this._spawnShockRing(sx, this._camPlayerY - 35, 92, '#38BDF8', 4.5, 0.34);
+                    this._spawnDroplets(sx, this._camPlayerY - 35, 16, '#7DD3FC', 230, 7.5);
+                    this._pushFloat(sx, this._camPlayerY - 146, '🛡 泡泡护盾!', '#38BDF8', 29, 0.9);
+                    break;
+                }
+
                 if (o.kind === 'cash') {
                     o.hit = true;
                     const mult = this._isFever ? 2 : this._streak >= 3 ? 2 : 1;
@@ -2785,6 +2843,18 @@ export class JellyRunGameEntry extends BaseGameEntry {
                         this._pushFloat(sx, this._camPlayerY - 146, `撞碎 +${bonus}!`, CANDY_LEMON, 28, 0.75);
                         break;
                     }
+                    if (this._bubbleShield) {
+                        this._bubbleShield = false;
+                        o.hit = true;
+                        this._invulnTimer = 0.65;
+                        this._model.runCash += 30;
+                        this._sfx.playBounce();
+                        this._triggerShake(0, 8);
+                        this._spawnShockRing(sx, this._camPlayerY - 24, 110, '#38BDF8', 5.5, 0.34);
+                        this._spawnDroplets(sx, this._camPlayerY - 24, 18, '#7DD3FC', 270, 8.0);
+                        this._pushFloat(sx, this._camPlayerY - 148, '🛡 泡泡盾碎裂抵挡! +30', '#7DD3FC', 26, 0.9);
+                        break;
+                    }
                     if (this._invulnTimer <= 0) {
                         o.hit = true;
                         this._invulnTimer = 0.85;
@@ -2845,8 +2915,23 @@ export class JellyRunGameEntry extends BaseGameEntry {
             this._splitSpread = 0;
             this._steerX = 0;
 
+            // Candy-Glass Boss Wall Gauntlet shatter bonus based on final jelly value!
+            const gauntlet = JellyRunModel.resolveBossWallGauntlet(finalPow);
+            if (gauntlet.wallsBroken > 0) {
+                this._model.runCash += gauntlet.bonusCash;
+                this._spawnConfetti(W * 0.5, this._camPlayerY - 80, 34, 340, 440);
+                this._pushFloat(
+                    W * 0.5,
+                    this._camPlayerY - 165,
+                    `💥 连破 ${gauntlet.wallsBroken} 道糖霜壁垒! +${gauntlet.bonusCash}`,
+                    CANDY_LEMON,
+                    28,
+                    1.25
+                );
+            }
+
             const exp = Math.max(1, Math.round(Math.log2(finalPow)));
-            const bonusTier = this._sprintPerfect; // ONLY sweet-zone taps award +2 or +1!
+            const bonusTier = this._sprintPerfect + (gauntlet.wallsBroken >= 3 ? 1 : 0);
             this._landedDiscIdx = clamp(Math.floor((exp - 3) / 1.55) + bonusTier, 0, DISC_MULTS.length - 1);
             this._targetMult = DISC_MULTS[this._landedDiscIdx];
             this._launchZ = 0;
@@ -3180,21 +3265,22 @@ export class JellyRunGameEntry extends BaseGameEntry {
     }
 
     private _drawSkyAndBackdrop(g: Laya.Graphics): void {
-        // Extended bounds (-120..W+120, -120..H+120) so 0.93 pullback zoom + ±1.6° tilt + shake never expose borders!
+        // 4 Rotating Candy Sky Biomes (Tropical Cyan / Sunset Sorbet / Mint Glacier / Neon Night Soda)!
+        const biome = this._model.getBiomeForLevel();
         const hz = this._camHorizonY;
-        g.drawRect(-120, -120, W + 240, Math.max(150, hz * 0.45 + 120), '#38BDF8');
-        g.drawRect(-120, hz * 0.45, W + 240, Math.max(40, hz * 0.35), '#67E8F9');
-        g.drawRect(-120, hz * 0.80, W + 240, Math.max(40, hz * 0.25), '#BAE6FD');
-        // Sunlit warm tropical-candy horizon mist band
-        g.drawRect(-120, hz - 14, W + 240, 48, '#FEF9C3');
-        // Tropical pastel turquoise sea/sky below horizon
-        g.drawRect(-120, hz + 34, W + 240, 260, '#99F6E4');
-        g.drawRect(-120, hz + 294, W + 240, H - hz + 200, '#67E8F9');
+        g.drawRect(-120, -120, W + 240, Math.max(150, hz * 0.45 + 120), biome.skyTop);
+        g.drawRect(-120, hz * 0.45, W + 240, Math.max(40, hz * 0.35), biome.skyMid);
+        g.drawRect(-120, hz * 0.80, W + 240, Math.max(40, hz * 0.25), biome.skyLow);
+        // Sunlit warm candy horizon mist band
+        g.drawRect(-120, hz - 14, W + 240, 48, biome.horizonMist);
+        // Pastel sea/sky below horizon
+        g.drawRect(-120, hz + 34, W + 240, 260, biome.seaTop);
+        g.drawRect(-120, hz + 294, W + 240, H - hz + 200, biome.seaBot);
 
-        // Crisp warm butter-yellow sun disk (ZERO concentric halo rings!)
+        // Crisp warm sun/moon disk (ZERO concentric halo rings!)
         const sunX = W - 108 - this._camX * 14;
         const sunY = Math.min(126, hz - 78);
-        g.drawCircle(sunX, sunY, 31, '#FEF08A');
+        g.drawCircle(sunX, sunY, 31, biome.sunColor);
         VfxDraw.withAlpha(g, 0.55, () => g.drawCircle(sunX - 7, sunY - 7, 13, '#FFFDF7'));
 
         // Parallax fluffy marshmallow clouds
@@ -3234,7 +3320,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
         backHill[hillLen - 2] = W + 120;
         backHill[hillLen - 1] = hillBaseY;
-        VfxDraw.withAlpha(g, 0.78, () => g.drawPoly(0, 0, backHill, '#DDD6FE'));
+        VfxDraw.withAlpha(g, 0.78, () => g.drawPoly(0, 0, backHill, biome.backHill));
 
         const frontHill = this._allocPoly(hillLen);
         frontHill[0] = -120;
@@ -3251,7 +3337,7 @@ export class JellyRunGameEntry extends BaseGameEntry {
         }
         frontHill[hillLen - 2] = W + 120;
         frontHill[hillLen - 1] = hillBaseY;
-        VfxDraw.withAlpha(g, 0.82, () => g.drawPoly(0, 0, frontHill, '#A7F3D0'));
+        VfxDraw.withAlpha(g, 0.82, () => g.drawPoly(0, 0, frontHill, biome.frontHill));
 
         // Soft sunlit mist horizon blend
         VfxDraw.withAlpha(g, 0.52, () => {
@@ -3659,6 +3745,21 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._drawChoiceGate(g, sx, sy, o.width * proj.halfW * 1.02, o, s);
             } else if (o.kind === 'cash') {
                 this._drawStarCoinGem(g, sx, sy, 46 * s, o.id);
+            } else if (o.kind === 'wildcard') {
+                const rad = 42 * s;
+                const pulse = 1 + Math.sin(this._time * 8 + o.id) * 0.08;
+                const rw = rad * 1.9 * pulse;
+                g.drawPath(sx - rw * 0.5, sy - rw * 0.95, roundRectPath(rw, rw * 0.92, 14 * s), { fillStyle: '#A855F7' }, { strokeStyle: '#FEF08A', lineWidth: Math.max(2, 4 * s) });
+                VfxDraw.withAlpha(g, 0.5, () => {
+                    g.drawPath(sx - rw * 0.4, sy - rw * 0.84, roundRectPath(rw * 0.8, rw * 0.32, 8 * s), { fillStyle: '#38BDF8' });
+                });
+                VfxDraw.drawText(g, '×2', sx, sy - rw * 0.62, `bold ${Math.max(12, Math.round(28 * s))}px PingFang SC`, '#FEF08A', OUTLINE, Math.max(1.5, 3 * s), 'center');
+            } else if (o.kind === 'shield') {
+                const rad = 36 * s;
+                const bob = Math.sin(this._time * 6 + o.id) * 6 * s;
+                VfxDraw.withAlpha(g, 0.38, () => g.drawCircle(sx, sy - rad - bob, rad * 1.15, '#38BDF8'));
+                g.drawCircle(sx, sy - rad - bob, rad, '#BAE6FD', '#0284C7', Math.max(2, 3.5 * s));
+                VfxDraw.drawText(g, '🛡', sx, sy - rad - bob - 14 * s, `bold ${Math.max(12, Math.round(24 * s))}px PingFang SC`, '#FFFFFF', OUTLINE, 1.5, 'center');
             } else if (o.kind === 'ring') {
                 this._drawJumpHoop(g, sx, sy, s);
             } else if (o.kind === 'wedge') {
@@ -4300,6 +4401,12 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 VfxDraw.withAlpha(g, invulnAlpha, drawCube);
             } else {
                 drawCube();
+            }
+            if (this._bubbleShield) {
+                const bRad = sz * 0.68 * (1 + Math.sin(this._time * 7) * 0.04);
+                VfxDraw.withAlpha(g, 0.24, () => g.drawCircle(sx, sy - sz * 0.48, bRad, '#38BDF8'));
+                g.drawCircle(sx, sy - sz * 0.48, bRad, undefined, '#BAE6FD', 3.5);
+                VfxDraw.withAlpha(g, 0.65, () => g.drawCircle(sx - bRad * 0.34, sy - sz * 0.48 - bRad * 0.34, bRad * 0.16, '#FFFFFF'));
             }
         }
     }
@@ -5393,6 +5500,50 @@ export class JellyRunGameEntry extends BaseGameEntry {
                 this._drawIcon(g, 'coin', b.cx - 42, b.cy, 25);
                 VfxDraw.drawText(g, `${skin.price}`, b.cx + 10, b.cy - 12, 'bold 22px PingFang SC', OUTLINE, 'transparent', 0, 'center');
             }
+        }
+
+        // Permanent Coin Upgrades Row (Start Value / Fever Duration / Coin Boost!)
+        for (let u = 0; u < JELLY_UPGRADES.length; u++) {
+            const upg = JELLY_UPGRADES[u];
+            const lv = this._model.upgrades[upg.id] ?? 0;
+            const maxed = lv >= upg.maxLevel;
+            const cost = this._model.getUpgradeCost(upg.id);
+            const afford = !maxed && this._model.coins >= cost;
+            const ux = 74 + u * 194;
+            const uy = 956;
+            const tile = this._drawCandyPill(
+                g,
+                ux,
+                uy,
+                184,
+                134,
+                maxed ? '#ECFDF5' : afford ? '#FEF9C3' : '#F3E8FF',
+                maxed ? CANDY_MINT_LIP : afford ? '#F59E0B' : '#C4B5FD',
+                this._uiState.getSpring(`upg_${upg.id}`),
+                { radius: 22 }
+            );
+            VfxDraw.drawText(g, `${upg.name} Lv.${lv}`, tile.cx, tile.by + 16, 'bold 18px PingFang SC', OUTLINE, 'transparent', 0, 'center');
+            VfxDraw.drawText(g, upg.shortDesc, tile.cx, tile.by + 46, 'bold 14px PingFang SC', '#645480', 'transparent', 0, 'center');
+            const btn = this._drawCandyPill(
+                g,
+                tile.bx + 14,
+                tile.by + 74,
+                tile.sw - 28,
+                44,
+                maxed ? CANDY_MINT : afford ? CANDY_PINK : '#DDD6FE',
+                maxed ? CANDY_MINT_LIP : afford ? CANDY_PINK_LIP : '#A78BFA'
+            );
+            VfxDraw.drawText(
+                g,
+                maxed ? '已满级' : `🪙 ${cost}`,
+                btn.cx,
+                btn.cy - 11,
+                'bold 18px PingFang SC',
+                maxed || afford ? '#FFFFFF' : OUTLINE,
+                maxed || afford ? OUTLINE : 'transparent',
+                maxed || afford ? 2 : 0,
+                'center'
+            );
         }
     }
 

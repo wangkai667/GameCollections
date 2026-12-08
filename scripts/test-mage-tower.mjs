@@ -398,4 +398,97 @@ assert.equal(MT_BOONS.length, 12, 'Should define 12 roguelite boons');
   assert.match(sum.recordCode, /^AS-W\d+-V\d+-B\d+-(SS|S|A|B)$/, 'Summary must emit valid TapTap Share Record Code');
 }
 
-console.log('[test-mage-tower] ALL 8 DETERMINISTIC VERIFICATION & BALANCE STRESS SUITES PASSED (0 failures)!');
+// 9. 100+ Fun Active Tactical Suite: Target Priority, Focus Lock, Manual Tap-Smite, 3D Mana Shrines, Overdrive & Deterministic RNG
+{
+  const rng = makeDetRng(8848);
+  const profile = createDefaultMtProfile(1_700_000_000_000);
+  const m = new MageTowerModel();
+  m.startRun(profile, 0, rng);
+
+  // Target Priority cycling & Focus Lock
+  assert.equal(m.targetPriority, 'closest');
+  assert.equal(m.cycleTargetPriority(), 'strongest');
+  m.setTargetPriority('boss');
+  assert.equal(m.targetPriority, 'boss');
+
+  // Spawn an interactive 3D Arcane Mana Shrine and shatter it via manual tap
+  const crystal = m.spawnFieldCrystal(rng);
+  assert.equal(m.crystals.length, 1);
+  m.ultMeteorCd = 10;
+  m.ultFrostCd = 10;
+  const goldBefore = m.gold;
+  const res = m.castManualSmiteAt(crystal.x, crystal.z, profile, rng);
+  assert.equal(res.hitCrystal, true, 'Tapping near a 3D Mana Shrine must shatter it');
+  assert.equal(m.crystalsShatteredRun, 1);
+  assert.ok(m.gold > goldBefore, 'Shattering a Mana Shrine must award instant Gold');
+  assert.ok(m.ultMeteorCd <= 5.6 && m.ultFrostCd <= 5.6, 'Shattering a Mana Shrine must shave 4.5s off both Ultimate CDs');
+  assert.ok(m.overdriveTimer >= 5.0, 'Shattering a Mana Shrine must ignite Arcane Overdrive Frenzy');
+
+  // Manual Tap-Smite + Focus Lock on an enemy
+  m.enemies.push({
+    id: 7771,
+    kind: 'golem',
+    x: 4.5,
+    z: 0,
+    prevX: 4.5,
+    prevZ: 0,
+    vx: 0,
+    vz: 0,
+    yawRad: -Math.PI * 0.5,
+    hp: 320,
+    maxHp: 320,
+    speed: 1.0,
+    damage: 10,
+    radius: 0.85,
+    attackRange: 2.2,
+    attackCd: 1.2,
+    attackTimer: 1.0,
+    attackWindup: 0,
+    goldReward: 12,
+    soulReward: 2,
+    flashTimer: 0,
+    hitSquash: 0,
+    chillTimer: 0,
+    burnTimer: 0,
+    orbHitCd: 0,
+    phase2: false,
+    elite: false,
+    bossSlamCounter: 0,
+    bossSlamWindup: 0,
+    alive: true,
+    wobblePhase: 0,
+  });
+  const hpBefore = m.enemies[m.enemies.length - 1].hp;
+  const smiteRes = m.castManualSmiteAt(4.5, 0, profile, rng);
+  assert.equal(smiteRes.smote, true);
+  assert.equal(smiteRes.focusedId, 7771, 'Tapping an enemy must lock Focus Target');
+  assert.ok(m.enemies[m.enemies.length - 1].hp < hpBefore, 'Tap-Smite must deal instant spell damage');
+  assert.ok(m.manualSmiteCd > 0.3, 'Tap-Smite must enter short cooldown');
+
+  // Step forward so rolling liveDps updates cleanly
+  for (let i = 0; i < 40; i++) m.step(MT_FIXED_DT, profile, rng);
+  assert.ok(m.liveDps > 0, 'Rolling live DPS meter must track active combat DPS');
+
+  // Deterministic RNG invariance (two identical seeded runs produce exact identical results)
+  const pA = createDefaultMtProfile(1_700_000_000_000);
+  const pB = createDefaultMtProfile(1_700_000_000_000);
+  pA.skillLevels.sky_meteor = 2;
+  pB.skillLevels.sky_meteor = 2;
+  pA.skillLevels.frost_dome = 2;
+  pB.skillLevels.frost_dome = 2;
+  const rngA = makeDetRng(5555);
+  const rngB = makeDetRng(5555);
+  const mA = new MageTowerModel();
+  const mB = new MageTowerModel();
+  mA.startRun(pA, 0, rngA);
+  mB.startRun(pB, 0, rngB);
+  for (let i = 0; i < 60 * 15; i++) {
+    mA.step(MT_FIXED_DT, pA, rngA);
+    mB.step(MT_FIXED_DT, pB, rngB);
+  }
+  assert.equal(mA.gold, mB.gold, 'Deterministic seeded runs must yield identical Gold');
+  assert.equal(mA.enemiesSlain, mB.enemiesSlain, 'Deterministic seeded runs must yield identical Kills');
+  assert.equal(Math.round(mA.dmgFromSpells), Math.round(mB.dmgFromSpells), 'Deterministic seeded runs must yield identical Spell Damage');
+}
+
+console.log('[test-mage-tower] ALL 9 DETERMINISTIC VERIFICATION & BALANCE STRESS SUITES PASSED (0 failures)!');

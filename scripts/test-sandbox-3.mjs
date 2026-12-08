@@ -3707,4 +3707,105 @@ async function loadTsModule(relPath, outName) {
   }
 }
 
+// PASS 11: 100+ Fun Multi-Game Upgrade Proofs (Midnight Rescue Street Chaos, Arena Grapple Air-Juggle, First Blood Charged Weapons & Gear Shop)
+{
+  const rng11 = () => 0.42;
+  // 11A. sb-zombie-rescue: Car Alarm Decoy, Burning Fuel Slick & Dash Phase-Cut Execution
+  const { ZombieRescueModel, ZR_FIXED_DT } = await loadTsModule('projects/sb-zombie-rescue/src/game/ZombieRescueModel.ts', 'test_zr_100fun');
+  const zr = new ZombieRescueModel();
+  zr.startRun(rng11, { districtIndex: 2, weaponId: 'akimbo_9mm', campaignMode: true });
+  const car = zr.streetProps.find((p) => p.kind === 'car');
+  assert.ok(car, 'Suburban street must have parked vehicles');
+  zr.px = car.x - 3.6;
+  zr.pz = car.z;
+  zr.fireCooldown = 0;
+  let alarmSeen = false;
+  for (let i = 0; i < 14; i++) {
+    const ev = zr.step(ZR_FIXED_DT, { moveX: 0, moveZ: 0, aimX: car.x, aimZ: car.z, fireHeld: true, novaPressed: false, dashPressed: false }, rng11);
+    if (ev.carAlarmTriggered) { alarmSeen = true; break; }
+  }
+  assert.equal(alarmSeen, true, 'Shooting a parked vehicle must trigger Car Alarm Decoy Lure');
+  assert.ok(zr.carAlarms.length >= 1, 'Active car alarm must register in carAlarms');
+
+  // Fuel Barrel Blast spawns Burning Plasma Fuel Slick
+  const barrel = zr.barrels[0];
+  assert.ok(barrel && barrel.alive);
+  zr.px = barrel.x - 2.6;
+  zr.pz = barrel.z;
+  zr.fireCooldown = 0;
+  zr.hitstopTimer = 0;
+  for (let i = 0; i < 14; i++) {
+    zr.step(ZR_FIXED_DT, { moveX: 0, moveZ: 0, aimX: barrel.x, aimZ: barrel.z, fireHeld: true, novaPressed: false, dashPressed: false }, rng11);
+    if (!barrel.alive) break;
+  }
+  assert.ok(zr.fireSlicks.length >= 1, 'Fuel barrel detonation must spawn a Burning Plasma Fuel Slick');
+
+  // Dash-Through Phase-Cut breaks Riot Shield & triggers dashExecutionHits
+  const shZ = zr.zombies.find((z) => z.alive);
+  assert.ok(shZ);
+  shZ.kind = 'shield';
+  shZ.shieldBroken = false;
+  shZ.hp = 120;
+  shZ.x = zr.px + 1.4;
+  shZ.z = zr.pz;
+  zr.dashCooldown = 0;
+  zr.hitstopTimer = 0;
+  let cutSeen = false;
+  for (let i = 0; i < 8; i++) {
+    const dev = zr.step(ZR_FIXED_DT, { moveX: 1, moveZ: 0, aimX: shZ.x, aimZ: shZ.z, fireHeld: false, novaPressed: false, dashPressed: i === 0 }, rng11);
+    if (dev.dashExecutionHits.length > 0) { cutSeen = true; break; }
+  }
+  assert.equal(cutSeen, true, 'Dashing through a zombie must trigger Phase-Cut execution hit');
+  assert.equal(shZ.shieldBroken, true, 'Phase-Cut dash must shatter enemy Riot Shield');
+
+  // 11B. sb-arena-fps: Air-Juggle Crit Bonus & Air ADS Energy Refill
+  const { ArenaFpsModel, AFPS_FIXED_DT } = await loadTsModule('projects/sb-arena-fps/src/game/ArenaFpsModel.ts', 'test_afps_100fun');
+  const fps = new ArenaFpsModel();
+  fps.startMatch(rng11);
+  fps.weapon = 'rifle';
+  const targetBot = fps.bots.find((b) => b.alive && b.team === 'red');
+  assert.ok(targetBot);
+  fps.px = 0;
+  fps.py = 3.0;
+  fps.pz = -4;
+  targetBot.x = 0;
+  targetBot.z = -10;
+  targetBot.y = 3.2;
+  targetBot.grounded = false;
+  targetBot.hp = 15;
+  fps.airSlowEnergy = 0.5;
+  fps.fireCooldown = 0;
+  const fEv = fps.step(AFPS_FIXED_DT, {
+    forward: 0, right: 0, jumpPressed: false, grappleHeld: false, grapplePressed: false,
+    fireHeld: true, reloadPressed: false, weaponSwitch: 'rifle',
+    aimYaw: Math.PI, aimPitch: -0.05,
+  }, rng11);
+  assert.equal(targetBot.alive, false, 'Airborne target bot must be eliminated by Air-Juggle shot');
+  assert.ok(fps.airSlowEnergy > 1.0, `Air-Juggle kill must refill Air ADS Bullet-Time energy, got ${fps.airSlowEnergy}`);
+  assert.ok(typeof fEv.styleTag === 'string' && fEv.styleTag.includes('AIR-JUGGLE'), `Air-Juggle kill must emit AIR-JUGGLE style tag, got ${fEv.styleTag}`);
+
+  // 11C. sb-mosquito-slap: Charged Thunder-Clap, Coin Gear Shop & Offscreen Buzz Radar
+  const { MosquitoNightModel } = await loadTsModule('projects/sb-mosquito-slap/src/game/MosquitoModel.ts', 'test_mosq_100fun');
+  const mm = new MosquitoNightModel();
+  mm.startNight(0, rng11, true);
+  mm.weapon = 'hands';
+  const m0 = mm.mosquitoes[0];
+  m0.x = 500; m0.y = 400; m0.hp = 2; m0.maxHp = 2; m0.kind = 'armored';
+  const m1 = mm.mosquitoes[1];
+  m1.x = 640; m1.y = 400; m1.state = 'perch';
+  const cRes = mm.performSlap(500, 400, 0.95);
+  assert.equal(m0.alive, false, 'Charged Thunder-Clap (+1 armor-pierce dmg) must eliminate 2-HP armored mosquito');
+  assert.equal(m1.state, 'stunned', 'Charged Thunder-Clap shockwave must stun nearby perched mosquito');
+  assert.ok(mm.coins >= 12, 'Charged kill must award persistent Bounty Coins');
+  mm.coins = 100;
+  assert.equal(mm.buyGearUpgrade('radius').ok, true, 'Coin Gear Upgrade shop purchase must succeed');
+  assert.equal(mm.gearLevels.radius, 1);
+  mm.mosquitoes[2].alive = true;
+  mm.mosquitoes[2].x = 1800;
+  const radar = mm.getOffscreenBuzzSummary(600, 500);
+  assert.ok(radar.rightCount >= 1, 'Offscreen Buzz Radar must detect mosquitoes in dining room');
+
+  console.log('[test-sandbox-3] PASS 11: 100+ Fun Campaign Proofs (Car Alarm + Fuel Slick + Dash Phase-Cut, FPS Air-Juggle, Charged Thunder-Clap + Gear Shop + Buzz Radar)');
+}
+
 console.log('[test-sandbox-3] ALL 6 VIDEO PROTOTYPE RECREATION TESTS PASSED!');
