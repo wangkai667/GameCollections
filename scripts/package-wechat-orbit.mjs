@@ -183,6 +183,12 @@ try {
   }
 } catch (_) {}
 
+try {
+  if (typeof wx !== 'undefined' && typeof wx.setPreferredFramesPerSecond === 'function') {
+    wx.setPreferredFramesPerSecond(60);
+  }
+} catch (_) {}
+
 Laya.Config.useRetinalCanvas = true;
 Laya.Config.isAntialias = true;
 if (Laya.TextRenderConfig) {
@@ -199,6 +205,24 @@ Laya.init({
   screenMode: Laya.Stage.SCREEN_HORIZONTAL,
   backgroundColor: '#BFE3FF',
 }).then(function () {
+  // Cap Retina backing-store DPR (<= 2.0 High, dynamically lowered on Medium/Low) so 3x phones run locked 60 FPS!
+  try {
+    var g = typeof globalThis !== 'undefined' ? globalThis : window;
+    if (typeof g.__ORBIT_DPR_CAP__ !== 'number') g.__ORBIT_DPR_CAP__ = 2.0;
+    if (Laya.PAL && Laya.PAL.browser && typeof Laya.PAL.browser.getPixelRatio === 'function' && !Laya.PAL.browser.__orbitDprWrapped) {
+      var origGetDpr = Laya.PAL.browser.getPixelRatio.bind(Laya.PAL.browser);
+      var rawDpr = origGetDpr() || 1;
+      Laya.PAL.browser.getPixelRatio = function () {
+        var r = origGetDpr() || 1;
+        var cap = typeof g.__ORBIT_DPR_CAP__ === 'number' ? g.__ORBIT_DPR_CAP__ : 2.0;
+        return Math.max(1, Math.min(r, cap));
+      };
+      Laya.PAL.browser.__orbitDprWrapped = true;
+      if (rawDpr > g.__ORBIT_DPR_CAP__ && Laya.stage && Laya.Browser) {
+        Laya.stage.setScreenSize(Laya.Browser.width, Laya.Browser.height);
+      }
+    }
+  } catch (_) {}
   if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
     Laya.TextRenderConfig.scaleFontWithCtx = false;
     Laya.TextRenderConfig.fontScale = 2;

@@ -489,6 +489,19 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private readonly _meta = new OrbitMetaStore();
     private readonly _qualityGuard = new OrbitQualityGuard();
     private _effectiveQuality: EffectiveQuality = 'high';
+    private _appliedDprCap = 2.0;
+    /** Pre-allocated scratch buffers for batched preview pearl beads (eliminates ~78 withAlpha closures/frame!). */
+    private readonly _beadX = new Float32Array(64);
+    private readonly _beadY = new Float32Array(64);
+    private readonly _beadR = new Float32Array(64);
+    private readonly _beadGlowR = new Float32Array(64);
+    private readonly _beadBucket = new Uint8Array(64);
+    private readonly _beadCore: string[] = new Array(64);
+    private readonly _beadRim: string[] = new Array(64);
+    /** Pre-allocated scratch buffers for batched sky cloud passes (3 passes instead of 27!). */
+    private readonly _cloudX = new Float32Array(12);
+    private readonly _cloudY = new Float32Array(12);
+    private readonly _cloudS = new Float32Array(12);
     private _activeThemeId = '';
     private _idleThinkTimer = 0;
     private _bufferedAction: 'play' | 'undo' | null = null;
@@ -4350,8 +4363,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._accum = 0;
             return;
         }
-        // Round 43: tick 3-tier FPS auto-quality monitor on raw frame delta!
-        this._effectiveQuality = this._qualityGuard.tick(rawDt, this._meta.settings.quality);
+        // Round 43: tick 3-tier FPS auto-quality monitor on raw frame delta + sync adaptive DPR cap!
+        const nextQual = this._qualityGuard.tick(rawDt, this._meta.settings.quality);
+        if (nextQual !== this._effectiveQuality) {
+            this._effectiveQuality = nextQual;
+            this._syncQualityDprCap();
+        }
         const dt = Math.min(ORBIT_MAX_FRAME_DT, Math.max(0, rawDt));
         // Round 10: Deterministic 2x Flight Turbo (executes exact fixed 60Hz steps, zero physics drift!)
         const turboActive =
@@ -4373,6 +4390,23 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         if (steps === maxSteps && this._accum > ORBIT_FIXED_DT) this._accum = 0;
         if (!this._model.simulating) this._refreshPreviewIfNeeded();
         this._render(this._accum / ORBIT_FIXED_DT);
+    }
+
+    /** Dynamically adjusts Retina DPR cap (2.0 High / 1.5 Medium / 1.0 Low) when QualityGuard shifts tiers. */
+    private _syncQualityDprCap(): void {
+        const targetCap = this._effectiveQuality === 'low' ? 1.0 : this._effectiveQuality === 'medium' ? 1.5 : 2.0;
+        if (Math.abs(targetCap - this._appliedDprCap) < 0.05) return;
+        this._appliedDprCap = targetCap;
+        const g = globalThis as { __ORBIT_DPR_CAP__?: number };
+        g.__ORBIT_DPR_CAP__ = targetCap;
+        try {
+            if (Laya.stage && Laya.Browser && typeof Laya.stage.setScreenSize === 'function') {
+                Laya.stage.setScreenSize(Laya.Browser.width, Laya.Browser.height);
+                this._vp?.resize();
+            }
+        } catch {
+            // ignore headless test env
+        }
     }
 
     private _stepFixed(dt: number): void {
@@ -6655,9 +6689,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         for (const r of this._burstRings) {
             if (!r.active) continue;
             const p = r.life / r.maxLife;
-            VfxDraw.withAlpha(g, p * 0.42, () => {
+            const a = p * 0.42;
+            if (a > 0.005) {
+                g.save();
+                g.alpha(a);
                 g.drawCircle(r.x, r.y, r.r, undefined, r.color, 2.2 * p + 0.7);
-            });
+                g.restore();
+            }
         }
         for (const p of this._sparks) {
             if (!p.active || p.screenSpace) continue;
@@ -6825,20 +6863,26 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         // 1. Biome-distinct Atmospheric Sky Phenomenon (Morning/Sunset sunlit rays OR Aurora live silk curtains across full 20:9 width!)
         if (biomeIdx === 0 || biomeIdx === 1) {
-            // Whisper-soft warm diagonal sunlit skybeams streaming gently edge-to-edge
+            // Whisper-soft warm diagonal sunlit skybeams batched in 1 alpha pass (eliminates 5 state blocks/frame!)
             const rayCol = biomeIdx === 0 ? '#FFFBEB' : '#FEF08A';
             const rayBaseA = biomeIdx === 0 ? 0.08 : 0.1;
-            const rayCount = extraWing > 40 ? 5 : 3;
+            const rayCount = this._effectiveQuality === 'low' ? 2 : extraWing > 40 ? 4 : 3;
+            g.save();
+            g.alpha(rayBaseA);
             for (let i = 0; i < rayCount; i++) {
                 const sway = Math.sin(this._time * 0.45 + i * 1.6) * 14;
-                const x0 = (extraWing > 40 ? -155 : 60) + i * 245 + farX * 0.6 + sway;
+                const x0 = (extraWing > 40 ? -155 : 60) + i * 275 + farX * 0.6 + sway;
                 const wTop = 44 + (i % 3) * 16;
                 const wBot = 128 + (i % 3) * 28;
                 const skew = 220 + (i % 3) * 35;
-                VfxDraw.withAlpha(g, rayBaseA * (0.85 + Math.sin(this._time * 0.8 + i) * 0.15), () => {
-                    g.drawPoly(0, 0, [x0, -20, x0 + wTop, -20, x0 + skew + wBot, H + 20, x0 + skew, H + 20], rayCol);
-                });
+                const poly = this._allocBuf(8);
+                poly[0] = x0; poly[1] = -20;
+                poly[2] = x0 + wTop; poly[3] = -20;
+                poly[4] = x0 + skew + wBot; poly[5] = H + 20;
+                poly[6] = x0 + skew; poly[7] = H + 20;
+                g.drawPoly(0, 0, poly, rayCol);
             }
+            g.restore();
         } else if (biomeIdx === 3 || biomeIdx === 4) {
             // Round 42 & 43: Zero-GC, Zero-Aliasing Aurora silk veil curtains spanning full physical viewport!
             const ribbonCols = biomeIdx === 3 ? ['#5EEAD4', '#A5F3FC', '#C4B5FD'] : ['#C4B5FD', '#F9A8D4', '#FEF08A'];
@@ -7254,15 +7298,16 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     });
                 }
             }
-            // Subtle sunlit atmospheric bokeh orbs spanning entire physical viewport
+            // Subtle sunlit atmospheric bokeh orbs batched in 1 alpha pass
             const bokehSpan = vb.width + 120;
-            for (let k = 0; k < 6; k++) {
+            g.save();
+            g.alpha(0.085);
+            for (let k = 0; k < 5; k++) {
                 const kx = ((((k * 267 + 120 + this._time * (2.5 + k * 0.6)) % bokehSpan) + bokehSpan) % bokehSpan) + (vb.minX - 60) + airX;
                 const ky = 150 + ((k * 103) % 340) + Math.sin(this._time * 0.6 + k) * 10 + airY;
-                VfxDraw.withAlpha(g, 0.08 + Math.sin(this._time * 1.1 + k) * 0.03, () => {
-                    g.drawCircle(kx, ky, 14 + (k % 3) * 8, k % 2 === 0 ? '#FFFFFF' : '#FEF08A');
-                });
+                g.drawCircle(kx, ky, 14 + (k % 3) * 8, k % 2 === 0 ? '#FFFFFF' : '#FEF08A');
             }
+            g.restore();
         }
 
         // Round 42: Zero-GC continuous rolling horizon cloud-bank spanning edge-to-edge across 20:9 phones!
@@ -7334,59 +7379,85 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             });
         }
 
-        // ===== Depth Plane 2 (Mid, 0.48x parallax): Organic rounded-puff clouds wrapping edge-to-edge on 20:9 =====
+        // ===== Depth Plane 2 (Mid, 0.48x parallax): Organic rounded-puff clouds batched into 3 alpha passes + viewport culled! =====
         const midX = px * 0.48;
         const midY = py * 0.48;
+        let visClouds = 0;
+        const visMinX = vb.minX - 96;
+        const visMaxX = vb.maxX + 96;
         for (let i = 0; i < SKY_CLOUDS.length; i++) {
             const c = SKY_CLOUDS[i];
             const cx = ((((c.x - skyMinX + this._time * (6.2 + (i % 5) * 1.4)) % skySpanW) + skySpanW) % skySpanW) + skyMinX + midX;
-            const cy = c.y + Math.sin(this._time * 0.85 + i * 1.7) * 3.0 + midY;
-            const s = c.s;
-            VfxDraw.withAlpha(g, 0.34, () => {
+            if (cx < visMinX || cx > visMaxX) continue;
+            this._cloudX[visClouds] = cx;
+            this._cloudY[visClouds] = c.y + Math.sin(this._time * 0.85 + i * 1.7) * 3.0 + midY;
+            this._cloudS[visClouds] = c.s;
+            visClouds++;
+        }
+        if (visClouds > 0) {
+            g.save();
+            g.alpha(0.34);
+            for (let i = 0; i < visClouds; i++) {
+                const cx = this._cloudX[i], cy = this._cloudY[i], s = this._cloudS[i];
                 g.drawCircle(cx, cy + 7 * s, 26 * s, biome.cloudShadow);
                 g.drawCircle(cx - 24 * s, cy + 12 * s, 19 * s, biome.cloudShadow);
                 g.drawCircle(cx + 25 * s, cy + 12 * s, 21 * s, biome.cloudShadow);
                 g.drawPath(cx - 34 * s, cy + 8 * s, roundRectPath(68 * s, 21 * s, 10.5 * s), { fillStyle: biome.cloudShadow });
-            });
-            VfxDraw.withAlpha(g, 0.9, () => {
+            }
+            g.restore();
+            g.save();
+            g.alpha(0.9);
+            for (let i = 0; i < visClouds; i++) {
+                const cx = this._cloudX[i], cy = this._cloudY[i], s = this._cloudS[i];
                 g.drawCircle(cx - 24 * s, cy + 7 * s, 19 * s, '#FFFFFF');
                 g.drawCircle(cx + 25 * s, cy + 7 * s, 21 * s, '#FFFFFF');
                 g.drawCircle(cx - 8 * s, cy - 1 * s, 24 * s, '#FFFFFF');
                 g.drawCircle(cx + 9 * s, cy + 2 * s, 22 * s, '#FFFFFF');
                 g.drawPath(cx - 36 * s, cy + 5 * s, roundRectPath(72 * s, 20 * s, 10 * s), { fillStyle: '#FFFFFF' });
-            });
-            VfxDraw.withAlpha(g, 0.62, () => {
-                g.drawCircle(cx - 12 * s, cy - 9 * s, 12 * s, '#FFFBEB');
-                g.drawCircle(cx + 7 * s, cy - 6 * s, 10 * s, '#FFFBEB');
-            });
+            }
+            g.restore();
+            if (this._effectiveQuality !== 'low') {
+                g.save();
+                g.alpha(0.62);
+                for (let i = 0; i < visClouds; i++) {
+                    const cx = this._cloudX[i], cy = this._cloudY[i], s = this._cloudS[i];
+                    g.drawCircle(cx - 12 * s, cy - 9 * s, 12 * s, '#FFFBEB');
+                    g.drawCircle(cx + 7 * s, cy - 6 * s, 10 * s, '#FFFBEB');
+                }
+                g.restore();
+            }
         }
 
-        // ===== Depth Plane 3 (Near sky, 0.78x parallax): Quality-scaled starlight twinkles & drifting pastel dust motes across full 20:9 =====
+        // ===== Depth Plane 3 (Near sky, 0.78x parallax): Quality-scaled starlight twinkles & batched pastel motes =====
         const nearX = px * 0.78;
         const nearY = py * 0.78;
-        const starCount = this._effectiveQuality === 'low' ? 7 : this._effectiveQuality === 'medium' ? 14 : 22;
-        const moteCount = this._effectiveQuality === 'low' ? 5 : this._effectiveQuality === 'medium' ? 12 : 22;
+        const starCount = this._effectiveQuality === 'low' ? 5 : this._effectiveQuality === 'medium' ? 10 : 15;
+        const moteCount = this._effectiveQuality === 'low' ? 5 : this._effectiveQuality === 'medium' ? 10 : 15;
         const starSpanW = Math.max(W - 60, vb.width - 40);
-        VfxDraw.withAlpha(g, 0.78, () => {
-            for (let i = 0; i < starCount; i++) {
-                const sx = ((i * 113 + 46) % starSpanW) + (vb.minX + 20) + nearX * 0.55;
-                const sy = ((i * 59 + 72) % (H - 160)) + 60 + nearY * 0.55;
-                const tw = 2.8 + Math.sin(this._time * 3.8 + i) * 2.1;
-                g.drawLine(sx - tw, sy, sx + tw, sy, '#FFFFFF', 1.8);
-                g.drawLine(sx, sy - tw, sx, sy + tw, '#FFFFFF', 1.8);
-                g.drawCircle(sx, sy, 1.6, '#FEF08A');
-            }
-        });
+        g.save();
+        g.alpha(0.78);
+        for (let i = 0; i < starCount; i++) {
+            const sx = ((i * 113 + 46) % starSpanW) + (vb.minX + 20) + nearX * 0.55;
+            const sy = ((i * 59 + 72) % (H - 160)) + 60 + nearY * 0.55;
+            const tw = 2.8 + Math.sin(this._time * 3.8 + i) * 2.1;
+            g.drawLine(sx - tw, sy, sx + tw, sy, '#FFFFFF', 1.8);
+            g.drawLine(sx, sy - tw, sx, sy + tw, '#FFFFFF', 1.8);
+            g.drawCircle(sx, sy, 1.6, '#FEF08A');
+        }
+        g.restore();
         const moteSpanW = vb.width + 60;
-        for (let i = 0; i < moteCount; i++) {
-            const mx = ((((i * 113 + 35 + this._time * (5.5 + (i % 4) * 2.2)) % moteSpanW) + moteSpanW) % moteSpanW) + (vb.minX - 30) + nearX;
-            const my = (((i * 73 + 90 - this._time * (3.2 + (i % 3) * 1.4)) % (H + 40) + (H + 40)) % (H + 40) - 20) + nearY;
-            const sway = Math.sin(this._time * 1.9 + i * 1.3) * 4.5;
-            const ma = 0.28 + (0.5 + Math.sin(this._time * 2.6 + i) * 0.5) * 0.36;
-            const mr = 1.6 + (i % 3) * 0.85;
-            VfxDraw.withAlpha(g, ma, () => {
+        // Batch drifting motes into 2 alpha passes instead of 22 individual save/alpha/restore closures!
+        for (let pass = 0; pass < 2; pass++) {
+            g.save();
+            g.alpha(pass === 0 ? 0.36 : 0.6);
+            for (let i = pass; i < moteCount; i += 2) {
+                const mx = ((((i * 113 + 35 + this._time * (5.5 + (i % 4) * 2.2)) % moteSpanW) + moteSpanW) % moteSpanW) + (vb.minX - 30) + nearX;
+                const my = (((i * 73 + 90 - this._time * (3.2 + (i % 3) * 1.4)) % (H + 40) + (H + 40)) % (H + 40) - 20) + nearY;
+                const sway = Math.sin(this._time * 1.9 + i * 1.3) * 4.5;
+                const mr = 1.6 + (i % 3) * 0.85;
                 g.drawCircle(mx + sway, my, mr, SKY_MOTE_COLS[i % SKY_MOTE_COLS.length]);
-            });
+            }
+            g.restore();
         }
     }
 
@@ -8073,24 +8144,26 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const rimCol = winPreview ? '#16A34A' : pl.isGoal ? '#F59E0B' : isRepel ? '#EC4899' : '#0284C7';
         const auraCol = winPreview ? '#BBF7D0' : pl.isGoal ? '#FEF3C7' : isRepel ? '#FCE7F3' : '#BAE6FD';
 
-        // Soft airy atmospheric radial haze inside gravity well (immediately shows gravity reach without muddying the sky!)
-        VfxDraw.withAlpha(g, winPreview || buddyInside ? 0.14 : 0.085, () => {
-            g.drawCircle(pl.x, pl.y, pl.gravityRadius, auraCol);
-        });
-        VfxDraw.withAlpha(g, winPreview || buddyInside ? 0.12 : 0.07, () => {
-            g.drawCircle(pl.x, pl.y, pl.radius + (pl.gravityRadius - pl.radius) * 0.52, auraCol);
-        });
+        // Soft airy atmospheric radial haze inside gravity well (1 batched alpha pass!)
+        g.save();
+        g.alpha(winPreview || buddyInside ? 0.13 : 0.08);
+        g.drawCircle(pl.x, pl.y, pl.gravityRadius, auraCol);
+        g.drawCircle(pl.x, pl.y, pl.radius + (pl.gravityRadius - pl.radius) * 0.52, auraCol);
+        g.restore();
 
-        // 6 Delicate Swirling Curved Gravitational Flow Streamlines inside gravity well (zero-GC pooled buffer)!
-        const streamCount = this._effectiveQuality === 'low' ? 4 : 6;
+        // Delicate Swirling Curved Gravitational Flow Streamlines batched in 1 alpha pass (zero-GC pooled buffer)!
+        const streamCount = this._effectiveQuality === 'low' ? 2 : this._effectiveQuality === 'medium' ? 3 : 4;
         const streamSpeed = buddyInside ? 0.78 : 0.34;
+        const streamBaseA = buddyInside ? 0.3 : winPreview ? 0.22 : 0.16;
+        g.save();
+        g.alpha(streamBaseA);
         for (let i = 0; i < streamCount; i++) {
-            const pts = this._allocBuf(16);
+            const pts = this._allocBuf(14);
             const baseA = (i * Math.PI * 2) / streamCount + this._time * (isRepel ? -0.18 : 0.22);
-            const ph = (this._time * streamSpeed + i * 0.167) % 1;
+            const ph = (this._time * streamSpeed + i * (1 / streamCount)) % 1;
             const rOuter = pl.gravityRadius - 6;
             const rInner = pl.radius + 14;
-            const segs = 7;
+            const segs = 6;
             const arcSpan = 0.42;
             for (let k = 0; k <= segs; k++) {
                 const u = k / segs;
@@ -8101,61 +8174,62 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 pts[k * 2] = pl.x + Math.cos(a) * r;
                 pts[k * 2 + 1] = pl.y + Math.sin(a) * r;
             }
-            const sa = Math.sin(ph * Math.PI) * (buddyInside ? 0.34 : winPreview ? 0.24 : 0.17);
-            if (sa > 0.015) {
-                VfxDraw.withAlpha(g, sa, () => {
-                    g.drawLines(0, 0, pts, rimCol, buddyInside ? 2.1 : 1.5);
-                    g.drawCircle(pts[pts.length - 2], pts[pts.length - 1], buddyInside ? 2.4 : 1.7, '#FFFFFF');
-                });
-            }
+            g.drawLines(0, 0, pts, rimCol, buddyInside ? 2.1 : 1.5);
+            g.drawCircle(pts[pts.length - 2], pts[pts.length - 1], buddyInside ? 2.4 : 1.7, '#FFFFFF');
         }
+        g.restore();
 
-        // R64 & R65: Dual-phase animated inward-pull / outward-push harmonic wave rings + Goal Planet Sanctuary Orbital Sparkles!
+        // R64 & R65: Animated inward-pull / outward-push harmonic wave rings + Goal Planet Sanctuary Orbital Sparkles!
         const waveCount = this._effectiveQuality === 'low' ? 1 : 2;
         for (let w = 0; w < waveCount; w++) {
             const waveCycle = (this._time * (buddyInside ? 0.85 : 0.36) + (pl.x * 0.003) + w * 0.5) % 1;
             const waveFrac = isRepel ? waveCycle : 1 - waveCycle;
             const waveR = pl.radius + 10 + waveFrac * (pl.gravityRadius - pl.radius - 10);
             const waveA = Math.sin(waveCycle * Math.PI) * (buddyInside ? 0.34 : winPreview ? 0.24 : 0.14);
-            VfxDraw.withAlpha(g, waveA, () => {
+            if (waveA > 0.01) {
+                g.save();
+                g.alpha(waveA);
                 g.drawCircle(pl.x, pl.y, waveR, undefined, rimCol, buddyInside ? 2.0 : 1.35);
-            });
+                g.restore();
+            }
         }
         if (pl.isGoal && this._effectiveQuality !== 'low') {
-            // R64: Gentle rotating golden orbital sparkles framing Goal Planet's sanctuary halo!
+            // R64: Gentle rotating golden orbital sparkles batched in 1 alpha pass!
+            g.save();
+            g.alpha(winPreview ? 0.88 : 0.56);
+            const gsSize = winPreview ? 5.6 : 4.2;
+            const gsCol = winPreview ? '#10B981' : '#FDE047';
             for (let sk = 0; sk < 3; sk++) {
                 const ga = this._time * 0.68 + (sk * Math.PI * 2) / 3;
                 const gr = pl.radius + 26 + Math.sin(this._time * 2.4 + sk) * 4;
-                const gsx = pl.x + Math.cos(ga) * gr;
-                const gsy = pl.y + Math.sin(ga) * gr;
-                const gsSize = winPreview ? 5.6 : 4.2;
-                VfxDraw.withAlpha(g, winPreview ? 0.88 : 0.56, () => {
-                    this._drawStarburst4(g, gsx, gsy, gsSize, gsSize * 0.3, winPreview ? '#10B981' : '#FDE047', this._time * 2 + sk);
-                });
+                this._drawStarburst4(g, pl.x + Math.cos(ga) * gr, pl.y + Math.sin(ga) * gr, gsSize, gsSize * 0.3, gsCol, this._time * 2 + sk);
             }
+            g.restore();
         }
 
-        // Crisp legible dashed gravity boundary ring (always clearly readable even against bright pastel skies!)
-        const dashCount = Math.max(26, Math.round(pl.gravityRadius * 0.16));
+        // Crisp legible dashed gravity boundary ring (optimized dash count for 60 FPS mobile!)
+        const dashCount = Math.max(18, Math.round(pl.gravityRadius * 0.11));
         const stepA = (Math.PI * 2) / dashCount;
-        const dashArc = stepA * 0.44;
+        const dashArc = stepA * 0.5;
         const rotSpeed = buddyInside ? 0.18 : 0.06;
         const rotPhase = this._time * (isRepel ? -rotSpeed : rotSpeed);
         const ringAlpha = winPreview ? 0.44 : buddyInside ? 0.48 : 0.28;
-        VfxDraw.withAlpha(g, ringAlpha, () => {
-            for (let i = 0; i < dashCount; i++) {
-                const a0 = rotPhase + i * stepA;
-                const a1 = a0 + dashArc;
-                g.drawLine(
-                    pl.x + Math.cos(a0) * pl.gravityRadius,
-                    pl.y + Math.sin(a0) * pl.gravityRadius,
-                    pl.x + Math.cos(a1) * pl.gravityRadius,
-                    pl.y + Math.sin(a1) * pl.gravityRadius,
-                    rimCol,
-                    winPreview || buddyInside ? 2.2 : 1.6
-                );
-            }
-        });
+        g.save();
+        g.alpha(ringAlpha);
+        const dashLw = winPreview || buddyInside ? 2.2 : 1.6;
+        for (let i = 0; i < dashCount; i++) {
+            const a0 = rotPhase + i * stepA;
+            const a1 = a0 + dashArc;
+            g.drawLine(
+                pl.x + Math.cos(a0) * pl.gravityRadius,
+                pl.y + Math.sin(a0) * pl.gravityRadius,
+                pl.x + Math.cos(a1) * pl.gravityRadius,
+                pl.y + Math.sin(a1) * pl.gravityRadius,
+                rimCol,
+                dashLw
+            );
+        }
+        g.restore();
 
         // Win-lock celebratory pulse ring expanding softly from the Goal Planet when preview flips to WIN!
         if (pl.isGoal && this._winLockPulse > 0.01) {
@@ -8194,18 +8268,19 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const rock = Math.sin(this._time * 0.9 + pl.x) * 0.04;
         this._drawCelPlanetBody(g, pl, winPreview, buddyInside, bx, by, rock);
 
-        // Delicate orbiting dust motes gently circling each planet
+        // Delicate orbiting dust motes batched in 1 alpha pass (eliminates 4 closures/planet!)
         const moteCount = pl.isGoal ? 4 : 3;
         const moteColor = pl.isGoal ? '#FEF08A' : pl.strength < 0 ? '#F9A8D4' : '#BAE6FD';
+        g.save();
+        g.alpha(0.74);
         for (let i = 0; i < moteCount; i++) {
             const oa = this._time * (pl.strength < 0 ? -0.95 : 0.85) + (i * Math.PI * 2) / moteCount + pl.x * 0.01;
             const orbitR = pl.radius + 13 + (i % 2) * 8;
             const mx = pl.x + Math.cos(oa) * orbitR;
             const my = pl.y + Math.sin(oa) * orbitR * 0.86;
-            VfxDraw.withAlpha(g, 0.74, () => {
-                g.drawCircle(mx, my, 2.2 + (i % 2) * 0.8, i === 0 ? '#FFFFFF' : moteColor);
-            });
+            g.drawCircle(mx, my, 2.2 + (i % 2) * 0.8, i === 0 ? '#FFFFFF' : moteColor);
         }
+        g.restore();
 
         if (pl.isGoal) {
             const bob = Math.sin(this._time * 4.2) * 3.5;
@@ -9853,12 +9928,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (insideRun) flushRange(segStart, prev.length - 1);
         }
 
-        // Silky Arc-Length-Uniform Luminous Pearl Preview Beads with Smooth Traveling Light Wave (ZERO barbell glitches!)
-        const pearlStep = 18;
+        // Silky Arc-Length-Uniform Luminous Pearl Preview Beads batched into 3 alpha passes (eliminates ~230 state cmds + 78 closures/frame!)
+        const pearlStep = 22;
+        const maxBeads = this._effectiveQuality === 'low' ? 28 : this._effectiveQuality === 'medium' ? 38 : 50;
         const phaseOffset = (this._time * 42) % pearlStep;
         let segAcc = 0;
         let nextMark = phaseOffset;
         let drawn = 0;
+        let beadCount = 0;
         const wavePhase = (this._time * 18) % 24;
         for (let i = 1; i < prev.length; i++) {
             const p1 = prev[i - 1];
@@ -9868,27 +9945,27 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 // Predicted Wormhole Warp Bridge linking entry -> exit cleanly!
                 const mx = (p1.x + p2.x) * 0.5;
                 const my = (p1.y + p2.y) * 0.5 - 38;
-                VfxDraw.withAlpha(g, 0.52, () => {
-                    for (let k = 1; k < 10; k++) {
-                        const t = k / 10;
-                        const u = 1 - t;
-                        const wx = u * u * p1.x + 2 * u * t * mx + t * t * p2.x;
-                        const wy = u * u * p1.y + 2 * u * t * my + t * t * p2.y;
-                        g.drawCircle(wx, wy, 2.8, '#C084FC', '#FFFFFF', 1.0);
-                    }
-                });
+                g.save();
+                g.alpha(0.52);
+                for (let k = 1; k < 8; k++) {
+                    const t = k / 8;
+                    const u = 1 - t;
+                    const wx = u * u * p1.x + 2 * u * t * mx + t * t * p2.x;
+                    const wy = u * u * p1.y + 2 * u * t * my + t * t * p2.y;
+                    g.drawCircle(wx, wy, 2.8, '#C084FC', '#FFFFFF', 1.0);
+                }
+                g.restore();
                 segAcc = 0;
                 nextMark = phaseOffset;
                 continue;
             }
             if (seg < 0.5) continue;
-            while (nextMark <= segAcc + seg && drawn < 78) {
+            while (nextMark <= segAcc + seg && drawn < maxBeads) {
                 const frac = Math.max(0, Math.min(1, (nextMark - segAcc) / seg));
                 const px = p1.x + (p2.x - p1.x) * frac;
                 const py = p1.y + (p2.y - p1.y) * frac;
                 drawn++;
-                const fade = Math.max(0.24, 1 - drawn / 72);
-                // Round 29: Softly fade preview beads entering the bottom Artist Palette Dock zone so HUD stays spotless!
+                const fade = Math.max(0.24, 1 - drawn / (maxBeads * 0.96));
                 const inDockLane = px >= this._hud.dockPillX - 24 && px <= this._hud.speedX + this._hud.speedR + 24;
                 const dockFade = inDockLane && py > this._hud.dockPillY - 14 ? Math.max(0, 1 - (py - (this._hud.dockPillY - 14)) / 24) : 1;
                 if (dockFade <= 0.04) {
@@ -9896,7 +9973,6 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     continue;
                 }
                 const nearCrash = willCrash && i > prev.length - 26;
-                // Smooth periodic traveling wave boosting bead size & brightness smoothly!
                 const dWave = Math.min(Math.abs((drawn % 24) - wavePhase), 24 - Math.abs((drawn % 24) - wavePhase));
                 const waveBoost = dWave < 3.2 ? Math.cos((dWave / 3.2) * Math.PI * 0.5) : 0;
                 const rimCol = winReady ? '#059669' : nearCrash ? '#E11D48' : '#4F46E5';
@@ -9905,21 +9981,49 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     : nearCrash
                       ? waveBoost > 0.35 ? '#FDA4AF' : '#FFF1F2'
                       : waveBoost > 0.35 ? '#BAE6FD' : '#FFFFFF';
-                const rad = 3.1 + fade * 1.7 + waveBoost * 1.85;
-                if (waveBoost > 0.25) {
-                    VfxDraw.withAlpha(g, fade * waveBoost * 0.26 * dockFade, () => {
-                        g.drawCircle(px, py, rad + 3.2, rimCol);
-                    });
-                }
-                VfxDraw.withAlpha(g, Math.min(0.96, fade * 0.86 + waveBoost * 0.14) * dockFade, () => {
-                    g.drawCircle(px, py, rad, coreCol, rimCol, 1.45);
-                    if (rad > 4.4) {
-                        g.drawCircle(px - 1.1, py - 1.1, 1.15, '#FFFFFF');
-                    }
-                });
+                const rad = 3.2 + fade * 1.75 + waveBoost * 1.85;
+                const effAlpha = Math.min(0.96, fade * 0.86 + waveBoost * 0.14) * dockFade;
+                const bIdx = beadCount++;
+                this._beadX[bIdx] = px;
+                this._beadY[bIdx] = py;
+                this._beadR[bIdx] = rad;
+                this._beadGlowR[bIdx] = waveBoost > 0.3 ? rad + 3.2 : 0;
+                this._beadCore[bIdx] = coreCol;
+                this._beadRim[bIdx] = rimCol;
+                this._beadBucket[bIdx] = effAlpha >= 0.72 ? 0 : effAlpha >= 0.45 ? 1 : 2;
                 nextMark += pearlStep;
             }
             segAcc += seg;
+        }
+        if (beadCount > 0) {
+            // Optional soft wave glow pass (single save/alpha/restore)
+            g.save();
+            g.alpha(0.22);
+            for (let b = 0; b < beadCount; b++) {
+                const gr = this._beadGlowR[b];
+                if (gr > 0) g.drawCircle(this._beadX[b], this._beadY[b], gr, this._beadRim[b]);
+            }
+            g.restore();
+            // 3 batched alpha passes for crisp luminous beads (instead of 78 individual withAlpha calls!)
+            const bucketAlphas = [0.9, 0.62, 0.36];
+            for (let pass = 0; pass < 3; pass++) {
+                let any = false;
+                for (let b = 0; b < beadCount; b++) {
+                    if (this._beadBucket[b] === pass) { any = true; break; }
+                }
+                if (!any) continue;
+                g.save();
+                g.alpha(bucketAlphas[pass]);
+                for (let b = 0; b < beadCount; b++) {
+                    if (this._beadBucket[b] !== pass) continue;
+                    const px = this._beadX[b], py = this._beadY[b], rad = this._beadR[b];
+                    g.drawCircle(px, py, rad, this._beadCore[b], this._beadRim[b], 1.45);
+                    if (pass === 0 && rad > 4.6) {
+                        g.drawCircle(px - 1.1, py - 1.1, 1.15, '#FFFFFF');
+                    }
+                }
+                g.restore();
+            }
         }
 
         // R75: Crisp breathing Impact Bounce Diamonds + sparkling win-ready glints along predicted path!
@@ -12040,32 +12144,28 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const border = opts.border ?? CERAMIC_BORDER;
         const borderW = opts.borderW ?? 1.45;
         const shadowY = opts.shadowY ?? 3;
+        const rPath = roundRectPath(w, h, r);
         if (shadowY > 0) {
-            VfxDraw.withAlpha(g, 0.14, () => {
-                g.drawPath(x, y + shadowY, roundRectPath(w, h, r), { fillStyle: '#312E81' });
-            });
+            g.drawPath(x, y + shadowY, rPath, { fillStyle: 'rgba(49,46,129,0.14)' });
         }
-        VfxDraw.withAlpha(g, alpha, () => {
-            g.drawPath(
-                x,
-                y,
-                roundRectPath(w, h, r),
-                { fillStyle: fill },
-                borderW > 0 ? { strokeStyle: border, lineWidth: borderW } : undefined
-            );
-        });
-        // Subtle lower warm-lavender porcelain depth band
+        if (alpha >= 0.98) {
+            g.drawPath(x, y, rPath, { fillStyle: fill }, borderW > 0 ? { strokeStyle: border, lineWidth: borderW } : undefined);
+        } else {
+            g.save();
+            g.alpha(alpha);
+            g.drawPath(x, y, rPath, { fillStyle: fill }, borderW > 0 ? { strokeStyle: border, lineWidth: borderW } : undefined);
+            g.restore();
+        }
+        // Subtle lower warm-lavender porcelain depth band (zero save/alpha/restore!)
         if (w > 40 && h >= 22 && (fill === CERAMIC_WHITE || fill === '#FFFDF9')) {
-            VfxDraw.withAlpha(g, alpha * 0.36, () => {
-                g.drawPath(x + 2, y + h * 0.54, roundRectPath(w - 4, h * 0.42, Math.max(4, h * 0.21)), { fillStyle: '#F3EFFF' });
+            g.drawPath(x + 2, y + h * 0.54, roundRectPath(w - 4, h * 0.42, Math.max(4, h * 0.21)), {
+                fillStyle: `rgba(243,239,255,${(alpha * 0.36).toFixed(2)})`,
             });
         }
-        // Porcelain glass upper specular bevel gleam
+        // Porcelain glass upper specular bevel gleam (zero save/alpha/restore!)
         if (w > 34 && h >= 18) {
             const inset = Math.min(r * 0.72, 16);
-            VfxDraw.withAlpha(g, alpha * 0.76, () => {
-                g.drawLine(x + inset, y + 2.2, x + w - inset, y + 2.2, '#FFFFFF', 1.65);
-            });
+            g.drawLine(x + inset, y + 2.2, x + w - inset, y + 2.2, `rgba(255,255,255,${(alpha * 0.76).toFixed(2)})`, 1.65);
         }
     }
 
@@ -12296,33 +12396,38 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const border = o.border ?? CERAMIC_BORDER;
         const borderW = o.borderW ?? (o.active || o.primary ? 2.2 : 1.4);
 
-        const drawBody = () => {
-            const lipDrop = o.primary ? Math.max(1.2, 4.0 - sp.pressT * 2.2) : o.active ? Math.max(1.2, 3.2 - sp.pressT * 1.6) : 2.6;
-            if (o.active && !o.primary) {
-                VfxDraw.withAlpha(g, 0.22, () => {
-                    g.drawCircle(cx, cy, r + 4.5, border);
-                });
-            }
-            VfxDraw.withAlpha(g, o.primary ? 0.22 : 0.14, () => {
-                g.drawCircle(cx, cy + lipDrop + 1.5, r, CERAMIC_INK);
-            });
-            if (o.primary || o.active) {
-                g.drawCircle(cx, cy + lipDrop, r, o.lipColor ?? border);
-            }
-            VfxDraw.withAlpha(g, alpha, () => {
-                g.drawCircle(cx, cy, r, fill, border, borderW);
-            });
-            // Crisp upper porcelain specular crescent highlight
-            VfxDraw.withAlpha(g, o.primary ? 0.34 : 0.65, () => {
-                g.drawCircle(cx - r * 0.16, cy - r * 0.34, r * 0.42, '#FFFFFF');
-            });
-            // R32: Crisp bottom active indicator pip on selected circular tool buttons!
-            if (o.active && !o.primary && r >= 22) {
-                g.drawCircle(cx, cy + r - 3.5, 2.8, border, '#FFFFFF', 1.0);
-            }
-        };
-        if (o.disabled) VfxDraw.withAlpha(g, 0.42, drawBody);
-        else drawBody();
+        const lipDrop = o.primary ? Math.max(1.2, 4.0 - sp.pressT * 2.2) : o.active ? Math.max(1.2, 3.2 - sp.pressT * 1.6) : 2.6;
+        if (o.disabled) {
+            g.save();
+            g.alpha(0.42);
+        }
+        if (o.active && !o.primary) {
+            g.save();
+            g.alpha(0.22);
+            g.drawCircle(cx, cy, r + 4.5, border);
+            g.restore();
+        }
+        g.drawCircle(cx, cy + lipDrop + 1.5, r, o.primary ? 'rgba(46,38,91,0.22)' : 'rgba(46,38,91,0.14)');
+        if (o.primary || o.active) {
+            g.drawCircle(cx, cy + lipDrop, r, o.lipColor ?? border);
+        }
+        if (alpha >= 0.98) {
+            g.drawCircle(cx, cy, r, fill, border, borderW);
+        } else {
+            g.save();
+            g.alpha(alpha);
+            g.drawCircle(cx, cy, r, fill, border, borderW);
+            g.restore();
+        }
+        // Crisp upper porcelain specular crescent highlight (zero save/alpha/restore!)
+        g.drawCircle(cx - r * 0.16, cy - r * 0.34, r * 0.42, o.primary ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.65)');
+        // R32: Crisp bottom active indicator pip on selected circular tool buttons!
+        if (o.active && !o.primary && r >= 22) {
+            g.drawCircle(cx, cy + r - 3.5, 2.8, border, '#FFFFFF', 1.0);
+        }
+        if (o.disabled) {
+            g.restore();
+        }
 
         return { cx, cy, scale };
     }

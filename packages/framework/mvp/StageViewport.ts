@@ -66,7 +66,7 @@ export class StageViewport {
         g.clear();
         if (this._skyStops && this._skyStops.length >= 2) {
             const stops = this._skyStops;
-            const strips = 40;
+            const strips = 24;
             const contentH = StageViewport.HEIGHT * this._scale;
             const topY = this._offsetY;
             if (topY > 0.5) {

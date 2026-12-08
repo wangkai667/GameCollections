@@ -139,6 +139,23 @@ function makeSandboxGameHtml(game) {
       screenMode: Laya.Stage.SCREEN_NONE,
       backgroundColor: '${game.bg}'
     }).then(function () {
+      // Cap Retina backing-store DPR (<= 2.0 High, dynamically lowered by OrbitQualityGuard) so 3x mobile displays run locked 60 FPS!
+      if (typeof window.__ORBIT_DPR_CAP__ !== 'number') window.__ORBIT_DPR_CAP__ = 2.0;
+      try {
+        if (Laya.PAL && Laya.PAL.browser && typeof Laya.PAL.browser.getPixelRatio === 'function' && !Laya.PAL.browser.__orbitDprWrapped) {
+          var origGetDpr = Laya.PAL.browser.getPixelRatio.bind(Laya.PAL.browser);
+          var rawDpr = origGetDpr() || 1;
+          Laya.PAL.browser.getPixelRatio = function () {
+            var r = origGetDpr() || 1;
+            var cap = typeof window.__ORBIT_DPR_CAP__ === 'number' ? window.__ORBIT_DPR_CAP__ : 2.0;
+            return Math.max(1, Math.min(r, cap));
+          };
+          Laya.PAL.browser.__orbitDprWrapped = true;
+          if (rawDpr > window.__ORBIT_DPR_CAP__ && Laya.stage && Laya.Browser) {
+            Laya.stage.setScreenSize(Laya.Browser.width, Laya.Browser.height);
+          }
+        }
+      } catch (_) {}
       if (Laya.Browser && Laya.Browser.canvas && Laya.Browser.canvas.source) {
         Laya.Browser.canvas.source.lang = document.documentElement.lang || 'zh-CN';
       }
