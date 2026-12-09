@@ -4294,7 +4294,47 @@ async function loadTsModule(relPath, outName) {
   adModel.loadLevel(3);
   assert.equal(adModel.adBonusInk, 0, 'Switching stages must reset adBonusInk back to 0');
 
-  console.log(`[test-sandbox-3] PASS 14: sb-rainbow-orbit Scheme B Balance (2.45x Boost, Uphill Anti-Escalator, ${constrainedCampaignCount}/96 Constrained Campaign + ${t3ConstrainedCount}/16 T3+ Endless, Overspeed Skim, Tactile Feel & Ad Reservation Switch)`);
+  // 14H. Chapter 8 Seesaw/Boulder Audio Telemetry & Material Soundscape Safety
+  const sfxProbe = new RainbowOrbitAudio();
+  for (const kind of ['normal', 'bounce', 'boost', 'magnet', 'erase']) {
+    sfxProbe.playBrushSelect(kind);
+  }
+  sfxProbe.playDrawTick('boost', 300, 0.5, 0, true);
+  sfxProbe.playSeesawCreak(0.1, 0.8);
+  sfxProbe.playBoulderTap(-0.2, 0.7);
+  sfxProbe.playOverspeedSkim(0.3);
+  sfxProbe.playParRecover();
+  sfxProbe.tick(0.2);
+
+  // Verify Seesaw creak telemetry emits on Ch8 Lv85 (index 84) when solving with hint stroke
+  const seesawM = new RainbowOrbitModel({ persistProgress: false });
+  seesawM.loadLevel(84);
+  const swHint = getCampaignHintStroke(84);
+  if (swHint) seesawM.strokes = [{ ...swHint, points: swHint.points.map((p) => ({ ...p })) }];
+  seesawM.launch();
+  let sawSeesawCreak = false;
+  for (let s = 0; s < 320; s++) {
+    const ev = seesawM.stepPhysics(ORBIT_FIXED_DT);
+    if (ev.seesawCreak && ev.seesawCreak.intensity > 0) sawSeesawCreak = true;
+    if (ev.won || ev.crashed) break;
+  }
+  assert.equal(sawSeesawCreak, true, 'Ch8 Seesaw level must emit seesawCreak audio telemetry on impact');
+
+  // Verify Boulder impact telemetry emits on Ch8 Lv90 (index 89)
+  const boulderM = new RainbowOrbitModel({ persistProgress: false });
+  boulderM.loadLevel(89);
+  const bdHint = getCampaignHintStroke(89);
+  if (bdHint) boulderM.strokes = [{ ...bdHint, points: bdHint.points.map((p) => ({ ...p })) }];
+  boulderM.launch();
+  let sawBoulderImpact = false;
+  for (let s = 0; s < 360; s++) {
+    const ev = boulderM.stepPhysics(ORBIT_FIXED_DT);
+    if (ev.boulderImpact && ev.boulderImpact.speed > 0) sawBoulderImpact = true;
+    if (ev.won || ev.crashed) break;
+  }
+  assert.equal(sawBoulderImpact, true, 'Ch8 Boulder level must emit boulderImpact audio telemetry on impact');
+
+  console.log(`[test-sandbox-3] PASS 14: sb-rainbow-orbit Scheme B Balance (2.45x Boost, Uphill Anti-Escalator, ${constrainedCampaignCount}/96 Constrained Campaign + ${t3ConstrainedCount}/16 T3+ Endless, Overspeed Skim, Tactile Soundscape & Ad Reservation Switch)`);
 }
 
 // 15. PASS 15: sb-zombie-rescue Escape-from-Duckov Tactical Extraction Gunplay Suite
