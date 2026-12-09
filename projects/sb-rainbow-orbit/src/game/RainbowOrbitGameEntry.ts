@@ -351,37 +351,34 @@ const STALL_PILL_X = W * 0.5 - STALL_PILL_W * 0.5;
 const STALL_PILL_Y = DOCK_PILL_Y - 62;
 
 // Level Select, Endless Hub & Wardrobe/Achievements Modal (Flagship Mobile-Enlarged Proportions!)
-const MENU_W = 1024;
-const MENU_H = 584;
+// Mobile-First Enlarged 4-Tab Journey Menu Geometry (1120x636 fills phone safe-area with >=10pt real phone typography!)
+const MENU_W = 1120;
+const MENU_H = 636;
 const MENU_X = W * 0.5 - MENU_W * 0.5;
-const MENU_Y = 68;
-const MENU_ENDLESS_X = MENU_X + 18;
-const MENU_ENDLESS_Y = MENU_Y + 14;
-const MENU_ENDLESS_W = 112;
-const MENU_ENDLESS_H = 50;
-const MENU_CAMP_TAB_X = MENU_ENDLESS_X + MENU_ENDLESS_W + 8;
+const MENU_Y = 42;
+const MENU_ENDLESS_X = MENU_X + 24;
+const MENU_ENDLESS_Y = MENU_Y + 12;
+const MENU_ENDLESS_W = 148;
+const MENU_ENDLESS_H = 56;
+const MENU_CAMP_TAB_X = MENU_ENDLESS_X + MENU_ENDLESS_W + 12;
 const MENU_CAMP_TAB_Y = MENU_ENDLESS_Y;
-const MENU_CAMP_TAB_W = 114;
-const MENU_CAMP_TAB_H = 50;
-const MENU_WARD_TAB_X = MENU_CAMP_TAB_X + MENU_CAMP_TAB_W + 8;
+const MENU_CAMP_TAB_W = 148;
+const MENU_CAMP_TAB_H = 56;
+const MENU_WARD_TAB_X = MENU_CAMP_TAB_X + MENU_CAMP_TAB_W + 12;
 const MENU_WARD_TAB_Y = MENU_ENDLESS_Y;
-const MENU_WARD_TAB_W = 104;
-const MENU_WARD_TAB_H = 50;
-const MENU_REC_TAB_X = MENU_WARD_TAB_X + MENU_WARD_TAB_W + 8;
+const MENU_WARD_TAB_W = 148;
+const MENU_WARD_TAB_H = 56;
+const MENU_REC_TAB_X = MENU_WARD_TAB_X + MENU_WARD_TAB_W + 12;
 const MENU_REC_TAB_Y = MENU_ENDLESS_Y;
-const MENU_REC_TAB_W = 112;
-const MENU_REC_TAB_H = 50;
-const MENU_WORK_TAB_X = MENU_REC_TAB_X + MENU_REC_TAB_W + 8;
-const MENU_WORK_TAB_Y = MENU_ENDLESS_Y;
-const MENU_WORK_TAB_W = 112;
-const MENU_WORK_TAB_H = 50;
+const MENU_REC_TAB_W = 148;
+const MENU_REC_TAB_H = 56;
 const MENU_CLOSE_X = MENU_X + MENU_W - 44;
-const MENU_CLOSE_Y = MENU_Y + 39;
-const MENU_CLOSE_R = 26;
-const MENU_DAILY_W = 132;
-const MENU_DAILY_H = 50;
-const MENU_DAILY_X = MENU_CLOSE_X - MENU_CLOSE_R - 12 - MENU_DAILY_W;
-const MENU_DAILY_Y = MENU_Y + 14;
+const MENU_CLOSE_Y = MENU_Y + 40;
+const MENU_CLOSE_R = 28;
+const MENU_DAILY_W = 148;
+const MENU_DAILY_H = 54;
+const MENU_DAILY_X = MENU_CLOSE_X - MENU_CLOSE_R - 16 - MENU_DAILY_W;
+const MENU_DAILY_Y = MENU_Y + 13;
 
 type WorkshopToolId = 'start' | 'goal' | 'attract' | 'repel' | 'star' | 'crystal' | 'platform' | 'seesaw' | 'boulder' | 'erase';
 interface MutableWorkshopSpec {
@@ -411,102 +408,117 @@ const WS_TOOLS: readonly { id: WorkshopToolId; labelZh: string; labelEn: string;
     { id: 'erase', labelZh: '删除', labelEn: 'Del', accent: '#EF4444' },
 ];
 
-// Wardrobe (4 Theme Cards) & 12 Achievement Medals Grid inside Journey Menu
-const WARD_CARD_Y = MENU_Y + 102;
-const WARD_CARD_H = 186;
-const ACH_GRID_Y0 = MENU_Y + 326;
-const ACH_CARD_H = 74;
-const ACH_GAP_Y = 12;
+// Wardrobe Live Dressing Stage (Left) + Spacious 2x2 Theme Picker (Right)
+const WARD_STAGE_X = MENU_X + 28;
+const WARD_STAGE_Y = MENU_Y + 86;
+const WARD_STAGE_W = 424;
+const WARD_STAGE_H = 524;
+const WARD_GRID_X0 = WARD_STAGE_X + WARD_STAGE_W + 22;
+const WARD_GRID_Y0 = WARD_STAGE_Y;
+const WARD_CARD_W = 298;
+const WARD_CARD_H = 250;
+const WARD_CARD_GAP = 22;
 
-// Round 39 + Mobile Flagship Polish: Commercial Frosted-Ceramic Settings Modal (Chunky 44pt+ Controls + Tap-to-Seek Volume!)
-const SET_W = 680;
-const SET_H = 552;
+// Mobile-First 2-Column Tactile Settings Modal (Generous 48pt+ phone touch cards!)
+const SET_W = 860;
+const SET_H = 584;
 const SET_X = W * 0.5 - SET_W * 0.5;
 const SET_Y = H * 0.5 - SET_H * 0.5;
-const SET_CLOSE_X = SET_X + SET_W - 40;
+const SET_CLOSE_X = SET_X + SET_W - 44;
 const SET_CLOSE_Y = SET_Y + 40;
-const SET_CLOSE_R = 25;
-const SET_ROW_X = SET_X + 32;
-const SET_ROW_W = SET_W - 64;
-const SET_ROW_Y0 = SET_Y + 80;
-const SET_ROW_STEP = 61;
-const SET_RESET_W = 280;
-const SET_RESET_H = 50;
+const SET_CLOSE_R = 27;
+const SET_COL_GAP = 24;
+const SET_PAD_X = 32;
+const SET_CARD_W = (SET_W - SET_PAD_X * 2 - SET_COL_GAP) * 0.5;
+const SET_L_X = SET_X + SET_PAD_X;
+const SET_R_X = SET_L_X + SET_CARD_W + SET_COL_GAP;
+const SET_ROW0_Y = SET_Y + 88;
+const SET_ROW0_H = 122;
+const SET_ROW1_Y = SET_ROW0_Y + SET_ROW0_H + 18;
+const SET_ROW1_H = 96;
+const SET_ROW2_Y = SET_ROW1_Y + SET_ROW1_H + 18;
+const SET_ROW2_H = 114;
+const SET_RESET_W = 296;
+const SET_RESET_H = 56;
 const SET_RESET_X = W * 0.5 - SET_RESET_W * 0.5;
-const SET_RESET_Y = SET_Y + SET_H - 68;
+const SET_RESET_Y = SET_Y + SET_H - 74;
 const QUALITY_ORDER: readonly QualitySetting[] = ['auto', 'high', 'medium', 'low'];
 
-// Endless Main Journey Hub Layout (Actions + 4x2 Milestone Checkpoints)
-const HUB_HERO_X = MENU_X + 32;
-const HUB_HERO_Y = MENU_Y + 80;
-const HUB_HERO_W = MENU_W - 64;
-const HUB_HERO_H = 148;
-const HUB_ACT_Y = MENU_Y + 240;
-const HUB_ACT_H = 56;
-const HUB_RESUME_X = HUB_HERO_X;
-const HUB_RESUME_W = 340;
-const HUB_NEWRUN_X = HUB_RESUME_X + HUB_RESUME_W + 16;
-const HUB_NEWRUN_W = 304;
-const HUB_EXIT_X = HUB_NEWRUN_X + HUB_NEWRUN_W + 16;
-const HUB_EXIT_W = HUB_HERO_X + HUB_HERO_W - HUB_EXIT_X;
-const HUB_MS_Y0 = MENU_Y + 332;
-const HUB_MS_H = 110;
+// Mobile-First Endless Hub Layout (2 Clean Zones: Big Buddy Hero Stage + 1-Row 4-Medallion Fast Travel)
+const HUB_HERO_X = MENU_X + 28;
+const HUB_HERO_Y = MENU_Y + 86;
+const HUB_HERO_W = MENU_W - 56;
+const HUB_HERO_H = 256;
+const HUB_CTA_X = HUB_HERO_X + 258;
+const HUB_CTA_Y = HUB_HERO_Y + 158;
+const HUB_CTA_W = 356;
+const HUB_CTA_H = 72;
+const HUB_UTIL_Y = HUB_HERO_Y + 172;
+const HUB_UTIL_H = 50;
+const HUB_NEWRUN_W = 144;
+const HUB_EXIT_W = 128;
+const HUB_EXIT_X = HUB_HERO_X + HUB_HERO_W - 24 - HUB_EXIT_W;
+const HUB_NEWRUN_X = HUB_EXIT_X - 14 - HUB_NEWRUN_W;
+const HUB_ROAD_X = HUB_HERO_X;
+const HUB_ROAD_Y = HUB_HERO_Y + HUB_HERO_H + 18;
+const HUB_ROAD_W = HUB_HERO_W;
+const HUB_ROAD_H = MENU_Y + MENU_H - 22 - HUB_ROAD_Y;
 const HUB_MILESTONES: readonly { stage: number; title: string; titleEn: string; sub: string; subEn: string }[] = [
-    { stage: 1, title: '新手启程', titleEn: 'First Launch', sub: '完整辅助线', subEn: 'Full Sightline' },
-    { stage: 5, title: '机关漫游', titleEn: 'Toy Discovery', sub: '弹球·加速环', subEn: 'Toys Unlock' },
-    { stage: 7, title: '视野收束', titleEn: 'Short Guide', sub: '半程辅助过渡', subEn: 'Half Sightline' },
-    { stage: 10, title: '进阶门槛', titleEn: 'Real Challenge', sub: '无辅·难度飙升!', subEn: 'Hard Mode On!' },
-    { stage: 15, title: '星渊试炼', titleEn: 'Abyss Trial', sub: 'T4 高速巡逻', subEn: 'T4 Fast Patrols' },
-    { stage: 20, title: '宗师之路', titleEn: 'Master Path', sub: 'T5 极限精墨', subEn: 'T5 Tight Ink' },
-    { stage: 30, title: '银河深空', titleEn: 'Deep Galaxy', sub: '全机关混搭', subEn: 'All Mechanics' },
-    { stage: 50, title: '终极星穹', titleEn: 'Star Vault', sub: '传奇无尽', subEn: 'Legend Tier' },
+    { stage: 1, title: '新手启程', titleEn: 'Start', sub: '完整辅助', subEn: 'Full Guide' },
+    { stage: 5, title: '机关漫游', titleEn: 'Toys', sub: '弹球·加速', subEn: 'Toys' },
+    { stage: 7, title: '视野收束', titleEn: 'Short', sub: '半程辅助', subEn: 'Half Guide' },
+    { stage: 10, title: '进阶门槛', titleEn: 'Hard', sub: '无辅挑战', subEn: 'No Guide' },
+    { stage: 15, title: '星渊试炼', titleEn: 'Abyss', sub: 'T4 巡逻', subEn: 'T4 Abyss' },
+    { stage: 20, title: '宗师之路', titleEn: 'Master', sub: 'T5 精墨', subEn: 'T5 Master' },
+    { stage: 30, title: '银河深空', titleEn: 'Galaxy', sub: '全机关', subEn: 'All Toys' },
+    { stage: 50, title: '终极星穹', titleEn: 'Vault', sub: '传奇无尽', subEn: 'Legend' },
 ];
 
-// 7 Chapter Tabs inside Level Select (Ch 1..5 Story + Ch 6-7 Always-Unlocked Toy-Box Playground & Carnival!)
-const MENU_TAB_COUNT = 8;
-const MENU_TAB_W = 114;
-const MENU_TAB_H = 50;
-const MENU_TAB_GAP = 6;
-const MENU_TAB_X0 = W * 0.5 - (MENU_TAB_COUNT * MENU_TAB_W + (MENU_TAB_COUNT - 1) * MENU_TAB_GAP) * 0.5;
-const MENU_TAB_Y = MENU_Y + 78;
-const MENU_STORY_BTN_W = 120;
-const MENU_STORY_BTN_H = 34;
-const MENU_STORY_BTN_X = MENU_X + MENU_W - 32 - MENU_STORY_BTN_W;
-const MENU_STORY_BTN_Y = MENU_Y + 134;
+// Spacious Single-Bar Chapter Switcher (Replaces 8 Tiny Cramped Chapter Tabs!)
+const MENU_CH_BAR_Y = MENU_Y + 86;
+const MENU_CH_BAR_H = 66;
+const MENU_CH_ARROW_R = 29;
+const MENU_CH_PREV_X = MENU_X + 62;
+const MENU_CH_NEXT_X = MENU_X + MENU_W - 62;
+const MENU_CH_CY = MENU_CH_BAR_Y + MENU_CH_BAR_H * 0.5;
+const MENU_STORY_BTN_W = 104;
+const MENU_STORY_BTN_H = 44;
+const MENU_STORY_BTN_X = MENU_CH_NEXT_X - MENU_CH_ARROW_R - 22 - MENU_STORY_BTN_W;
+const MENU_STORY_BTN_Y = MENU_CH_CY - MENU_STORY_BTN_H * 0.5;
 
-// 4x3 = 12 Stage Constellation Cards per Chapter
+// HUGE 4x3 = 12 Stage Cards per Chapter (+35% larger area & 30px numbers!)
 const MENU_COLS = 4;
-const MENU_CARD_W = 226;
-const MENU_CARD_H = 116;
+const MENU_CARD_W = 248;
+const MENU_CARD_H = 132;
 const MENU_CARD_GAP_X = 18;
-const MENU_CARD_GAP_Y = 14;
+const MENU_CARD_GAP_Y = 16;
 const MENU_GRID_X0 = W * 0.5 - (MENU_COLS * MENU_CARD_W + (MENU_COLS - 1) * MENU_CARD_GAP_X) * 0.5;
-const MENU_GRID_Y0 = MENU_Y + 174;
+const MENU_GRID_Y0 = MENU_Y + 178;
 
-// Illustrated Chapter Story Prologue / Epilogue Card
-const STORY_W = 708;
-const STORY_H = 436;
+// Enlarged Chapter Story Prologue / Epilogue Card (760x504 for comfortable mobile reading!)
+const STORY_W = 760;
+const STORY_H = 504;
 const STORY_X = W * 0.5 - STORY_W * 0.5;
 const STORY_Y = H * 0.5 - STORY_H * 0.5;
-const STORY_BTN_W = 240;
-const STORY_BTN_H = 54;
+const STORY_BTN_W = 276;
+const STORY_BTN_H = 62;
 const STORY_BTN_X = W * 0.5 - STORY_BTN_W * 0.5;
-const STORY_BTN_Y = STORY_Y + STORY_H - 72;
+const STORY_BTN_Y = STORY_Y + STORY_H - 82;
 
-// Result Modal (Flagship Frosted Ceramic Card with Generous 48pt Primary & 37pt Secondary Tap Targets!)
-const RES_W = 560;
-const RES_H = 436;
+// Enlarged Result Modal (680x504 — Big Stars, Big Buddy, Big Touch Targets!)
+const RES_W = 680;
+const RES_H = 504;
 const RES_X = W * 0.5 - RES_W * 0.5;
-const RES_Y = 140;
-const RES_BTN_Y = 478;
-const RES_PRI_X = W * 0.5 - 154;
-const RES_PRI_R = 44;
-const RES_SEC_X = W * 0.5 - 28;
-const RES_SEC_R = 34;
-const RES_TER_X = W * 0.5 + 72;
-const RES_TER_R = 34;
-const RES_GRID_X = W * 0.5 + 172;
-const RES_GRID_R = 34;
+const RES_Y = 106;
+const RES_BTN_Y = 502;
+const RES_PRI_X = W * 0.5 - 186;
+const RES_PRI_R = 50;
+const RES_SEC_X = W * 0.5 - 38;
+const RES_SEC_R = 40;
+const RES_TER_X = W * 0.5 + 82;
+const RES_TER_R = 40;
+const RES_GRID_X = W * 0.5 + 202;
+const RES_GRID_R = 40;
 
 /**
  * Airy Cloud-Puzzle Physics Game 《彩虹引力画线》:
@@ -790,6 +802,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private _quickShapeBulgeRatio = 0;
     private _dockRecedeT = 0;
     private _selectedAchIdx: number | null = null;
+    private _wardrobePreviewIdx: number | null = null;
+    private _endlessMsPage = 0;
+    private _recordsSubTab: 'awards' | 'daily' = 'awards';
+    private _awardsPage = 0;
     private _replayActive = false;
     private _replayLen = 0;
     private _replayPlayhead = 0;
@@ -1463,6 +1479,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._model.endlessClearedStages = 14;
             this._loadEndlessClean(15, false);
             this._menuView = 'endless';
+            this._endlessMsPage = 1;
             this._levelMenuOpen = true;
             this._menuAnim = 1;
         } else if (mode === 'endless_s1') {
@@ -1613,10 +1630,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._loadLevelClean(89, false, false);
         } else if (mode === 'ch8_twin') {
             this._loadLevelClean(95, false, false);
-        } else if (mode === 'records') {
+        } else if (mode === 'records' || mode === 'records_daily') {
             this._model.bestStars = ORBIT_LEVELS.map((_, i) => (i < 16 ? 3 : 0));
             this._model.bestParMastery = ORBIT_LEVELS.map((_, i) => i < 10);
             this._model.bestEndlessStage = 12;
+            this._meta.unlockedAchievements.add('first_flight');
+            this._meta.unlockedAchievements.add('perfect_three');
+            this._meta.unlockedAchievements.add('par_artist');
             this._meta.recordOfflineVictory({
                 stageKey: 'c_84',
                 stars: 3,
@@ -1626,7 +1646,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 blueprintCode: 'RO1-demo',
                 dailyDateKey: '2026-12-08',
             });
+            this._meta.recordOfflineVictory({
+                stageKey: 'c_85',
+                stars: 3,
+                inkUsedPct: 34,
+                parInkRatio: 0.45,
+                oneStroke: false,
+                blueprintCode: 'RO1-demo2',
+                dailyDateKey: '2026-12-07',
+            });
             this._menuView = 'records';
+            this._recordsSubTab = mode === 'records_daily' ? 'daily' : 'awards';
             this._levelMenuOpen = true;
             this._menuAnim = 1;
         } else if (mode === 'workshop') {
@@ -1647,6 +1677,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._model.endlessClearedStages = 14;
             this._loadEndlessClean(15, false);
             this._menuView = 'endless';
+            this._endlessMsPage = 1;
             this._levelMenuOpen = true;
             this._menuAnim = 1;
         } else if (mode === 'cross_snap') {
@@ -2522,6 +2553,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._refreshCachedDailySeed();
         this._menuKeyIdx = this._model.levelIndex;
         this._menuChapterTab = Math.floor(this._model.levelIndex / 12);
+        this._endlessMsPage = this._model.currentEndlessStage >= 15 ? 1 : 0;
+        this._wardrobePreviewIdx = Math.max(0, BUDDY_THEMES.findIndex((b) => b.id === this._meta.themeId));
         this._menuView = viewOverride ?? (this._model.playMode === 'campaign' ? 'campaign' : 'endless');
         this._levelMenuOpen = true;
         this._menuAnim = 0;
@@ -2737,11 +2770,11 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._model.playMode !== 'daily' &&
             (this._model.playMode === 'endless' || this._model.levelIndex < ORBIT_LEVELS.length - 1);
         const showSkip = this._ads.isSlotActive('rewardedSkipStage') && this._stageFailStreak >= 2 && canSkip;
-        const y = 374;
-        const h = 38;
+        const y = 388;
+        const h = 46;
         if (showInk && showSkip) {
-            const w = 228;
-            const gap = 16;
+            const w = 282;
+            const gap = 20;
             const x0 = W * 0.5 - (w * 2 + gap) * 0.5;
             return {
                 showInk,
@@ -2750,7 +2783,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 skipRect: { x: x0 + w + gap, y, w, h },
             };
         }
-        const singleW = 264;
+        const singleW = 310;
         const singleX = W * 0.5 - singleW * 0.5;
         return {
             showInk,
@@ -3298,8 +3331,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
     private _getQuickMenuRect(): { x: number; y: number; w: number; h: number; rowH: number } {
         const h = this._hud;
-        const w = 214;
-        const rowH = 44;
+        const w = 236;
+        const rowH = 52;
         const pad = 10;
         const rows = 5;
         const totalH = pad * 2 + rows * rowH;
@@ -3670,29 +3703,31 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
     private _hitTestUi(px: number, py: number): string | null {
         if (this._settingsOpen) {
-            if (Math.hypot(px - SET_CLOSE_X, py - SET_CLOSE_Y) <= SET_CLOSE_R + 8) return 'set_close';
-            const dnX = SET_ROW_X + SET_ROW_W - 236;
-            const upX = SET_ROW_X + SET_ROW_W - 26;
-            const r0y = SET_ROW_Y0;
-            if (Math.hypot(px - dnX, py - (r0y + 26)) <= 26) return 'set_bgm_dn';
-            if (Math.hypot(px - upX, py - (r0y + 26)) <= 26) return 'set_bgm_up';
-            if (VfxDraw.hitRect(px, py, dnX + 24, r0y + 4, upX - dnX - 48, 44)) return 'set_bgm_bar';
-            const r1y = SET_ROW_Y0 + SET_ROW_STEP;
-            if (Math.hypot(px - dnX, py - (r1y + 26)) <= 26) return 'set_sfx_dn';
-            if (Math.hypot(px - upX, py - (r1y + 26)) <= 26) return 'set_sfx_up';
-            if (VfxDraw.hitRect(px, py, dnX + 24, r1y + 4, upX - dnX - 48, 44)) return 'set_sfx_bar';
-            const r2y = SET_ROW_Y0 + SET_ROW_STEP * 2;
-            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 152, r2y + 4, 148, 44)) return 'set_shake';
-            const r3y = SET_ROW_Y0 + SET_ROW_STEP * 3;
-            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 152, r3y + 4, 148, 44)) return 'set_haptics';
-            const r4y = SET_ROW_Y0 + SET_ROW_STEP * 4;
+            if (Math.hypot(px - SET_CLOSE_X, py - SET_CLOSE_Y) <= SET_CLOSE_R + 10) return 'set_close';
+            // Row 0: Side-by-side Music (left) & SFX (right) big audio cards
+            const volCy = SET_ROW0_Y + 78;
+            const lDnX = SET_L_X + 38;
+            const lUpX = SET_L_X + SET_CARD_W - 38;
+            if (Math.hypot(px - lDnX, py - volCy) <= 28) return 'set_bgm_dn';
+            if (Math.hypot(px - lUpX, py - volCy) <= 28) return 'set_bgm_up';
+            if (VfxDraw.hitRect(px, py, lDnX + 28, volCy - 24, lUpX - lDnX - 56, 48)) return 'set_bgm_bar';
+            const rDnX = SET_R_X + 38;
+            const rUpX = SET_R_X + SET_CARD_W - 38;
+            if (Math.hypot(px - rDnX, py - volCy) <= 28) return 'set_sfx_dn';
+            if (Math.hypot(px - rUpX, py - volCy) <= 28) return 'set_sfx_up';
+            if (VfxDraw.hitRect(px, py, rDnX + 28, volCy - 24, rUpX - rDnX - 56, 48)) return 'set_sfx_bar';
+            // Row 1: Side-by-side QuickShape & Haptics switch cards (entire right half or whole card taps cleanly!)
+            if (VfxDraw.hitRect(px, py, SET_L_X, SET_ROW1_Y, SET_CARD_W, SET_ROW1_H)) return 'set_shake';
+            if (VfxDraw.hitRect(px, py, SET_R_X, SET_ROW1_Y, SET_CARD_W, SET_ROW1_H)) return 'set_haptics';
+            // Row 2: Quality (4 pills inside left card) & Language (2 pills inside right card)
+            const qBtnW = (SET_CARD_W - 36 - 24) / 4;
             for (let q = 0; q < 4; q++) {
-                const qx = SET_ROW_X + SET_ROW_W - 304 + q * 77;
-                if (VfxDraw.hitRect(px, py, qx, r4y + 4, 72, 44)) return `set_qual_${q}`;
+                const qx = SET_L_X + 18 + q * (qBtnW + 8);
+                if (VfxDraw.hitRect(px, py, qx, SET_ROW2_Y + 50, qBtnW, 48)) return `set_qual_${q}`;
             }
-            const r5y = SET_ROW_Y0 + SET_ROW_STEP * 5;
-            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 236, r5y + 4, 112, 44)) return 'set_lang_zh';
-            if (VfxDraw.hitRect(px, py, SET_ROW_X + SET_ROW_W - 116, r5y + 4, 112, 44)) return 'set_lang_en';
+            const langW = (SET_CARD_W - 36 - 14) * 0.5;
+            if (VfxDraw.hitRect(px, py, SET_R_X + 18, SET_ROW2_Y + 50, langW, 48)) return 'set_lang_zh';
+            if (VfxDraw.hitRect(px, py, SET_R_X + 18 + langW + 14, SET_ROW2_Y + 50, langW, 48)) return 'set_lang_en';
             if (VfxDraw.hitRect(px, py, SET_RESET_X - 4, SET_RESET_Y - 4, SET_RESET_W + 8, SET_RESET_H + 8)) return 'set_reset';
             return null;
         }
@@ -3701,69 +3736,92 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             return null;
         }
         if (this._levelMenuOpen) {
-            if (Math.hypot(px - MENU_CLOSE_X, py - MENU_CLOSE_Y) <= MENU_CLOSE_R + 8) return 'menu_close';
+            if (Math.hypot(px - MENU_CLOSE_X, py - MENU_CLOSE_Y) <= MENU_CLOSE_R + 10) return 'menu_close';
             if (VfxDraw.hitRect(px, py, MENU_ENDLESS_X, MENU_ENDLESS_Y, MENU_ENDLESS_W, MENU_ENDLESS_H)) return 'menu_endless';
             if (VfxDraw.hitRect(px, py, MENU_CAMP_TAB_X, MENU_CAMP_TAB_Y, MENU_CAMP_TAB_W, MENU_CAMP_TAB_H)) return 'menu_campaign_tab';
             if (VfxDraw.hitRect(px, py, MENU_WARD_TAB_X, MENU_WARD_TAB_Y, MENU_WARD_TAB_W, MENU_WARD_TAB_H)) return 'menu_wardrobe_tab';
             if (VfxDraw.hitRect(px, py, MENU_REC_TAB_X, MENU_REC_TAB_Y, MENU_REC_TAB_W, MENU_REC_TAB_H)) return 'menu_records_tab';
-            if (VfxDraw.hitRect(px, py, MENU_WORK_TAB_X, MENU_WORK_TAB_Y, MENU_WORK_TAB_W, MENU_WORK_TAB_H)) return 'menu_workshop_tab';
             if (VfxDraw.hitRect(px, py, MENU_DAILY_X, MENU_DAILY_Y, MENU_DAILY_W, MENU_DAILY_H)) return 'menu_daily';
             if (this._menuView === 'records') {
-                const lx = MENU_X + 42;
-                const by = MENU_Y + 486;
-                if (VfxDraw.hitRect(px, py, lx, by, 138, 44)) return 'rec_replay_best';
-                if (VfxDraw.hitRect(px, py, lx + 148, by, 138, 44)) return 'rec_copy_bp';
-                if (VfxDraw.hitRect(px, py, lx + 296, by, 138, 44)) return 'rec_import_bp';
+                const lx = MENU_X + 28;
+                const ly = MENU_Y + 86;
+                const lw = 396;
+                const by = ly + 524 - 62;
+                const bw = (lw - 32 - 16) / 3;
+                if (VfxDraw.hitRect(px, py, lx + 16, by, bw, 46)) return 'rec_replay_best';
+                if (VfxDraw.hitRect(px, py, lx + 16 + bw + 8, by, bw, 46)) return 'rec_copy_bp';
+                if (VfxDraw.hitRect(px, py, lx + 16 + (bw + 8) * 2, by, bw, 46)) return 'rec_import_bp';
+                // Right sub-tabs: Awards | Daily
+                const rx = lx + lw + 20;
+                const rw = MENU_W - 56 - lw - 20;
+                const subW = (rw - 44 - 14) * 0.5;
+                if (VfxDraw.hitRect(px, py, rx + 22, ly + 18, subW, 50)) return 'rec_sub_ach';
+                if (VfxDraw.hitRect(px, py, rx + 22 + subW + 14, ly + 18, subW, 50)) return 'rec_sub_daily';
+                if (this._recordsSubTab === 'awards') {
+                    const pgY = ly + 524 - 56;
+                    if (Math.hypot(px - (rx + rw * 0.5 - 88), py - (pgY + 20)) <= 26) return 'ach_prev';
+                    if (Math.hypot(px - (rx + rw * 0.5 + 88), py - (pgY + 20)) <= 26) return 'ach_next';
+                }
                 return null;
             }
             if (this._menuView === 'workshop') {
-                if (VfxDraw.hitRect(px, py, MENU_X + 32, MENU_Y + 90, 210, 46)) return 'work_new';
-                if (VfxDraw.hitRect(px, py, MENU_X + 256, MENU_Y + 90, 210, 46)) return 'work_import';
+                if (VfxDraw.hitRect(px, py, MENU_X + 36, MENU_Y + 94, 210, 50)) return 'work_new';
+                if (VfxDraw.hitRect(px, py, MENU_X + 264, MENU_Y + 94, 210, 50)) return 'work_import';
                 const slots = this._meta.customLevels;
+                if (slots.length === 0 && VfxDraw.hitRect(px, py, W * 0.5 - 126, MENU_Y + 174 + 292, 252, 54)) {
+                    return 'work_new';
+                }
                 for (let i = 0; i < Math.min(12, slots.length); i++) {
                     const col = i % 3;
                     const row = Math.floor(i / 3);
-                    const cx = MENU_X + 32 + col * 326;
-                    const cy = MENU_Y + 150 + row * 102;
-                    if (VfxDraw.hitRect(px, py, cx + 10, cy + 54, 72, 34)) return `work_play_${i}`;
-                    if (VfxDraw.hitRect(px, py, cx + 90, cy + 54, 72, 34)) return `work_edit_${i}`;
-                    if (VfxDraw.hitRect(px, py, cx + 170, cy + 54, 68, 34)) return `work_copy_${i}`;
-                    if (VfxDraw.hitRect(px, py, cx + 246, cy + 54, 56, 34)) return `work_del_${i}`;
+                    const cw = 336;
+                    const ch = 104;
+                    const cx = MENU_X + 34 + col * (cw + 22);
+                    const cy = MENU_Y + 166 + row * (ch + 14);
+                    if (VfxDraw.hitRect(px, py, cx + 10, cy + 56, 76, 38)) return `work_play_${i}`;
+                    if (VfxDraw.hitRect(px, py, cx + 94, cy + 56, 76, 38)) return `work_edit_${i}`;
+                    if (VfxDraw.hitRect(px, py, cx + 178, cy + 56, 76, 38)) return `work_copy_${i}`;
+                    if (VfxDraw.hitRect(px, py, cx + 262, cy + 56, 64, 38)) return `work_del_${i}`;
                 }
                 return null;
             }
             if (this._menuView === 'wardrobe') {
+                // Big Equip CTA inside Left Showcase Stage
+                const ctaX = WARD_STAGE_X + (WARD_STAGE_W - 276) * 0.5;
+                const ctaY = WARD_STAGE_Y + WARD_STAGE_H - 82;
+                if (VfxDraw.hitRect(px, py, ctaX, ctaY, 276, 60)) return 'ward_equip_cta';
+                // Right 2x2 Large Theme Cards
                 for (let t = 0; t < BUDDY_THEMES.length; t++) {
-                    const bx = MENU_GRID_X0 + t * (MENU_CARD_W + MENU_CARD_GAP_X);
-                    if (VfxDraw.hitRect(px, py, bx, WARD_CARD_Y, MENU_CARD_W, WARD_CARD_H)) return `theme_${t}`;
-                }
-                for (let a = 0; a < ORBIT_ACHIEVEMENTS.length; a++) {
-                    const col = a % MENU_COLS;
-                    const row = Math.floor(a / MENU_COLS);
-                    const ax = MENU_GRID_X0 + col * (MENU_CARD_W + MENU_CARD_GAP_X);
-                    const ay = ACH_GRID_Y0 + row * (ACH_CARD_H + ACH_GAP_Y);
-                    if (VfxDraw.hitRect(px, py, ax, ay, MENU_CARD_W, ACH_CARD_H)) return `ach_${a}`;
+                    const col = t % 2;
+                    const row = Math.floor(t / 2);
+                    const bx = WARD_GRID_X0 + col * (WARD_CARD_W + WARD_CARD_GAP);
+                    const by = WARD_GRID_Y0 + row * (WARD_CARD_H + WARD_CARD_GAP);
+                    if (VfxDraw.hitRect(px, py, bx, by, WARD_CARD_W, WARD_CARD_H)) return `theme_${t}`;
                 }
                 return null;
             }
             if (this._menuView === 'endless') {
-                if (VfxDraw.hitRect(px, py, HUB_RESUME_X, HUB_ACT_Y, HUB_RESUME_W, HUB_ACT_H)) return 'endless_resume';
-                if (VfxDraw.hitRect(px, py, HUB_NEWRUN_X, HUB_ACT_Y, HUB_NEWRUN_W, HUB_ACT_H)) return 'endless_newrun';
-                if (VfxDraw.hitRect(px, py, HUB_EXIT_X, HUB_ACT_Y, HUB_EXIT_W, HUB_ACT_H)) return 'endless_exit';
-                for (let m = 0; m < HUB_MILESTONES.length; m++) {
-                    const col = m % MENU_COLS;
-                    const row = Math.floor(m / MENU_COLS);
-                    const bx = MENU_GRID_X0 + col * (MENU_CARD_W + MENU_CARD_GAP_X);
-                    const by = HUB_MS_Y0 + row * (HUB_MS_H + MENU_CARD_GAP_Y);
-                    if (VfxDraw.hitRect(px, py, bx, by, MENU_CARD_W, HUB_MS_H)) return `ms_${m}`;
+                if (VfxDraw.hitRect(px, py, HUB_CTA_X, HUB_CTA_Y, HUB_CTA_W, HUB_CTA_H)) return 'endless_resume';
+                if (VfxDraw.hitRect(px, py, HUB_NEWRUN_X, HUB_UTIL_Y, HUB_NEWRUN_W, HUB_UTIL_H)) return 'endless_newrun';
+                if (VfxDraw.hitRect(px, py, HUB_EXIT_X, HUB_UTIL_Y, HUB_EXIT_W, HUB_UTIL_H)) return 'endless_exit';
+                const msCy = HUB_ROAD_Y + 114;
+                if (Math.hypot(px - (HUB_ROAD_X + 46), py - msCy) <= 34) return 'ms_prev';
+                if (Math.hypot(px - (HUB_ROAD_X + HUB_ROAD_W - 46), py - msCy) <= 34) return 'ms_next';
+                const startIdx = this._endlessMsPage * 4;
+                const spanW = HUB_ROAD_W - 180;
+                const cellW = spanW / 4;
+                for (let k = 0; k < 4; k++) {
+                    const mi = startIdx + k;
+                    if (mi >= HUB_MILESTONES.length) break;
+                    const cx = HUB_ROAD_X + 90 + cellW * (k + 0.5);
+                    if (VfxDraw.hitRect(px, py, cx - 86, HUB_ROAD_Y + 52, 172, 160)) return `ms_${mi}`;
                 }
                 return null;
             }
+            // Campaign Tab: Big Left/Right Chapter Arrows + Story Pill + Huge 4x3 Stage Grid
+            if (Math.hypot(px - MENU_CH_PREV_X, py - MENU_CH_CY) <= MENU_CH_ARROW_R + 10) return 'ch_prev';
+            if (Math.hypot(px - MENU_CH_NEXT_X, py - MENU_CH_CY) <= MENU_CH_ARROW_R + 10) return 'ch_next';
             if (VfxDraw.hitRect(px, py, MENU_STORY_BTN_X, MENU_STORY_BTN_Y, MENU_STORY_BTN_W, MENU_STORY_BTN_H)) return 'menu_story';
-            for (let t = 0; t < ORBIT_CHAPTERS.length; t++) {
-                const tx = MENU_TAB_X0 + t * (MENU_TAB_W + MENU_TAB_GAP);
-                if (VfxDraw.hitRect(px, py, tx, MENU_TAB_Y, MENU_TAB_W, MENU_TAB_H)) return `tab_${t}`;
-            }
             const ch = ORBIT_CHAPTERS[this._menuChapterTab] ?? ORBIT_CHAPTERS[0];
             for (let local = 0; local < 12; local++) {
                 const globalIdx = ch.startIdx + local;
@@ -3779,8 +3837,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         if (this._isShowingResult()) {
             if (this._model.levelWon) {
-                if (VfxDraw.hitRect(px, py, RES_X + 16, RES_Y + 18, 108, 32)) return 'res_copy_bp';
-                if (this._workshopTesting && VfxDraw.hitRect(px, py, RES_X + 16, RES_Y + 56, 108, 30)) return 'res_ws_edit';
+                if (VfxDraw.hitRect(px, py, RES_X + 20, RES_Y + 18, 120, 38)) return 'res_copy_bp';
+                if (this._workshopTesting && VfxDraw.hitRect(px, py, RES_X + 20, RES_Y + 66, 120, 36)) return 'res_ws_edit';
                 const hasReplay = this._replayLen >= 4;
                 if (hasReplay) {
                     if (Math.hypot(px - RES_PRI_X, py - RES_BTN_Y) <= RES_PRI_R + 10) return 'res_primary';
@@ -3788,9 +3846,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     if (Math.hypot(px - RES_TER_X, py - RES_BTN_Y) <= RES_TER_R + 10) return 'res_secondary';
                     if (Math.hypot(px - RES_GRID_X, py - RES_BTN_Y) <= RES_GRID_R + 10) return 'res_grid';
                 } else {
-                    if (Math.hypot(px - (W * 0.5 - 116), py - RES_BTN_Y) <= RES_PRI_R + 10) return 'res_primary';
-                    if (Math.hypot(px - (W * 0.5 + 16), py - RES_BTN_Y) <= RES_SEC_R + 10) return 'res_secondary';
-                    if (Math.hypot(px - (W * 0.5 + 122), py - RES_BTN_Y) <= RES_GRID_R + 10) return 'res_grid';
+                    if (Math.hypot(px - (W * 0.5 - 140), py - RES_BTN_Y) <= RES_PRI_R + 10) return 'res_primary';
+                    if (Math.hypot(px - (W * 0.5 + 20), py - RES_BTN_Y) <= RES_SEC_R + 10) return 'res_secondary';
+                    if (Math.hypot(px - (W * 0.5 + 148), py - RES_BTN_Y) <= RES_GRID_R + 10) return 'res_grid';
                 }
             } else {
                 const adBtns = this._getFailCardAdButtons();
@@ -3958,8 +4016,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
             if (hit === 'set_bgm_dn' || hit === 'set_bgm_up' || hit === 'set_bgm_bar') {
                 if (hit === 'set_bgm_bar') {
-                    const barX = SET_ROW_X + SET_ROW_W - 236 + 28;
-                    const barW = 236 - 26 - 56;
+                    const barX = SET_L_X + 66;
+                    const barW = SET_CARD_W - 132;
                     const frac = Math.max(0, Math.min(1, (pt.x - barX) / Math.max(1, barW)));
                     this._meta.settings.bgmVolume = Math.round(frac * 10) / 10;
                 } else {
@@ -3975,8 +4033,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
             if (hit === 'set_sfx_dn' || hit === 'set_sfx_up' || hit === 'set_sfx_bar') {
                 if (hit === 'set_sfx_bar') {
-                    const barX = SET_ROW_X + SET_ROW_W - 236 + 28;
-                    const barW = 236 - 26 - 56;
+                    const barX = SET_R_X + 66;
+                    const barW = SET_CARD_W - 132;
                     const frac = Math.max(0, Math.min(1, (pt.x - barX) / Math.max(1, barW)));
                     this._meta.settings.sfxVolume = Math.round(frac * 10) / 10;
                 } else {
@@ -4069,6 +4127,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._uiSfx.playClickPop(1.12);
                 if (this._menuView !== 'endless') this._menuTabAnim = 0;
                 this._menuView = 'endless';
+                this._endlessMsPage = this._model.currentEndlessStage >= 15 ? 1 : 0;
                 this._selectedAchIdx = null;
                 return;
             }
@@ -4085,6 +4144,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._uiSfx.playClickPop(1.16);
                 if (this._menuView !== 'wardrobe') this._menuTabAnim = 0;
                 this._menuView = 'wardrobe';
+                const curThemeIdx = Math.max(0, BUDDY_THEMES.findIndex((b) => b.id === this._meta.themeId));
+                this._wardrobePreviewIdx = curThemeIdx;
                 this._selectedAchIdx = null;
                 return;
             }
@@ -4096,15 +4157,27 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._selectedAchIdx = null;
                 return;
             }
-            if (hit === 'menu_workshop_tab') {
-                this._ui.triggerPop('menu_workshop_tab', pt.x, pt.y, '#10B981', 48);
-                this._uiSfx.playClickPop(1.16);
-                if (this._menuView !== 'workshop') this._menuTabAnim = 0;
-                this._menuView = 'workshop';
-                this._selectedAchIdx = null;
-                return;
-            }
             if (this._menuView === 'records') {
+                if (hit === 'rec_sub_ach') {
+                    this._recordsSubTab = 'awards';
+                    this._uiSfx.playClickPop(1.12);
+                    return;
+                }
+                if (hit === 'rec_sub_daily') {
+                    this._recordsSubTab = 'daily';
+                    this._uiSfx.playClickPop(1.12);
+                    return;
+                }
+                if (hit === 'ach_prev') {
+                    this._awardsPage = (this._awardsPage + 1) % 2;
+                    this._uiSfx.playClickPop(1.06);
+                    return;
+                }
+                if (hit === 'ach_next') {
+                    this._awardsPage = (this._awardsPage + 1) % 2;
+                    this._uiSfx.playClickPop(1.12);
+                    return;
+                }
                 if (hit === 'rec_replay_best') {
                     this._levelMenuOpen = false;
                     this._syncCursorStyle();
@@ -4181,39 +4254,47 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 return;
             }
             if (this._menuView === 'wardrobe') {
-                if (hit && hit.startsWith('theme_')) {
-                    this._selectedAchIdx = null;
-                    const ti = parseInt(hit.slice(6), 10);
+                const equipThemeByIdx = (ti: number, popId: string) => {
                     const spec = BUDDY_THEMES[ti];
-                    if (spec) {
-                        const prog = this._getLifetimeProgress();
-                        if (!isBuddyThemeUnlocked(spec, prog.totalStars, prog.totalCrowns)) {
-                            this._ui.triggerReject(hit);
-                            this._sfx.playSoftReject();
-                            const hintMsg = this._meta.settings.language === 'en' ? spec.unlockHintEn : spec.unlockHintZh;
-                            this._showStageToast(hintMsg, '#94A3B8', '#F8FAFC', false);
-                            return;
-                        }
-                        this._meta.setTheme(spec.id, prog.totalStars, prog.totalCrowns);
-                        this._rainbowLut.length = 0;
-                        this._ui.triggerPop(hit, pt.x, pt.y, spec.hatHighlight, 54);
-                        this._sfx.playChime(820, 0.12, 0.14);
-                        this._vibrate('light');
-                        this._spawnMiniStarConfetti(pt.x, pt.y, 14, 175, true);
+                    if (!spec) return;
+                    this._wardrobePreviewIdx = ti;
+                    const prog = this._getLifetimeProgress();
+                    if (!isBuddyThemeUnlocked(spec, prog.totalStars, prog.totalCrowns)) {
+                        this._ui.triggerPop(popId, pt.x, pt.y, '#94A3B8', 36);
+                        this._uiSfx.playClickPop(0.96);
+                        const hintMsg = this._meta.settings.language === 'en' ? spec.unlockHintEn : spec.unlockHintZh;
+                        this._showStageToast(hintMsg, '#64748B', '#F8FAFC', false);
+                        return;
                     }
+                    this._meta.setTheme(spec.id, prog.totalStars, prog.totalCrowns);
+                    this._rainbowLut.length = 0;
+                    this._ui.triggerPop(popId, pt.x, pt.y, spec.hatHighlight, 54);
+                    this._sfx.playChime(820, 0.12, 0.14);
+                    this._vibrate('light');
+                    this._spawnMiniStarConfetti(pt.x, pt.y, 14, 175, true);
+                };
+                if (hit === 'ward_equip_cta') {
+                    const curIdx = this._wardrobePreviewIdx ?? Math.max(0, BUDDY_THEMES.findIndex((b) => b.id === this._meta.themeId));
+                    equipThemeByIdx(curIdx, 'ward_equip_cta');
                     return;
                 }
-                if (hit && hit.startsWith('ach_')) {
-                    const ai = parseInt(hit.slice(4), 10);
-                    if (ai >= 0 && ai < ORBIT_ACHIEVEMENTS.length) {
-                        this._selectedAchIdx = this._selectedAchIdx === ai ? null : ai;
-                        this._uiSfx.playClickPop(this._selectedAchIdx !== null ? 1.16 : 0.92);
-                    }
+                if (hit && hit.startsWith('theme_')) {
+                    const ti = parseInt(hit.slice(6), 10);
+                    equipThemeByIdx(ti, hit);
                     return;
                 }
-                this._selectedAchIdx = null;
             }
             if (this._menuView === 'endless') {
+                if (hit === 'ms_prev') {
+                    this._endlessMsPage = (this._endlessMsPage + 1) % 2;
+                    this._uiSfx.playClickPop(1.06);
+                    return;
+                }
+                if (hit === 'ms_next') {
+                    this._endlessMsPage = (this._endlessMsPage + 1) % 2;
+                    this._uiSfx.playClickPop(1.12);
+                    return;
+                }
                 if (hit === 'endless_resume') {
                     this._ui.triggerPop('endless_resume', pt.x, pt.y, CERAMIC_MINT, 54);
                     this._uiSfx.playClickPop(1.2);
@@ -4258,6 +4339,16 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     }
                     return;
                 }
+            }
+            if (hit === 'ch_prev' || hit === 'ch_next') {
+                const delta = hit === 'ch_next' ? 1 : -1;
+                const nextTab = (this._menuChapterTab + delta + ORBIT_CHAPTERS.length) % ORBIT_CHAPTERS.length;
+                this._menuTabAnim = 0;
+                this._menuChapterTab = nextTab;
+                this._menuKeyIdx = ORBIT_CHAPTERS[nextTab].startIdx;
+                this._ui.triggerPop(hit, pt.x, pt.y, ORBIT_CHAPTERS[nextTab].accent, 44);
+                this._uiSfx.playClickPop(hit === 'ch_next' ? 1.12 : 1.04);
+                return;
             }
             if (hit === 'menu_story') {
                 this._ui.triggerPop('menu_story', pt.x, pt.y, '#C4B5FD', 42);
@@ -9379,25 +9470,25 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     }
 
     private _getWorkshopToolLayout(): { x0: number; y: number; w: number; h: number; step: number; dockX: number; dockW: number } {
-        const itemW = 68;
+        const itemW = 82;
         const gap = 8;
         const step = itemW + gap;
         const count = WS_TOOLS.length;
         const totalItemsW = count * itemW + (count - 1) * gap;
         const dockW = totalItemsW + 24;
         const dockX = W * 0.5 - dockW * 0.5;
-        const y = this._hud.dockCy - 24;
-        return { x0: dockX + 12, y, w: itemW, h: 48, step, dockX, dockW };
+        const y = this._hud.dockCy - 28;
+        return { x0: dockX + 12, y, w: itemW, h: 56, step, dockX, dockW };
     }
 
     private _hitTestWorkshopHud(px: number, py: number): string | null {
         const topY = this._hud.topY;
-        const topH = 48;
-        if (VfxDraw.hitRect(px, py, this._hud.hudLeft, topY, 114, topH)) return 'ws_exit';
+        const topH = 54;
+        if (VfxDraw.hitRect(px, py, this._hud.hudLeft, topY, 122, topH)) return 'ws_exit';
         const rx = this._hud.hudRight;
-        if (VfxDraw.hitRect(px, py, rx - 118, topY, 118, topH)) return 'ws_test';
-        if (VfxDraw.hitRect(px, py, rx - 214, topY, 88, topH)) return 'ws_save';
-        if (VfxDraw.hitRect(px, py, rx - 314, topY, 92, topH)) return 'ws_export';
+        if (VfxDraw.hitRect(px, py, rx - 128, topY, 128, topH)) return 'ws_test';
+        if (VfxDraw.hitRect(px, py, rx - 234, topY, 96, topH)) return 'ws_save';
+        if (VfxDraw.hitRect(px, py, rx - 340, topY, 96, topH)) return 'ws_export';
         const lay = this._getWorkshopToolLayout();
         for (let i = 0; i < WS_TOOLS.length; i++) {
             const tx = lay.x0 + i * lay.step;
@@ -9481,7 +9572,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const sp = this._workshopDraft;
         if (!sp) return;
         const lay = this._getWorkshopToolLayout();
-        if (vy < this._hud.topY + 58 || vy > lay.y - 12) return;
+        if (vy < this._hud.topY + 62 || vy > lay.y - 12) return;
         const wpt = this._virtualToWorld(vx, vy);
         const cx = Math.max(95, Math.min(W - 95, Math.round(wpt.x)));
         const cy = Math.max(115, Math.min(H - 125, Math.round(wpt.y)));
@@ -9630,90 +9721,96 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._previewThrottleAccum = 1;
     }
 
-    /** Clean minimalist Frosted-Ceramic HUD for the Offline Level Workshop Editor. */
+    /** Clean mobile-first Frosted-Ceramic HUD for the Offline Level Workshop Editor. */
     private _drawWorkshopHud(g: Laya.Graphics): void {
         const isEn = this._meta.settings.language === 'en';
         const topY = this._hud.topY;
-        const topH = 48;
+        const topH = 54;
         const rx = this._hud.hudRight;
 
         // Top-left Exit pill
         this._drawCeramicRectBtn(g, {
             x: this._hud.hudLeft,
             y: topY,
-            w: 114,
+            w: 122,
             h: topH,
-            r: 24,
+            r: 27,
             fill: '#FFFDF9',
             border: CERAMIC_BORDER,
             spring: this._ui.getSpring('ws_exit'),
         });
-        VfxDraw.drawText(g, isEn ? '← Workshop' : '← 工坊列表', this._hud.hudLeft + 57, topY + 15, 'bold 14.5px PingFang SC', CERAMIC_INK, 'transparent', 0);
+        VfxDraw.drawText(g, isEn ? '← Back' : '← 返回', this._hud.hudLeft + 61, topY + 17.5, 'bold 17px PingFang SC', CERAMIC_INK, 'transparent', 0);
 
-        // Center Title Pill
-        const titleW = 310;
-        const titleX = W * 0.5 - titleW * 0.5;
-        this._drawCeramicCapsule(g, titleX, topY + 4, titleW, 40, {
-            fill: '#FFFDF9',
-            border: '#10B981',
-            borderW: 1.8,
-        });
-        VfxDraw.drawText(
-            g,
-            `${this._workshopDraft?.name ?? '离线工坊'} · ${isEn ? 'Tap / Drag' : '点击放置 · 拖动微调'}`,
-            W * 0.5,
-            topY + 16,
-            'bold 14px PingFang SC',
-            '#047857',
-            'transparent',
-            0
-        );
+        // Adaptive Center Title Pill (auto-avoids WeChat capsule & right action bar)
+        const gapLeft = this._hud.hudLeft + 134;
+        const gapRight = rx - 352;
+        const availW = gapRight - gapLeft;
+        if (availW >= 180) {
+            const titleW = Math.min(310, availW);
+            const titleCx = Math.min(gapRight - titleW * 0.5, Math.max(gapLeft + titleW * 0.5, W * 0.5));
+            const titleX = titleCx - titleW * 0.5;
+            this._drawCeramicCapsule(g, titleX, topY + 5, titleW, 44, {
+                fill: '#FFFDF9',
+                border: '#10B981',
+                borderW: 2.0,
+            });
+            VfxDraw.drawText(
+                g,
+                `${this._workshopDraft?.name ?? '离线工坊'} · ${isEn ? 'Tap / Drag' : '点放 · 拖动'}`,
+                titleCx,
+                topY + 18,
+                'bold 16px PingFang SC',
+                '#047857',
+                'transparent',
+                0
+            );
+        }
 
-        // Top-right actions: [导出码] [保存] [▶ 试玩验证]
+        // Top-right actions: [分享] [保存] [▶ 试玩]
         this._drawCeramicRectBtn(g, {
-            x: rx - 314,
+            x: rx - 340,
             y: topY,
-            w: 92,
+            w: 96,
             h: topH,
-            r: 24,
+            r: 27,
             fill: '#EEF2FF',
             border: '#818CF8',
             spring: this._ui.getSpring('ws_export'),
         });
-        VfxDraw.drawText(g, isEn ? 'Code' : '导出码', rx - 268, topY + 15, 'bold 14px PingFang SC', '#4338CA', 'transparent', 0);
+        VfxDraw.drawText(g, isEn ? 'Share' : '分享', rx - 292, topY + 17.5, 'bold 16.5px PingFang SC', '#4338CA', 'transparent', 0);
 
         this._drawCeramicRectBtn(g, {
-            x: rx - 214,
+            x: rx - 234,
             y: topY,
-            w: 88,
+            w: 96,
             h: topH,
-            r: 24,
+            r: 27,
             fill: '#FFFBEB',
             border: '#F59E0B',
             spring: this._ui.getSpring('ws_save'),
         });
-        VfxDraw.drawText(g, isEn ? 'Save' : '保存', rx - 170, topY + 15, 'bold 14px PingFang SC', '#B45309', 'transparent', 0);
+        VfxDraw.drawText(g, isEn ? 'Save' : '保存', rx - 186, topY + 17.5, 'bold 16.5px PingFang SC', '#B45309', 'transparent', 0);
 
         this._drawCeramicRectBtn(g, {
-            x: rx - 118,
+            x: rx - 128,
             y: topY,
-            w: 118,
+            w: 128,
             h: topH,
-            r: 24,
+            r: 27,
             fill: '#10B981',
             border: '#059669',
             primary: true,
             spring: this._ui.getSpring('ws_test'),
         });
-        VfxDraw.drawText(g, isEn ? '▶ Test' : '▶ 试玩验证', rx - 59, topY + 15, 'bold 15px PingFang SC', '#FFFFFF', 'transparent', 0);
+        VfxDraw.drawText(g, isEn ? '▶ Test' : '▶ 试玩', rx - 64, topY + 17, 'bold 17.5px PingFang SC', '#FFFFFF', 'transparent', 0);
 
-        // Bottom strictly centered Workshop Element Palette
+        // Bottom strictly centered Mobile-Enlarged Workshop Element Palette
         const lay = this._getWorkshopToolLayout();
         this._drawCeramicCapsule(g, lay.dockX, lay.y - 8, lay.dockW, lay.h + 16, {
             fill: '#FFFDF9',
             alpha: 0.96,
             border: CERAMIC_BORDER,
-            borderW: 1.8,
+            borderW: 2.0,
         });
         for (let i = 0; i < WS_TOOLS.length; i++) {
             const t = WS_TOOLS[i];
@@ -9724,20 +9821,20 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 y: lay.y,
                 w: lay.w,
                 h: lay.h,
-                r: 18,
+                r: 20,
                 fill: active ? '#EEF2FF' : '#FFFDF9',
                 border: active ? t.accent : CERAMIC_BORDER,
-                borderW: active ? 2.4 : 1.3,
+                borderW: active ? 2.6 : 1.4,
                 active,
                 spring: this._ui.getSpring(`ws_tool_${i}`),
             });
-            g.drawCircle(tx + 14, lay.y + lay.h * 0.5, 5.2, t.accent);
+            g.drawCircle(tx + 17, lay.y + lay.h * 0.5, 5.8, t.accent);
             VfxDraw.drawText(
                 g,
                 isEn ? t.labelEn : t.labelZh,
-                tx + lay.w * 0.5 + 6,
-                lay.y + 15,
-                'bold 13.5px PingFang SC',
+                tx + lay.w * 0.5 + 8,
+                lay.y + 19,
+                'bold 16px PingFang SC',
                 active ? CERAMIC_INK : CERAMIC_MUTED,
                 'transparent',
                 0
@@ -12782,7 +12879,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     }
 
     private _drawCeramicKeycap(g: Laya.Graphics, cx: number, cy: number, label: string): void {
-        if (this._isWeChatMiniGame) return;
+        if (this._isWeChatMiniGame || this._isTouchPointer) return;
         const w = Math.max(15, label.length * 6.5 + 8);
         const h = 15;
         VfxDraw.withAlpha(g, 0.94, () => {
@@ -13651,31 +13748,31 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             g.drawPath(qm.x + 5, qm.y + 5, roundRectPath(qm.w - 10, qm.h - 10, 15), { fillStyle: '#FFFDF8' }, { strokeStyle: '#C9BFE8', lineWidth: 1.3 });
             const rows: { label: string; col: string; bg: string; dot: string }[] = [
                 {
-                    label: this._sfx.muted ? (isEn ? 'Sound: OFF' : '音效：已静音') : isEn ? 'Sound: ON' : '音效：已开启',
+                    label: this._sfx.muted ? (isEn ? 'Sound: OFF' : '声音：关') : isEn ? 'Sound: ON' : '声音：开',
                     col: this._sfx.muted ? '#BE123C' : '#047857',
                     bg: this._sfx.muted ? '#FFF1F2' : '#ECFDF5',
                     dot: this._sfx.muted ? '#F43F5E' : '#10B981',
                 },
                 {
-                    label: this._model.playMode === 'daily' ? (isEn ? 'Back to Endless' : '返回无尽主线') : isEn ? 'Daily Challenge' : '每日挑战 (离线)',
+                    label: this._model.playMode === 'daily' ? (isEn ? 'Endless' : '返回无尽') : isEn ? 'Daily' : '每日挑战',
                     col: '#B45309',
                     bg: '#FFFBEB',
                     dot: '#F59E0B',
                 },
                 {
-                    label: hasBestBp ? (isEn ? 'Replay Best Path' : '重放本关最佳画法') : isEn ? 'Copy Path Code' : '复制离线画法码',
+                    label: hasBestBp ? (isEn ? 'Replay Best' : '回放最佳') : isEn ? 'Copy Path' : '复制画法',
                     col: '#4338CA',
                     bg: '#EEF2FF',
                     dot: '#6366F1',
                 },
                 {
-                    label: this._workshopTesting ? (isEn ? 'Return to Editor' : '返回工坊编辑') : isEn ? 'Offline Workshop' : '离线关卡工坊',
+                    label: this._workshopTesting ? (isEn ? 'Edit Level' : '返回编辑') : isEn ? 'Workshop' : '关卡工坊',
                     col: '#047857',
                     bg: '#ECFDF5',
                     dot: '#14B8A6',
                 },
                 {
-                    label: isEn ? 'Full Settings...' : '完整游戏设置...',
+                    label: isEn ? 'Settings' : '更多设置',
                     col: ink,
                     bg: '#F4F1FE',
                     dot: '#8B5CF6',
@@ -13690,17 +13787,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     ry,
                     qm.w - 22,
                     qm.rowH - 6,
-                    14,
+                    15,
                     hov ? rows[r].bg : '#F8F6FF',
                     hov ? ink : '#D4CCEE'
                 );
-                g.drawCircle(qm.x + 27, ry + (qm.rowH - 6) * 0.5, 4.2, rows[r].dot, ink, 1.1);
+                g.drawCircle(qm.x + 31, ry + (qm.rowH - 6) * 0.5, 5.0, rows[r].dot, ink, 1.2);
                 VfxDraw.drawText(
                     g,
                     rows[r].label,
-                    qm.x + qm.w * 0.5 + 8,
-                    ry + 10,
-                    'bold 13.5px PingFang SC',
+                    qm.x + qm.w * 0.5 + 10,
+                    ry + 13.5,
+                    'bold 17px PingFang SC',
                     rows[r].col,
                     'transparent',
                     0
@@ -13768,10 +13865,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const activeChapter = ORBIT_CHAPTERS[this._menuChapterTab] ?? ORBIT_CHAPTERS[0];
         const chStats = this._model.getChapterStars(activeChapter.id);
 
-        // Tactile 3D Storybook Modal Shell (Lavender Extruded Rim + #4E4760 Ink + Illustrated Pastel Sky Header)
-        this._drawStorybookModalShell(g, MENU_X, MENU_Y, MENU_W, MENU_H, 74);
+        // Tactile 3D Storybook Modal Shell (Mobile-First 1120x636 Spacious Layout!)
+        this._drawStorybookModalShell(g, MENU_X, MENU_Y, MENU_W, MENU_H, 76);
 
-        // ===== Header Row: 5 Attached Storybook Bookmark Tabs + Unified Star/Crown Crest + Daily Ticket + 3D Close Seal =====
+        // ===== Header Row: 4 BIG Airy Storybook Tabs + Daily Ticket + Coral Close Seal =====
         const isEndlessView = this._menuView === 'endless';
         const isCampaignView = this._menuView === 'campaign';
         const isWardrobeView = this._menuView === 'wardrobe';
@@ -13787,13 +13884,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             accent: '#8B5CF6',
             spring: this._ui.getSpring('menu_endless'),
         });
-        UiIcons.drawPortalIcon(g, endBtn.x + 22, endBtn.cy, 9.8 * endBtn.scale, '#7C3AED');
+        UiIcons.drawPortalIcon(g, endBtn.x + 30, endBtn.cy, 12.2 * endBtn.scale, '#7C3AED');
         VfxDraw.drawText(
             g,
             isEn ? 'Endless' : '无尽',
-            endBtn.cx + 11,
-            endBtn.cy - 9,
-            'bold 15px PingFang SC',
+            endBtn.cx + 14,
+            endBtn.cy - 11,
+            'bold 19px PingFang SC',
             isEndlessView ? '#3B2D63' : '#6A618A',
             'transparent',
             0
@@ -13808,13 +13905,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             accent: '#F59E0B',
             spring: this._ui.getSpring('menu_campaign_tab'),
         });
-        UiIcons.drawStar(g, campBtn.x + 21, campBtn.cy, 9.6 * campBtn.scale, true, '#4E4760', '#FACC15');
+        UiIcons.drawStar(g, campBtn.x + 30, campBtn.cy, 12.0 * campBtn.scale, true, '#4E4760', '#FACC15');
         VfxDraw.drawText(
             g,
-            isEn ? '96 Atlas' : '96关图鉴',
-            campBtn.cx + 11,
-            campBtn.cy - 9,
-            'bold 14.5px PingFang SC',
+            isEn ? 'Levels' : '96关',
+            campBtn.cx + 14,
+            campBtn.cy - 11,
+            'bold 19px PingFang SC',
             isCampaignView ? '#3B2D63' : '#6A618A',
             'transparent',
             0
@@ -13829,13 +13926,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             accent: '#EC4899',
             spring: this._ui.getSpring('menu_wardrobe_tab'),
         });
-        UiIcons.drawCrown(g, wardBtn.x + 21, wardBtn.cy, 9.2 * wardBtn.scale, '#F472B6', '#4E4760');
+        UiIcons.drawCrown(g, wardBtn.x + 30, wardBtn.cy, 11.4 * wardBtn.scale, '#F472B6', '#4E4760');
         VfxDraw.drawText(
             g,
             isEn ? 'Style' : '装扮',
-            wardBtn.cx + 11,
-            wardBtn.cy - 9,
-            'bold 15px PingFang SC',
+            wardBtn.cx + 14,
+            wardBtn.cy - 11,
+            'bold 19px PingFang SC',
             isWardrobeView ? '#3B2D63' : '#6A618A',
             'transparent',
             0
@@ -13850,111 +13947,63 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             accent: '#0EA5E9',
             spring: this._ui.getSpring('menu_records_tab'),
         });
-        g.drawCircle(recBtn.x + 21, recBtn.cy, 8.0 * recBtn.scale, '#FEF08A', '#4E4760', 1.7);
-        g.drawCircle(recBtn.x + 21, recBtn.cy, 3.4 * recBtn.scale, '#0EA5E9');
+        g.drawCircle(recBtn.x + 30, recBtn.cy, 9.8 * recBtn.scale, '#FEF08A', '#4E4760', 1.9);
+        g.drawCircle(recBtn.x + 30, recBtn.cy, 4.2 * recBtn.scale, '#0EA5E9');
         VfxDraw.drawText(
             g,
-            isEn ? 'Records' : '荣誉榜',
-            recBtn.cx + 11,
-            recBtn.cy - 9,
-            'bold 15px PingFang SC',
+            isEn ? 'Awards' : '荣誉',
+            recBtn.cx + 14,
+            recBtn.cy - 11,
+            'bold 19px PingFang SC',
             isRecordsView ? '#3B2D63' : '#6A618A',
             'transparent',
             0
         );
 
-        const workBtn = this._drawStorybookBookmarkTab(g, {
-            x: MENU_WORK_TAB_X,
-            y: MENU_WORK_TAB_Y + 6,
-            w: MENU_WORK_TAB_W,
-            h: MENU_WORK_TAB_H - 2,
-            active: isWorkshopView,
-            accent: '#10B981',
-            spring: this._ui.getSpring('menu_workshop_tab'),
-        });
-        g.drawPoly(0, 0, [workBtn.x + 15, workBtn.cy + 5.5, workBtn.x + 21, workBtn.cy - 6.5, workBtn.x + 27, workBtn.cy + 5.5], '#34D399', '#4E4760', 1.6);
-        VfxDraw.drawText(
-            g,
-            isEn ? 'Build' : '工坊',
-            workBtn.cx + 10,
-            workBtn.cy - 9,
-            'bold 15px PingFang SC',
-            isWorkshopView ? '#3B2D63' : '#6A618A',
-            'transparent',
-            0
-        );
-
-        // Unified Recessed Star & Crown Resource Rail (Iron Rule #2: single calm chrome + colored icons!)
-        const headerCy = MENU_ENDLESS_Y + MENU_ENDLESS_H * 0.5 + 2;
-        const midInfoX = (MENU_WORK_TAB_X + MENU_WORK_TAB_W + MENU_DAILY_X) * 0.5;
-        this._drawStorybookTray(g, midInfoX - 75, headerCy - 17, 150, 34, 17, '#FFFDF8', '#9D93C2');
-        UiIcons.drawStar(g, midInfoX - 52, headerCy, 9.2, true, '#4E4760', '#FACC15');
-        VfxDraw.drawText(
-            g,
-            `${this._model.getTotalBestStars()}/${ORBIT_LEVELS.length * 3}`,
-            midInfoX - 7,
-            headerCy - 8,
-            'bold 13.5px PingFang SC',
-            '#3B2D63',
-            'transparent',
-            0
-        );
-        UiIcons.drawCrown(g, midInfoX + 39, headerCy, 8.6, '#F59E0B', '#4E4760');
-        VfxDraw.drawText(
-            g,
-            `${this._model.getTotalParCrowns()}`,
-            midInfoX + 59,
-            headerCy - 8,
-            'bold 13.5px PingFang SC',
-            '#B45309',
-            'transparent',
-            0
-        );
-
-        // Tactile Sunny Daily Ticket Button
+        // Tactile Sunny Daily Ticket Button (spacious header — zero redundant counter clutter!)
         const todayInfo = this._getCachedDailySeed();
         const dailyDone = this._model.isDailyCompleted(todayInfo.dateKey);
         const dailyActive = this._model.playMode === 'daily';
         const dailyBtn = this._drawTactilePillBtn(g, {
             x: MENU_DAILY_X,
-            y: MENU_DAILY_Y + 3,
+            y: MENU_DAILY_Y + 2,
             w: MENU_DAILY_W,
-            h: MENU_DAILY_H - 6,
-            r: 22,
+            h: MENU_DAILY_H - 4,
+            r: 25,
             variant: dailyDone ? 'primary' : dailyActive ? 'gold' : 'secondary',
             spring: this._ui.getSpring('menu_daily'),
         });
-        this._drawSunEmblem(g, dailyBtn.x + 25 * dailyBtn.scale, dailyBtn.cy, 9.6 * dailyBtn.scale, dailyDone);
+        this._drawSunEmblem(g, dailyBtn.x + 28 * dailyBtn.scale, dailyBtn.cy, 11.2 * dailyBtn.scale, dailyDone);
         VfxDraw.drawText(
             g,
             isEn ? L.modeDaily : todayInfo.weekdayLabel,
-            dailyDone ? dailyBtn.x + 69 * dailyBtn.scale : dailyBtn.cx + 12 * dailyBtn.scale,
-            dailyBtn.cy - 9,
-            'bold 15.5px PingFang SC',
+            dailyDone ? dailyBtn.x + 76 * dailyBtn.scale : dailyBtn.cx + 14 * dailyBtn.scale,
+            dailyBtn.cy - 10.5,
+            'bold 18px PingFang SC',
             dailyDone || dailyActive ? '#FFFFFF' : '#4E4760',
             'transparent',
             0
         );
         if (dailyDone) {
-            const ckX = dailyBtn.x + dailyBtn.w - 23 * dailyBtn.scale;
+            const ckX = dailyBtn.x + dailyBtn.w - 25 * dailyBtn.scale;
             const ckY = dailyBtn.cy;
-            g.drawCircle(ckX, ckY, 9.2 * dailyBtn.scale, '#FFFFFF', '#047857', 1.6);
-            g.drawLines(0, 0, [ckX - 3.8, ckY + 0.3, ckX - 1.0, ckY + 3.2, ckX + 4.2, ckY - 3.0], '#047857', 2.3);
+            g.drawCircle(ckX, ckY, 10.2 * dailyBtn.scale, '#FFFFFF', '#047857', 1.8);
+            g.drawLines(0, 0, [ckX - 4.2, ckY + 0.4, ckX - 1.0, ckY + 3.6, ckX + 4.6, ckY - 3.2], '#047857', 2.5);
         }
 
         // Chunky 3D Coral Storybook Close Seal
         const closeBtn = this._drawCeramicCircleBtn(g, {
             cx: MENU_CLOSE_X,
-            cy: MENU_CLOSE_Y + 1,
+            cy: MENU_CLOSE_Y,
             r: MENU_CLOSE_R - 1,
             fill: '#FB7185',
             border: '#4E4760',
-            borderW: 2.3,
+            borderW: 2.5,
             primary: true,
             lipColor: '#BE123C',
             spring: this._ui.getSpring('menu_close'),
         });
-        UiIcons.drawClose(g, closeBtn.cx, closeBtn.cy, 11.5 * closeBtn.scale, '#FFFFFF');
+        UiIcons.drawClose(g, closeBtn.cx, closeBtn.cy, 12.8 * closeBtn.scale, '#FFFFFF');
 
         // Silky 160ms tab page slide transition!
         const tabT = easeOutCubic(Math.max(0, Math.min(1, this._menuTabAnim)));
@@ -13967,280 +14016,267 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         } else if (isWorkshopView) {
             this._drawWorkshopTab(g, isEn);
         } else if (isWardrobeView) {
-            // ===== Tab 3 (Wardrobe): 4 Illustrated Storybook Sky Alcoves + Enamel Collector Pin Board =====
+            // ===== Tab 3 (Wardrobe): GIANT Live Dressing Stage (Left) + Spacious 2x2 Theme Picker (Right)! =====
             const prog = this._getLifetimeProgress();
             const ink = '#4E4760';
-            this._drawHeaderDivider(g, W * 0.5, MENU_Y + 88, 560, '#C7BFE6');
-            this._drawCeramicCapsule(g, W * 0.5 - 110, MENU_Y + 76, 220, 24, {
-                fill: '#FFFDF8',
-                border: '#C7BFE6',
-                borderW: 1.3,
-                shadowY: 0,
-            });
-            VfxDraw.drawText(g, L.wardrobeHeading, W * 0.5, MENU_Y + 81, 'bold 13px PingFang SC', '#5B4E84', 'transparent', 0);
+            const equippedIdx = Math.max(0, BUDDY_THEMES.findIndex((b) => b.id === this._meta.themeId));
+            const previewIdx = this._wardrobePreviewIdx !== null && BUDDY_THEMES[this._wardrobePreviewIdx] ? this._wardrobePreviewIdx : equippedIdx;
+            const prevSpec = BUDDY_THEMES[previewIdx];
+            const prevUnlocked = isBuddyThemeUnlocked(prevSpec, prog.totalStars, prog.totalCrowns);
+            const prevEquipped = this._meta.themeId === prevSpec.id;
 
+            // Left: GIANT Storybook Live Dressing Room Stage
+            VfxDraw.withAlpha(g, 0.14, () => {
+                g.drawPath(WARD_STAGE_X, WARD_STAGE_Y + 7, roundRectPath(WARD_STAGE_W, WARD_STAGE_H, 28), { fillStyle: '#2E265B' });
+            });
+            g.drawPath(WARD_STAGE_X, WARD_STAGE_Y + 4.5, roundRectPath(WARD_STAGE_W, WARD_STAGE_H, 28), { fillStyle: prevEquipped ? '#D97706' : '#9B90C9' }, { strokeStyle: ink, lineWidth: 2.4 });
+            g.drawPath(WARD_STAGE_X, WARD_STAGE_Y, roundRectPath(WARD_STAGE_W, WARD_STAGE_H, 28), { fillStyle: '#FFFDF9' }, { strokeStyle: ink, lineWidth: 2.4 });
+
+            // Pastel Sky Stage Alcove
+            const alcX = WARD_STAGE_X + 18;
+            const alcY = WARD_STAGE_Y + 18;
+            const alcW = WARD_STAGE_W - 36;
+            const alcH = 332;
+            g.drawPath(alcX, alcY, roundRectPath(alcW, alcH, 22), { fillStyle: '#D9F1FF' }, { strokeStyle: '#B7DCF5', lineWidth: 1.8 });
+            VfxDraw.withAlpha(g, 0.72, () => {
+                g.drawPath(alcX + 2, alcY + alcH * 0.5, roundRectPath(alcW - 4, alcH * 0.48, 20), { fillStyle: '#FFF5E0' });
+            });
+            VfxDraw.withAlpha(g, 0.5, () => {
+                g.drawPath(alcX + 2, alcY + alcH * 0.74, roundRectPath(alcW - 4, alcH * 0.24, 20), { fillStyle: '#FFE6F2' });
+            });
+            this._drawUiMiniCloud(g, alcX + 76, alcY + 56, 0.92, 0.75);
+            this._drawUiMiniCloud(g, alcX + alcW - 72, alcY + 78, 0.82, 0.68);
+            // Rainbow halo arc behind giant Buddy
+            VfxDraw.withAlpha(g, 0.32, () => {
+                g.drawCircle(WARD_STAGE_X + WARD_STAGE_W * 0.5, alcY + 178, 108, prevSpec.auraCol);
+            });
+            // Chunky Lavender Stage Pedestal
+            const stageCx = WARD_STAGE_X + WARD_STAGE_W * 0.5;
+            g.drawPath(stageCx - 86, alcY + alcH - 54, roundRectPath(172, 30, 15), { fillStyle: '#6957E5' }, { strokeStyle: ink, lineWidth: 2.2 });
+            g.drawPath(stageCx - 86, alcY + alcH - 60, roundRectPath(172, 28, 14), { fillStyle: prevEquipped ? '#FDE047' : '#9B8CFF' }, { strokeStyle: ink, lineWidth: 2.2 });
+            // GIANT Live Animated Buddy (2.35x scale so hat, cape & expressions truly shine on mobile!)
+            this._drawStarSproutBuddy(
+                g,
+                stageCx,
+                alcY + 178 + Math.sin(this._time * 2.8) * 5.0,
+                this._buddyRig,
+                2.35,
+                prevEquipped ? 'victory' : 'excited_preview',
+                false,
+                prevSpec
+            );
+            // Top-right corner preview tag when previewing a locked theme
+            if (!prevUnlocked) {
+                this._drawCeramicCapsule(g, alcX + alcW - 102, alcY + 14, 88, 30, { fill: '#FFFDF8', border: '#94A3B8', borderW: 1.5, shadowY: 0 });
+                VfxDraw.drawText(g, isEn ? 'Preview' : '试穿预览', alcX + alcW - 58, alcY + 21, 'bold 14.5px PingFang SC', '#64748B', 'transparent', 0);
+            }
+
+            // Big Theme Title + ONE GIANT Tactile Equip/Unlock CTA
+            VfxDraw.drawText(
+                g,
+                isEn ? prevSpec.nameEn : prevSpec.nameZh,
+                stageCx,
+                WARD_STAGE_Y + 372,
+                'bold 28px PingFang SC',
+                '#3B2D63',
+                'transparent',
+                0
+            );
+            const ctaX = stageCx - 138;
+            const ctaY = WARD_STAGE_Y + WARD_STAGE_H - 82;
+            if (prevEquipped) {
+                this._drawTactilePillBtn(g, { x: ctaX, y: ctaY, w: 276, h: 60, r: 30, variant: 'primary', spring: this._ui.getSpring('ward_equip_cta') });
+                VfxDraw.drawText(g, `✓ ${L.equippedTag}`, stageCx, ctaY + 18, 'bold 21px PingFang SC', '#FFFFFF', 'transparent', 0);
+            } else if (prevUnlocked) {
+                this._drawTactilePillBtn(g, { x: ctaX, y: ctaY, w: 276, h: 60, r: 30, variant: 'indigo', spring: this._ui.getSpring('ward_equip_cta') });
+                VfxDraw.drawText(g, isEn ? 'Equip Theme' : '换上这套', stageCx, ctaY + 18, 'bold 21px PingFang SC', '#FFFFFF', 'transparent', 0);
+            } else {
+                this._drawStorybookTray(g, ctaX, ctaY + 2, 276, 56, 28, '#E2E8F0', '#94A3B8');
+                this._drawMiniPadlockIcon(g, ctaX + 44, ctaY + 30, 8.5, '#64748B');
+                VfxDraw.drawText(g, isEn ? prevSpec.unlockHintEn : prevSpec.unlockHintZh, stageCx + 14, ctaY + 19, 'bold 18px PingFang SC', '#475569', 'transparent', 0);
+            }
+
+            // Right: Spacious 2x2 Large Theme Picker Cards (each 298x250!)
             for (let t = 0; t < BUDDY_THEMES.length; t++) {
                 const spec = BUDDY_THEMES[t];
-                const bx = MENU_GRID_X0 + t * (MENU_CARD_W + MENU_CARD_GAP_X);
+                const col = t % 2;
+                const row = Math.floor(t / 2);
+                const bx = WARD_GRID_X0 + col * (WARD_CARD_W + WARD_CARD_GAP);
+                const by = WARD_GRID_Y0 + row * (WARD_CARD_H + WARD_CARD_GAP);
                 const unlocked = isBuddyThemeUnlocked(spec, prog.totalStars, prog.totalCrowns);
                 const equipped = this._meta.themeId === spec.id;
+                const selected = t === previewIdx;
                 const sp = this._ui.getSpring(`theme_${t}`);
                 const scale = 1 + sp.hoverT * 0.03 - sp.pressT * 0.04 + Math.sin(sp.popT * Math.PI) * 0.05;
-                const sw = MENU_CARD_W * scale;
+                const sw = WARD_CARD_W * scale;
                 const sh = WARD_CARD_H * scale;
-                const cx0 = bx + (MENU_CARD_W - sw) * 0.5;
-                const cy0 = WARD_CARD_Y + (WARD_CARD_H - sh) * 0.5 - sp.hoverT * 2 + sp.pressT * 2;
+                const cx0 = bx + (WARD_CARD_W - sw) * 0.5;
+                const cy0 = by + (WARD_CARD_H - sh) * 0.5 - sp.hoverT * 2 + sp.pressT * 2;
                 const card = { x: cx0, y: cy0, w: sw, h: sh, cx: cx0 + sw * 0.5, cy: cy0 + sh * 0.5, scale };
 
-                // 3D Extruded Alcove Showcase Card
-                const lipCol = equipped ? '#D97706' : unlocked ? '#9B90C9' : '#CBD5E1';
-                const bdCol = equipped ? ink : unlocked ? ink : '#B0BCCB';
+                const lipCol = equipped ? '#D97706' : selected ? '#6366F1' : unlocked ? '#9B90C9' : '#CBD5E1';
+                const bdCol = equipped || selected ? ink : unlocked ? ink : '#B0BCCB';
                 VfxDraw.withAlpha(g, 0.14, () => {
-                    g.drawPath(card.x, card.y + 7, roundRectPath(card.w, card.h, 22), { fillStyle: '#2E265B' });
+                    g.drawPath(card.x, card.y + 6.5, roundRectPath(card.w, card.h, 24), { fillStyle: '#2E265B' });
                 });
-                g.drawPath(card.x, card.y + 4.5, roundRectPath(card.w, card.h, 22), { fillStyle: lipCol }, { strokeStyle: bdCol, lineWidth: equipped ? 2.4 : 1.9 });
+                g.drawPath(card.x, card.y + 4.5, roundRectPath(card.w, card.h, 24), { fillStyle: lipCol }, { strokeStyle: bdCol, lineWidth: selected || equipped ? 2.6 : 2.0 });
                 g.drawPath(
                     card.x,
                     card.y,
-                    roundRectPath(card.w, card.h, 22),
-                    { fillStyle: equipped ? '#FFFBEB' : unlocked ? '#FFFDF9' : '#EFF3F8' },
-                    { strokeStyle: bdCol, lineWidth: equipped ? 2.4 : 1.9 }
+                    roundRectPath(card.w, card.h, 24),
+                    { fillStyle: equipped ? '#FFFBEB' : selected ? '#F5F3FF' : unlocked ? '#FFFDF9' : '#EFF3F8' },
+                    { strokeStyle: bdCol, lineWidth: selected || equipped ? 2.6 : 2.0 }
                 );
 
-                // Pastel Sky Diorama Window Alcove inside top half of card!
-                const winX = card.x + 12;
-                const winY = card.y + 10;
-                const winW = card.w - 24;
-                const winH = 98;
-                g.drawPath(winX, winY, roundRectPath(winW, winH, 16), { fillStyle: unlocked ? '#DFF2FF' : '#E2E8F0' }, { strokeStyle: unlocked ? '#B9DDF5' : '#CBD5E1', lineWidth: 1.4 });
+                // Big Sky Alcove Window inside Card
+                const winX = card.x + 14;
+                const winY = card.y + 12;
+                const winW = card.w - 28;
+                const winH = 134;
+                g.drawPath(winX, winY, roundRectPath(winW, winH, 18), { fillStyle: unlocked ? '#DFF2FF' : '#E2E8F0' }, { strokeStyle: unlocked ? '#B9DDF5' : '#CBD5E1', lineWidth: 1.5 });
                 if (unlocked) {
-                    VfxDraw.withAlpha(g, 0.6, () => {
-                        g.drawPath(winX + 2, winY + winH * 0.55, roundRectPath(winW - 4, winH * 0.43, 14), { fillStyle: '#FFF4DF' });
+                    VfxDraw.withAlpha(g, 0.62, () => {
+                        g.drawPath(winX + 2, winY + winH * 0.56, roundRectPath(winW - 4, winH * 0.42, 16), { fillStyle: '#FFF4DF' });
                     });
-                    this._drawUiMiniCloud(g, winX + 34, winY + 22, 0.55, 0.65);
-                    this._drawUiMiniCloud(g, winX + winW - 34, winY + 28, 0.5, 0.6);
                 }
-
-                // Mini Cloud Pedestal + Live Animated Buddy!
-                const pcx = card.cx;
-                const pcy = winY + 54;
-                g.drawPath(pcx - 36, winY + winH - 18, roundRectPath(72, 12, 6), { fillStyle: equipped ? '#FDE047' : unlocked ? '#A78BFA' : '#CBD5E1' }, { strokeStyle: unlocked ? ink : '#94A3B8', lineWidth: 1.5 });
-                VfxDraw.withAlpha(g, unlocked ? 1.0 : 0.48, () => {
+                g.drawPath(card.cx - 46, winY + winH - 22, roundRectPath(92, 14, 7), { fillStyle: equipped ? '#FDE047' : unlocked ? '#A78BFA' : '#CBD5E1' }, { strokeStyle: unlocked ? ink : '#94A3B8', lineWidth: 1.6 });
+                VfxDraw.withAlpha(g, unlocked ? 1.0 : 0.56, () => {
                     this._drawStarSproutBuddy(
                         g,
-                        pcx,
-                        pcy + Math.sin(this._time * 2.8 + t * 1.4) * 2.4,
+                        card.cx,
+                        winY + 72 + Math.sin(this._time * 2.8 + t * 1.4) * 2.8,
                         this._buddyRig,
-                        1.06,
+                        1.36,
                         equipped ? 'victory' : 'excited_preview',
                         false,
                         spec
                     );
                 });
                 if (equipped) {
-                    // Gold equipped corner crown badge
-                    g.drawCircle(card.x + card.w - 22, card.y + 22, 12, '#FEF08A', ink, 1.7);
-                    UiIcons.drawCrown(g, card.x + card.w - 22, card.y + 22, 6.8, '#F59E0B', ink);
+                    g.drawCircle(card.x + card.w - 26, card.y + 26, 15, '#FEF08A', ink, 1.8);
+                    UiIcons.drawCrown(g, card.x + card.w - 26, card.y + 26, 8.2, '#F59E0B', ink);
                 } else if (!unlocked) {
-                    g.drawCircle(card.x + card.w - 22, card.y + 22, 12, '#FFFFFF', '#94A3B8', 1.6);
-                    this._drawMiniPadlockIcon(g, card.x + card.w - 22, card.y + 22, 6.2, '#64748B');
+                    g.drawCircle(card.x + card.w - 26, card.y + 26, 15, '#FFFFFF', '#94A3B8', 1.7);
+                    this._drawMiniPadlockIcon(g, card.x + card.w - 26, card.y + 26, 7.2, '#64748B');
                 }
 
-                const themeName = isEn ? spec.nameEn : spec.nameZh;
                 VfxDraw.drawText(
                     g,
-                    themeName,
+                    isEn ? spec.nameEn : spec.nameZh,
                     card.cx,
-                    card.y + 116,
-                    'bold 15.5px PingFang SC',
+                    card.y + 158,
+                    'bold 20px PingFang SC',
                     unlocked ? '#3B2D63' : '#64748B',
                     'transparent',
                     0
                 );
-                // Chunky Tactile Status Pill Button
-                const pillW = 166;
-                const pillH = 30;
+                const pillW = 196;
+                const pillH = 38;
                 const pillX = card.cx - pillW * 0.5;
-                const pillY = card.y + 144;
+                const pillY = card.y + 194;
                 if (equipped) {
-                    this._drawTactilePillBtn(g, { x: pillX, y: pillY, w: pillW, h: pillH, r: 15, variant: 'primary' });
-                    VfxDraw.drawText(g, `✓ ${L.equippedTag}`, card.cx, pillY + 7, 'bold 13px PingFang SC', '#FFFFFF', 'transparent', 0);
+                    this._drawTactilePillBtn(g, { x: pillX, y: pillY, w: pillW, h: pillH, r: 19, variant: 'primary' });
+                    VfxDraw.drawText(g, `✓ ${L.equippedTag}`, card.cx, pillY + 9, 'bold 16px PingFang SC', '#FFFFFF', 'transparent', 0);
                 } else if (unlocked) {
-                    this._drawTactilePillBtn(g, { x: pillX, y: pillY, w: pillW, h: pillH, r: 15, variant: 'indigo' });
-                    VfxDraw.drawText(g, L.equipBtn, card.cx, pillY + 7, 'bold 13px PingFang SC', '#FFFFFF', 'transparent', 0);
+                    this._drawTactilePillBtn(g, { x: pillX, y: pillY, w: pillW, h: pillH, r: 19, variant: 'indigo' });
+                    VfxDraw.drawText(g, L.equipBtn, card.cx, pillY + 9, 'bold 16px PingFang SC', '#FFFFFF', 'transparent', 0);
                 } else {
-                    const hintTxt = isEn ? spec.unlockHintEn : spec.unlockHintZh;
-                    this._drawStorybookTray(g, pillX, pillY + 2, pillW, pillH - 4, 13, '#E2E8F0', '#CBD5E1');
-                    VfxDraw.drawText(g, hintTxt, card.cx, pillY + 8, 'bold 11.5px PingFang SC', '#64748B', 'transparent', 0);
+                    this._drawStorybookTray(g, pillX, pillY + 2, pillW, pillH - 4, 17, '#E2E8F0', '#CBD5E1');
+                    VfxDraw.drawText(g, isEn ? spec.unlockHintEn : spec.unlockHintZh, card.cx, pillY + 10, 'bold 15.5px PingFang SC', '#64748B', 'transparent', 0);
                 }
-            }
-
-            // ===== Bottom Half: Recessed Enamel Collector Pin Board (12 Achievements + Glossy Meter!) =====
-            const achEarnedN = this._meta.unlockedAchievements.size;
-            const achTotN = ORBIT_ACHIEVEMENTS.length;
-            this._drawStorybookTray(g, MENU_GRID_X0 - 10, MENU_Y + 294, MENU_W - 44, MENU_H - 310, 22, '#F4F1FE', '#CEC5EC');
-            VfxDraw.drawText(
-                g,
-                `${L.achievementsHeading}  ${achEarnedN}/${achTotN}`,
-                W * 0.5 - 78,
-                MENU_Y + 301,
-                'bold 14px PingFang SC',
-                '#4E4760',
-                'transparent',
-                0
-            );
-            this._drawStorybookProgressBar(g, W * 0.5 + 34, MENU_Y + 304, 148, 12, achEarnedN / Math.max(1, achTotN), '#F59E0B', '#FEF08A');
-
-            for (let a = 0; a < ORBIT_ACHIEVEMENTS.length; a++) {
-                const ach = ORBIT_ACHIEVEMENTS[a];
-                const col = a % MENU_COLS;
-                const row = Math.floor(a / MENU_COLS);
-                const ax = MENU_GRID_X0 + col * (MENU_CARD_W + MENU_CARD_GAP_X);
-                const ay = ACH_GRID_Y0 + row * (ACH_CARD_H + ACH_GAP_Y);
-                const earned = this._meta.unlockedAchievements.has(ach.id);
-                const achFocused = this._ui.hoverId === `ach_${a}` || this._selectedAchIdx === a;
-
-                // Tactile Enamel Plaque with 3D lip
-                const lip = earned ? '#E5A93C' : '#CBD5E1';
-                const bd = achFocused ? ink : earned ? ink : '#BFC8D7';
-                g.drawPath(ax, ay + 3.2, roundRectPath(MENU_CARD_W, ACH_CARD_H, 17), { fillStyle: lip }, { strokeStyle: bd, lineWidth: earned || achFocused ? 1.9 : 1.3 });
-                g.drawPath(ax, ay, roundRectPath(MENU_CARD_W, ACH_CARD_H, 17), { fillStyle: achFocused ? '#FEF9C3' : earned ? '#FFFDF5' : '#F3F6FA' }, { strokeStyle: bd, lineWidth: earned || achFocused ? 1.9 : 1.3 });
-
-                // Left 3D Enamel Medallion Pin
-                const icx = ax + 32;
-                const icy = ay + ACH_CARD_H * 0.5;
-                g.drawCircle(icx, icy + 2.2, 20, earned ? '#B45309' : '#CBD5E1');
-                g.drawCircle(icx, icy, 20, earned ? '#FEF08A' : '#E2E8F0', earned ? ink : '#94A3B8', 1.8);
-                g.drawCircle(icx, icy, 15.5, earned ? '#FFFBEB' : '#EDF2F7', earned ? ach.accent : '#CBD5E1', 1.2);
-                if (earned) {
-                    if (ach.icon === 'crown') UiIcons.drawCrown(g, icx, icy, 9.2, '#F59E0B', ink);
-                    else if (ach.icon === 'portal') UiIcons.drawPortalIcon(g, icx, icy, 9.5, ach.accent);
-                    else if (ach.icon === 'bounce') UiIcons.drawBounceBrush(g, icx, icy, 9.2, ach.accent);
-                    else if (ach.icon === 'boost') UiIcons.drawBoostBrush(g, icx, icy, 9.2, ach.accent);
-                    else if (ach.icon === 'sun') this._drawSunEmblem(g, icx, icy, 8.2, false);
-                    else UiIcons.drawStar(g, icx, icy, 9.5, true, ink, '#FACC15');
-                } else {
-                    this._drawMiniPadlockIcon(g, icx, icy, 6.6, '#94A3B8');
-                }
-                const titleStr = isEn ? ach.nameEn : ach.nameZh;
-                const descStr = isEn ? ach.descEn : ach.descZh;
-                const shortDesc = descStr.length > (isEn ? 21 : 11) ? `${descStr.slice(0, isEn ? 20 : 10)}…` : descStr;
-                VfxDraw.drawText(
-                    g,
-                    titleStr,
-                    ax + 138,
-                    ay + 15,
-                    'bold 14px PingFang SC',
-                    earned ? '#3B2D63' : '#64748B',
-                    'transparent',
-                    0
-                );
-                VfxDraw.drawText(
-                    g,
-                    shortDesc,
-                    ax + 138,
-                    ay + 42,
-                    '600 11px PingFang SC',
-                    earned ? '#6E648F' : '#94A3B8',
-                    'transparent',
-                    0
-                );
             }
         } else if (isEndlessView) {
+            // ===== Tab 1 (Endless): 2 Clean Mobile Zones — GIANT Hero Stage + 1-Row 4-Medallion Fast Travel! =====
             const curStage = Math.max(1, this._model.currentEndlessStage);
             const curDiff = computeOrbitDifficulty(curStage);
-            const curGuide =
-                curStage <= 6 ? L.guideFull : curStage <= 8 ? L.guideHalf : curStage === 9 ? L.guideShort : L.guideOff;
             const curTierName = L.tierNames[Math.max(0, Math.min(4, curDiff.tier - 1))] ?? TIER_NAMES[curDiff.tier];
             const ink = '#4E4760';
 
-            // ===== 1. Illustrated Sky-Diorama Hero Panorama Banner =====
-            g.drawPath(HUB_HERO_X, HUB_HERO_Y + 4, roundRectPath(HUB_HERO_W, HUB_HERO_H, 24), { fillStyle: '#C4BBE8' });
-            g.drawPath(HUB_HERO_X, HUB_HERO_Y, roundRectPath(HUB_HERO_W, HUB_HERO_H, 24), { fillStyle: '#DBF1FF' }, { strokeStyle: ink, lineWidth: 2.3 });
-            // Soft sunlit peach-ivory horizon layers matching in-game pastel sky!
+            // 1. GIANT Sky-Diorama Hero Stage (256px tall!)
+            g.drawPath(HUB_HERO_X, HUB_HERO_Y + 5, roundRectPath(HUB_HERO_W, HUB_HERO_H, 28), { fillStyle: '#C4BBE8' });
+            g.drawPath(HUB_HERO_X, HUB_HERO_Y, roundRectPath(HUB_HERO_W, HUB_HERO_H, 28), { fillStyle: '#DBF1FF' }, { strokeStyle: ink, lineWidth: 2.5 });
             VfxDraw.withAlpha(g, 0.72, () => {
-                g.drawPath(HUB_HERO_X + 2, HUB_HERO_Y + HUB_HERO_H * 0.44, roundRectPath(HUB_HERO_W - 4, HUB_HERO_H * 0.54, 22), { fillStyle: '#FFF7E0' });
+                g.drawPath(HUB_HERO_X + 2, HUB_HERO_Y + HUB_HERO_H * 0.45, roundRectPath(HUB_HERO_W - 4, HUB_HERO_H * 0.53, 26), { fillStyle: '#FFF7E0' });
             });
             VfxDraw.withAlpha(g, 0.48, () => {
-                g.drawPath(HUB_HERO_X + 2, HUB_HERO_Y + HUB_HERO_H * 0.7, roundRectPath(HUB_HERO_W - 4, HUB_HERO_H * 0.28, 22), { fillStyle: '#FFE5F0' });
+                g.drawPath(HUB_HERO_X + 2, HUB_HERO_Y + HUB_HERO_H * 0.72, roundRectPath(HUB_HERO_W - 4, HUB_HERO_H * 0.26, 26), { fillStyle: '#FFE5F0' });
             });
-            // Mini storybook Saturn + fluffy horizon clouds inside panorama
-            const satX = HUB_HERO_X + 168;
-            const satY = HUB_HERO_Y + 34;
-            VfxDraw.withAlpha(g, 0.55, () => {
-                g.drawCircle(satX, satY, 15, '#BAE6FD', ink, 1.5);
-                g.drawLine(satX - 24, satY + 4, satX + 24, satY - 4, '#FEF08A', 3.4);
-            });
-            this._drawUiMiniCloud(g, HUB_HERO_X + 345, HUB_HERO_Y + 26, 0.72, 0.7);
-            this._drawUiMiniCloud(g, HUB_HERO_X + 540, HUB_HERO_Y + 116, 0.85, 0.65);
+            this._drawUiMiniCloud(g, HUB_HERO_X + 220, HUB_HERO_Y + 42, 0.88, 0.75);
+            this._drawUiMiniCloud(g, HUB_HERO_X + 610, HUB_HERO_Y + 46, 0.8, 0.65);
 
-            // Live Hero Buddy standing proudly on a mini lavender storybook game platform!
-            const portCx = HUB_HERO_X + 86;
-            const portCy = HUB_HERO_Y + 68;
-            // Mini lavender game ramp pedestal underneath Buddy
-            g.drawPath(portCx - 50, portCy + 35, roundRectPath(100, 22, 11), { fillStyle: '#6957E5' }, { strokeStyle: ink, lineWidth: 2.0 });
-            g.drawPath(portCx - 50, portCy + 30, roundRectPath(100, 20, 10), { fillStyle: '#9B8CFF' }, { strokeStyle: ink, lineWidth: 2.0 });
-            VfxDraw.withAlpha(g, 0.65, () => {
-                g.drawLine(portCx - 38, portCy + 33, portCx + 38, portCy + 33, '#FFFFFF', 2.2);
-            });
+            // GIANT Live Hero Buddy on chunky lavender storybook ramp
+            const portCx = HUB_HERO_X + 124;
+            const portCy = HUB_HERO_Y + 126;
+            g.drawPath(portCx - 72, portCy + 54, roundRectPath(144, 28, 14), { fillStyle: '#6957E5' }, { strokeStyle: ink, lineWidth: 2.2 });
+            g.drawPath(portCx - 72, portCy + 48, roundRectPath(144, 26, 13), { fillStyle: '#9B8CFF' }, { strokeStyle: ink, lineWidth: 2.2 });
             this._drawStarSproutBuddy(
                 g,
                 portCx,
-                portCy + Math.sin(this._time * 3.0) * 3.0,
+                portCy + Math.sin(this._time * 3.0) * 4.5,
                 this._buddyRig,
-                1.28,
+                1.86,
                 'excited_preview',
                 false
             );
 
-            // T1 Hero Title + Difficulty Wax Seal + Clean Guide Rule
-            const infoCx = HUB_HERO_X + 364;
+            // Center: BIG Title (34px!) + Tier Pill + ONE GIANT Emerald Primary CTA (356x72!)
+            const infoCx = HUB_CTA_X + HUB_CTA_W * 0.5;
             VfxDraw.drawText(
                 g,
                 L.endlessHeroTitle(curStage),
                 infoCx,
-                HUB_HERO_Y + 20,
-                'bold 26px PingFang SC',
+                HUB_HERO_Y + 34,
+                'bold 34px PingFang SC',
                 '#3B2D63',
                 'transparent',
                 0
             );
-            // Tactile Difficulty Wax Pill
             const sealCol = curStage >= 10 ? '#7C3AED' : curStage >= 7 ? '#D97706' : '#0284C7';
             const sealBg = curStage >= 10 ? '#F3E8FF' : curStage >= 7 ? '#FEF3C7' : '#E0F2FE';
-            this._drawCeramicCapsule(g, infoCx - 108, HUB_HERO_Y + 58, 216, 28, {
+            this._drawCeramicCapsule(g, infoCx - 96, HUB_HERO_Y + 94, 192, 38, {
                 fill: sealBg,
                 border: sealCol,
-                borderW: 1.6,
+                borderW: 1.8,
                 shadowY: 1,
             });
             VfxDraw.drawText(
                 g,
-                `T${curDiff.tier} ${curTierName} · ${curGuide}`,
+                `T${curDiff.tier} · ${curTierName}`,
                 infoCx,
-                HUB_HERO_Y + 65,
-                'bold 13.5px PingFang SC',
+                HUB_HERO_Y + 103,
+                'bold 18px PingFang SC',
                 sealCol,
                 'transparent',
                 0
             );
+
+            const resBtn = this._drawTactilePillBtn(g, {
+                x: HUB_CTA_X,
+                y: HUB_CTA_Y,
+                w: HUB_CTA_W,
+                h: HUB_CTA_H,
+                r: HUB_CTA_H * 0.5,
+                variant: 'primary',
+                spring: this._ui.getSpring('endless_resume'),
+            });
+            UiIcons.drawPlay(g, resBtn.x + 48, resBtn.cy, 15.5 * resBtn.scale, '#FFFFFF', '#047857');
             VfxDraw.drawText(
                 g,
-                L.endlessGuideRule,
-                infoCx,
-                HUB_HERO_Y + 104,
-                '600 12.5px PingFang SC',
-                '#6E648F',
+                L.continueEndless(curStage),
+                resBtn.cx + 16,
+                resBtn.cy - 13,
+                'bold 24px PingFang SC',
+                '#FFFFFF',
                 'transparent',
                 0
             );
 
-            // Right Unified Recessed Stat Medallion Shelf (3 Glazed Enamel Counters inside 1 coherent tray!)
-            const shelfW = 314;
-            const shelfH = 104;
-            const shelfX = HUB_HERO_X + HUB_HERO_W - shelfW - 18;
-            const shelfY = HUB_HERO_Y + 22;
-            this._drawStorybookTray(g, shelfX, shelfY, shelfW, shelfH, 20, 'rgba(255,253,248,0.88)', '#B8AEDB');
+            // Right: Clean 3-Stat Medallion Shelf + 2 Calm Secondary Utility Buttons below
+            const shelfW = HUB_EXIT_X + HUB_EXIT_W - HUB_NEWRUN_X;
+            const shelfH = 122;
+            const shelfX = HUB_NEWRUN_X;
+            const shelfY = HUB_HERO_Y + 26;
+            this._drawStorybookTray(g, shelfX, shelfY, shelfW, shelfH, 22, 'rgba(255,253,248,0.92)', '#B8AEDB');
             const statCards = [
                 { label: L.statBestRecord, val: `∞${Math.max(this._model.bestEndlessStage, curStage - 1)}`, col: '#6D28D9', bg: '#F3E8FF' },
                 { label: L.statTotalStars, val: `${this._model.endlessTotalStars}`, col: '#D97706', bg: '#FEF3C7' },
@@ -14251,292 +14287,257 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 const cx = shelfX + cellW * (sc + 0.5);
                 if (sc > 0) {
                     VfxDraw.withAlpha(g, 0.35, () => {
-                        g.drawLine(shelfX + cellW * sc, shelfY + 16, shelfX + cellW * sc, shelfY + shelfH - 16, '#9B91C2', 1.4);
+                        g.drawLine(shelfX + cellW * sc, shelfY + 18, shelfX + cellW * sc, shelfY + shelfH - 18, '#9B91C2', 1.5);
                     });
                 }
-                g.drawCircle(cx, shelfY + 26, 15, statCards[sc].bg, ink, 1.6);
-                if (sc === 0) UiIcons.drawPortalIcon(g, cx, shelfY + 26, 8.8, '#7C3AED');
-                else if (sc === 1) UiIcons.drawStar(g, cx, shelfY + 26, 9.6, true, ink, '#FACC15');
-                else UiIcons.drawCrown(g, cx, shelfY + 26, 9.2, '#F59E0B', ink);
-                VfxDraw.drawText(g, statCards[sc].val, cx, shelfY + 46, 'bold 21px PingFang SC', statCards[sc].col, 'transparent', 0);
-                VfxDraw.drawText(g, statCards[sc].label, cx, shelfY + 75, 'bold 12px PingFang SC', '#6E648F', 'transparent', 0);
+                g.drawCircle(cx, shelfY + 30, 17, statCards[sc].bg, ink, 1.7);
+                if (sc === 0) UiIcons.drawPortalIcon(g, cx, shelfY + 30, 10.0, '#7C3AED');
+                else if (sc === 1) UiIcons.drawStar(g, cx, shelfY + 30, 10.6, true, ink, '#FACC15');
+                else UiIcons.drawCrown(g, cx, shelfY + 30, 10.2, '#F59E0B', ink);
+                VfxDraw.drawText(g, statCards[sc].val, cx, shelfY + 54, 'bold 24px PingFang SC', statCards[sc].col, 'transparent', 0);
+                VfxDraw.drawText(g, statCards[sc].label, cx, shelfY + 88, 'bold 15.5px PingFang SC', '#6E648F', 'transparent', 0);
             }
-
-            // ===== 2. Strict Commercial CTA Hierarchy: 1 Chunky 3D Emerald Hero CTA + 2 Calm Tactile Secondary Pills =====
-            const resBtn = this._drawTactilePillBtn(g, {
-                x: HUB_RESUME_X,
-                y: HUB_ACT_Y,
-                w: HUB_RESUME_W,
-                h: HUB_ACT_H,
-                r: HUB_ACT_H * 0.5,
-                variant: 'primary',
-                spring: this._ui.getSpring('endless_resume'),
-            });
-            UiIcons.drawPlay(g, resBtn.x + 38, resBtn.cy, 12.5 * resBtn.scale, '#FFFFFF', '#047857');
-            VfxDraw.drawText(
-                g,
-                L.continueEndless(curStage),
-                resBtn.cx + 14,
-                resBtn.cy - 10,
-                'bold 18px PingFang SC',
-                '#FFFFFF',
-                'transparent',
-                0
-            );
 
             const newBtn = this._drawTactilePillBtn(g, {
                 x: HUB_NEWRUN_X,
-                y: HUB_ACT_Y + 2,
+                y: HUB_UTIL_Y,
                 w: HUB_NEWRUN_W,
-                h: HUB_ACT_H - 4,
-                r: (HUB_ACT_H - 4) * 0.5,
+                h: HUB_UTIL_H,
+                r: HUB_UTIL_H * 0.5,
                 variant: 'secondary',
                 spring: this._ui.getSpring('endless_newrun'),
             });
-            UiIcons.drawReset(g, newBtn.x + 34, newBtn.cy, 11.5 * newBtn.scale, '#4F46E5');
-            VfxDraw.drawText(
-                g,
-                L.newRunRestart,
-                newBtn.cx + 14,
-                newBtn.cy - 9,
-                'bold 15.5px PingFang SC',
-                '#4338CA',
-                'transparent',
-                0
-            );
+            VfxDraw.drawText(g, isEn ? 'Restart' : '重开', newBtn.cx, newBtn.cy - 10, 'bold 17.5px PingFang SC', '#4338CA', 'transparent', 0);
 
             const exitBtn = this._drawTactilePillBtn(g, {
                 x: HUB_EXIT_X,
-                y: HUB_ACT_Y + 2,
+                y: HUB_UTIL_Y,
                 w: HUB_EXIT_W,
-                h: HUB_ACT_H - 4,
-                r: (HUB_ACT_H - 4) * 0.5,
+                h: HUB_UTIL_H,
+                r: HUB_UTIL_H * 0.5,
                 variant: 'danger',
                 spring: this._ui.getSpring('endless_exit'),
             });
+            VfxDraw.drawText(g, L.saveExit, exitBtn.cx, exitBtn.cy - 10, 'bold 17.5px PingFang SC', '#BE123C', 'transparent', 0);
+
+            // 2. Bottom Spacious Single-Row 4-Medallion Fast-Travel Dock (with Big ‹ › Page Arrows!)
+            this._drawStorybookTray(g, HUB_ROAD_X, HUB_ROAD_Y, HUB_ROAD_W, HUB_ROAD_H, 26, '#F4F1FE', '#C7BFE6');
+            VfxDraw.withAlpha(g, 0.45, () => {
+                g.drawPath(HUB_ROAD_X + 3, HUB_ROAD_Y + 3, roundRectPath(HUB_ROAD_W - 6, HUB_ROAD_H * 0.48, 22), { fillStyle: '#E8F4FF' });
+            });
+            this._drawHeaderDivider(g, W * 0.5, HUB_ROAD_Y + 26, 460, '#B5ABD8');
+            this._drawCeramicCapsule(g, W * 0.5 - 104, HUB_ROAD_Y + 10, 208, 32, {
+                fill: '#FFFDF8',
+                border: '#B5ABD8',
+                borderW: 1.5,
+                shadowY: 0,
+            });
             VfxDraw.drawText(
                 g,
-                L.saveExit,
-                exitBtn.cx,
-                exitBtn.cy - 9,
-                'bold 15.5px PingFang SC',
-                '#BE123C',
+                `${L.milestoneHeading}  ${this._endlessMsPage + 1}/2`,
+                W * 0.5,
+                HUB_ROAD_Y + 17,
+                'bold 16.5px PingFang SC',
+                '#5B4E84',
                 'transparent',
                 0
             );
 
-            // ===== 3. Illustrated Winding Celestial Star-Path Milestone Road (Replaces 8 Flat Boxes!) =====
-            const roadX = MENU_X + 26;
-            const roadY = MENU_Y + 306;
-            const roadW = MENU_W - 52;
-            const roadH = MENU_H - 324;
-            this._drawStorybookTray(g, roadX, roadY, roadW, roadH, 24, '#F4F1FE', '#C7BFE6');
-            // Subtle pastel sky horizon strip inside roadmap
-            VfxDraw.withAlpha(g, 0.45, () => {
-                g.drawPath(roadX + 3, roadY + 3, roundRectPath(roadW - 6, roadH * 0.46, 20), { fillStyle: '#E8F4FF' });
+            const msCy = HUB_ROAD_Y + 114;
+            const prevArrow = this._drawCeramicCircleBtn(g, {
+                cx: HUB_ROAD_X + 46,
+                cy: msCy,
+                r: 28,
+                fill: '#FFFDF9',
+                border: ink,
+                borderW: 2.0,
+                spring: this._ui.getSpring('ms_prev'),
             });
-            this._drawHeaderDivider(g, W * 0.5, roadY + 18, 520, '#B5ABD8');
-            this._drawCeramicCapsule(g, W * 0.5 - 144, roadY + 6, 288, 24, {
-                fill: '#FFFDF8',
-                border: '#B5ABD8',
-                borderW: 1.4,
-                shadowY: 0,
+            VfxDraw.drawText(g, '‹', prevArrow.cx - 1, prevArrow.cy - 16, 'bold 28px PingFang SC', ink, 'transparent', 0);
+
+            const nextArrow = this._drawCeramicCircleBtn(g, {
+                cx: HUB_ROAD_X + HUB_ROAD_W - 46,
+                cy: msCy,
+                r: 28,
+                fill: '#FFFDF9',
+                border: ink,
+                borderW: 2.0,
+                spring: this._ui.getSpring('ms_next'),
             });
-            VfxDraw.drawText(g, L.milestoneHeading, W * 0.5, roadY + 11, 'bold 12.5px PingFang SC', '#5B4E84', 'transparent', 0);
+            VfxDraw.drawText(g, '›', nextArrow.cx + 1, nextArrow.cy - 16, 'bold 28px PingFang SC', ink, 'transparent', 0);
 
             const maxReach = Math.max(1, this._model.bestEndlessStage + 1, curStage);
-            // Compute medallion centers inside the exact 4x2 hit-grid cells so tap targets stay 100% generous!
-            const nodePos: { x: number; y: number }[] = [];
-            for (let m = 0; m < HUB_MILESTONES.length; m++) {
-                const col = m % MENU_COLS;
-                const row = Math.floor(m / MENU_COLS);
-                const bx = MENU_GRID_X0 + col * (MENU_CARD_W + MENU_CARD_GAP_X);
-                const by = HUB_MS_Y0 + row * (HUB_MS_H + MENU_CARD_GAP_Y);
-                nodePos.push({ x: bx + MENU_CARD_W * 0.5, y: by + 34 });
+            const startIdx = this._endlessMsPage * 4;
+            const spanW = HUB_ROAD_W - 180;
+            const cellW = spanW / 4;
+            const nodeX: number[] = [];
+            for (let k = 0; k < 4; k++) nodeX.push(HUB_ROAD_X + 90 + cellW * (k + 0.5));
+
+            // Glowing Star-Path Ribbon connecting the 4 BIG medallions
+            for (let k = 0; k < 3; k++) {
+                const nextMs = HUB_MILESTONES[startIdx + k + 1];
+                if (!nextMs) break;
+                const lit = nextMs.stage <= maxReach;
+                g.drawLine(nodeX[k], msCy, nodeX[k + 1], msCy, lit ? '#FDE68A' : '#E2DCF5', 14);
+                g.drawLine(nodeX[k], msCy, nodeX[k + 1], msCy, lit ? '#F59E0B' : '#B8AEDB', 5.5);
             }
 
-            // Draw connecting celestial Star-Path ribbon between milestones!
-            for (let m = 0; m < HUB_MILESTONES.length - 1; m++) {
-                const p0 = nodePos[m];
-                const p1 = nodePos[m + 1];
-                const lit = HUB_MILESTONES[m + 1].stage <= maxReach;
-                const sameRow = Math.floor(m / MENU_COLS) === Math.floor((m + 1) / MENU_COLS);
-                if (sameRow) {
-                    g.drawLine(p0.x, p0.y, p1.x, p1.y, lit ? '#FDE68A' : '#E2DCF5', 11);
-                    g.drawLine(p0.x, p0.y, p1.x, p1.y, lit ? '#F59E0B' : '#B8AEDB', 4.5);
-                } else {
-                    // Clean stepped S-turn star connector gliding cleanly through the open aisle between Row 1 & Row 2!
-                    const midY = (p0.y + p1.y) * 0.5 + 16;
-                    const rightX = p0.x + 56;
-                    const leftX = p1.x - 56;
-                    const pts: number[] = [p0.x, p0.y, rightX, p0.y, rightX, midY, leftX, midY, leftX, p1.y, p1.x, p1.y];
-                    VfxDraw.withAlpha(g, lit ? 0.85 : 0.42, () => {
-                        g.drawLines(0, 0, pts, lit ? '#FDE68A' : '#E2DCF5', 7);
-                        g.drawLines(0, 0, pts, lit ? '#F59E0B' : '#B8AEDB', 2.8);
-                    });
-                }
-            }
-
-            // Draw 8 Illustrated Milestone Medallions + Compact Ribbon Captions!
-            for (let m = 0; m < HUB_MILESTONES.length; m++) {
+            for (let k = 0; k < 4; k++) {
+                const m = startIdx + k;
                 const ms = HUB_MILESTONES[m];
-                const pos = nodePos[m];
+                if (!ms) break;
+                const px = nodeX[k];
                 const unlocked = ms.stage <= maxReach;
                 const isHere = this._model.playMode === 'endless' && this._model.endlessStage === ms.stage;
                 const isNoGuide = ms.stage >= 10;
                 const sp = this._ui.getSpring(`ms_${m}`);
                 const sc = 1 + sp.hoverT * 0.08 - sp.pressT * 0.08 + Math.sin(sp.popT * Math.PI) * 0.1;
-                const ny = pos.y - sp.hoverT * 2.5 + sp.pressT * 2.5;
-                const rad = (isHere ? 32 : 28) * sc;
+                const ny = msCy - sp.hoverT * 3 + sp.pressT * 3;
+                const rad = (isHere ? 46 : 41) * sc;
 
-                // Tactile 3D extruded Medallion Coin
-                const rimCol = !unlocked ? '#94A3B8' : isHere ? ink : ink;
+                const rimCol = !unlocked ? '#94A3B8' : ink;
                 const lipCol = !unlocked ? '#CBD5E1' : isHere ? '#B45309' : isNoGuide ? '#5B21B6' : '#0F766E';
                 const faceCol = !unlocked ? '#ECEFF5' : isHere ? '#FEF08A' : isNoGuide ? '#EDE9FE' : '#CCFBF1';
                 const innerCol = !unlocked ? '#E2E8F0' : isHere ? '#FACC15' : isNoGuide ? '#8B5CF6' : '#14B8A6';
 
                 VfxDraw.withAlpha(g, 0.16, () => {
-                    g.drawCircle(pos.x, ny + 6.5, rad, '#2E265B');
+                    g.drawCircle(px, ny + 7.5, rad, '#2E265B');
                 });
-                g.drawCircle(pos.x, ny + 4.2, rad, lipCol, rimCol, 2.2);
-                g.drawCircle(pos.x, ny, rad, faceCol, rimCol, 2.3);
-                // Inner glossy enamel medallion core
-                g.drawCircle(pos.x, ny, rad - 5.2, innerCol, unlocked ? '#FFFFFF' : '#CBD5E1', 1.4);
-                // Top specular candy crescent
+                g.drawCircle(px, ny + 5.0, rad, lipCol, rimCol, 2.4);
+                g.drawCircle(px, ny, rad, faceCol, rimCol, 2.5);
+                g.drawCircle(px, ny, rad - 7.0, innerCol, unlocked ? '#FFFFFF' : '#CBD5E1', 1.6);
                 VfxDraw.withAlpha(g, unlocked ? 0.36 : 0.45, () => {
-                    g.drawCircle(pos.x - rad * 0.16, ny - rad * 0.3, rad * 0.36, '#FFFFFF');
+                    g.drawCircle(px - rad * 0.16, ny - rad * 0.3, rad * 0.36, '#FFFFFF');
                 });
 
                 VfxDraw.drawText(
                     g,
                     `∞${ms.stage}`,
-                    pos.x,
-                    ny - 10,
-                    `bold ${Math.round((isHere ? 19 : 17) * sc)}px PingFang SC`,
+                    px,
+                    ny - 13,
+                    `bold ${Math.round((isHere ? 26 : 23) * sc)}px PingFang SC`,
                     unlocked ? '#FFFFFF' : '#64748B',
                     'transparent',
                     0
                 );
 
-                // Crown perched atop current active milestone or padlock badge on locked milestone
                 if (isHere) {
-                    UiIcons.drawCrown(g, pos.x, ny - rad - 5, 11, '#F59E0B', ink);
+                    UiIcons.drawCrown(g, px, ny - rad - 7, 13.5, '#F59E0B', ink);
                 } else if (!unlocked) {
-                    g.drawCircle(pos.x + rad * 0.68, ny - rad * 0.62, 10.5, '#FFFFFF', '#94A3B8', 1.6);
-                    this._drawMiniPadlockIcon(g, pos.x + rad * 0.68, ny - rad * 0.62, 5.8, '#64748B');
+                    g.drawCircle(px + rad * 0.68, ny - rad * 0.62, 13.5, '#FFFFFF', '#94A3B8', 1.8);
+                    this._drawMiniPadlockIcon(g, px + rad * 0.68, ny - rad * 0.62, 7.2, '#64748B');
                 } else {
-                    // Cleared/Unlocked tiny star pip
-                    g.drawCircle(pos.x + rad * 0.72, ny - rad * 0.62, 9.5, '#FEF08A', ink, 1.5);
-                    UiIcons.drawStar(g, pos.x + rad * 0.72, ny - rad * 0.62, 5.4, true, ink, '#F59E0B');
+                    g.drawCircle(px + rad * 0.72, ny - rad * 0.62, 12.5, '#FEF08A', ink, 1.7);
+                    UiIcons.drawStar(g, px + rad * 0.72, ny - rad * 0.62, 7.0, true, ink, '#F59E0B');
                 }
 
-                // Clean Storybook Ribbon Banner underneath each medallion
-                const capY = ny + rad + 6;
-                const titleTxt = isEn ? ms.titleEn : ms.title;
-                const subTxt = !unlocked ? L.unlockAfterEndless(ms.stage - 1) : isEn ? ms.subEn : ms.sub;
-                this._drawCeramicCapsule(g, pos.x - 66, capY, 132, 22, {
+                // ONE BIG Legible 18px Capsule Label beneath each medallion!
+                const capY = ny + rad + 12;
+                const capTxt = !unlocked ? L.unlockAfterEndless(ms.stage - 1) : isEn ? ms.titleEn : ms.title;
+                this._drawCeramicCapsule(g, px - 78, capY, 156, 36, {
                     fill: isHere ? '#FEF9C3' : unlocked ? '#FFFFFF' : '#F1F5F9',
                     border: isHere ? '#F59E0B' : unlocked ? '#C5BCE6' : '#CBD5E1',
-                    borderW: 1.3,
-                    shadowY: 1,
+                    borderW: 1.6,
+                    shadowY: 1.5,
                 });
-                VfxDraw.drawText(g, titleTxt, pos.x, capY + 4, 'bold 12.5px PingFang SC', unlocked ? '#3B2D63' : '#64748B', 'transparent', 0);
                 VfxDraw.drawText(
                     g,
-                    subTxt,
-                    pos.x,
-                    capY + 25,
-                    '600 11px PingFang SC',
-                    !unlocked ? '#94A3B8' : isNoGuide ? '#6D28D9' : '#0F766E',
+                    capTxt,
+                    px,
+                    capY + 9,
+                    'bold 17px PingFang SC',
+                    unlocked ? '#3B2D63' : '#94A3B8',
                     'transparent',
                     0
                 );
             }
         } else {
-        // ===== Tab 2 (96-Level Atlas): 8 Tactile Storybook Chapter Tabs + Glazed Constellation Stage Tiles =====
+        // ===== Tab 2 (96-Level Atlas): Single Spacious Chapter Switcher Bar + HUGE 4x3 Stage Cards! =====
         const ink = '#4E4760';
-        for (let t = 0; t < ORBIT_CHAPTERS.length; t++) {
-            const ch = ORBIT_CHAPTERS[t];
-            const tx = MENU_TAB_X0 + t * (MENU_TAB_W + MENU_TAB_GAP);
-            const isSel = t === this._menuChapterTab;
-            const chUnlocked = this._model.isLevelUnlocked(ch.startIdx);
-            const st = this._model.getChapterStars(t);
-            const sp = this._ui.getSpring(`tab_${t}`);
-            const lift = (isSel ? -2 : 0) - sp.hoverT * 2 + sp.pressT * 2;
-            const ty = MENU_TAB_Y + lift;
-
-            // 3D Extruded Chapter Pill Tag
-            const lipCol = isSel ? ch.accent : chUnlocked ? '#C9C0E8' : '#CBD5E1';
-            const fillCol = isSel ? ch.bgTint : chUnlocked ? '#FFFDF9' : '#EEF2F6';
-            const bdCol = isSel ? ink : chUnlocked ? '#8D83B2' : '#B8C2D1';
-            g.drawPath(tx, ty + (isSel ? 4.2 : 2.8), roundRectPath(MENU_TAB_W, MENU_TAB_H, 16), { fillStyle: lipCol }, { strokeStyle: bdCol, lineWidth: isSel ? 2.2 : 1.5 });
-            g.drawPath(tx, ty, roundRectPath(MENU_TAB_W, MENU_TAB_H, 16), { fillStyle: fillCol }, { strokeStyle: bdCol, lineWidth: isSel ? 2.2 : 1.5 });
-            if (isSel) {
-                // Bright top theme color bar
-                g.drawPath(tx + 12, ty + 2, roundRectPath(MENU_TAB_W - 24, 4.5, 2.2), { fillStyle: ch.accent });
-            }
-
-            VfxDraw.drawText(
-                g,
-                ch.shortTab,
-                tx + MENU_TAB_W * 0.5,
-                ty + 8,
-                'bold 15px PingFang SC',
-                isSel ? '#3B2D63' : chUnlocked ? '#4E4760' : '#94A3B8',
-                'transparent',
-                0
-            );
-            if (!chUnlocked) {
-                this._drawMiniPadlockIcon(g, tx + MENU_TAB_W * 0.5 - 24, ty + 35, 5.8, '#94A3B8');
-                VfxDraw.drawText(g, L.lockedText, tx + MENU_TAB_W * 0.5 + 11, ty + 28, 'bold 11.5px PingFang SC', '#94A3B8', 'transparent', 0);
-            } else {
-                // Tiny recessed golden star progress bar + compact ratio!
-                this._drawStorybookProgressBar(g, tx + 14, ty + 31, 46, 8, st.earned / Math.max(1, st.total), '#F59E0B', '#FEF08A');
-                VfxDraw.drawText(
-                    g,
-                    `${st.earned}/${st.total}`,
-                    tx + MENU_TAB_W - 26,
-                    ty + 28,
-                    'bold 11.5px PingFang SC',
-                    st.earned >= st.total ? '#B45309' : '#6E648F',
-                    'transparent',
-                    0
-                );
-            }
-        }
-
-        // ===== Row 2b: Illustrated Chapter Relic Banner Ribbon + Tactile Story Scroll Button =====
-        const bannerY = MENU_Y + 134;
+        const chUnlocked = this._model.isLevelUnlocked(activeChapter.startIdx);
         const relicRecovered = (this._model.bestStars[activeChapter.endIdx] ?? 0) > 0;
-        const guideNote = activeChapter.alwaysUnlocked
-            ? L.chapterFreePlayNote
-            : activeChapter.id === 0
-              ? L.chapterIntroGuideNote
-              : L.chapterHardModeNote;
-        this._drawStorybookTray(g, MENU_GRID_X0, bannerY, MENU_W - 64 - MENU_STORY_BTN_W - 14, 34, 17, activeChapter.bgTint, activeChapter.accent);
+
+        // Big Left/Right Chapter Arrow Buttons (replaces 8 cramped tiny tabs!)
+        const chPrevBtn = this._drawCeramicCircleBtn(g, {
+            cx: MENU_CH_PREV_X,
+            cy: MENU_CH_CY,
+            r: MENU_CH_ARROW_R,
+            fill: '#FFFDF9',
+            border: ink,
+            borderW: 2.2,
+            spring: this._ui.getSpring('ch_prev'),
+        });
+        VfxDraw.drawText(g, '‹', chPrevBtn.cx - 1, chPrevBtn.cy - 17, 'bold 30px PingFang SC', ink, 'transparent', 0);
+
+        const chNextBtn = this._drawCeramicCircleBtn(g, {
+            cx: MENU_CH_NEXT_X,
+            cy: MENU_CH_CY,
+            r: MENU_CH_ARROW_R,
+            fill: '#FFFDF9',
+            border: ink,
+            borderW: 2.2,
+            spring: this._ui.getSpring('ch_next'),
+        });
+        VfxDraw.drawText(g, '›', chNextBtn.cx + 1, chNextBtn.cy - 17, 'bold 30px PingFang SC', ink, 'transparent', 0);
+
+        // Center Grand Chapter Pill (Big Chapter Title + Golden Star Ratio + Story Pill)
+        const pillX = MENU_CH_PREV_X + MENU_CH_ARROW_R + 18;
+        const pillW = MENU_STORY_BTN_X - 14 - pillX;
+        this._drawStorybookTray(g, pillX, MENU_CH_BAR_Y + 4, pillW, MENU_CH_BAR_H - 8, 28, activeChapter.bgTint, activeChapter.accent);
         VfxDraw.drawText(
             g,
-            L.chapterBannerLine(activeChapter.name, activeChapter.relicName, relicRecovered, guideNote, chStats.clearedCount),
-            MENU_GRID_X0 + (MENU_W - 64 - MENU_STORY_BTN_W - 14) * 0.5,
-            bannerY + 9,
-            'bold 13.5px PingFang SC',
+            `${activeChapter.name}${relicRecovered ? ' ✓' : ''}`,
+            pillX + pillW * 0.5 - 86,
+            MENU_CH_CY - 13,
+            'bold 24px PingFang SC',
             '#3B2D63',
             'transparent',
             0
         );
+        // Right-aligned Star Progress Pill inside Chapter Banner
+        const progX = pillX + pillW - 146;
+        this._drawCeramicCapsule(g, progX, MENU_CH_CY - 17, 130, 34, {
+            fill: '#FFFDF8',
+            border: chUnlocked ? '#F59E0B' : '#CBD5E1',
+            borderW: 1.6,
+            shadowY: 0,
+        });
+        if (chUnlocked) {
+            UiIcons.drawStar(g, progX + 24, MENU_CH_CY, 10.5, true, ink, '#FACC15');
+            VfxDraw.drawText(g, `${chStats.earned}/${chStats.total}`, progX + 78, MENU_CH_CY - 10, 'bold 17.5px PingFang SC', '#B45309', 'transparent', 0);
+        } else {
+            this._drawMiniPadlockIcon(g, progX + 34, MENU_CH_CY, 7.5, '#94A3B8');
+            VfxDraw.drawText(g, L.lockedText, progX + 82, MENU_CH_CY - 10, 'bold 16px PingFang SC', '#94A3B8', 'transparent', 0);
+        }
+
         const storyBtn = this._drawTactilePillBtn(g, {
             x: MENU_STORY_BTN_X,
             y: MENU_STORY_BTN_Y,
             w: MENU_STORY_BTN_W,
             h: MENU_STORY_BTN_H,
-            r: 17,
+            r: 22,
             variant: 'secondary',
             spring: this._ui.getSpring('menu_story'),
         });
-        VfxDraw.drawText(g, L.chapterStoryBtn, storyBtn.cx, storyBtn.y + 8, 'bold 13px PingFang SC', '#4E4760', 'transparent', 0);
+        VfxDraw.drawText(g, L.chapterStoryBtn, storyBtn.cx, storyBtn.cy - 10, 'bold 17px PingFang SC', '#4E4760', 'transparent', 0);
 
-        // ===== Row 3: Recessed Sky Atlas Stage Tray + Glowing Golden Constellation Paths =====
-        this._drawStorybookTray(g, MENU_GRID_X0 - 10, MENU_GRID_Y0 - 8, MENU_W - 44, 3 * MENU_CARD_H + 2 * MENU_CARD_GAP_Y + 16, 22, '#F4F1FE', '#CEC5EC');
+        // 8 Crisp Chapter Indicator Dots centered cleanly between Chapter Bar & Stage Grid
+        const dotY = MENU_CH_BAR_Y + MENU_CH_BAR_H + 10;
+        const dotStep = 24;
+        const dotX0 = W * 0.5 - ((ORBIT_CHAPTERS.length - 1) * dotStep) * 0.5;
+        for (let t = 0; t < ORBIT_CHAPTERS.length; t++) {
+            const dx = dotX0 + t * dotStep;
+            const isSel = t === this._menuChapterTab;
+            const cUnl = this._model.isLevelUnlocked(ORBIT_CHAPTERS[t].startIdx);
+            if (isSel) {
+                g.drawPath(dx - 11, dotY - 4.5, roundRectPath(22, 9, 4.5), { fillStyle: ORBIT_CHAPTERS[t].accent }, { strokeStyle: ink, lineWidth: 1.3 });
+            } else {
+                g.drawCircle(dx, dotY, 4.5, cUnl ? '#C4B5FD' : '#CBD5E1', cUnl ? '#8B5CF6' : '#94A3B8', 1.1);
+            }
+        }
+
+        // ===== Row 3: Recessed Sky Atlas Stage Tray + HUGE 4x3 Stage Cards (248x132!) =====
+        this._drawStorybookTray(g, MENU_GRID_X0 - 12, MENU_GRID_Y0 - 10, MENU_W - 44, 3 * MENU_CARD_H + 2 * MENU_CARD_GAP_Y + 20, 24, '#F4F1FE', '#CEC5EC');
         for (let local = 0; local < 11; local++) {
             const globalIdx = activeChapter.startIdx + local;
             const c0 = local % MENU_COLS;
@@ -14550,19 +14551,18 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             const lit = (this._model.bestStars[globalIdx] ?? 0) > 0;
             VfxDraw.withAlpha(g, lit ? 0.85 : 0.36, () => {
                 if (r0 === r1) {
-                    g.drawLine(x0, y0, x1, y1, lit ? '#FDE68A' : '#DED7F4', 8);
-                    g.drawLine(x0, y0, x1, y1, lit ? '#F59E0B' : '#B5ABD8', 3.2);
+                    g.drawLine(x0, y0, x1, y1, lit ? '#FDE68A' : '#DED7F4', 9);
+                    g.drawLine(x0, y0, x1, y1, lit ? '#F59E0B' : '#B5ABD8', 3.6);
                 } else {
                     const steps = 12;
                     for (let k = 1; k < steps; k++) {
                         const f = k / steps;
-                        g.drawCircle(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, lit ? 2.8 : 2.1, lit ? '#F59E0B' : '#B5ABD8');
+                        g.drawCircle(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, lit ? 3.0 : 2.2, lit ? '#F59E0B' : '#B5ABD8');
                     }
                 }
             });
         }
 
-        // ===== 4x3 = 12 Tactile Glazed Storybook Stage Tiles (Extruded 3D Lip + Header Ribbon + Star Trough!) =====
         for (let local = 0; local < 12; local++) {
             const i = activeChapter.startIdx + local;
             if (i >= ORBIT_LEVELS.length) break;
@@ -14589,25 +14589,20 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             const tileBd = !unlocked ? '#B4BFCE' : active || kbFocused || isBoss ? ink : ink;
             const hdrCol = !unlocked ? '#E2E8F0' : active || isBoss ? '#FEF08A' : cleared ? '#D1FAE5' : '#EDE9FE';
 
-            // 3D Extruded Tile Shell
             VfxDraw.withAlpha(g, 0.14, () => {
-                g.drawPath(card.x, card.y + 6.5, roundRectPath(card.w, card.h, 19), { fillStyle: '#2E265B' });
+                g.drawPath(card.x, card.y + 7, roundRectPath(card.w, card.h, 22), { fillStyle: '#2E265B' });
             });
-            g.drawPath(card.x, card.y + 4.2, roundRectPath(card.w, card.h, 19), { fillStyle: tileLip }, { strokeStyle: tileBd, lineWidth: unlocked ? 2.1 : 1.5 });
-            g.drawPath(card.x, card.y, roundRectPath(card.w, card.h, 19), { fillStyle: tileFill }, { strokeStyle: tileBd, lineWidth: unlocked ? 2.1 : 1.5 });
-            // Glazed tinted top header ribbon band
-            g.drawPath(card.x + 2, card.y + 2, roundRectPath(card.w - 4, 34, 16), { fillStyle: hdrCol });
-            VfxDraw.withAlpha(g, 0.65, () => {
-                g.drawLine(card.x + 16, card.y + 4, card.x + card.w - 16, card.y + 4, '#FFFFFF', 1.8);
-            });
+            g.drawPath(card.x, card.y + 4.6, roundRectPath(card.w, card.h, 22), { fillStyle: tileLip }, { strokeStyle: tileBd, lineWidth: unlocked ? 2.2 : 1.6 });
+            g.drawPath(card.x, card.y, roundRectPath(card.w, card.h, 22), { fillStyle: tileFill }, { strokeStyle: tileBd, lineWidth: unlocked ? 2.2 : 1.6 });
+            g.drawPath(card.x + 2, card.y + 2, roundRectPath(card.w - 4, 42, 18), { fillStyle: hdrCol });
 
-            // Stage Number & Crisp Short Title
+            // HUGE Stage Number (29px!) + Crisp 17.5px Short Title!
             VfxDraw.drawText(
                 g,
                 String(i + 1).padStart(2, '0'),
                 card.cx,
-                card.y + 8,
-                'bold 23px PingFang SC',
+                card.y + 9,
+                'bold 28px PingFang SC',
                 unlocked ? (isBoss ? '#92400E' : '#3B2D63') : '#94A3B8',
                 'transparent',
                 0
@@ -14616,136 +14611,106 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g,
                 this._getShortStageTitle(i),
                 card.cx,
-                card.y + 43,
-                'bold 13px PingFang SC',
-                !unlocked ? '#94A3B8' : isBoss || active ? '#B45309' : '#5B527A',
+                card.y + 50,
+                'bold 17px PingFang SC',
+                !unlocked ? '#94A3B8' : isBoss || active ? '#B45309' : '#4E4760',
                 'transparent',
                 0
             );
 
-            // Top-Left: PAR Crown + Persisted Style Grade Stamp (S/A/B/C) when cleared!
+            // Top-Left: PAR Crown
             if (unlocked) {
                 if (parWon) {
-                    UiIcons.drawCrown(g, card.x + 24, card.y + 20, 9.0, '#F59E0B', ink);
-                } else if (!UiIcons.drawIcon(g, 'crown', card.x + 24, card.y + 20, 9.0 * 2.2, 0.2, 0, '#64748B')) {
+                    UiIcons.drawCrown(g, card.x + 28, card.y + 23, 10.6, '#F59E0B', ink);
+                } else if (!UiIcons.drawIcon(g, 'crown', card.x + 28, card.y + 23, 10.6 * 2.2, 0.2, 0, '#64748B')) {
                     VfxDraw.withAlpha(g, 0.2, () => {
-                        UiIcons.drawCrown(g, card.x + 24, card.y + 20, 9.0, '#94A3B8', ink);
+                        UiIcons.drawCrown(g, card.x + 28, card.y + 23, 10.6, '#94A3B8', ink);
                     });
-                }
-                const savedGrade = this._model.bestGrades[i];
-                if (cleared && savedGrade) {
-                    const gCol =
-                        savedGrade === 'S+'
-                            ? '#B45309'
-                            : savedGrade === 'S'
-                              ? '#7C3AED'
-                              : savedGrade === 'A'
-                                ? '#047857'
-                                : '#0369A1';
-                    const gFill =
-                        savedGrade === 'S+'
-                            ? '#FEF08A'
-                            : savedGrade === 'S'
-                              ? '#EDE9FE'
-                              : savedGrade === 'A'
-                                ? '#D1FAE5'
-                                : '#E0F2FE';
-                    g.drawCircle(card.x + 24, card.y + 51, 10.6, gFill, ink, 1.5);
-                    VfxDraw.drawText(
-                        g,
-                        savedGrade,
-                        card.x + 24,
-                        card.y + (savedGrade === 'S+' ? 44.5 : 44),
-                        savedGrade === 'S+' ? 'bold 10px PingFang SC' : 'bold 11.5px PingFang SC',
-                        gCol,
-                        'transparent',
-                        0
-                    );
                 }
             }
 
             // Top-Right: Boss Trial Pill or Mechanic Emblem
             const lv = ORBIT_LEVELS[i];
-            const mx = card.x + card.w - 24;
-            const my = card.y + 20;
+            const mx = card.x + card.w - 28;
+            const my = card.y + 23;
             if (isBoss) {
-                this._drawCeramicCapsule(g, card.x + card.w - 49, card.y + 9, 41, 20, {
+                this._drawCeramicCapsule(g, card.x + card.w - 58, card.y + 10, 48, 24, {
                     fill: unlocked ? '#F59E0B' : '#CBD5E1',
                     alpha: 1,
                     border: ink,
-                    borderW: 1.4,
+                    borderW: 1.5,
                     shadowY: 0,
                 });
                 VfxDraw.drawText(
                     g,
                     L.trialPill,
-                    card.x + card.w - 28.5,
-                    card.y + 12.5,
-                    'bold 11px PingFang SC',
+                    card.x + card.w - 34,
+                    card.y + 15,
+                    'bold 13.5px PingFang SC',
                     '#FFFFFF',
                     'transparent',
                     0
                 );
             } else if (unlocked) {
                 if (lv.seesaws && lv.seesaws.length > 0) {
-                    g.drawLine(mx - 8, my + 2, mx + 8, my - 2, '#F59E0B', 4.0);
-                    g.drawPoly(0, 0, [mx, my + 1, mx - 5, my + 8, mx + 5, my + 8], '#94A3B8', ink, 1.3);
+                    g.drawLine(mx - 9, my + 2, mx + 9, my - 2, '#F59E0B', 4.5);
+                    g.drawPoly(0, 0, [mx, my + 1, mx - 5.5, my + 9, mx + 5.5, my + 9], '#94A3B8', ink, 1.4);
                 } else if (lv.boulders && lv.boulders.length > 0) {
-                    g.drawCircle(mx, my, 8.2, '#64748B', ink, 1.5);
-                    g.drawCircle(mx - 2.5, my - 2.5, 2.4, '#CBD5E1');
+                    g.drawCircle(mx, my, 9.2, '#64748B', ink, 1.6);
+                    g.drawCircle(mx - 2.8, my - 2.8, 2.8, '#CBD5E1');
                 } else if (lv.twin) {
-                    g.drawCircle(mx - 4, my + 1, 6.2, '#FFF1F2', '#EC4899', 1.5);
-                    g.drawCircle(mx + 4, my - 1, 6.2, '#FFFFFF', '#6366F1', 1.5);
+                    g.drawCircle(mx - 4.5, my + 1, 7.0, '#FFF1F2', '#EC4899', 1.6);
+                    g.drawCircle(mx + 4.5, my - 1, 7.0, '#FFFFFF', '#6366F1', 1.6);
                 } else if (lv.cannons && lv.cannons.length > 0) {
-                    g.drawCircle(mx, my, 8.6, '#F59E0B', ink, 1.5);
-                    g.drawCircle(mx, my, 3.4, '#FEF08A');
-                } else if (lv.gravFlips && lv.gravFlips.length > 0) {
-                    g.drawPoly(0, 0, [mx, my - 9, mx + 8, my, mx, my + 9, mx - 8, my], '#06B6D4', ink, 1.5);
-                } else if (lv.bumpers && lv.bumpers.length > 0) {
-                    g.drawCircle(mx, my, 8.8, '#FB7185', ink, 1.5);
+                    g.drawCircle(mx, my, 9.5, '#F59E0B', ink, 1.6);
                     g.drawCircle(mx, my, 3.8, '#FEF08A');
+                } else if (lv.gravFlips && lv.gravFlips.length > 0) {
+                    g.drawPoly(0, 0, [mx, my - 10, mx + 9, my, mx, my + 10, mx - 9, my], '#06B6D4', ink, 1.6);
+                } else if (lv.bumpers && lv.bumpers.length > 0) {
+                    g.drawCircle(mx, my, 9.6, '#FB7185', ink, 1.6);
+                    g.drawCircle(mx, my, 4.2, '#FEF08A');
                 } else if (lv.boostRings && lv.boostRings.length > 0) {
-                    g.drawCircle(mx, my, 8.6, undefined, '#14B8A6', 2.8);
+                    g.drawCircle(mx, my, 9.5, undefined, '#14B8A6', 3.0);
                 } else if (i === 62) {
-                    UiIcons.drawMagnetBrush(g, mx, my, 9.2, INK_COLORS.magnet);
+                    UiIcons.drawMagnetBrush(g, mx, my, 10.2, INK_COLORS.magnet);
                 } else if (lv.portals && lv.portals.length >= 2) {
-                    UiIcons.drawPortalIcon(g, mx - 5, my, 8.4, '#06B6D4');
-                    UiIcons.drawPortalIcon(g, mx + 6, my + 2, 7.8, '#A855F7');
+                    UiIcons.drawPortalIcon(g, mx - 5, my, 9.0, '#06B6D4');
+                    UiIcons.drawPortalIcon(g, mx + 6, my + 2, 8.4, '#A855F7');
                 } else if (lv.gates && lv.gates.length > 0) {
-                    UiIcons.drawDiamondSwitch(g, mx, my, 9.2, false);
+                    UiIcons.drawDiamondSwitch(g, mx, my, 10.2, false);
                 } else if (lv.portals && lv.portals.length > 0) {
-                    UiIcons.drawPortalIcon(g, mx, my, 9.6, '#A855F7');
+                    UiIcons.drawPortalIcon(g, mx, my, 10.5, '#A855F7');
                 } else if (lv.winds && lv.winds.length > 0) {
-                    UiIcons.drawWind(g, mx, my, 9.6, CERAMIC_SKY);
+                    UiIcons.drawWind(g, mx, my, 10.5, CERAMIC_SKY);
                 } else if (lv.crystals.some((c) => Boolean(c.ampX || c.ampY))) {
-                    this._drawMiniPatrolCrystalIcon(g, mx, my, 9.0);
+                    this._drawMiniPatrolCrystalIcon(g, mx, my, 10.0);
                 } else if (lv.planets.length >= 2) {
-                    this._drawMiniGravityIcon(g, mx, my, 9.0);
+                    this._drawMiniGravityIcon(g, mx, my, 10.0);
                 } else if (i === 2) {
-                    UiIcons.drawBoostBrush(g, mx, my, 9.0, INK_COLORS.boost);
+                    UiIcons.drawBoostBrush(g, mx, my, 10.2, INK_COLORS.boost);
                 } else if (i === 3) {
-                    UiIcons.drawBounceBrush(g, mx, my, 9.0, INK_COLORS.bounce);
+                    UiIcons.drawBounceBrush(g, mx, my, 10.2, INK_COLORS.bounce);
                 } else if (i === 0) {
-                    UiIcons.drawPlay(g, mx + 1, my, 8.2, CERAMIC_MINT, ink);
+                    UiIcons.drawPlay(g, mx + 1, my, 9.2, CERAMIC_MINT, ink);
                 } else {
-                    UiIcons.drawBridgeBrush(g, mx, my, 9.0, INK_COLORS.normal);
+                    UiIcons.drawBridgeBrush(g, mx, my, 10.2, INK_COLORS.normal);
                 }
             }
 
-            // Bottom Recessed Star Trough (cradles 3 gleaming cel-art stars or sleek padlock!)
-            const trW = card.w - 30;
+            // Bottom Recessed Star Trough (3 BIG Gleaming Stars!)
+            const trW = card.w - 32;
             const trX = card.cx - trW * 0.5;
-            const trY = card.y + 68;
-            this._drawStorybookTray(g, trX, trY, trW, 34, 17, unlocked ? '#F5F1FE' : '#E2E8F0', unlocked ? '#D7CFF0' : '#CBD5E1');
+            const trY = card.y + 80;
+            this._drawStorybookTray(g, trX, trY, trW, 40, 20, unlocked ? '#F5F1FE' : '#E2E8F0', unlocked ? '#D7CFF0' : '#CBD5E1');
             if (!unlocked) {
-                this._drawMiniPadlockIcon(g, card.cx, trY + 17, 9.0, '#94A3B8');
+                this._drawMiniPadlockIcon(g, card.cx, trY + 20, 10.5, '#94A3B8');
             } else {
                 for (let k = 0; k < 3; k++) {
-                    const scx = card.cx + (k - 1) * 35;
-                    const scy = trY + 17;
+                    const scx = card.cx + (k - 1) * 42;
+                    const scy = trY + 20;
                     const gotS = k < (this._model.bestStars[i] ?? 0);
-                    g.drawCircle(scx, scy, 12.2, gotS ? '#FEF08A' : '#E9E4F7', gotS ? '#F59E0B' : '#D5CEEB', 1.2);
-                    UiIcons.drawStar(g, scx, scy, 10.6, gotS, ink, '#FACC15');
+                    g.drawCircle(scx, scy, 14.5, gotS ? '#FEF08A' : '#E9E4F7', gotS ? '#F59E0B' : '#D5CEEB', 1.3);
+                    UiIcons.drawStar(g, scx, scy, 12.6, gotS, ink, '#FACC15');
                 }
             }
         }
@@ -14755,124 +14720,21 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         g.restore();
 
-        // Crisp Hover Tooltips (100% bilingual via OrbitLocale!)
-        if (this._ui.hoverId === 'menu_endless') {
-            this._drawCeramicTooltip(
-                g,
-                MENU_ENDLESS_X + MENU_ENDLESS_W * 0.5,
-                MENU_ENDLESS_Y - 2,
-                L.menuEndlessTip(this._model.currentEndlessStage),
-                false
-            );
-        }
-        if (this._ui.hoverId === 'menu_campaign_tab') {
-            this._drawCeramicTooltip(
-                g,
-                MENU_CAMP_TAB_X + MENU_CAMP_TAB_W * 0.5,
-                MENU_CAMP_TAB_Y - 2,
-                L.menuCampaignTip(this._model.getTotalBestStars(), ORBIT_LEVELS.length * 3),
-                false
-            );
-        }
-        if (this._ui.hoverId === 'menu_daily') {
-            this._drawCeramicTooltip(
-                g,
-                MENU_DAILY_X + MENU_DAILY_W * 0.5,
-                MENU_DAILY_Y - 2,
-                L.menuDailyTip(todayInfo.dateKey, dailyDone),
-                false
-            );
-        }
-        if (this._ui.hoverId && this._ui.hoverId.startsWith('lv_')) {
-            const hi = parseInt(this._ui.hoverId.slice(3), 10);
-            const lvSpec = ORBIT_LEVELS[hi];
-            const local = hi - activeChapter.startIdx;
-            if (lvSpec && local >= 0 && local < 12) {
-                const col = local % MENU_COLS;
-                const row = Math.floor(local / MENU_COLS);
-                const tcx = MENU_GRID_X0 + col * (MENU_CARD_W + MENU_CARD_GAP_X) + MENU_CARD_W * 0.5;
-                const tby = MENU_GRID_Y0 + row * (MENU_CARD_H + MENU_CARD_GAP_Y);
-                const bestTrick = this._model.bestTrickScores[hi] ?? 0;
-                const lockNote = this._model.isLevelUnlocked(hi)
-                    ? bestTrick > 0
-                        ? `${lvSpec.name} · ${bestTrick}pt`
-                        : lvSpec.name
-                    : `${lvSpec.name} (${L.lockedText})`;
-                this._drawCeramicTooltip(g, tcx, tby - 2, lockNote, false);
+        // Crisp Desktop Hover Tooltips (suppressed on mobile touch!)
+        if (!this._isTouchPointer && !this._isWeChatMiniGame) {
+            if (this._ui.hoverId === 'menu_endless') {
+                this._drawCeramicTooltip(g, MENU_ENDLESS_X + MENU_ENDLESS_W * 0.5, MENU_ENDLESS_Y - 2, L.menuEndlessTip(this._model.currentEndlessStage), false);
             }
-        }
-        // Full-Description Achievement Tooltip Card (hover OR tap on any of the 12 Achievement tiles!)
-        if (isWardrobeView) {
-            let achIdx: number | null = this._selectedAchIdx;
-            if (this._ui.hoverId && this._ui.hoverId.startsWith('ach_')) {
-                const hi = parseInt(this._ui.hoverId.slice(4), 10);
-                if (hi >= 0 && hi < ORBIT_ACHIEVEMENTS.length) achIdx = hi;
+            if (this._ui.hoverId === 'menu_campaign_tab') {
+                this._drawCeramicTooltip(g, MENU_CAMP_TAB_X + MENU_CAMP_TAB_W * 0.5, MENU_CAMP_TAB_Y - 2, L.menuCampaignTip(this._model.getTotalBestStars(), ORBIT_LEVELS.length * 3), false);
             }
-            if (achIdx !== null && ORBIT_ACHIEVEMENTS[achIdx]) {
-                const ach = ORBIT_ACHIEVEMENTS[achIdx];
-                const col = achIdx % MENU_COLS;
-                const row = Math.floor(achIdx / MENU_COLS);
-                const tileCx = MENU_GRID_X0 + col * (MENU_CARD_W + MENU_CARD_GAP_X) + MENU_CARD_W * 0.5;
-                const tileTop = ACH_GRID_Y0 + row * (ACH_CARD_H + ACH_GAP_Y);
-                const earned = this._meta.unlockedAchievements.has(ach.id);
-                const titleStr = isEn ? ach.nameEn : ach.nameZh;
-                const descStr = isEn ? ach.descEn : ach.descZh;
-                const statusStr = earned ? `✓ ${L.achTooltipUnlocked}` : L.achTooltipLocked;
-                const tipW = Math.max(280, Math.min(440, Math.max(titleStr.length * 14 + 100, descStr.length * (isEn ? 8.2 : 14.5) + 46)));
-                const tipH = 74;
-                const tipX = Math.max(MENU_X + 24, Math.min(MENU_X + MENU_W - 24 - tipW, tileCx - tipW * 0.5));
-                const tipY = tileTop - tipH - 10;
-                VfxDraw.withAlpha(g, 0.16, () => {
-                    g.drawPath(tipX, tipY + 4, roundRectPath(tipW, tipH, 16), { fillStyle: '#312E81' });
-                });
-                g.drawPath(tipX, tipY, roundRectPath(tipW, tipH, 16), {
-                    fillStyle: earned ? '#FFFDF5' : '#FFFFFF',
-                    strokeStyle: earned ? ach.accent : '#94A3B8',
-                    lineWidth: 2.0,
-                });
-                // Status pill top-right
-                const stW = isEn ? 74 : 58;
-                g.drawPath(tipX + tipW - stW - 12, tipY + 10, roundRectPath(stW, 22, 11), {
-                    fillStyle: earned ? '#FEF3C7' : '#F1F5F9',
-                    strokeStyle: earned ? ach.accent : '#CBD5E1',
-                    lineWidth: 1.2,
-                });
-                VfxDraw.drawText(
-                    g,
-                    statusStr,
-                    tipX + tipW - stW * 0.5 - 12,
-                    tipY + 14,
-                    'bold 11.5px PingFang SC',
-                    earned ? '#B45309' : '#64748B',
-                    'transparent',
-                    0
-                );
-                // Untruncated Title & Full Unlock Condition Description
-                VfxDraw.drawText(
-                    g,
-                    titleStr,
-                    tipX + (tipW - stW - 12) * 0.5 + 4,
-                    tipY + 13,
-                    'bold 15px PingFang SC',
-                    earned ? CERAMIC_INK : '#334155',
-                    'transparent',
-                    0
-                );
-                VfxDraw.drawText(
-                    g,
-                    descStr,
-                    tipX + tipW * 0.5,
-                    tipY + 43,
-                    '600 13px PingFang SC',
-                    earned ? '#5B4A8A' : '#475569',
-                    'transparent',
-                    0
-                );
+            if (this._ui.hoverId === 'menu_daily') {
+                this._drawCeramicTooltip(g, MENU_DAILY_X + MENU_DAILY_W * 0.5, MENU_DAILY_Y - 2, L.menuDailyTip(todayInfo.dateKey, dailyDone), false);
             }
         }
     }
 
-    /** Tab 4 (Records): Tactile Collector's Heraldry Banner, Trophy Shelf, Blueprint Scroll & Podium Ledger. */
+    /** Tab 4 (Awards & Records): Clean Grand Trophy Profile (Left) + 2-View Sub-Tab (6 Big Achievements / Daily Ledger) on Right! */
     private _drawRecordsTab(g: Laya.Graphics, isEn: boolean): void {
         const ink = '#4E4760';
         const prog = this._getLifetimeProgress();
@@ -14880,7 +14742,6 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const blueprintCount = Object.keys(this._meta.bestBlueprints).length;
         const bestEndless = this._model.bestEndlessStage;
 
-        // Offline Mastery Rank computed 100% locally (zero network/cloud!)
         const score = prog.totalStars + oneStrokeCount * 4 + prog.totalCrowns * 3 + bestEndless * 2;
         const rank =
             score >= 220
@@ -14893,412 +14754,328 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                       ? { zh: '彩虹画师', en: 'Rainbow Painter', col: '#047857', bg: '#D1FAE5', bd: '#10B981', lip: '#059669' }
                       : { zh: '星辰学徒', en: 'Star Apprentice', col: '#475569', bg: '#F1F5F9', bd: '#94A3B8', lip: '#64748B' };
 
-        // ===== Left Panel: Heraldry Crest + Glazed Trophy Shelf + Blueprint Scroll =====
-        const lx = MENU_X + 26;
+        // ===== Left Panel: Grand Rank Crest + 3 BIG Stat Rows + Clean Blueprint Bar =====
+        const lx = MENU_X + 28;
         const ly = MENU_Y + 86;
-        const lw = 468;
-        const lh = 466;
-        this._drawStorybookTray(g, lx, ly, lw, lh, 24, '#F5F2FE', '#C9BFE8');
+        const lw = 396;
+        const lh = 524;
+        this._drawStorybookTray(g, lx, ly, lw, lh, 26, '#F5F2FE', '#C9BFE8');
 
-        // Illustrated Heraldry Rank Banner with 3D lip & bold storybook ink
-        g.drawPath(lx + 16, ly + 18, roundRectPath(lw - 32, 60, 20), { fillStyle: rank.lip }, { strokeStyle: ink, lineWidth: 2.2 });
-        g.drawPath(lx + 16, ly + 14, roundRectPath(lw - 32, 60, 20), { fillStyle: rank.bg }, { strokeStyle: ink, lineWidth: 2.2 });
-        this._drawUiMiniCloud(g, lx + lw - 62, ly + 36, 0.56, 0.65);
-        g.drawCircle(lx + 52, ly + 44, 21, '#FFFFFF', ink, 2.0);
-        UiIcons.drawCrown(g, lx + 52, ly + 44, 12.5, rank.bd, ink);
-        VfxDraw.drawText(
-            g,
-            isEn ? `OFFLINE RANK · ${rank.en}` : `单机荣誉称号 · ${rank.zh}`,
-            lx + lw * 0.5 + 16,
-            ly + 34,
-            'bold 18.5px PingFang SC',
-            rank.col,
-            'transparent',
-            0
-        );
+        // Grand Rank Crest Card
+        g.drawPath(lx + 18, ly + 22, roundRectPath(lw - 36, 92, 22), { fillStyle: rank.lip }, { strokeStyle: ink, lineWidth: 2.3 });
+        g.drawPath(lx + 18, ly + 17, roundRectPath(lw - 36, 92, 22), { fillStyle: rank.bg }, { strokeStyle: ink, lineWidth: 2.3 });
+        g.drawCircle(lx + 68, ly + 63, 28, '#FFFFFF', ink, 2.2);
+        UiIcons.drawCrown(g, lx + 68, ly + 63, 16, rank.bd, ink);
+        VfxDraw.drawText(g, isEn ? rank.en : rank.zh, lx + lw * 0.5 + 24, ly + 48, 'bold 26px PingFang SC', rank.col, 'transparent', 0);
 
-        // 2x2 Glazed Enamel Trophy Medallion Tiles
+        // 3 BIG Spacious Stat Rows (Zero cramped 2x2 boxes!)
         const kpis = [
-            { label: isEn ? 'Total Stars' : '累计总星数', val: `${prog.totalStars}`, col: '#D97706', bg: '#FEF9C3', lip: '#E5B23E', icon: 'star' },
-            { label: isEn ? 'PAR Crowns' : '省墨皇冠', val: `${prog.totalCrowns}`, col: '#B45309', bg: '#FEF3C7', lip: '#D97706', icon: 'crown' },
-            { label: isEn ? '1-Stroke' : '一笔大师勋章', val: `${oneStrokeCount}`, col: '#6D28D9', bg: '#EDE9FE', lip: '#8B5CF6', icon: 'brush' },
-            { label: isEn ? 'Best Endless' : '无尽最高关', val: `∞${bestEndless}`, col: '#0369A1', bg: '#E0F2FE', lip: '#0EA5E9', icon: 'portal' },
+            { label: isEn ? 'Stars' : '总星数', val: `${prog.totalStars}`, col: '#D97706', bg: '#FEF9C3', lip: '#E5B23E', icon: 'star' },
+            { label: isEn ? 'Crowns' : '精墨皇冠', val: `${prog.totalCrowns}`, col: '#B45309', bg: '#FEF3C7', lip: '#D97706', icon: 'crown' },
+            { label: isEn ? 'Best Endless' : '无尽最高', val: `∞${bestEndless}`, col: '#0369A1', bg: '#E0F2FE', lip: '#0EA5E9', icon: 'portal' },
         ];
         for (let i = 0; i < kpis.length; i++) {
-            const col = i % 2;
-            const row = Math.floor(i / 2);
-            const kx = lx + 18 + col * 222;
-            const ky = ly + 90 + row * 98;
-            const kw = 210;
-            const kh = 84;
-            g.drawPath(kx, ky + 3.5, roundRectPath(kw, kh, 18), { fillStyle: kpis[i].lip }, { strokeStyle: ink, lineWidth: 1.9 });
-            g.drawPath(kx, ky, roundRectPath(kw, kh, 18), { fillStyle: '#FFFDF9' }, { strokeStyle: ink, lineWidth: 1.9 });
-            // Left circular enamel badge icon
-            const icx = kx + 38;
+            const ky = ly + 128 + i * 94;
+            const kw = lw - 36;
+            const kh = 78;
+            g.drawPath(lx + 18, ky + 4, roundRectPath(kw, kh, 20), { fillStyle: kpis[i].lip }, { strokeStyle: ink, lineWidth: 2.0 });
+            g.drawPath(lx + 18, ky, roundRectPath(kw, kh, 20), { fillStyle: '#FFFDF9' }, { strokeStyle: ink, lineWidth: 2.0 });
+            const icx = lx + 58;
             const icy = ky + kh * 0.5;
-            g.drawCircle(icx, icy, 22, kpis[i].bg, ink, 1.7);
-            if (kpis[i].icon === 'star') UiIcons.drawStar(g, icx, icy, 11.5, true, ink, '#FACC15');
-            else if (kpis[i].icon === 'crown') UiIcons.drawCrown(g, icx, icy, 10.5, '#F59E0B', ink);
-            else if (kpis[i].icon === 'brush') UiIcons.drawBridgeBrush(g, icx, icy, 11.0, '#7C3AED');
-            else UiIcons.drawPortalIcon(g, icx, icy, 10.8, '#0284C7');
-            VfxDraw.drawText(g, kpis[i].val, kx + 132, ky + 16, 'bold 26px PingFang SC', kpis[i].col, 'transparent', 0);
-            VfxDraw.drawText(g, kpis[i].label, kx + 132, ky + 54, 'bold 12px PingFang SC', '#6E648F', 'transparent', 0);
+            g.drawCircle(icx, icy, 24, kpis[i].bg, ink, 1.8);
+            if (kpis[i].icon === 'star') UiIcons.drawStar(g, icx, icy, 13, true, ink, '#FACC15');
+            else if (kpis[i].icon === 'crown') UiIcons.drawCrown(g, icx, icy, 12, '#F59E0B', ink);
+            else UiIcons.drawPortalIcon(g, icx, icy, 12.2, '#0284C7');
+            VfxDraw.drawText(g, kpis[i].label, lx + 100, icy - 10, 'bold 19px PingFang SC', '#5B527A', 'transparent', 0, 'left');
+            VfxDraw.drawText(g, kpis[i].val, lx + 18 + kw - 24, icy - 14, 'bold 28px PingFang SC', kpis[i].col, 'transparent', 0, 'right');
         }
 
-        // Warm Parchment Offline Blueprint Scroll Card + 3 Chunky Tactile Action Pills!
-        const bpY = ly + 296;
-        g.drawPath(lx + 16, bpY + 3, roundRectPath(lw - 32, 86, 18), { fillStyle: '#C4B5FD' });
-        g.drawPath(lx + 16, bpY, roundRectPath(lw - 32, 86, 18), { fillStyle: '#EEF2FF' }, { strokeStyle: ink, lineWidth: 1.9 });
+        // Bottom Compact Blueprint Action Row
         VfxDraw.drawText(
             g,
-            isEn ? `Local Blueprint Book · ${blueprintCount} Saved` : `本地画法卷轴 · 已收藏 ${blueprintCount} 关最佳画法`,
+            isEn ? `Saved Paths (${blueprintCount})` : `画法收藏 · ${blueprintCount} 关`,
             lx + lw * 0.5,
-            bpY + 18,
-            'bold 15px PingFang SC',
-            '#3B2D63',
+            ly + lh - 96,
+            'bold 16px PingFang SC',
+            '#6E648F',
             'transparent',
             0
         );
-        VfxDraw.drawText(
-            g,
-            isEn ? '100% Offline RO1 Codes — Copy/Paste Without Internet' : '纯单机离线画法码 (RO1-...) · 零联网剪贴板互传重放',
-            lx + lw * 0.5,
-            bpY + 48,
-            '600 12.5px PingFang SC',
-            '#5B527A',
-            'transparent',
-            0
-        );
-
-        const bx0 = MENU_X + 42;
-        const by = MENU_Y + 486;
+        const by = ly + lh - 62;
+        const bw = (lw - 32 - 16) / 3;
         const hasBest = Boolean(this._meta.bestBlueprints[this._getCurrentStageKey()]);
-        this._drawTactilePillBtn(g, {
-            x: bx0,
-            y: by,
-            w: 138,
-            h: 44,
-            r: 22,
-            variant: hasBest ? 'primary' : 'locked',
-            spring: this._ui.getSpring('rec_replay_best'),
-        });
-        VfxDraw.drawText(g, isEn ? 'Replay Best' : '重放本关最佳', bx0 + 69, by + 13, 'bold 13.5px PingFang SC', hasBest ? '#FFFFFF' : '#94A3B8', 'transparent', 0);
+        this._drawTactilePillBtn(g, { x: lx + 16, y: by, w: bw, h: 46, r: 23, variant: hasBest ? 'primary' : 'locked', spring: this._ui.getSpring('rec_replay_best') });
+        VfxDraw.drawText(g, isEn ? 'Replay' : '回放', lx + 16 + bw * 0.5, by + 13, 'bold 16.5px PingFang SC', hasBest ? '#FFFFFF' : '#94A3B8', 'transparent', 0);
 
-        this._drawTactilePillBtn(g, {
-            x: bx0 + 148,
-            y: by,
-            w: 138,
-            h: 44,
-            r: 22,
-            variant: 'indigo',
-            spring: this._ui.getSpring('rec_copy_bp'),
-        });
-        VfxDraw.drawText(g, isEn ? 'Copy Code' : '复制画法码', bx0 + 217, by + 13, 'bold 13.5px PingFang SC', '#FFFFFF', 'transparent', 0);
+        this._drawTactilePillBtn(g, { x: lx + 16 + bw + 8, y: by, w: bw, h: 46, r: 23, variant: 'indigo', spring: this._ui.getSpring('rec_copy_bp') });
+        VfxDraw.drawText(g, isEn ? 'Copy' : '复制', lx + 16 + bw + 8 + bw * 0.5, by + 13, 'bold 16.5px PingFang SC', '#FFFFFF', 'transparent', 0);
 
-        this._drawTactilePillBtn(g, {
-            x: bx0 + 296,
-            y: by,
-            w: 138,
-            h: 44,
-            r: 22,
-            variant: 'gold',
-            spring: this._ui.getSpring('rec_import_bp'),
-        });
-        VfxDraw.drawText(g, isEn ? 'Import Code' : '导入画法码', bx0 + 365, by + 13, 'bold 13.5px PingFang SC', '#FFFFFF', 'transparent', 0);
+        this._drawTactilePillBtn(g, { x: lx + 16 + (bw + 8) * 2, y: by, w: bw, h: 46, r: 23, variant: 'gold', spring: this._ui.getSpring('rec_import_bp') });
+        VfxDraw.drawText(g, isEn ? 'Import' : '导入', lx + 16 + (bw + 8) * 2 + bw * 0.5, by + 13, 'bold 16.5px PingFang SC', '#FFFFFF', 'transparent', 0);
 
-        // ===== Right Panel: Daily Challenge Podium Ledger & Progress Bar Milestones =====
-        const rx = MENU_X + 514;
-        const rw = 484;
-        this._drawStorybookTray(g, rx, ly, rw, lh, 24, '#FFFDF8', '#C9BFE8');
-        // Header ribbon strip
-        g.drawPath(rx + 16, ly + 14, roundRectPath(rw - 32, 36, 18), { fillStyle: '#EEF4FF' }, { strokeStyle: '#B8CEF0', lineWidth: 1.4 });
-        this._drawSunEmblem(g, rx + 40, ly + 32, 9.0, false);
+        // ===== Right Panel: Clean 2-Option Sub-Switch (Awards 6-per-page | Daily Records) =====
+        const rx = lx + lw + 20;
+        const rw = MENU_W - 56 - lw - 20;
+        this._drawStorybookTray(g, rx, ly, rw, lh, 26, '#FFFDF8', '#C9BFE8');
+
+        const achEarnedN = this._meta.unlockedAchievements.size;
+        const achTotN = ORBIT_ACHIEVEMENTS.length;
+        const subW = (rw - 44 - 14) * 0.5;
+        const isAchSub = this._recordsSubTab === 'awards';
+
+        const subAchBtn = this._drawTactilePillBtn(g, {
+            x: rx + 22,
+            y: ly + 18,
+            w: subW,
+            h: 50,
+            r: 25,
+            variant: isAchSub ? 'gold' : 'secondary',
+            spring: this._ui.getSpring('rec_sub_ach'),
+        });
         VfxDraw.drawText(
             g,
-            isEn ? 'Local Daily Challenge Hall of Fame' : '每日挑战本地荣誉榜 (纯单机)',
-            rx + rw * 0.5 + 8,
-            ly + 23,
-            'bold 15px PingFang SC',
-            '#3B2D63',
+            isEn ? `Awards  ${achEarnedN}/${achTotN}` : `成就勋章  ${achEarnedN}/${achTotN}`,
+            subAchBtn.cx,
+            subAchBtn.cy - 10,
+            'bold 18.5px PingFang SC',
+            isAchSub ? '#FFFFFF' : '#5B527A',
             'transparent',
             0
         );
 
-        const hist = this._meta.dailyHistory.slice(0, 5);
-        if (hist.length === 0) {
-            this._drawStorybookTray(g, rx + 22, ly + 66, rw - 44, 108, 18, '#F6F3FE', '#D4CCEE');
-            UiIcons.drawCrown(g, rx + rw * 0.5, ly + 96, 15, '#F59E0B', ink);
-            VfxDraw.drawText(
-                g,
-                isEn ? 'Clear Today\'s Daily Challenge to Claim #1!' : '通关右上角「每日挑战」即可荣登本机榜首',
-                rx + rw * 0.5,
-                ly + 122,
-                'bold 14px PingFang SC',
-                '#4E4760',
-                'transparent',
-                0
-            );
-            VfxDraw.drawText(
-                g,
-                isEn ? '100% Local Storage · Zero Network Calls' : '全部战绩仅保存于本机 · 零联网',
-                rx + rw * 0.5,
-                ly + 148,
-                '600 12px PingFang SC',
-                '#8B81AD',
-                'transparent',
-                0
-            );
-        } else {
-            for (let i = 0; i < hist.length; i++) {
-                const rec = hist[i];
-                const ry = ly + 62 + i * 48;
-                const isTop = i === 0;
-                const medalFill = i === 0 ? '#FACC15' : i === 1 ? '#CBD5E1' : i === 2 ? '#FDBA74' : '#E9E4F7';
-                g.drawPath(rx + 18, ry + 3, roundRectPath(rw - 36, 40, 16), { fillStyle: isTop ? '#E5B23E' : '#D5CEEB' });
-                g.drawPath(rx + 18, ry, roundRectPath(rw - 36, 40, 16), { fillStyle: isTop ? '#FFFBEB' : '#FFFDF9' }, { strokeStyle: isTop ? ink : '#B8AEDB', lineWidth: isTop ? 1.9 : 1.4 });
-                // Podium rank circular medal
-                g.drawCircle(rx + 44, ry + 20, 13.5, medalFill, ink, 1.6);
-                VfxDraw.drawText(g, `${i + 1}`, rx + 44, ry + 12, 'bold 13.5px PingFang SC', ink, 'transparent', 0);
-                VfxDraw.drawText(g, rec.dateKey, rx + 122, ry + 12, 'bold 14px PingFang SC', '#3B2D63', 'transparent', 0);
-                for (let st = 0; st < 3; st++) {
-                    UiIcons.drawStar(g, rx + 218 + st * 22, ry + 20, 8.6, st < rec.stars, ink, '#FACC15');
+        const subDailyBtn = this._drawTactilePillBtn(g, {
+            x: rx + 22 + subW + 14,
+            y: ly + 18,
+            w: subW,
+            h: 50,
+            r: 25,
+            variant: !isAchSub ? 'indigo' : 'secondary',
+            spring: this._ui.getSpring('rec_sub_daily'),
+        });
+        VfxDraw.drawText(
+            g,
+            isEn ? 'Daily Records' : '每日记录',
+            subDailyBtn.cx,
+            subDailyBtn.cy - 10,
+            'bold 18.5px PingFang SC',
+            !isAchSub ? '#FFFFFF' : '#5B527A',
+            'transparent',
+            0
+        );
+
+        if (isAchSub) {
+            // 2x3 = 6 HUGE Untruncated Achievement Cards per page (Zero "..." truncation!)
+            const pageStart = this._awardsPage * 6;
+            const cw = (rw - 44 - 16) * 0.5;
+            const ch = 112;
+            for (let k = 0; k < 6; k++) {
+                const a = pageStart + k;
+                const ach = ORBIT_ACHIEVEMENTS[a];
+                if (!ach) break;
+                const col = k % 2;
+                const row = Math.floor(k / 2);
+                const ax = rx + 22 + col * (cw + 16);
+                const ay = ly + 86 + row * (ch + 14);
+                const earned = this._meta.unlockedAchievements.has(ach.id);
+                const lip = earned ? '#E5A93C' : '#CBD5E1';
+                const bd = earned ? ink : '#BFC8D7';
+                g.drawPath(ax, ay + 4, roundRectPath(cw, ch, 20), { fillStyle: lip }, { strokeStyle: bd, lineWidth: earned ? 2.1 : 1.5 });
+                g.drawPath(ax, ay, roundRectPath(cw, ch, 20), { fillStyle: earned ? '#FFFDF5' : '#F4F7FB' }, { strokeStyle: bd, lineWidth: earned ? 2.1 : 1.5 });
+
+                // Big Left Enamel Medallion (r = 26)
+                const icx = ax + 42;
+                const icy = ay + ch * 0.5;
+                g.drawCircle(icx, icy + 2.5, 26, earned ? '#B45309' : '#CBD5E1');
+                g.drawCircle(icx, icy, 26, earned ? '#FEF08A' : '#E2E8F0', earned ? ink : '#94A3B8', 2.0);
+                g.drawCircle(icx, icy, 20, earned ? '#FFFBEB' : '#EDF2F7', earned ? ach.accent : '#CBD5E1', 1.4);
+                if (earned) {
+                    if (ach.icon === 'crown') UiIcons.drawCrown(g, icx, icy, 12, '#F59E0B', ink);
+                    else if (ach.icon === 'portal') UiIcons.drawPortalIcon(g, icx, icy, 12.2, ach.accent);
+                    else if (ach.icon === 'bounce') UiIcons.drawBounceBrush(g, icx, icy, 12, ach.accent);
+                    else if (ach.icon === 'boost') UiIcons.drawBoostBrush(g, icx, icy, 12, ach.accent);
+                    else if (ach.icon === 'sun') this._drawSunEmblem(g, icx, icy, 10.5, false);
+                    else UiIcons.drawStar(g, icx, icy, 12.2, true, ink, '#FACC15');
+                } else {
+                    this._drawMiniPadlockIcon(g, icx, icy, 8.6, '#94A3B8');
                 }
-                this._drawCeramicCapsule(g, rx + 296, ry + 8, 66, 24, { fill: '#ECFDF5', border: '#10B981', borderW: 1.2, shadowY: 0 });
-                VfxDraw.drawText(g, `${rec.inkUsedPct}%墨`, rx + 329, ry + 13, 'bold 12px PingFang SC', '#047857', 'transparent', 0);
-                if (rec.oneStroke) {
-                    this._drawCeramicCapsule(g, rx + 372, ry + 8, 68, 24, { fill: '#EDE9FE', border: '#8B5CF6', borderW: 1.2, shadowY: 0 });
-                    VfxDraw.drawText(g, isEn ? '1-STR' : '一笔大师', rx + 406, ry + 13, 'bold 11.5px PingFang SC', '#6D28D9', 'transparent', 0);
+
+                // Big Title + Clean 2-Line Untruncated Condition Text!
+                const tx = ax + 82;
+                const titleStr = isEn ? ach.nameEn : ach.nameZh;
+                const descStr = isEn ? ach.descEn : ach.descZh;
+                VfxDraw.drawText(g, titleStr, tx, ay + 18, 'bold 19px PingFang SC', earned ? '#3B2D63' : '#64748B', 'transparent', 0, 'left');
+                const maxLine = isEn ? 23 : 11;
+                if (descStr.length <= maxLine) {
+                    VfxDraw.drawText(g, descStr, tx, ay + 54, '600 15px PingFang SC', earned ? '#5B527A' : '#94A3B8', 'transparent', 0, 'left');
+                } else {
+                    let cut = maxLine;
+                    if (isEn) {
+                        const spIdx = descStr.lastIndexOf(' ', maxLine);
+                        if (spIdx > 10) cut = spIdx;
+                    }
+                    VfxDraw.drawText(g, descStr.slice(0, cut).trim(), tx, ay + 48, '600 14.5px PingFang SC', earned ? '#5B527A' : '#94A3B8', 'transparent', 0, 'left');
+                    VfxDraw.drawText(g, descStr.slice(cut).trim(), tx, ay + 71, '600 14.5px PingFang SC', earned ? '#5B527A' : '#94A3B8', 'transparent', 0, 'left');
+                }
+            }
+
+            // Bottom Clean Page Controls (‹ 1 / 2 ›)
+            const pgY = ly + lh - 56;
+            const pL = this._drawCeramicCircleBtn(g, { cx: rx + rw * 0.5 - 88, cy: pgY + 20, r: 22, fill: '#FFFDF9', border: ink, borderW: 1.9, spring: this._ui.getSpring('ach_prev') });
+            VfxDraw.drawText(g, '‹', pL.cx - 1, pL.cy - 13, 'bold 24px PingFang SC', ink, 'transparent', 0);
+            VfxDraw.drawText(g, `${this._awardsPage + 1} / 2`, rx + rw * 0.5, pgY + 10, 'bold 18px PingFang SC', '#5B4E84', 'transparent', 0);
+            const pR = this._drawCeramicCircleBtn(g, { cx: rx + rw * 0.5 + 88, cy: pgY + 20, r: 22, fill: '#FFFDF9', border: ink, borderW: 1.9, spring: this._ui.getSpring('ach_next') });
+            VfxDraw.drawText(g, '›', pR.cx + 1, pR.cy - 13, 'bold 24px PingFang SC', ink, 'transparent', 0);
+        } else {
+            // Clean Spacious Daily Challenge Podium List
+            const hist = this._meta.dailyHistory.slice(0, 5);
+            if (hist.length === 0) {
+                this._drawStorybookTray(g, rx + 42, ly + 148, rw - 84, 196, 24, '#F6F3FE', '#D4CCEE');
+                UiIcons.drawCrown(g, rx + rw * 0.5, ly + 208, 22, '#F59E0B', ink);
+                VfxDraw.drawText(
+                    g,
+                    isEn ? 'Clear Daily Challenge to appear here' : '完成右上角「每日挑战」即可上榜',
+                    rx + rw * 0.5,
+                    ly + 258,
+                    'bold 20px PingFang SC',
+                    '#4E4760',
+                    'transparent',
+                    0
+                );
+            } else {
+                for (let i = 0; i < hist.length; i++) {
+                    const rec = hist[i];
+                    const ry = ly + 94 + i * 78;
+                    const isTop = i === 0;
+                    const medalFill = i === 0 ? '#FACC15' : i === 1 ? '#CBD5E1' : i === 2 ? '#FDBA74' : '#E9E4F7';
+                    g.drawPath(rx + 24, ry + 4, roundRectPath(rw - 48, 64, 20), { fillStyle: isTop ? '#E5B23E' : '#D5CEEB' });
+                    g.drawPath(rx + 24, ry, roundRectPath(rw - 48, 64, 20), { fillStyle: isTop ? '#FFFBEB' : '#FFFDF9' }, { strokeStyle: isTop ? ink : '#B8AEDB', lineWidth: isTop ? 2.1 : 1.5 });
+                    g.drawCircle(rx + 60, ry + 32, 18, medalFill, ink, 1.8);
+                    VfxDraw.drawText(g, `${i + 1}`, rx + 60, ry + 22, 'bold 18px PingFang SC', ink, 'transparent', 0);
+                    VfxDraw.drawText(g, rec.dateKey, rx + 162, ry + 22, 'bold 18.5px PingFang SC', '#3B2D63', 'transparent', 0);
+                    for (let st = 0; st < 3; st++) {
+                        UiIcons.drawStar(g, rx + 286 + st * 28, ry + 32, 11.2, st < rec.stars, ink, '#FACC15');
+                    }
+                    this._drawCeramicCapsule(g, rx + 388, ry + 16, 86, 32, { fill: '#ECFDF5', border: '#10B981', borderW: 1.5, shadowY: 0 });
+                    VfxDraw.drawText(g, `${rec.inkUsedPct}%墨`, rx + 431, ry + 23, 'bold 16px PingFang SC', '#047857', 'transparent', 0);
+                    if (rec.oneStroke) {
+                        this._drawCeramicCapsule(g, rx + 486, ry + 16, 94, 32, { fill: '#EDE9FE', border: '#8B5CF6', borderW: 1.5, shadowY: 0 });
+                        VfxDraw.drawText(g, isEn ? '1-STR' : '一笔通', rx + 533, ry + 23, 'bold 15.5px PingFang SC', '#6D28D9', 'transparent', 0);
+                    }
                 }
             }
         }
-
-        // Visual Progress-Bar Mastery Milestones Shelf
-        const msY = ly + 314;
-        this._drawHeaderDivider(g, rx + rw * 0.5, msY + 8, rw - 52, '#C9BFE8');
-        this._drawCeramicCapsule(g, rx + rw * 0.5 - 82, msY - 4, 164, 24, { fill: '#FFFDF8', border: '#C9BFE8', borderW: 1.3, shadowY: 0 });
-        VfxDraw.drawText(g, isEn ? 'Mastery Milestones' : '单机大师里程碑', rx + rw * 0.5, msY + 1, 'bold 12.5px PingFang SC', '#5B4E84', 'transparent', 0);
-
-        const milestones = [
-            { label: isEn ? '1-Stroke ×10' : '一笔大师 ×10', cur: oneStrokeCount, req: 10, col: '#8B5CF6', sheen: '#DDD6FE' },
-            { label: isEn ? 'PAR Crowns ×30' : '省墨皇冠 ×30', cur: prog.totalCrowns, req: 30, col: '#F59E0B', sheen: '#FEF08A' },
-            { label: isEn ? 'Total Stars ×120' : '累计星辰 ×120', cur: prog.totalStars, req: 120, col: '#EAB308', sheen: '#FEF9C3' },
-            { label: isEn ? 'Endless ∞20' : '无尽突破 ∞20', cur: bestEndless, req: 20, col: '#10B981', sheen: '#6EE7B7' },
-        ];
-        for (let m = 0; m < milestones.length; m++) {
-            const col = m % 2;
-            const row = Math.floor(m / 2);
-            const mx = rx + 18 + col * 228;
-            const my = msY + 28 + row * 56;
-            const done = milestones[m].cur >= milestones[m].req;
-            const curVal = Math.min(milestones[m].cur, milestones[m].req);
-            this._drawStorybookTray(g, mx, my, 218, 48, 15, done ? '#ECFDF5' : '#F6F3FE', done ? '#10B981' : '#D4CCEE');
-            VfxDraw.drawText(g, `${done ? '✓ ' : ''}${milestones[m].label}`, mx + 68, my + 7, 'bold 12px PingFang SC', done ? '#047857' : '#3B2D63', 'transparent', 0);
-            VfxDraw.drawText(g, `${curVal}/${milestones[m].req}`, mx + 184, my + 7, 'bold 12px PingFang SC', done ? '#059669' : '#6E648F', 'transparent', 0);
-            this._drawStorybookProgressBar(g, mx + 14, my + 29, 190, 10, curVal / milestones[m].req, milestones[m].col, milestones[m].sheen);
-        }
     }
 
-    /** Tab 5 (Workshop): Illustrated Blueprint Drafting Atelier (Create, Edit, Verify & Share ROL1 Codes Offline). */
+    /** Workshop Gallery (accessible from Top-Right Quick Menu -> 关卡工坊): Big Airy Drafting Cards! */
     private _drawWorkshopTab(g: Laya.Graphics, isEn: boolean): void {
         const ink = '#4E4760';
         const slots = this._meta.customLevels;
 
-        // Top Atelier Drafting Action Header
-        this._drawStorybookTray(g, MENU_X + 24, MENU_Y + 84, MENU_W - 48, 58, 20, '#EAF4FF', '#A7CBF0');
-        // Subtle blueprint drafting grid lines across header
-        VfxDraw.withAlpha(g, 0.25, () => {
-            for (let gx = MENU_X + 48; gx < MENU_X + MENU_W - 40; gx += 28) {
-                g.drawLine(gx, MENU_Y + 86, gx, MENU_Y + 140, '#60A5FA', 1);
-            }
-        });
-
+        this._drawStorybookTray(g, MENU_X + 28, MENU_Y + 86, MENU_W - 56, 66, 22, '#EAF4FF', '#A7CBF0');
         this._drawTactilePillBtn(g, {
-            x: MENU_X + 32,
-            y: MENU_Y + 90,
+            x: MENU_X + 36,
+            y: MENU_Y + 94,
             w: 210,
-            h: 46,
-            r: 23,
+            h: 50,
+            r: 25,
             variant: 'primary',
             spring: this._ui.getSpring('work_new'),
         });
-        VfxDraw.drawText(
-            g,
-            isEn ? '+ New Offline Level' : '+ 新建离线关卡',
-            MENU_X + 137,
-            MENU_Y + 104,
-            'bold 15px PingFang SC',
-            '#FFFFFF',
-            'transparent',
-            0
-        );
+        VfxDraw.drawText(g, isEn ? '+ New Level' : '+ 新建关卡', MENU_X + 141, MENU_Y + 109, 'bold 18px PingFang SC', '#FFFFFF', 'transparent', 0);
 
         this._drawTactilePillBtn(g, {
-            x: MENU_X + 256,
-            y: MENU_Y + 90,
+            x: MENU_X + 264,
+            y: MENU_Y + 94,
             w: 210,
-            h: 46,
-            r: 23,
+            h: 50,
+            r: 25,
             variant: 'indigo',
             spring: this._ui.getSpring('work_import'),
         });
-        VfxDraw.drawText(
-            g,
-            isEn ? 'Import Code (ROL1)' : '导入关卡码 (ROL1)',
-            MENU_X + 361,
-            MENU_Y + 104,
-            'bold 14.5px PingFang SC',
-            '#FFFFFF',
-            'transparent',
-            0
-        );
+        VfxDraw.drawText(g, isEn ? 'Import Level' : '导入关卡', MENU_X + 369, MENU_Y + 109, 'bold 18px PingFang SC', '#FFFFFF', 'transparent', 0);
 
-        this._drawCeramicCapsule(g, MENU_X + 486, MENU_Y + 95, 504, 36, {
+        this._drawCeramicCapsule(g, MENU_X + MENU_W - 154, MENU_Y + 99, 114, 40, {
             fill: '#FFFDF8',
             border: '#93C5FD',
-            borderW: 1.5,
+            borderW: 1.6,
             shadowY: 1,
         });
-        VfxDraw.drawText(
-            g,
-            isEn
-                ? `Offline Atelier · ${slots.length}/12 Local Slots · Share via ROL1 Code`
-                : `纯单机离线工坊 · 已收藏 ${slots.length}/12 关 · 剪贴板互传关卡码`,
-            MENU_X + 738,
-            MENU_Y + 105,
-            'bold 13.5px PingFang SC',
-            '#1E3A8A',
-            'transparent',
-            0
-        );
+        VfxDraw.drawText(g, `${slots.length} / 12`, MENU_X + MENU_W - 97, MENU_Y + 109, 'bold 18px PingFang SC', '#1E3A8A', 'transparent', 0);
 
         if (slots.length === 0) {
-            // Illustrated Blueprint Drafting Studio Welcome Card!
             const ex = MENU_X + 76;
-            const ey = MENU_Y + 168;
+            const ey = MENU_Y + 174;
             const ew = MENU_W - 152;
-            const eh = 340;
-            g.drawPath(ex, ey + 5, roundRectPath(ew, eh, 26), { fillStyle: '#93C5FD' }, { strokeStyle: ink, lineWidth: 2.3 });
-            g.drawPath(ex, ey, roundRectPath(ew, eh, 26), { fillStyle: '#F0F9FF' }, { strokeStyle: ink, lineWidth: 2.3 });
-            // Blueprint drafting dot-grid texture inside card
-            VfxDraw.withAlpha(g, 0.24, () => {
-                for (let gx = ex + 26; gx < ex + ew - 16; gx += 32) {
-                    g.drawLine(gx, ey + 10, gx, ey + eh - 10, '#60A5FA', 1);
-                }
-                for (let gy = ey + 24; gy < ey + eh - 16; gy += 32) {
-                    g.drawLine(ex + 10, gy, ex + ew - 10, gy, '#60A5FA', 1);
-                }
+            const eh = 408;
+            g.drawPath(ex, ey + 5, roundRectPath(ew, eh, 28), { fillStyle: '#93C5FD' }, { strokeStyle: ink, lineWidth: 2.4 });
+            g.drawPath(ex, ey, roundRectPath(ew, eh, 28), { fillStyle: '#F0F9FF' }, { strokeStyle: ink, lineWidth: 2.4 });
+            VfxDraw.withAlpha(g, 0.22, () => {
+                for (let gx = ex + 28; gx < ex + ew - 16; gx += 36) g.drawLine(gx, ey + 10, gx, ey + eh - 10, '#60A5FA', 1);
+                for (let gy = ey + 28; gy < ey + eh - 16; gy += 36) g.drawLine(ex + 10, gy, ex + ew - 10, gy, '#60A5FA', 1);
             });
-            // Mini storybook physics illustration row: Buddy -> Rainbow Bridge -> Seesaw -> Boulder -> Goal Planet!
-            const illusY = ey + 100;
-            this._drawStarSproutBuddy(g, ex + 185, illusY, this._buddyRig, 1.05, 'excited_preview', false);
-            g.drawLine(ex + 242, illusY + 12, ex + 362, illusY - 6, '#6366F1', 7.0);
-            UiIcons.drawStar(g, ex + 302, illusY - 22, 10.5, true, ink, '#FACC15');
-            g.drawLine(ex + 404, illusY + 8, ex + 518, illusY - 2, '#F59E0B', 9.5);
-            g.drawPoly(0, 0, [ex + 461, illusY + 4, ex + 448, illusY + 24, ex + 474, illusY + 24], '#CBD5E1', ink, 2);
-            UiIcons.drawStar(g, ex + 461, illusY - 24, 10.5, true, ink, '#FACC15');
-            g.drawCircle(ex + 576, illusY - 6, 18, '#64748B', ink, 2.2);
-            g.drawCircle(ex + 571, illusY - 12, 5, '#CBD5E1');
-            g.drawCircle(ex + 678, illusY, 28, '#FFE169', ink, 2.4);
-            g.drawLine(ex + 638, illusY + 8, ex + 718, illusY - 8, '#FDE68A', 4.5);
-            g.drawCircle(ex + 670, illusY - 2, 3.2, ink);
-            g.drawCircle(ex + 686, illusY - 2, 3.2, ink);
-            UiIcons.drawCrown(g, ex + 678, illusY - 36, 11, '#F59E0B', ink);
+            const illusY = ey + 110;
+            this._drawStarSproutBuddy(g, ex + 200, illusY, this._buddyRig, 1.25, 'excited_preview', false);
+            g.drawLine(ex + 266, illusY + 14, ex + 402, illusY - 6, '#6366F1', 8.0);
+            UiIcons.drawStar(g, ex + 334, illusY - 26, 12.5, true, ink, '#FACC15');
+            g.drawLine(ex + 450, illusY + 8, ex + 580, illusY - 2, '#F59E0B', 11.0);
+            g.drawPoly(0, 0, [ex + 515, illusY + 4, ex + 500, illusY + 28, ex + 530, illusY + 28], '#CBD5E1', ink, 2.2);
+            UiIcons.drawStar(g, ex + 515, illusY - 28, 12.5, true, ink, '#FACC15');
+            g.drawCircle(ex + 644, illusY - 6, 21, '#64748B', ink, 2.4);
+            g.drawCircle(ex + 762, illusY, 32, '#FFE169', ink, 2.6);
+            g.drawLine(ex + 716, illusY + 9, ex + 808, illusY - 9, '#FDE68A', 5.0);
+            g.drawCircle(ex + 753, illusY - 2, 3.6, ink);
+            g.drawCircle(ex + 771, illusY - 2, 3.6, ink);
+            UiIcons.drawCrown(g, ex + 762, illusY - 42, 13, '#F59E0B', ink);
 
+            VfxDraw.drawText(g, isEn ? 'Build Your Own Stage' : '自制你的物理关卡', W * 0.5, ey + 186, 'bold 28px PingFang SC', '#1E3A8A', 'transparent', 0);
             VfxDraw.drawText(
                 g,
-                isEn ? 'Craft Your Own Physics Brain-Teaser!' : '亲手打造你的专属物理脑洞关卡！',
+                isEn ? 'Place parts, test-play & share with friends' : '摆放机关并试玩通关，即可保存分享',
                 W * 0.5,
-                ey + 178,
-                'bold 23px PingFang SC',
-                '#1E3A8A',
-                'transparent',
-                0
-            );
-            VfxDraw.drawText(
-                g,
-                isEn
-                    ? 'Freely place planets, stars, crystals, seesaws & rolling boulders — test-play to earn the Verified Seal!'
-                    : '自由摆放引力/斥力星、星星、水晶、木台、跷跷板与滚石，试玩通关即可生成认证离线关卡码！',
-                W * 0.5,
-                ey + 224,
-                '600 14.5px PingFang SC',
+                ey + 232,
+                '600 18px PingFang SC',
                 '#475569',
                 'transparent',
                 0
             );
-            this._drawCeramicCapsule(g, W * 0.5 - 178, ey + 266, 356, 36, {
-                fill: '#ECFDF5',
-                border: '#10B981',
-                borderW: 1.6,
-                shadowY: 1,
+            const ctaBtn = this._drawTactilePillBtn(g, {
+                x: W * 0.5 - 126,
+                y: ey + 292,
+                w: 252,
+                h: 54,
+                r: 27,
+                variant: 'primary',
+                spring: this._ui.getSpring('work_new'),
             });
-            VfxDraw.drawText(
-                g,
-                isEn ? 'Tap "+ New Offline Level" above to start crafting' : '点击左上角「+ 新建离线关卡」立即开始创作',
-                W * 0.5,
-                ey + 276,
-                'bold 14px PingFang SC',
-                '#047857',
-                'transparent',
-                0
-            );
+            VfxDraw.drawText(g, isEn ? '+ Start Building' : '+ 开始创作', ctaBtn.cx, ctaBtn.cy - 10, 'bold 20px PingFang SC', '#FFFFFF', 'transparent', 0);
             return;
         }
 
-        // 3x4 Tactile Blueprint Cards inside recessed Atelier Tray
-        this._drawStorybookTray(g, MENU_X + 24, MENU_Y + 146, MENU_W - 48, MENU_H - 164, 22, '#F4F1FE', '#C9BFE8');
+        this._drawStorybookTray(g, MENU_X + 28, MENU_Y + 158, MENU_W - 56, MENU_H - 180, 22, '#F4F1FE', '#C9BFE8');
         for (let i = 0; i < Math.min(12, slots.length); i++) {
             const slot = slots[i];
             const col = i % 3;
             const row = Math.floor(i / 3);
-            const cx = MENU_X + 32 + col * 326;
-            const cy = MENU_Y + 152 + row * 102;
-            const cw = 312;
-            const ch = 94;
+            const cw = 336;
+            const ch = 104;
+            const cx = MENU_X + 34 + col * (cw + 22);
+            const cy = MENU_Y + 166 + row * (ch + 14);
             const lip = slot.verified ? '#10B981' : '#94A3B8';
-            g.drawPath(cx, cy + 3.5, roundRectPath(cw, ch, 18), { fillStyle: lip }, { strokeStyle: ink, lineWidth: 1.9 });
-            g.drawPath(cx, cy, roundRectPath(cw, ch, 18), { fillStyle: '#FFFDF9' }, { strokeStyle: ink, lineWidth: 1.9 });
-            // Blueprint tinted header strip
-            g.drawPath(cx + 2, cy + 2, roundRectPath(cw - 4, 38, 15), { fillStyle: slot.verified ? '#ECFDF5' : '#EFF6FF' });
-            VfxDraw.drawText(
-                g,
-                slot.name.slice(0, 12),
-                cx + 104,
-                cy + 12,
-                'bold 15px PingFang SC',
-                '#3B2D63',
-                'transparent',
-                0
-            );
-            this._drawCeramicCapsule(g, cx + cw - 92, cy + 9, 80, 24, {
-                fill: slot.verified ? '#10B981' : '#F59E0B',
-                border: ink,
-                borderW: 1.3,
-                shadowY: 0,
-            });
-            VfxDraw.drawText(
-                g,
-                slot.verified ? (isEn ? 'Verified ✓' : '已认证 ✓') : isEn ? 'Draft' : '待试玩',
-                cx + cw - 52,
-                cy + 14,
-                'bold 11.5px PingFang SC',
-                '#FFFFFF',
-                'transparent',
-                0
-            );
+            g.drawPath(cx, cy + 4, roundRectPath(cw, ch, 20), { fillStyle: lip }, { strokeStyle: ink, lineWidth: 2.0 });
+            g.drawPath(cx, cy, roundRectPath(cw, ch, 20), { fillStyle: '#FFFDF9' }, { strokeStyle: ink, lineWidth: 2.0 });
+            g.drawPath(cx + 2, cy + 2, roundRectPath(cw - 4, 44, 17), { fillStyle: slot.verified ? '#ECFDF5' : '#EFF6FF' });
+            VfxDraw.drawText(g, slot.name.slice(0, 10), cx + 114, cy + 13, 'bold 17.5px PingFang SC', '#3B2D63', 'transparent', 0);
+            this._drawCeramicCapsule(g, cx + cw - 96, cy + 10, 84, 28, { fill: slot.verified ? '#10B981' : '#F59E0B', border: ink, borderW: 1.4, shadowY: 0 });
+            VfxDraw.drawText(g, slot.verified ? (isEn ? 'OK ✓' : '已验证') : isEn ? 'Draft' : '待试玩', cx + cw - 54, cy + 16, 'bold 13.5px PingFang SC', '#FFFFFF', 'transparent', 0);
 
-            // 4 chunky tactile action pills (keeping exact hit rects!)
-            this._drawTactilePillBtn(g, { x: cx + 10, y: cy + 50, w: 72, h: 34, r: 17, variant: 'primary', spring: this._ui.getSpring(`work_play_${i}`) });
-            VfxDraw.drawText(g, isEn ? 'Play' : '游玩', cx + 46, cy + 59, 'bold 12.5px PingFang SC', '#FFFFFF', 'transparent', 0);
-
-            this._drawTactilePillBtn(g, { x: cx + 90, y: cy + 50, w: 72, h: 34, r: 17, variant: 'indigo', spring: this._ui.getSpring(`work_edit_${i}`) });
-            VfxDraw.drawText(g, isEn ? 'Edit' : '编辑', cx + 126, cy + 59, 'bold 12.5px PingFang SC', '#FFFFFF', 'transparent', 0);
-
-            this._drawTactilePillBtn(g, { x: cx + 170, y: cy + 50, w: 68, h: 34, r: 17, variant: 'gold', spring: this._ui.getSpring(`work_copy_${i}`) });
-            VfxDraw.drawText(g, isEn ? 'Code' : '复制码', cx + 204, cy + 59, 'bold 12px PingFang SC', '#FFFFFF', 'transparent', 0);
-
-            this._drawTactilePillBtn(g, { x: cx + 246, y: cy + 50, w: 56, h: 34, r: 17, variant: 'danger', spring: this._ui.getSpring(`work_del_${i}`) });
-            VfxDraw.drawText(g, isEn ? 'Del' : '删除', cx + 274, cy + 59, 'bold 12px PingFang SC', '#BE123C', 'transparent', 0);
+            this._drawTactilePillBtn(g, { x: cx + 10, y: cy + 56, w: 76, h: 38, r: 19, variant: 'primary', spring: this._ui.getSpring(`work_play_${i}`) });
+            VfxDraw.drawText(g, isEn ? 'Play' : '游玩', cx + 48, cy + 66, 'bold 15px PingFang SC', '#FFFFFF', 'transparent', 0);
+            this._drawTactilePillBtn(g, { x: cx + 94, y: cy + 56, w: 76, h: 38, r: 19, variant: 'indigo', spring: this._ui.getSpring(`work_edit_${i}`) });
+            VfxDraw.drawText(g, isEn ? 'Edit' : '编辑', cx + 132, cy + 66, 'bold 15px PingFang SC', '#FFFFFF', 'transparent', 0);
+            this._drawTactilePillBtn(g, { x: cx + 178, y: cy + 56, w: 76, h: 38, r: 19, variant: 'gold', spring: this._ui.getSpring(`work_copy_${i}`) });
+            VfxDraw.drawText(g, isEn ? 'Code' : '分享', cx + 216, cy + 66, 'bold 15px PingFang SC', '#FFFFFF', 'transparent', 0);
+            this._drawTactilePillBtn(g, { x: cx + 262, y: cy + 56, w: 64, h: 38, r: 19, variant: 'danger', spring: this._ui.getSpring(`work_del_${i}`) });
+            VfxDraw.drawText(g, isEn ? 'Del' : '删', cx + 294, cy + 66, 'bold 15px PingFang SC', '#BE123C', 'transparent', 0);
         }
     }
 
@@ -15319,7 +15096,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         const accent = isEpilogue ? '#F59E0B' : ch.accent;
         const ink = '#4E4760';
-        this._drawStorybookModalShell(g, STORY_X, STORY_Y, STORY_W, STORY_H, 46);
+        this._drawStorybookModalShell(g, STORY_X, STORY_Y, STORY_W, STORY_H, 52);
 
         // Storybook Ribbon Header perched flush at top of card
         const L = this._L();
@@ -15328,33 +15105,33 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             : isEpilogue
               ? L.storyRelicHeader(ch.relicName)
               : ch.name;
-        const hdrW = isGrandFinale ? 364 : isEpilogue ? 292 : 256;
-        g.drawPath(W * 0.5 - hdrW * 0.5, STORY_Y - 16, roundRectPath(hdrW, 42, 21), { fillStyle: isEpilogue ? '#D97706' : '#A69BD6' }, { strokeStyle: ink, lineWidth: 2.3 });
-        g.drawPath(W * 0.5 - hdrW * 0.5, STORY_Y - 20, roundRectPath(hdrW, 42, 21), { fillStyle: isEpilogue ? '#FEF3C7' : '#FFFDF8' }, { strokeStyle: ink, lineWidth: 2.3 });
+        const hdrW = isGrandFinale ? 404 : isEpilogue ? 336 : 292;
+        g.drawPath(W * 0.5 - hdrW * 0.5, STORY_Y - 19, roundRectPath(hdrW, 48, 24), { fillStyle: isEpilogue ? '#D97706' : '#A69BD6' }, { strokeStyle: ink, lineWidth: 2.4 });
+        g.drawPath(W * 0.5 - hdrW * 0.5, STORY_Y - 24, roundRectPath(hdrW, 48, 24), { fillStyle: isEpilogue ? '#FEF3C7' : '#FFFDF8' }, { strokeStyle: ink, lineWidth: 2.4 });
         VfxDraw.drawText(
             g,
             headerText,
             W * 0.5,
-            STORY_Y - 8.5,
-            'bold 16.5px PingFang SC',
+            STORY_Y - 10,
+            'bold 19.5px PingFang SC',
             isEpilogue ? '#B45309' : ch.accent,
             'transparent',
             0
         );
 
-        // Centered Live Animated 星云小云团 Portrait Medallion
-        const medY = STORY_Y + 114;
+        // Centered Enlarged Live Animated 星云小云团 Portrait Medallion
+        const medY = STORY_Y + 124;
         const bob = Math.sin(this._time * 3.1) * 4.5;
         VfxDraw.withAlpha(g, 0.2, () => {
-            g.drawCircle(W * 0.5, medY, 64, accent);
+            g.drawCircle(W * 0.5, medY, 72, accent);
         });
-        g.drawCircle(W * 0.5, medY, 52, '#FFFFFF', ink, 2.4);
+        g.drawCircle(W * 0.5, medY, 58, '#FFFFFF', ink, 2.6);
         // Sparkling constellation accents around medallion
         const starPts = [
-            { dx: -84, dy: -22, r: 8.5 },
-            { dx: 86, dy: -16, r: 9.5 },
-            { dx: -72, dy: 28, r: 6.2 },
-            { dx: 74, dy: 26, r: 7.0 },
+            { dx: -98, dy: -24, r: 9.5 },
+            { dx: 100, dy: -18, r: 10.5 },
+            { dx: -84, dy: 30, r: 7.2 },
+            { dx: 86, dy: 28, r: 8.0 },
         ];
         for (let i = 0; i < starPts.length; i++) {
             const sp = starPts[i];
@@ -15366,13 +15143,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             W * 0.5,
             medY + 6 + bob,
             this._buddyRig,
-            1.38,
+            1.54,
             isEpilogue ? 'victory' : 'excited_preview',
             false
         );
 
-        // Sightline / Mastery Sub-Ribbon + Recessed Narrative Tray
-        const subY = STORY_Y + 178;
+        // Sightline / Mastery Sub-Ribbon + Spacious Recessed Narrative Tray
+        const subY = STORY_Y + 196;
         const sightNote = ch.id === 0 ? L.storySightCh1 : L.storySightHard;
         const subText = isGrandFinale
             ? L.storySubFinale(
@@ -15384,24 +15161,24 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             : isEpilogue
               ? L.storySubEpilogue(ch.id + 1, ch.relicName)
               : L.storySubPrologue(ch.startIdx + 1, ch.endIdx + 1, ch.relicName, sightNote);
-        const subW = isGrandFinale ? 536 : isEpilogue ? 364 : 512;
-        this._drawStorybookTray(g, W * 0.5 - subW * 0.5, subY, subW, 34, 17, '#F4F1FE', '#C9BFE8');
+        const subW = isGrandFinale ? 440 : isEpilogue ? 340 : 410;
+        this._drawStorybookTray(g, W * 0.5 - subW * 0.5, subY, subW, 40, 20, '#F4F1FE', '#C9BFE8');
         VfxDraw.drawText(
             g,
             subText,
             W * 0.5,
-            subY + 8.5,
-            'bold 14px PingFang SC',
+            subY + 11,
+            'bold 16.5px PingFang SC',
             isEpilogue ? '#B45309' : ink,
             'transparent',
             0
         );
 
-        // Recessed cream-lavender narrative box for crisp two-line storytelling
-        this._drawStorybookTray(g, STORY_X + 34, STORY_Y + 224, STORY_W - 68, 108, 20, '#F8F6FF', '#D4CCEE');
+        // Spacious recessed cream-lavender narrative box for comfortable phone reading
+        this._drawStorybookTray(g, STORY_X + 36, STORY_Y + 250, STORY_W - 72, 138, 22, '#F8F6FF', '#D4CCEE');
         const lines = isEpilogue ? ch.epilogueLines : ch.prologueLines;
-        VfxDraw.drawText(g, lines[0], W * 0.5, STORY_Y + 246, 'bold 17.5px PingFang SC', ink, 'transparent', 0);
-        VfxDraw.drawText(g, lines[1], W * 0.5, STORY_Y + 286, 'bold 15.5px PingFang SC', '#575072', 'transparent', 0);
+        VfxDraw.drawText(g, lines[0], W * 0.5, STORY_Y + 280, 'bold 21px PingFang SC', ink, 'transparent', 0);
+        VfxDraw.drawText(g, lines[1], W * 0.5, STORY_Y + 328, 'bold 18.5px PingFang SC', '#575072', 'transparent', 0);
 
         // Tactile 3D Storybook Primary CTA Button
         const btnLabel = isGrandFinale ? L.storyBtnEndless : isEpilogue ? L.storyBtnNext : L.storyBtnStart;
@@ -15414,13 +15191,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             variant: isEpilogue ? 'gold' : 'primary',
             spring: this._ui.getSpring('story_continue'),
         });
-        UiIcons.drawPlay(g, btn.cx - 64, btn.cy, 12.5 * btn.scale, '#FFFFFF', isEpilogue ? '#92400E' : '#047857');
+        UiIcons.drawPlay(g, btn.cx - 72, btn.cy, 14.5 * btn.scale, '#FFFFFF', isEpilogue ? '#92400E' : '#047857');
         VfxDraw.drawText(
             g,
             btnLabel,
             btn.cx + 14,
-            btn.cy - 10,
-            'bold 18.5px PingFang SC',
+            btn.cy - 11.5,
+            'bold 21px PingFang SC',
             '#FFFFFF',
             'transparent',
             0
@@ -15453,15 +15230,15 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const L = this._L();
         const stageLabel = this._getStageLabel();
         if (win) {
-            // Soft sunlit rays behind the 3-Star showcase
+            // Soft sunlit rays behind the giant 3-Star showcase
             const rayCx = W * 0.5;
-            const rayCy = 252;
+            const rayCy = 238;
             const rayRot = this._time * 0.24;
             VfxDraw.withAlpha(g, 0.16, () => {
                 for (let ri = 0; ri < 10; ri++) {
                     const a0 = rayRot + (ri * Math.PI * 2) / 10;
                     const a1 = a0 + 0.16;
-                    g.drawPoly(0, 0, [rayCx, rayCy, rayCx + Math.cos(a0) * 112, rayCy + Math.sin(a0) * 66, rayCx + Math.cos(a1) * 112, rayCy + Math.sin(a1) * 66], '#FDE047');
+                    g.drawPoly(0, 0, [rayCx, rayCy, rayCx + Math.cos(a0) * 136, rayCy + Math.sin(a0) * 80, rayCx + Math.cos(a1) * 136, rayCy + Math.sin(a1) * 80], '#FDE047');
                 }
             });
 
@@ -15478,15 +15255,15 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                         ? L.winHeaderDaily
                         : L.winHeaderNormal;
             const goldHeader = isFinalCampaign || isChapterBossClear || isPerfect || Boolean(this._activeDiff?.isMasterTrial);
-            const hdrW = isFinalCampaign || isChapterBossClear ? 316 : goldHeader ? 264 : 232;
-            g.drawPath(W * 0.5 - hdrW * 0.5, RES_Y - 15, roundRectPath(hdrW, 40, 20), { fillStyle: goldHeader ? '#D97706' : '#059669' }, { strokeStyle: ink, lineWidth: 2.3 });
-            g.drawPath(W * 0.5 - hdrW * 0.5, RES_Y - 19, roundRectPath(hdrW, 40, 20), { fillStyle: goldHeader ? '#FEF9C3' : '#ECFDF5' }, { strokeStyle: ink, lineWidth: 2.3 });
+            const hdrW = isFinalCampaign || isChapterBossClear ? 348 : goldHeader ? 296 : 262;
+            g.drawPath(W * 0.5 - hdrW * 0.5, RES_Y - 17, roundRectPath(hdrW, 46, 23), { fillStyle: goldHeader ? '#D97706' : '#059669' }, { strokeStyle: ink, lineWidth: 2.4 });
+            g.drawPath(W * 0.5 - hdrW * 0.5, RES_Y - 22, roundRectPath(hdrW, 46, 23), { fillStyle: goldHeader ? '#FEF9C3' : '#ECFDF5' }, { strokeStyle: ink, lineWidth: 2.4 });
             VfxDraw.drawText(
                 g,
                 hdrText,
                 W * 0.5,
-                RES_Y - 8.5,
-                'bold 16px PingFang SC',
+                RES_Y - 9,
+                'bold 19px PingFang SC',
                 goldHeader ? '#B45309' : '#047857',
                 'transparent',
                 0
@@ -15494,47 +15271,47 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
             // Top-left offline Copy Blueprint Code pill tucked neatly inside sky header (+ Return to Workshop when testing)
             this._drawTactilePillBtn(g, {
-                x: RES_X + 16,
-                y: RES_Y + 15,
-                w: 108,
-                h: 32,
-                r: 16,
+                x: RES_X + 20,
+                y: RES_Y + 18,
+                w: 120,
+                h: 38,
+                r: 19,
                 variant: 'secondary',
                 spring: this._ui.getSpring('res_copy_bp'),
             });
             VfxDraw.drawText(
                 g,
-                this._meta.settings.language === 'en' ? 'Copy Code' : '复制画法码',
-                RES_X + 70,
-                RES_Y + 23.5,
-                'bold 12.5px PingFang SC',
+                this._meta.settings.language === 'en' ? 'Copy Path' : '复制画法',
+                RES_X + 80,
+                RES_Y + 29,
+                'bold 15px PingFang SC',
                 '#4338CA',
                 'transparent',
                 0
             );
             if (this._workshopTesting) {
                 this._drawTactilePillBtn(g, {
-                    x: RES_X + 16,
+                    x: RES_X + 20,
                     y: RES_Y + 66,
-                    w: 108,
-                    h: 30,
-                    r: 15,
+                    w: 120,
+                    h: 36,
+                    r: 18,
                     variant: 'primary',
                     spring: this._ui.getSpring('res_ws_edit'),
                 });
                 VfxDraw.drawText(
                     g,
                     this._meta.settings.language === 'en' ? 'Edit Level' : '返回工坊',
-                    RES_X + 70,
-                    RES_Y + 74,
-                    'bold 12px PingFang SC',
+                    RES_X + 80,
+                    RES_Y + 76,
+                    'bold 14.5px PingFang SC',
                     '#FFFFFF',
                     'transparent',
                     0
                 );
             }
 
-            // Round 34: Ceramic Wax-Seal Style Grade Stamp (S+ / S / A / B) stamped at top-right of card!
+            // Ceramic Wax-Seal Style Grade Stamp (S+ / S / A / B) stamped at top-right of card!
             const grade =
                 this._lastVictoryGrade ??
                 computeOrbitStyleGrade({
@@ -15548,57 +15325,56 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 });
             const tStamp = Math.max(0, Math.min(1, (this._resultAnim - 0.72) * 3.8));
             if (tStamp > 0) {
-                const stampX = RES_X + RES_W - 56;
-                const stampY = RES_Y + 104;
-                this._drawWaxSealGrade(g, stampX, stampY, grade, easeOutBack(tStamp) * 1.15);
-                // R48: Gentle orbiting gold celebration sparkles around S+ / S wax seal!
+                const stampX = RES_X + RES_W - 64;
+                const stampY = RES_Y + 114;
+                this._drawWaxSealGrade(g, stampX, stampY, grade, easeOutBack(tStamp) * 1.24);
                 if (tStamp >= 0.9 && (grade.grade === 'S+' || grade.grade === 'S')) {
                     for (let sk = 0; sk < 2; sk++) {
                         const sa = this._time * 2.6 + sk * Math.PI;
-                        this._drawStarburst4(g, stampX + Math.cos(sa) * 35, stampY + Math.sin(sa) * 35, 5.2, 1.7, '#FACC15', this._time * 4 + sk);
+                        this._drawStarburst4(g, stampX + Math.cos(sa) * 38, stampY + Math.sin(sa) * 38, 5.6, 1.8, '#FACC15', this._time * 4 + sk);
                     }
                 }
             }
 
-            // Sequential Animated 3 PNG Stars
+            // Sequential Animated 3 Giant Mobile-Hero PNG Stars
             const thresholds = [0.22, 0.52, 0.82];
             for (let i = 0; i < 3; i++) {
-                const sx = W * 0.5 + (i - 1) * 90;
-                const sy = 250 - (i === 1 ? 16 : 0);
+                const sx = W * 0.5 + (i - 1) * 106;
+                const sy = 238 - (i === 1 ? 18 : 0);
                 const isEarned = i < earned;
                 const tStar = Math.max(0, Math.min(1, (this._resultAnim - thresholds[i]) * 4));
                 const sc = isEarned ? (tStar > 0 ? easeOutBack(tStar) : 0.35) : 0.9;
-                UiIcons.drawStar(g, sx, sy, 34 * sc, isEarned && tStar > 0, CERAMIC_INK, '#FDE047');
+                UiIcons.drawStar(g, sx, sy, 40 * sc, isEarned && tStar > 0, CERAMIC_INK, '#FDE047');
             }
 
             // Recessed Storybook Stat Tray: Stage | Active Brush + Ink% + PAR Crown | Flight Time
             const countT = easeOutCubic(Math.min(1, this._resultAnim * 1.15));
             const inkPct = Math.round((this._model.getRemainingInk() / Math.max(1, this._model.spec.inkBudget)) * 100 * countT);
             const parTargetPct = Math.round(this._model.getParInkRatio() * 100);
-            const rowY = 336;
-            this._drawStorybookTray(g, RES_X + 36, rowY - 22, RES_W - 72, 44, 22, '#F4F1FE', '#CEC5EC');
+            const rowY = 330;
+            this._drawStorybookTray(g, RES_X + 34, rowY - 27, RES_W - 68, 54, 27, '#F4F1FE', '#CEC5EC');
             if (isDaily) {
-                this._drawSunEmblem(g, W * 0.5 - 166, rowY, 10.2, true);
-                VfxDraw.drawText(g, L.modeDaily, W * 0.5 - 124, rowY - 10.5, 'bold 19px PingFang SC', '#059669', 'transparent', 0);
+                this._drawSunEmblem(g, W * 0.5 - 196, rowY, 12, true);
+                VfxDraw.drawText(g, L.modeDaily, W * 0.5 - 144, rowY - 12, 'bold 21px PingFang SC', '#059669', 'transparent', 0);
             } else {
                 VfxDraw.drawText(
                     g,
                     stageLabel,
-                    W * 0.5 - 144,
-                    rowY - 11,
-                    'bold 22px PingFang SC',
+                    W * 0.5 - 168,
+                    rowY - 13,
+                    'bold 24px PingFang SC',
                     isEndless ? '#6D28D9' : CERAMIC_INK,
                     'transparent',
                     0
                 );
             }
-            this._drawActiveBrushIcon(g, W * 0.5 - 60, rowY, 14);
+            this._drawActiveBrushIcon(g, W * 0.5 - 68, rowY, 16);
             VfxDraw.drawText(
                 g,
                 `${inkPct}%`,
                 W * 0.5 - 14,
-                rowY - 11,
-                'bold 22px PingFang SC',
+                rowY - 13.5,
+                'bold 25px PingFang SC',
                 parWon ? '#D97706' : CERAMIC_INK,
                 'transparent',
                 0
@@ -15607,26 +15383,26 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 const tPar = Math.max(0, Math.min(1, (this._resultAnim - 1.04) * 4.2));
                 if (tPar > 0) {
                     const crownSc = easeOutBack(tPar);
-                    UiIcons.drawCrown(g, W * 0.5 + 40, rowY, 15 * crownSc, '#F59E0B', CERAMIC_INK);
-                } else if (!UiIcons.drawIcon(g, 'crown', W * 0.5 + 40, rowY, 15 * 2.2, 0.22, 0, '#64748B')) {
+                    UiIcons.drawCrown(g, W * 0.5 + 48, rowY, 17.5 * crownSc, '#F59E0B', CERAMIC_INK);
+                } else if (!UiIcons.drawIcon(g, 'crown', W * 0.5 + 48, rowY, 17 * 2.2, 0.22, 0, '#64748B')) {
                     VfxDraw.withAlpha(g, 0.22, () => {
-                        UiIcons.drawCrown(g, W * 0.5 + 40, rowY, 14, '#94A3B8', CERAMIC_INK);
+                        UiIcons.drawCrown(g, W * 0.5 + 48, rowY, 16, '#94A3B8', CERAMIC_INK);
                     });
                 }
             } else {
-                if (!UiIcons.drawIcon(g, 'crown', W * 0.5 + 30, rowY - 1, 13 * 2.2, 0.28, 0, '#64748B')) {
+                if (!UiIcons.drawIcon(g, 'crown', W * 0.5 + 36, rowY - 1, 15 * 2.2, 0.28, 0, '#64748B')) {
                     VfxDraw.withAlpha(g, 0.28, () => {
-                        UiIcons.drawCrown(g, W * 0.5 + 30, rowY - 1, 12, '#94A3B8', CERAMIC_INK);
+                        UiIcons.drawCrown(g, W * 0.5 + 36, rowY - 1, 14, '#94A3B8', CERAMIC_INK);
                     });
                 }
-                VfxDraw.drawText(g, `≥${parTargetPct}%`, W * 0.5 + 68, rowY - 7, 'bold 13px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+                VfxDraw.drawText(g, `≥${parTargetPct}%`, W * 0.5 + 80, rowY - 8.5, 'bold 15.5px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
             }
             // Flight duration pill on right (smooth count-up!)
             const flightSec = Math.max(0.1, this._runFlightTime * countT).toFixed(1);
             VfxDraw.withAlpha(g, 0.5, () => {
-                g.drawLine(W * 0.5 + 98, rowY - 11, W * 0.5 + 98, rowY + 11, CERAMIC_BORDER, 1.4);
+                g.drawLine(W * 0.5 + 116, rowY - 13, W * 0.5 + 116, rowY + 13, CERAMIC_BORDER, 1.6);
             });
-            VfxDraw.drawText(g, `${flightSec}s`, W * 0.5 + 140, rowY - 10, 'bold 18px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            VfxDraw.drawText(g, `${flightSec}s`, W * 0.5 + 172, rowY - 11.5, 'bold 21px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
 
             // Earned Style / Offline Mastery Badges Row (up to 3 crisp colorful mini capsules!)
             const badges: { label: string; fill: string; border: string; col: string }[] = [];
@@ -15691,30 +15467,30 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
             const shownBadges = badges.slice(0, 3);
             if (shownBadges.length > 0) {
-                const bw = 118;
-                const gap = 12;
+                const bw = 148;
+                const gap = 14;
                 const totalW = shownBadges.length * bw + (shownBadges.length - 1) * gap;
                 let bx0 = W * 0.5 - totalW * 0.5;
-                const by = 382;
+                const by = 374;
                 for (const bg of shownBadges) {
-                    this._drawCeramicCapsule(g, bx0, by, bw, 28, {
+                    this._drawCeramicCapsule(g, bx0, by, bw, 36, {
                         fill: bg.fill,
                         alpha: 0.96,
                         border: bg.border,
-                        borderW: 1.5,
-                        shadowY: 1.5,
+                        borderW: 1.7,
+                        shadowY: 1.8,
                     });
-                    VfxDraw.drawText(g, bg.label, bx0 + bw * 0.5, by + 6, 'bold 13px PingFang SC', bg.col, 'transparent', 0);
+                    VfxDraw.drawText(g, bg.label, bx0 + bw * 0.5, by + 9.5, 'bold 15px PingFang SC', bg.col, 'transparent', 0);
                     bx0 += bw + gap;
                 }
             }
 
-            // Round 32 + 100x Fun Upgrade: 1 Primary Emerald CTA + Optional Highlight Replay + 2 Calm Secondary Ceramic!
+            // 1 Primary Emerald CTA + Optional Highlight Replay + 2 Calm Secondary Ceramic!
             const hasReplay = this._replayLen >= 4;
-            const winPriX = hasReplay ? RES_PRI_X : W * 0.5 - 116;
+            const winPriX = hasReplay ? RES_PRI_X : W * 0.5 - 140;
             const winReplayX = RES_SEC_X;
-            const winSecX = hasReplay ? RES_TER_X : W * 0.5 + 16;
-            const winGridX = hasReplay ? RES_GRID_X : W * 0.5 + 122;
+            const winSecX = hasReplay ? RES_TER_X : W * 0.5 + 20;
+            const winGridX = hasReplay ? RES_GRID_X : W * 0.5 + 148;
             const nextLabel = isFinalCampaign ? L.btnFinale : isChapterBossClear ? L.btnEpilogue : isDaily ? L.btnEnterEndless : L.btnNext;
 
             const primaryBtn = this._drawCeramicCircleBtn(g, {
@@ -15724,14 +15500,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 fill: '#10B981',
                 alpha: 0.98,
                 border: ink,
-                borderW: 2.6,
+                borderW: 2.8,
                 primary: true,
                 lipColor: '#047857',
                 breathe: 0,
                 spring: this._ui.getSpring('res_primary'),
             });
-            UiIcons.drawPlay(g, primaryBtn.cx + 3, primaryBtn.cy, 24 * primaryBtn.scale, '#FFFFFF', '#047857');
-            VfxDraw.drawText(g, nextLabel, winPriX, RES_BTN_Y + 51, 'bold 15px PingFang SC', '#047857', 'transparent', 0);
+            UiIcons.drawPlay(g, primaryBtn.cx + 3, primaryBtn.cy, 28 * primaryBtn.scale, '#FFFFFF', '#047857');
+            VfxDraw.drawText(g, nextLabel, winPriX, RES_BTN_Y + 60, 'bold 17px PingFang SC', '#047857', 'transparent', 0);
 
             if (hasReplay) {
                 const repBtn = this._drawCeramicCircleBtn(g, {
@@ -15740,11 +15516,11 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     r: RES_SEC_R,
                     fill: '#EEF2FF',
                     border: '#818CF8',
-                    borderW: 2.0,
+                    borderW: 2.2,
                     spring: this._ui.getSpring('res_replay'),
                 });
-                UiIcons.drawPlay(g, repBtn.cx + 2, repBtn.cy, 17 * repBtn.scale, '#6366F1', '#4338CA');
-                VfxDraw.drawText(g, isEnCard ? 'Replay' : '回放高光', winReplayX, RES_BTN_Y + 43, 'bold 14px PingFang SC', '#4338CA', 'transparent', 0);
+                UiIcons.drawPlay(g, repBtn.cx + 2, repBtn.cy, 19.5 * repBtn.scale, '#6366F1', '#4338CA');
+                VfxDraw.drawText(g, isEnCard ? 'Replay' : '回放高光', winReplayX, RES_BTN_Y + 47, 'bold 16px PingFang SC', '#4338CA', 'transparent', 0);
             }
 
             const secBtn = this._drawCeramicCircleBtn(g, {
@@ -15753,26 +15529,26 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: RES_SEC_R,
                 fill: '#FFFDF9',
                 border: CERAMIC_BORDER,
-                borderW: 1.8,
+                borderW: 2.0,
                 spring: this._ui.getSpring('res_secondary'),
             });
-            UiIcons.drawReset(g, secBtn.cx, secBtn.cy, 18.5 * secBtn.scale, CERAMIC_INK);
-            VfxDraw.drawText(g, L.btnReplay, winSecX, RES_BTN_Y + 43, 'bold 14px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            UiIcons.drawReset(g, secBtn.cx, secBtn.cy, 21 * secBtn.scale, CERAMIC_INK);
+            VfxDraw.drawText(g, L.btnReplay, winSecX, RES_BTN_Y + 47, 'bold 16px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
 
             const gridResBtn = this._drawCeramicCircleBtn(g, {
                 cx: winGridX,
                 cy: RES_BTN_Y,
                 r: RES_GRID_R,
-                borderW: 1.8,
+                borderW: 2.0,
                 spring: this._ui.getSpring('res_grid'),
             });
-            UiIcons.drawGrid(g, gridResBtn.cx, gridResBtn.cy, 18.5 * gridResBtn.scale, CERAMIC_INK);
+            UiIcons.drawGrid(g, gridResBtn.cx, gridResBtn.cy, 21 * gridResBtn.scale, CERAMIC_INK);
             VfxDraw.drawText(
                 g,
                 isEndless ? L.btnSaveMenu : L.btnLevels,
                 winGridX,
-                RES_BTN_Y + 43,
-                'bold 14px PingFang SC',
+                RES_BTN_Y + 47,
+                'bold 16px PingFang SC',
                 CERAMIC_MUTED,
                 'transparent',
                 0
@@ -15786,68 +15562,68 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 : isCrystalFail
                   ? L.failTitleCrystal
                   : L.failTitleBounds;
-            const failW = isEnFail ? 268 : 228;
-            g.drawPath(W * 0.5 - failW * 0.5, RES_Y - 15, roundRectPath(failW, 40, 20), { fillStyle: '#E11D48' }, { strokeStyle: ink, lineWidth: 2.3 });
-            g.drawPath(W * 0.5 - failW * 0.5, RES_Y - 19, roundRectPath(failW, 40, 20), { fillStyle: '#FFF1F2' }, { strokeStyle: ink, lineWidth: 2.3 });
-            VfxDraw.drawText(g, failTitle, W * 0.5, RES_Y - 8.5, 'bold 16px PingFang SC', '#BE123C', 'transparent', 0);
+            const failW = isEnFail ? 320 : 272;
+            g.drawPath(W * 0.5 - failW * 0.5, RES_Y - 17, roundRectPath(failW, 46, 23), { fillStyle: '#E11D48' }, { strokeStyle: ink, lineWidth: 2.4 });
+            g.drawPath(W * 0.5 - failW * 0.5, RES_Y - 22, roundRectPath(failW, 46, 23), { fillStyle: '#FFF1F2' }, { strokeStyle: ink, lineWidth: 2.4 });
+            VfxDraw.drawText(g, failTitle, W * 0.5, RES_Y - 9, 'bold 19px PingFang SC', '#BE123C', 'transparent', 0);
 
-            // Contextual Buddy Avatar Circle (shifts slightly tighter only when optional Traffic Master Reward Strip is active!)
+            // Contextual Buddy Avatar Circle (shifts cleanly when optional Traffic Master Reward Strip is active!)
             const adBtns = this._getFailCardAdButtons();
             const hasFailAdStrip = adBtns.showInk || adBtns.showSkip;
-            const avY = hasFailAdStrip ? 236 : 260;
-            const avR = hasFailAdStrip ? 45 : 52;
-            g.drawCircle(W * 0.5, avY, avR, isCrystalFail ? '#FFF1F2' : '#F0F9FF', ink, 2.3);
+            const avY = hasFailAdStrip ? 224 : 250;
+            const avR = hasFailAdStrip ? 48 : 58;
+            g.drawCircle(W * 0.5, avY, avR, isCrystalFail ? '#FFF1F2' : '#F0F9FF', ink, 2.5);
             if (isCrystalFail) {
-                this._drawAmethystCrystalCluster(g, W * 0.5 + (hasFailAdStrip ? 33 : 38), avY + (hasFailAdStrip ? 23 : 28), hasFailAdStrip ? 14 : 16, 0.35, 0.9, false, false);
+                this._drawAmethystCrystalCluster(g, W * 0.5 + (hasFailAdStrip ? 35 : 42), avY + (hasFailAdStrip ? 24 : 30), hasFailAdStrip ? 15 : 18, 0.35, 0.9, false, false);
             } else {
                 VfxDraw.withAlpha(g, 0.85, () => {
-                    g.drawCircle(W * 0.5 - 26, avY + 24, 13, '#FFFFFF');
-                    g.drawCircle(W * 0.5 + 26, avY + 22, 12, '#FFFFFF');
-                    g.drawCircle(W * 0.5, avY + 28, 14, '#FFFFFF');
+                    g.drawCircle(W * 0.5 - 28, avY + 26, 14, '#FFFFFF');
+                    g.drawCircle(W * 0.5 + 28, avY + 24, 13, '#FFFFFF');
+                    g.drawCircle(W * 0.5, avY + 30, 15, '#FFFFFF');
                 });
             }
-            this._drawStarSproutBuddy(g, W * 0.5, avY + 5, this._buddyRig, hasFailAdStrip ? 1.1 : 1.24, isCrystalFail ? 'dizzy' : 'panic', false);
+            this._drawStarSproutBuddy(g, W * 0.5, avY + 5, this._buddyRig, hasFailAdStrip ? 1.2 : 1.42, isCrystalFail ? 'dizzy' : 'panic', false);
             if (isCrystalFail) {
                 for (let k = 0; k < 2; k++) {
                     const a = this._time * 4.2 + k * Math.PI;
-                    this._drawMiniStarPoly(g, W * 0.5 + Math.cos(a) * 20, avY - (hasFailAdStrip ? 30 : 34) + Math.sin(a) * 5, 6.2, this._time * 5, '#FDE047');
+                    this._drawMiniStarPoly(g, W * 0.5 + Math.cos(a) * 22, avY - (hasFailAdStrip ? 32 : 38) + Math.sin(a) * 5, 6.8, this._time * 5, '#FDE047');
                 }
             }
 
             // Stage Tag + Collected Stars Summary + Recessed Context-Aware Coaching Tray
             const picked = this._model.getCollectedStarCount();
-            const stageTagY = hasFailAdStrip ? 293 : 331;
+            const stageTagY = hasFailAdStrip ? 286 : 326;
             if (isDaily) {
-                this._drawSunEmblem(g, W * 0.5 - 78, stageTagY + 11, 10, false);
-                VfxDraw.drawText(g, `${L.modeDaily} · ★ ${picked}/3`, W * 0.5 + 10, stageTagY, 'bold 20px PingFang SC', CERAMIC_CORAL, 'transparent', 0);
+                this._drawSunEmblem(g, W * 0.5 - 88, stageTagY + 12, 11, false);
+                VfxDraw.drawText(g, `${L.modeDaily} · ★ ${picked}/3`, W * 0.5 + 12, stageTagY, 'bold 22px PingFang SC', CERAMIC_CORAL, 'transparent', 0);
             } else {
-                VfxDraw.drawText(g, `${stageLabel} · ★ ${picked}/3`, W * 0.5, stageTagY, hasFailAdStrip ? 'bold 20px PingFang SC' : 'bold 22px PingFang SC', CERAMIC_CORAL, 'transparent', 0);
+                VfxDraw.drawText(g, `${stageLabel} · ★ ${picked}/3`, W * 0.5, stageTagY, hasFailAdStrip ? 'bold 22px PingFang SC' : 'bold 24px PingFang SC', CERAMIC_CORAL, 'transparent', 0);
             }
             const isConstrained = Boolean(this._model.getConstraintBadge());
             const coachTip = this._lastRunOverspeed
                 ? isEnFail
-                    ? 'Tip: Shorten Boost strip or use gravity to curve smoothly into orbit!'
-                    : '小贴士：缩短加速带或借引力平滑入轨，避免高速擦边！'
+                    ? 'Shorten Boost strip to slow into orbit'
+                    : '缩短加速带，借弧线减速入轨'
                 : isConstrained
                   ? isEnFail
-                      ? 'Tip: Pure-physics stage — drag a bridge midpoint to sculpt its curve!'
-                      : '小贴士：纯物理挑战关，按住已画桥梁中段可直接拉弯微调！'
+                      ? 'Drag any bridge midpoint to sculpt its arc'
+                      : '按住桥梁中段可直接拉弯微调'
                   : isCrystalFail
                     ? isEnFail
-                        ? 'Tip: Use Pink Bounce over crystals, or drag line handles to tweak!'
-                        : '小贴士：用粉红弹垫越过尖晶，或轻拉已画线条圆点微调弧度！'
+                        ? 'Bounce over crystals or drag handles to tweak'
+                        : '用粉红弹垫越过紫晶，或拉点微调'
                     : isEnFail
-                      ? 'Tip: Draw a catch bridge below the drop — tap outside to edit!'
-                      : '小贴士：在坠落点下方画桥接住小云团，点空白处快速微调！';
-            const coachY = hasFailAdStrip ? 326 : 368;
-            const coachH = hasFailAdStrip ? 36 : 42;
-            this._drawStorybookTray(g, RES_X + 34, coachY, RES_W - 68, coachH, 16, '#FFF5F7', '#FECDD3');
+                      ? 'Draw a catch bridge below — tap outside to edit'
+                      : '在坠落处画桥接住，点空白处微调';
+            const coachY = hasFailAdStrip ? 322 : 368;
+            const coachH = hasFailAdStrip ? 50 : 56;
+            this._drawStorybookTray(g, RES_X + 34, coachY, RES_W - 68, coachH, 18, '#FFF5F7', '#FECDD3');
             VfxDraw.drawText(
                 g,
                 coachTip,
                 W * 0.5,
-                coachY + (hasFailAdStrip ? 10 : 13),
-                hasFailAdStrip ? 'bold 13px PingFang SC' : 'bold 14px PingFang SC',
+                coachY + (hasFailAdStrip ? 15 : 17),
+                hasFailAdStrip ? 'bold 16.5px PingFang SC' : 'bold 18px PingFang SC',
                 '#6E5668',
                 'transparent',
                 0
@@ -15856,8 +15632,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             // Optional Traffic Master Rewarded Ad Strip (ONLY rendered when ORBIT_AD_CONFIG.enabled === true!)
             if (hasFailAdStrip) {
                 const drawAdPlayBadge = (bx: number, by: number, accent: string): void => {
-                    g.drawPath(bx - 11, by - 7.5, roundRectPath(22, 15, 5), { fillStyle: '#FFFFFF' }, { strokeStyle: ink, lineWidth: 1.5 });
-                    g.drawPoly(0, 0, [bx - 2.6, by - 4.0, bx + 4.4, by, bx - 2.6, by + 4.0], accent);
+                    g.drawPath(bx - 12, by - 8.5, roundRectPath(24, 17, 5.5), { fillStyle: '#FFFFFF' }, { strokeStyle: ink, lineWidth: 1.6 });
+                    g.drawPoly(0, 0, [bx - 3.0, by - 4.5, bx + 5.0, by, bx - 3.0, by + 4.5], accent);
                 };
                 if (adBtns.showInk) {
                     const r = adBtns.inkRect;
@@ -15866,12 +15642,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                         y: r.y,
                         w: r.w,
                         h: r.h,
-                        r: 17,
+                        r: 20,
                         variant: 'gold',
                         spring: this._ui.getSpring('res_ad_ink'),
                     });
-                    drawAdPlayBadge(pill.x + 26, pill.cy, '#D97706');
-                    VfxDraw.drawText(g, L.adBonusInkBtn, pill.cx + 12, pill.cy - 8.5, 'bold 14px PingFang SC', '#78350F', 'transparent', 0);
+                    drawAdPlayBadge(pill.x + 28, pill.cy, '#D97706');
+                    VfxDraw.drawText(g, L.adBonusInkBtn, pill.cx + 12, pill.cy - 9.5, 'bold 16px PingFang SC', '#78350F', 'transparent', 0);
                 }
                 if (adBtns.showSkip) {
                     const r = adBtns.skipRect;
@@ -15880,12 +15656,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                         y: r.y,
                         w: r.w,
                         h: r.h,
-                        r: 17,
+                        r: 20,
                         variant: 'indigo',
                         spring: this._ui.getSpring('res_ad_skip'),
                     });
-                    drawAdPlayBadge(pill.x + 26, pill.cy, '#4F46E5');
-                    VfxDraw.drawText(g, L.adSkipStageBtn, pill.cx + 12, pill.cy - 8.5, 'bold 14px PingFang SC', '#FFFFFF', 'transparent', 0);
+                    drawAdPlayBadge(pill.x + 28, pill.cy, '#4F46E5');
+                    VfxDraw.drawText(g, L.adSkipStageBtn, pill.cx + 12, pill.cy - 9.5, 'bold 16px PingFang SC', '#FFFFFF', 'transparent', 0);
                 }
             }
 
@@ -15897,13 +15673,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 fill: '#0EA5E9',
                 alpha: 0.98,
                 border: ink,
-                borderW: 2.6,
+                borderW: 2.8,
                 primary: true,
                 lipColor: '#0369A1',
                 spring: this._ui.getSpring('res_primary'),
             });
-            UiIcons.drawReset(g, primaryBtn.cx, primaryBtn.cy, 23 * primaryBtn.scale, '#FFFFFF');
-            VfxDraw.drawText(g, L.btnMicroEdit, RES_PRI_X, RES_BTN_Y + 51, 'bold 15px PingFang SC', '#0369A1', 'transparent', 0);
+            UiIcons.drawReset(g, primaryBtn.cx, primaryBtn.cy, 27 * primaryBtn.scale, '#FFFFFF');
+            VfxDraw.drawText(g, L.btnMicroEdit, RES_PRI_X, RES_BTN_Y + 60, 'bold 17px PingFang SC', '#0369A1', 'transparent', 0);
 
             const canUndoFail = this._model.canUndo();
             const undoBtn = this._drawCeramicCircleBtn(g, {
@@ -15912,12 +15688,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: RES_SEC_R,
                 fill: '#FFFDF9',
                 border: CERAMIC_BORDER,
-                borderW: 1.8,
+                borderW: 2.0,
                 disabled: !canUndoFail,
                 spring: this._ui.getSpring('res_undo'),
             });
-            UiIcons.drawUndo(g, undoBtn.cx, undoBtn.cy, 18.5 * undoBtn.scale, '#6366F1');
-            VfxDraw.drawText(g, L.btnUndoKey, RES_SEC_X, RES_BTN_Y + 43, 'bold 14px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            UiIcons.drawUndo(g, undoBtn.cx, undoBtn.cy, 21 * undoBtn.scale, '#6366F1');
+            VfxDraw.drawText(g, L.btnUndoKey, RES_SEC_X, RES_BTN_Y + 47, 'bold 16px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
 
             const clearBtn = this._drawCeramicCircleBtn(g, {
                 cx: RES_TER_X,
@@ -15925,30 +15701,30 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 r: RES_TER_R,
                 fill: '#FFFDF9',
                 border: '#FECDD3',
-                borderW: 1.8,
+                borderW: 2.0,
                 spring: this._ui.getSpring('res_secondary'),
             });
-            UiIcons.drawTrash(g, clearBtn.cx, clearBtn.cy, 18.5 * clearBtn.scale, CERAMIC_CORAL);
-            VfxDraw.drawText(g, L.btnClearKey, RES_TER_X, RES_BTN_Y + 43, 'bold 14px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            UiIcons.drawTrash(g, clearBtn.cx, clearBtn.cy, 21 * clearBtn.scale, CERAMIC_CORAL);
+            VfxDraw.drawText(g, L.btnClearKey, RES_TER_X, RES_BTN_Y + 47, 'bold 16px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
 
             const gridResBtn = this._drawCeramicCircleBtn(g, {
                 cx: RES_GRID_X,
                 cy: RES_BTN_Y,
                 r: RES_GRID_R,
-                borderW: 1.8,
+                borderW: 2.0,
                 spring: this._ui.getSpring('res_grid'),
             });
-            UiIcons.drawGrid(g, gridResBtn.cx, gridResBtn.cy, 18.5 * gridResBtn.scale, CERAMIC_INK);
-            VfxDraw.drawText(g, L.btnLevels, RES_GRID_X, RES_BTN_Y + 43, 'bold 14px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            UiIcons.drawGrid(g, gridResBtn.cx, gridResBtn.cy, 21 * gridResBtn.scale, CERAMIC_INK);
+            VfxDraw.drawText(g, L.btnLevels, RES_GRID_X, RES_BTN_Y + 47, 'bold 16px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
         }
 
         g.restore();
 
         if (win) {
             const hasReplay = this._replayLen >= 4;
-            const winPriX = hasReplay ? RES_PRI_X : W * 0.5 - 116;
-            const winSecX = hasReplay ? RES_TER_X : W * 0.5 + 16;
-            const winGridX = hasReplay ? RES_GRID_X : W * 0.5 + 122;
+            const winPriX = hasReplay ? RES_PRI_X : W * 0.5 - 140;
+            const winSecX = hasReplay ? RES_TER_X : W * 0.5 + 20;
+            const winGridX = hasReplay ? RES_GRID_X : W * 0.5 + 148;
             const nextTip = isFinalCampaign || isDaily ? L.btnEnterEndless : L.btnNext;
             if (this._ui.hoverId === 'res_primary') this._drawCeramicTooltip(g, winPriX, RES_BTN_Y - RES_PRI_R - 4, nextTip, false);
             if (this._ui.hoverId === 'res_replay') this._drawCeramicTooltip(g, RES_SEC_X, RES_BTN_Y - RES_SEC_R - 4, this._meta.settings.language === 'en' ? 'Highlight Replay' : '回放高光', false);
@@ -16015,7 +15791,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         });
     }
 
-    /** Round 39 + Mobile 100-Round Polish: Commercial Frosted-Ceramic Settings Modal (Thumb-Friendly Controls + Direct Tap-to-Seek Sliders!). */
+    /** Mobile-First 2-Column Tactile Card Grid Settings Modal (48pt+ phone touch cards, crisp >=11pt typography!). */
     private _drawSettingsModal(g: Laya.Graphics): void {
         const L = this._L();
         const s = easeOutBack(Math.min(1, this._settingsAnim));
@@ -16026,10 +15802,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         g.scale(s, s);
 
         const ink = '#4E4760';
-        this._drawStorybookModalShell(g, SET_X, SET_Y, SET_W, SET_H, 68);
+        this._drawStorybookModalShell(g, SET_X, SET_Y, SET_W, SET_H, 74);
 
         // Centered Title inside Sky Header Band + Tactile Close Button
-        VfxDraw.drawText(g, L.settingsTitle, W * 0.5, SET_Y + 27, 'bold 20px PingFang SC', ink, 'transparent', 0);
+        VfxDraw.drawText(g, L.settingsTitle, W * 0.5, SET_Y + 25, 'bold 24px PingFang SC', ink, 'transparent', 0);
 
         const closeBtn = this._drawCeramicCircleBtn(g, {
             cx: SET_CLOSE_X,
@@ -16037,116 +15813,111 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             r: SET_CLOSE_R,
             fill: '#FFF1F2',
             border: ink,
-            borderW: 2.2,
+            borderW: 2.3,
             spring: this._ui.getSpring('set_close'),
         });
-        UiIcons.drawClose(g, closeBtn.cx, closeBtn.cy, 12 * closeBtn.scale, '#E11D48');
+        UiIcons.drawClose(g, closeBtn.cx, closeBtn.cy, 13 * closeBtn.scale, '#E11D48');
 
-        const drawRowBg = (rowIdx: number, label: string) => {
-            const ry = SET_ROW_Y0 + rowIdx * SET_ROW_STEP;
-            this._drawStorybookTray(g, SET_ROW_X, ry, SET_ROW_W, 52, 17, rowIdx % 2 === 0 ? '#F4F1FE' : '#FAF8FF', '#D4CCEE');
-            VfxDraw.drawText(g, label, SET_ROW_X + 20, ry + 16.5, 'bold 17px PingFang SC', ink, 'transparent', 0, 'left');
-            return ry;
-        };
+        // Row 0: Side-by-Side Music (Left) & SFX (Right) Big Audio Cards
+        const drawVolCard = (cx: number, label: string, val: number, idPrefix: string, barCol: string) => {
+            this._drawStorybookTray(g, cx, SET_ROW0_Y, SET_CARD_W, SET_ROW0_H, 20, '#FFFFFF', '#CFC6EC');
+            VfxDraw.drawText(g, label, cx + 22, SET_ROW0_Y + 18, 'bold 20px PingFang SC', ink, 'transparent', 0, 'left');
+            VfxDraw.drawText(g, `${Math.round(val * 100)}%`, cx + SET_CARD_W - 22, SET_ROW0_Y + 18, 'bold 20px PingFang SC', barCol, 'transparent', 0, 'right');
 
-        const drawVolRow = (rowIdx: number, label: string, val: number, idPrefix: string, barCol: string) => {
-            const ry = drawRowBg(rowIdx, label);
-            const cy = ry + 26;
-            const dnX = SET_ROW_X + SET_ROW_W - 236;
-            const upX = SET_ROW_X + SET_ROW_W - 26;
-            const dnBtn = this._drawCeramicCircleBtn(g, { cx: dnX, cy, r: 21, spring: this._ui.getSpring(`${idPrefix}_dn`) });
-            VfxDraw.drawText(g, '−', dnBtn.cx, dnBtn.cy - 11.5, 'bold 22px PingFang SC', CERAMIC_INK, 'transparent', 0);
-            const upBtn = this._drawCeramicCircleBtn(g, { cx: upX, cy, r: 21, spring: this._ui.getSpring(`${idPrefix}_up`) });
-            VfxDraw.drawText(g, '+', upBtn.cx, upBtn.cy - 11.5, 'bold 22px PingFang SC', CERAMIC_INK, 'transparent', 0);
+            const volCy = SET_ROW0_Y + 78;
+            const dnX = cx + 38;
+            const upX = cx + SET_CARD_W - 38;
+            const dnBtn = this._drawCeramicCircleBtn(g, { cx: dnX, cy: volCy, r: 24, borderW: 2.0, spring: this._ui.getSpring(`${idPrefix}_dn`) });
+            VfxDraw.drawText(g, '−', dnBtn.cx, dnBtn.cy - 13.5, 'bold 26px PingFang SC', CERAMIC_INK, 'transparent', 0);
+            const upBtn = this._drawCeramicCircleBtn(g, { cx: upX, cy: volCy, r: 24, borderW: 2.0, spring: this._ui.getSpring(`${idPrefix}_up`) });
+            VfxDraw.drawText(g, '+', upBtn.cx, upBtn.cy - 13.5, 'bold 26px PingFang SC', CERAMIC_INK, 'transparent', 0);
 
-            const barX = dnX + 28;
-            const barW = upX - dnX - 56;
-            g.drawPath(barX, cy - 7, roundRectPath(barW, 14, 7), { fillStyle: '#EDE9FE' }, { strokeStyle: CERAMIC_BORDER, lineWidth: 1.2 });
+            const barX = cx + 68;
+            const barW = SET_CARD_W - 136;
+            g.drawPath(barX, volCy - 8, roundRectPath(barW, 16, 8), { fillStyle: '#EDE9FE' }, { strokeStyle: CERAMIC_BORDER, lineWidth: 1.4 });
             if (val > 0.01) {
-                g.drawPath(barX, cy - 7, roundRectPath(Math.max(12, barW * val), 14, 7), { fillStyle: barCol });
+                g.drawPath(barX, volCy - 8, roundRectPath(Math.max(14, barW * val), 16, 8), { fillStyle: barCol });
             }
-            // Crisp tactile ceramic slider thumb knob!
-            const knobX = barX + Math.max(7, Math.min(barW - 7, barW * val));
-            g.drawCircle(knobX, cy, 10, '#FFFFFF', barCol, 2.4);
-            VfxDraw.drawText(g, `${Math.round(val * 100)}%`, (dnX + upX) * 0.5, cy - 23, 'bold 12.5px PingFang SC', CERAMIC_MUTED, 'transparent', 0);
+            const knobX = barX + Math.max(8, Math.min(barW - 8, barW * val));
+            g.drawCircle(knobX, volCy, 12, '#FFFFFF', barCol, 2.8);
         };
+        drawVolCard(SET_L_X, L.settingsBgm, this._meta.settings.bgmVolume, 'set_bgm', '#8B5CF6');
+        drawVolCard(SET_R_X, L.settingsSfx, this._meta.settings.sfxVolume, 'set_sfx', '#10B981');
 
-        // Row 0: BGM Volume | Row 1: SFX Volume
-        drawVolRow(0, L.settingsBgm, this._meta.settings.bgmVolume, 'set_bgm', '#8B5CF6');
-        drawVolRow(1, L.settingsSfx, this._meta.settings.sfxVolume, 'set_sfx', '#10B981');
+        // Row 1: Side-by-Side QuickShape & Haptics Chunky Switch Cards
+        const drawSwitchCard = (cx: number, label: string, isOn: boolean, springId: string) => {
+            this._drawStorybookTray(g, cx, SET_ROW1_Y, SET_CARD_W, SET_ROW1_H, 20, '#FFFFFF', '#CFC6EC');
+            VfxDraw.drawText(g, label, cx + 22, SET_ROW1_Y + 37, 'bold 20px PingFang SC', ink, 'transparent', 0, 'left');
+            const swBtn = this._drawTactilePillBtn(g, {
+                x: cx + SET_CARD_W - 146,
+                y: SET_ROW1_Y + 22,
+                w: 126,
+                h: 52,
+                r: 26,
+                variant: isOn ? 'primary' : 'secondary',
+                spring: this._ui.getSpring(springId),
+            });
+            g.drawCircle(isOn ? swBtn.x + swBtn.w - 26 : swBtn.x + 26, swBtn.cy, 15.5 * swBtn.scale, '#FFFFFF', isOn ? '#047857' : '#94A3B8', 1.8);
+            VfxDraw.drawText(
+                g,
+                isOn ? L.settingsOn : L.settingsOff,
+                swBtn.cx + (isOn ? -14 : 14),
+                swBtn.cy - 10,
+                'bold 18px PingFang SC',
+                isOn ? '#FFFFFF' : '#64748B',
+                'transparent',
+                0
+            );
+        };
+        drawSwitchCard(SET_L_X, L.settingsQuickShape, this._meta.settings.quickShape, 'set_shake');
+        drawSwitchCard(SET_R_X, L.settingsHaptics, this._meta.settings.haptics, 'set_haptics');
 
-        // Row 2: QuickShape Auto-Snap Toggle (replaces dead screen-shake toggle with a real drawing feel preference!)
-        const r2y = drawRowBg(2, L.settingsQuickShape);
-        const qsOn = this._meta.settings.quickShape;
-        const shBtn = this._drawTactilePillBtn(g, {
-            x: SET_ROW_X + SET_ROW_W - 152,
-            y: r2y + 4,
-            w: 148,
-            h: 44,
-            r: 22,
-            variant: qsOn ? 'primary' : 'secondary',
-            spring: this._ui.getSpring('set_shake'),
-        });
-        g.drawCircle(qsOn ? shBtn.x + shBtn.w - 22 : shBtn.x + 22, shBtn.cy, 13 * shBtn.scale, '#FFFFFF', qsOn ? '#047857' : '#94A3B8', 1.6);
-        VfxDraw.drawText(g, qsOn ? L.settingsOn : L.settingsOff, shBtn.cx + (qsOn ? -11 : 11), shBtn.cy - 9, 'bold 16px PingFang SC', qsOn ? '#FFFFFF' : '#64748B', 'transparent', 0);
-
-        // Row 3: Haptics Toggle (tactile pill switch!)
-        const r3y = drawRowBg(3, L.settingsHaptics);
-        const hapOn = this._meta.settings.haptics;
-        const hapBtn = this._drawTactilePillBtn(g, {
-            x: SET_ROW_X + SET_ROW_W - 152,
-            y: r3y + 4,
-            w: 148,
-            h: 44,
-            r: 22,
-            variant: hapOn ? 'primary' : 'secondary',
-            spring: this._ui.getSpring('set_haptics'),
-        });
-        g.drawCircle(hapOn ? hapBtn.x + hapBtn.w - 22 : hapBtn.x + 22, hapBtn.cy, 13 * hapBtn.scale, '#FFFFFF', hapOn ? '#047857' : '#94A3B8', 1.6);
-        VfxDraw.drawText(g, hapOn ? L.settingsOn : L.settingsOff, hapBtn.cx + (hapOn ? -11 : 11), hapBtn.cy - 9, 'bold 16px PingFang SC', hapOn ? '#FFFFFF' : '#64748B', 'transparent', 0);
-
-        // Row 4: Quality Mode (Auto / High / Med / Low)
-        const r4y = drawRowBg(4, L.settingsQuality);
+        // Row 2 Left: Quality Mode (4 Chunky Pills)
+        this._drawStorybookTray(g, SET_L_X, SET_ROW2_Y, SET_CARD_W, SET_ROW2_H, 20, '#FFFFFF', '#CFC6EC');
+        VfxDraw.drawText(g, L.settingsQuality, SET_L_X + 22, SET_ROW2_Y + 14, 'bold 19px PingFang SC', ink, 'transparent', 0, 'left');
         const qLabels = [L.qualityAuto, L.qualityHigh, L.qualityMedium, L.qualityLow];
+        const qBtnW = (SET_CARD_W - 36 - 24) / 4;
         for (let q = 0; q < 4; q++) {
-            const qx = SET_ROW_X + SET_ROW_W - 304 + q * 77;
+            const qx = SET_L_X + 18 + q * (qBtnW + 8);
             const active = this._meta.settings.quality === QUALITY_ORDER[q];
             const qBtn = this._drawTactilePillBtn(g, {
                 x: qx,
-                y: r4y + 4,
-                w: 72,
-                h: 44,
-                r: 17,
+                y: SET_ROW2_Y + 50,
+                w: qBtnW,
+                h: 48,
+                r: 18,
                 variant: active ? 'indigo' : 'secondary',
                 spring: this._ui.getSpring(`set_qual_${q}`),
             });
-            VfxDraw.drawText(g, qLabels[q], qBtn.cx, qBtn.cy - 8.5, 'bold 15px PingFang SC', active ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
+            VfxDraw.drawText(g, qLabels[q], qBtn.cx, qBtn.cy - 9.5, 'bold 17px PingFang SC', active ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
         }
 
-        // Row 5: Language (中文 / English)
-        const r5y = drawRowBg(5, L.settingsLanguage);
+        // Row 2 Right: Language (中文 / English)
+        this._drawStorybookTray(g, SET_R_X, SET_ROW2_Y, SET_CARD_W, SET_ROW2_H, 20, '#FFFFFF', '#CFC6EC');
+        VfxDraw.drawText(g, L.settingsLanguage, SET_R_X + 22, SET_ROW2_Y + 14, 'bold 19px PingFang SC', ink, 'transparent', 0, 'left');
         const isZh = this._meta.settings.language === 'zh';
+        const langW = (SET_CARD_W - 36 - 14) * 0.5;
         const zhBtn = this._drawTactilePillBtn(g, {
-            x: SET_ROW_X + SET_ROW_W - 236,
-            y: r5y + 4,
-            w: 112,
-            h: 44,
+            x: SET_R_X + 18,
+            y: SET_ROW2_Y + 50,
+            w: langW,
+            h: 48,
             r: 22,
             variant: isZh ? 'gold' : 'secondary',
             spring: this._ui.getSpring('set_lang_zh'),
         });
-        VfxDraw.drawText(g, '中文', zhBtn.cx, zhBtn.cy - 9, 'bold 16px PingFang SC', isZh ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
+        VfxDraw.drawText(g, '中文', zhBtn.cx, zhBtn.cy - 10, 'bold 18px PingFang SC', isZh ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
 
         const enBtn = this._drawTactilePillBtn(g, {
-            x: SET_ROW_X + SET_ROW_W - 116,
-            y: r5y + 4,
-            w: 112,
-            h: 44,
+            x: SET_R_X + 18 + langW + 14,
+            y: SET_ROW2_Y + 50,
+            w: langW,
+            h: 48,
             r: 22,
             variant: !isZh ? 'gold' : 'secondary',
             spring: this._ui.getSpring('set_lang_en'),
         });
-        VfxDraw.drawText(g, 'English', enBtn.cx, enBtn.cy - 9, 'bold 16px PingFang SC', !isZh ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
+        VfxDraw.drawText(g, 'English', enBtn.cx, enBtn.cy - 10, 'bold 18px PingFang SC', !isZh ? '#FFFFFF' : CERAMIC_MUTED, 'transparent', 0);
 
         // Bottom: 2-Click Confirmed Reset Save Button
         const confirming = this._resetConfirmTimer > 0;
@@ -16156,10 +15927,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                   y: SET_RESET_Y,
                   w: SET_RESET_W,
                   h: SET_RESET_H,
-                  r: 25,
+                  r: 28,
                   fill: '#E11D48',
                   border: ink,
-                  borderW: 2.3,
+                  borderW: 2.4,
                   primary: true,
                   lipColor: '#9F1239',
                   spring: this._ui.getSpring('set_reset'),
@@ -16169,7 +15940,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                   y: SET_RESET_Y,
                   w: SET_RESET_W,
                   h: SET_RESET_H,
-                  r: 25,
+                  r: 28,
                   variant: 'danger',
                   spring: this._ui.getSpring('set_reset'),
               });
@@ -16177,8 +15948,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             g,
             confirming ? L.settingsResetConfirm : L.settingsReset,
             rstBtn.cx,
-            rstBtn.cy - 9,
-            'bold 16px PingFang SC',
+            rstBtn.cy - 10.5,
+            'bold 19px PingFang SC',
             confirming ? '#FFFFFF' : '#BE123C',
             'transparent',
             0
