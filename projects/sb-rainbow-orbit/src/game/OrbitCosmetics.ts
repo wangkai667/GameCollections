@@ -328,6 +328,7 @@ export interface OrbitSettings {
     bgmVolume: number; // 0..1
     sfxVolume: number; // 0..1
     screenShake: boolean;
+    quickShape: boolean;
     haptics: boolean;
     quality: QualitySetting;
     language: OrbitLang;
@@ -380,6 +381,7 @@ export const DEFAULT_ORBIT_SETTINGS: OrbitSettings = {
     bgmVolume: 0.85,
     sfxVolume: 0.95,
     screenShake: false,
+    quickShape: true,
     haptics: true,
     quality: 'auto',
     language: 'zh',
@@ -431,6 +433,7 @@ export class OrbitMetaStore {
                     this.settings.sfxVolume = Math.max(0, Math.min(1, s.sfxVolume));
                 }
                 if (typeof s.screenShake === 'boolean') this.settings.screenShake = s.screenShake;
+                if (typeof s.quickShape === 'boolean') this.settings.quickShape = s.quickShape;
                 if (typeof s.haptics === 'boolean') this.settings.haptics = s.haptics;
                 if (s.quality === 'auto' || s.quality === 'high' || s.quality === 'medium' || s.quality === 'low') {
                     this.settings.quality = s.quality;

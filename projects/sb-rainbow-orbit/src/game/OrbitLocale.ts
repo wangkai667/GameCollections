@@ -102,6 +102,7 @@ export interface OrbitLocaleStrings {
     settingsBgm: string;
     settingsSfx: string;
     settingsShake: string;
+    settingsQuickShape: string;
     settingsHaptics: string;
     settingsQuality: string;
     settingsLanguage: string;
@@ -125,6 +126,14 @@ export interface OrbitLocaleStrings {
     trialPill: string;
     unlockedText: string;
     lockedText: string;
+    adHintBadge: string;
+    adBonusInkBtn: string;
+    adSkipStageBtn: string;
+    adCancelledToast: string;
+    adUnavailableToast: string;
+    adHintUnlockedToast: string;
+    adBonusInkToast: string;
+    adStageSkippedToast: string;
 }
 
 const ZH_STRINGS: OrbitLocaleStrings = {
@@ -132,7 +141,7 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     gameSubtitle: '一笔画条彩虹路，带星云小云团回家',
     titleGestureHint: '拖动任意空白处画线 · Space 发射',
     modeEndless: '无尽主线',
-    modeCampaign: '84关·狂欢',
+    modeCampaign: '96关图鉴',
     modeDaily: '每日神图',
     modeWardrobe: '装扮·成就',
     autoSavedBadge: '✓ 已自动存档 · 随时可安全退出',
@@ -167,7 +176,7 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     chapterHardModeNote: '无辅助线挑战 · 1.35s 子弹时间',
     chapterBannerLine: (name, relic, rec, guide, cleared) =>
         `${name}   ·   圣物「${relic}」${rec ? ' ✓' : ''}   ·   ${guide}   ·   已通 ${cleared}/12`,
-    storyGrandFinaleHeader: '★ 84关主线全通关 · 彩虹归星 ★',
+    storyGrandFinaleHeader: '★ 96关主线全通关 · 彩虹归星 ★',
     storyRelicHeader: (relic) => `★ 圣物寻回 · ${relic} ★`,
     storySightCh1: '1–6完整 · 7–9递减 · 10+纯直觉',
     storySightHard: '无辅助线 · 纯物理直觉',
@@ -182,10 +191,10 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     dailyToast: (wd, t, tn, arch) => `每日神图 · ${wd} · T${t} ${tn}${arch ? ` · ${arch}` : ''}`,
     achTooltipUnlocked: '已达成',
     achTooltipLocked: '未解锁',
-    tipBridge: '星桥 [1]（最省墨·按住Shift画直线）',
+    tipBridge: '星桥 [1]（1×省墨·按住Shift画直线）',
     tipBounce: '弹力粉垫 [2]（1.15×墨·高抛越障）',
-    tipBoost: '薄荷加速道 [3]（1.6×墨·短程助推）',
-    tipMagnet: '星磁过山车 [4]（1.75×墨·倒挂翻滚）',
+    tipBoost: '薄荷加速道 [3]（2.45×墨·平缓助推/陡坡无推力）',
+    tipMagnet: '星磁过山车 [4]（2.25×墨·倒挂翻滚）',
     tipErase: '橡皮擦 [E] (右键速擦)',
     tipUndo: '撤销 [Z]',
     tipRedo: '重做 [Y]',
@@ -196,7 +205,7 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     tipMenu: '菜单 / 选关 / 装扮',
     tipSettings: '设置 / 音效 / 语言',
     tipSpeed: '飞行倍率 [F]',
-    winHeaderFinal: '★ 84关全通 · 彩虹归星! ★',
+    winHeaderFinal: '★ 96关全通 · 彩虹归星! ★',
     winHeaderChapter: '★ 章节试炼通关 · 寻回圣物! ★',
     winHeaderMaster: '★ 大师试炼通关! ★',
     winHeaderPerfect: '★ 满星皇冠完美! ★',
@@ -226,6 +235,7 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     settingsBgm: '背景音乐 BGM',
     settingsSfx: '互动音效 SFX',
     settingsShake: '动态镜头微震',
+    settingsQuickShape: '画线自动校直 (停顿)',
     settingsHaptics: '移动端/手柄震动',
     settingsQuality: '渲染画质档位',
     settingsLanguage: '界面语言 Language',
@@ -249,6 +259,14 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     trialPill: '试炼',
     unlockedText: '已解锁',
     lockedText: '未解锁',
+    adHintBadge: '广告提示',
+    adBonusInkBtn: '看广告 +35%墨水',
+    adSkipStageBtn: '看广告跳过本关',
+    adCancelledToast: '需看完视频才能领取奖励哦',
+    adUnavailableToast: '暂无可用广告，请稍后再试',
+    adHintUnlockedToast: '参考提示已解锁 · 本关可随时开关',
+    adBonusInkToast: '已补充 +35% 额外墨水，快去微调画桥！',
+    adStageSkippedToast: '已跳过本关，前往下一关！',
 };
 
 const EN_STRINGS: OrbitLocaleStrings = {
@@ -256,7 +274,7 @@ const EN_STRINGS: OrbitLocaleStrings = {
     gameSubtitle: 'Sketch a rainbow bridge to guide Star-Cloud home',
     titleGestureHint: 'Drag anywhere to draw · Space to launch',
     modeEndless: 'Endless',
-    modeCampaign: '84 Stages',
+    modeCampaign: '96 Stages',
     modeDaily: 'Daily',
     modeWardrobe: 'Style & Awards',
     autoSavedBadge: '✓ Auto-Saved · Safe to Exit Anytime',
@@ -282,7 +300,7 @@ const EN_STRINGS: OrbitLocaleStrings = {
     tierNames: ['Nova', 'Drift', 'Nebula', 'Abyss', 'Grandmaster'],
     menuEndlessTip: (s) => `Endless Journey · Stage ∞${s} · Auto-Saved`,
     menuCampaignTip: (st, tot) => `${tot / 3}-Stage Atlas · ★ ${st}/${tot}`,
-    menuDailyTip: (d, done) => `Daily Global Seed · ${d} · ${done ? 'Cleared' : 'Ready'}`,
+    menuDailyTip: (d, done) => `Offline Daily Seed · ${d} · ${done ? 'Cleared' : 'Ready'}`,
     menuLevelLockedToast: (lv) => `Clear Stage ${lv} to unlock`,
     menuMilestoneLockedToast: (s) => `Clear Endless ∞${s} to unlock`,
     menuExitSavedToast: (s) => `Progress auto-saved at ∞${s} — safe to close anytime`,
@@ -291,7 +309,7 @@ const EN_STRINGS: OrbitLocaleStrings = {
     chapterHardModeNote: 'No Sightline · Tight 1.35s Bullet-Time',
     chapterBannerLine: (name, relic, rec, guide, cleared) =>
         `${name}  ·  Relic: ${relic}${rec ? ' ✓' : ''}  ·  ${guide}  ·  ${cleared}/12`,
-    storyGrandFinaleHeader: '★ 84-Stage Odyssey Complete · Starlight Restored ★',
+    storyGrandFinaleHeader: '★ 96-Stage Odyssey Complete · Starlight Restored ★',
     storyRelicHeader: (relic) => `★ Relic Recovered · ${relic} ★`,
     storySightCh1: '1–6 Full · 7–9 Short · 10+ Pure Intuition',
     storySightHard: 'No Sightline · Pure Physics Intuition',
@@ -308,8 +326,8 @@ const EN_STRINGS: OrbitLocaleStrings = {
     achTooltipLocked: 'Locked',
     tipBridge: 'Star Bridge [1] (1× Ink · Shift = Ruler)',
     tipBounce: 'Pink Trampoline [2] (1.15× Ink)',
-    tipBoost: 'Mint Boost Rail [3] (1.6× Ink · Short Kicker)',
-    tipMagnet: 'Magnet Coaster [4] (1.75× Ink · Loops/Ceilings)',
+    tipBoost: 'Mint Boost Rail [3] (2.45× Ink · Flat/Gentle Only)',
+    tipMagnet: 'Magnet Coaster [4] (2.25× Ink · Loops/Ceilings)',
     tipErase: 'Eraser [E] (RMB Quick Erase)',
     tipUndo: 'Undo [Z]',
     tipRedo: 'Redo [Y]',
@@ -320,7 +338,7 @@ const EN_STRINGS: OrbitLocaleStrings = {
     tipMenu: 'Menu / Atlas / Style',
     tipSettings: 'Settings / Audio / Lang',
     tipSpeed: 'Flight Speed [F]',
-    winHeaderFinal: '★ 84-Stage Campaign Cleared! ★',
+    winHeaderFinal: '★ 96-Stage Campaign Cleared! ★',
     winHeaderChapter: '★ Chapter Trial Cleared! ★',
     winHeaderMaster: '★ Master Trial Cleared! ★',
     winHeaderPerfect: '★ Perfect 3-Star Crown! ★',
@@ -350,6 +368,7 @@ const EN_STRINGS: OrbitLocaleStrings = {
     settingsBgm: 'Music Volume (BGM)',
     settingsSfx: 'Effects Volume (SFX)',
     settingsShake: 'Camera Micro-Shake',
+    settingsQuickShape: 'QuickShape Auto-Snap',
     settingsHaptics: 'Touch / Gamepad Haptics',
     settingsQuality: 'Visual Quality Tier',
     settingsLanguage: 'Language / 语言',
@@ -373,6 +392,14 @@ const EN_STRINGS: OrbitLocaleStrings = {
     trialPill: 'Trial',
     unlockedText: 'Unlocked',
     lockedText: 'Locked',
+    adHintBadge: 'AD HINT',
+    adBonusInkBtn: 'Ad +35% Ink',
+    adSkipStageBtn: 'Ad Skip Stage',
+    adCancelledToast: 'Watch full video to claim reward',
+    adUnavailableToast: 'Ad unavailable right now — try again later',
+    adHintUnlockedToast: 'Hint unlocked for this stage!',
+    adBonusInkToast: '+35% bonus ink added — tweak your bridge!',
+    adStageSkippedToast: 'Stage skipped — onward!',
 };
 
 export function getOrbitStrings(lang: OrbitLang): OrbitLocaleStrings {

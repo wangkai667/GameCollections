@@ -287,6 +287,7 @@ export interface TwinBuddySpec {
 
 export interface SeesawState {
     angle: number;
+    prevAngle: number;
     angVel: number;
 }
 
@@ -764,6 +765,8 @@ export class RainbowOrbitModel {
     public gateUnlocked: boolean[] = [];
     public gravitySign: 1 | -1 = 1;
     public bonusInkEarned = 0;
+    /** Extra ink granted for the current stage via optional Rewarded Video Ad (reset only on stage switch). */
+    public adBonusInk = 0;
     public usedLiveDrawThisRun = false;
     public brokenCrystals: boolean[] = [];
     public crystalGrazed: boolean[] = [];
@@ -1227,6 +1230,7 @@ export class RainbowOrbitModel {
         this.customSpec = null;
         this.solutionHint = null;
         this.hintRevealed = false;
+        this.adBonusInk = 0;
         this.levelIndex = Math.max(0, Math.min(ORBIT_LEVELS.length - 1, idx));
         const sp = this.spec;
         if (!keepStrokes) {
@@ -1254,6 +1258,7 @@ export class RainbowOrbitModel {
         this.customSpec = spec;
         this.solutionHint = solution;
         this.hintRevealed = false;
+        this.adBonusInk = 0;
         if (mode === 'endless') {
             this.endlessStage = Math.max(1, Math.floor(stageNumber));
             if (this.currentEndlessStage !== this.endlessStage) {
@@ -1356,6 +1361,7 @@ export class RainbowOrbitModel {
         this.magnetLoopRewarded = false;
         this.seesawStates = (sp.seesaws ?? []).map((sw) => ({
             angle: sw.initialAngle ?? 0,
+            prevAngle: sw.initialAngle ?? 0,
             angVel: 0,
         }));
         this.boulderStates = (sp.boulders ?? []).map((bd) => ({
@@ -1579,8 +1585,28 @@ export class RainbowOrbitModel {
         return sum;
     }
 
+    public getEffectiveInkBudget(): number {
+        return this.spec.inkBudget + this.adBonusInk;
+    }
+
     public getRemainingInk(): number {
-        return Math.max(0, this.spec.inkBudget + this.bonusInkEarned - this.getUsedInk());
+        return Math.max(0, this.spec.inkBudget + this.adBonusInk + this.bonusInkEarned - this.getUsedInk());
+    }
+
+    /** Grants extra ink for the current stage (e.g. +35% after Rewarded Video Ad) without altering base PAR threshold. */
+    public grantAdBonusInk(frac = 0.35): number {
+        const added = Math.max(80, Math.round(this.spec.inkBudget * frac));
+        this.adBonusInk += added;
+        return added;
+    }
+
+    /** Safely unlocks the next campaign stage after Rewarded Skip without forging stars or PAR crowns. */
+    public unlockCampaignLevelForSkip(nextIdx: number): void {
+        const clamped = Math.max(0, Math.min(ORBIT_LEVELS.length - 1, Math.floor(nextIdx)));
+        if (clamped > this.highestUnlockedLevel) {
+            this.highestUnlockedLevel = clamped;
+            this._saveProgress();
+        }
     }
 
     /** Returns true when `kind` is permitted by the current stage's optional `allowedInks` constraint. */
@@ -1978,7 +2004,7 @@ export class RainbowOrbitModel {
         const next = this._redoHistory[this._redoHistory.length - 1];
         let totalCost = 0;
         for (const s of next) totalCost += s.cost;
-        if (totalCost > this.spec.inkBudget + 0.5) return false;
+        if (totalCost > this.getEffectiveInkBudget() + 0.5) return false;
         this._redoHistory.pop();
         this._undoHistory.push(this.strokes.slice());
         if (this._undoHistory.length > 40) this._undoHistory.shift();
@@ -2213,6 +2239,7 @@ export class RainbowOrbitModel {
         shadow.simTime = this.simTime;
         shadow.gravitySign = this.gravitySign;
         shadow.bonusInkEarned = this.bonusInkEarned;
+        shadow.adBonusInk = this.adBonusInk;
         shadow.ball = {
             ...this.ball,
             trail: [],
@@ -2421,6 +2448,9 @@ export class RainbowOrbitModel {
                 c.prevX = c.x;
                 c.prevY = c.y;
             }
+        }
+        for (const sw of this.seesawStates) {
+            sw.prevAngle = sw.angle;
         }
         for (const bd of this.boulderStates) {
             if (bd.alive) {
@@ -4981,6 +5011,7 @@ export class RainbowOrbitAudio {
     private _eraseCooldown = 0;
     private _gravCooldown = 0;
     private _rollCooldown = 0;
+    private _sculptCooldown = 0;
     private _winLockCooldown = 0;
     private _floraCooldown = 0;
     private _aeroCooldown = 0;
@@ -5313,6 +5344,7 @@ export class RainbowOrbitAudio {
         if (this._eraseCooldown > 0) this._eraseCooldown = Math.max(0, this._eraseCooldown - dt);
         if (this._gravCooldown > 0) this._gravCooldown = Math.max(0, this._gravCooldown - dt);
         if (this._rollCooldown > 0) this._rollCooldown = Math.max(0, this._rollCooldown - dt);
+        if (this._sculptCooldown > 0) this._sculptCooldown = Math.max(0, this._sculptCooldown - dt);
         if (this._winLockCooldown > 0) this._winLockCooldown = Math.max(0, this._winLockCooldown - dt);
         if (this._floraCooldown > 0) this._floraCooldown = Math.max(0, this._floraCooldown - dt);
         if (this._aeroCooldown > 0) this._aeroCooldown = Math.max(0, this._aeroCooldown - dt);
@@ -5452,8 +5484,9 @@ export class RainbowOrbitAudio {
         src.buffer = buf;
         const filt = this._ctx.createBiquadFilter();
         filt.type = 'bandpass';
+        const jitter = 0.96 + Math.random() * 0.08;
         const baseFreq = kind === 'boost' ? 1420 : kind === 'magnet' ? 1160 : kind === 'normal' ? 760 : 540;
-        const freq = baseFreq + spdNorm * (kind === 'boost' ? 780 : kind === 'magnet' ? 620 : 520);
+        const freq = (baseFreq + spdNorm * (kind === 'boost' ? 780 : kind === 'magnet' ? 620 : 520)) * jitter;
         filt.frequency.setValueAtTime(freq, now);
         filt.Q.setValueAtTime(kind === 'boost' ? 4.2 : 3.2, now);
         const g = this._ctx.createGain();
@@ -5469,7 +5502,7 @@ export class RainbowOrbitAudio {
         // Soft pentatonic crystal-harp micro-glissando when Buddy glides smoothly on a painted Star Bridge!
         if (kind === 'normal' && speed > 135) {
             const penta = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-            const f = penta[this._rollHarpStep % penta.length];
+            const f = penta[this._rollHarpStep % penta.length] * (0.985 + Math.random() * 0.03);
             this._rollHarpStep = (this._rollHarpStep + 1) % penta.length;
             const osc = this._ctx.createOscillator();
             const hg = this._ctx.createGain();
@@ -5686,11 +5719,12 @@ export class RainbowOrbitAudio {
         const out = this._routePan(master, pan);
         const now = this._ctx.currentTime;
 
+        const jitter = 0.97 + Math.random() * 0.06;
         const base = this._ctx.createOscillator();
         const bg = this._ctx.createGain();
         base.type = 'sine';
-        base.frequency.setValueAtTime(740, now);
-        base.frequency.exponentialRampToValueAtTime(1110, now + 0.042);
+        base.frequency.setValueAtTime(740 * jitter, now);
+        base.frequency.exponentialRampToValueAtTime(1110 * jitter, now + 0.042);
         bg.gain.setValueAtTime(0.001, now);
         bg.gain.linearRampToValueAtTime(0.075, now + 0.005);
         bg.gain.exponentialRampToValueAtTime(0.0008, now + 0.06);
@@ -5702,8 +5736,8 @@ export class RainbowOrbitAudio {
         const chime = this._ctx.createOscillator();
         const cg = this._ctx.createGain();
         chime.type = 'triangle';
-        chime.frequency.setValueAtTime(1480, now + 0.012);
-        chime.frequency.exponentialRampToValueAtTime(1660, now + 0.068);
+        chime.frequency.setValueAtTime(1480 * jitter, now + 0.012);
+        chime.frequency.exponentialRampToValueAtTime(1660 * jitter, now + 0.068);
         cg.gain.setValueAtTime(0.001, now + 0.012);
         cg.gain.linearRampToValueAtTime(0.048, now + 0.018);
         cg.gain.exponentialRampToValueAtTime(0.0008, now + 0.078);
@@ -5711,6 +5745,33 @@ export class RainbowOrbitAudio {
         cg.connect(out);
         chime.start(now + 0.012);
         chime.stop(now + 0.086);
+    }
+
+    /** Delicate woody-ceramic pentatonic pluck while bending/sculpting a bridge curve or endpoint! */
+    public playSculptTick(yNorm: number, pan = 0): void {
+        if (this.muted || !this._ctx || this._sculptCooldown > 0) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        this._sculptCooldown = 0.055;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const penta = [440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77, 1174.66];
+        const clamped = Math.max(0, Math.min(1, 1 - yNorm));
+        const idx = Math.min(penta.length - 1, Math.floor(clamped * penta.length));
+        const freq = penta[idx] * (0.97 + Math.random() * 0.06);
+
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.06, now + 0.036);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.036, now + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0006, now + 0.055);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.062);
     }
 
     /** Crisp wooden drafting-ruler click + open-fifth chime when QuickShape straightens a line or arc! */

@@ -4018,6 +4018,7 @@ async function loadTsModule(relPath, outName) {
 {
   const {
     RainbowOrbitModel,
+    RainbowOrbitAudio,
     ORBIT_LEVELS,
     ORBIT_FIXED_DT,
     INK_COST_MULT,
@@ -4143,7 +4144,157 @@ async function loadTsModule(relPath, outName) {
   const constrainedCampaignCount = ORBIT_LEVELS.filter((lv) => Boolean(lv.allowedInks)).length;
   assert.ok(constrainedCampaignCount >= 30, `Campaign must include >=30 pure-physics constrained levels (got ${constrainedCampaignCount})`);
 
-  console.log(`[test-sandbox-3] PASS 14: sb-rainbow-orbit Scheme B Balance (2.45x Boost, Uphill Anti-Escalator, ${constrainedCampaignCount}/96 Constrained Campaign + ${t3ConstrainedCount}/16 T3+ Endless, Overspeed Skim & Pure-Physics Mastery)`);
+  // 14E. Round Polish Checks: QuickShape setting default & bilingual 96-stage / 2.45x copy parity
+  const { DEFAULT_ORBIT_SETTINGS } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitCosmetics.ts', 'test_orbit_p14_cos');
+  const { getOrbitStrings } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLocale.ts', 'test_orbit_p14_loc');
+  assert.equal(DEFAULT_ORBIT_SETTINGS.quickShape, true, 'QuickShape Auto-Snap must default to true');
+  assert.equal(DEFAULT_ORBIT_SETTINGS.screenShake, false, 'Screen Shake must remain permanently false');
+  const zhLoc = getOrbitStrings('zh');
+  const enLoc = getOrbitStrings('en');
+  assert.ok(zhLoc.modeCampaign.includes('96') && enLoc.modeCampaign.includes('96'), 'Campaign tab strings must reflect 96 stages');
+  assert.ok(zhLoc.tipBoost.includes('2.45') && enLoc.tipBoost.includes('2.45'), 'Boost tooltip must reflect 2.45x ink economy');
+  assert.ok(zhLoc.settingsQuickShape.length > 0 && enLoc.settingsQuickShape.length > 0, 'QuickShape setting label must exist in ZH & EN');
+
+  // 14F. Tactile Feel Round Checks: 120Hz Seesaw prevAngle interpolation, Sculpt audio, & zero gameplay canvas ripples
+  const seesawModel = new RainbowOrbitModel({ persistProgress: false });
+  seesawModel.loadLevel(84);
+  assert.ok(seesawModel.seesawStates.length >= 1, 'Lv 85 must initialize seesawStates');
+  assert.equal(typeof seesawModel.seesawStates[0].prevAngle, 'number', 'SeesawState must carry prevAngle for 120Hz interpolation');
+  assert.equal(seesawModel.seesawStates[0].prevAngle, seesawModel.seesawStates[0].angle, 'SeesawState prevAngle must initialize equal to angle');
+  seesawModel.launch();
+  const swLive = seesawModel.seesawStates[0];
+  swLive.angVel = 0.8;
+  seesawModel.stepPhysics(ORBIT_FIXED_DT);
+  assert.notEqual(swLive.angle, swLive.prevAngle, 'stepPhysics must advance seesaw angle relative to prevAngle');
+  const headAudio = new RainbowOrbitAudio();
+  assert.equal(typeof headAudio.playSculptTick, 'function', 'RainbowOrbitAudio must expose playSculptTick');
+  headAudio.playSculptTick(0.45, 0.1);
+  headAudio.tick(ORBIT_FIXED_DT);
+  const entrySrc = fs.readFileSync(path.join(ROOT, 'projects/sb-rainbow-orbit/src/game/RainbowOrbitGameEntry.ts'), 'utf8');
+  assert.equal(entrySrc.includes('this._ui.spawnRipple('), false, 'Gameplay canvas must have zero expanding spawnRipple calls');
+
+  // 14G. Traffic Master Ad Reservation Switch & Lifecycle Tests (Default OFF + Mock WeChat ON)
+  const { ORBIT_AD_CONFIG, OrbitAdManager } = await loadTsModule(
+    'projects/sb-rainbow-orbit/src/game/OrbitAdManager.ts',
+    'test_orbit_p14_ads'
+  );
+  assert.equal(ORBIT_AD_CONFIG.enabled, false, 'Master ad switch MUST default to false before Traffic Master approval');
+  let mockWxCreates = 0;
+  let audioPausedCount = 0;
+  let audioResumedCount = 0;
+  let mockNowSec = 100;
+  let nextVideoEnded = true;
+  let bannerShown = false;
+  const mockWx = {
+    createRewardedVideoAd() {
+      mockWxCreates++;
+      let closeCb = null;
+      return {
+        onClose(cb) { closeCb = cb; },
+        offClose() { closeCb = null; },
+        onError() {},
+        offError() {},
+        load() { return Promise.resolve(); },
+        show() {
+          Promise.resolve().then(() => closeCb?.({ isEnded: nextVideoEnded }));
+          return Promise.resolve();
+        },
+      };
+    },
+    createInterstitialAd() {
+      mockWxCreates++;
+      let closeCb = null;
+      return {
+        onClose(cb) { closeCb = cb; },
+        offClose() { closeCb = null; },
+        onError() {},
+        offError() {},
+        show() {
+          Promise.resolve().then(() => closeCb?.());
+          return Promise.resolve();
+        },
+      };
+    },
+    createBannerAd() {
+      mockWxCreates++;
+      return {
+        style: {},
+        show() { bannerShown = true; return Promise.resolve(); },
+        hide() { bannerShown = false; },
+        destroy() { bannerShown = false; },
+      };
+    },
+  };
+  const adMgr = new OrbitAdManager(ORBIT_AD_CONFIG, {
+    onPauseAudio: () => { audioPausedCount++; },
+    onResumeAudio: () => { audioResumedCount++; },
+    nowSec: () => mockNowSec,
+    wxProvider: () => mockWx,
+  });
+  // Default OFF: zero wx calls, hint unlocked freely
+  assert.equal(adMgr.isEnabled(), false);
+  assert.equal(adMgr.requiresHintAd('c_2'), false);
+  const offRes = await adMgr.showRewardedVideo('rewardedHint');
+  assert.equal(offRes.status, 'disabled');
+  assert.equal(offRes.rewarded, true);
+  assert.equal(mockWxCreates, 0, 'When enabled=false, ZERO WeChat ad SDK calls may occur');
+
+  // Switch ON with real adUnitIds: test completed vs cancelled, single-stage hint memory, interstitial cadence & banner hide
+  adMgr.setRuntimeOverride({
+    enabled: true,
+    adUnitIds: { rewardedVideo: 'adunit-test-rv', interstitial: 'adunit-test-int', banner: 'adunit-test-ban' },
+    slots: { bannerInMenu: true },
+  });
+  assert.equal(adMgr.requiresHintAd('c_2'), true);
+  nextVideoEnded = false;
+  const cancelRes = await adMgr.showRewardedVideo('rewardedHint');
+  assert.equal(cancelRes.status, 'cancelled');
+  assert.equal(cancelRes.rewarded, false, 'Early video close must NOT grant reward');
+  nextVideoEnded = true;
+  const okRes = await adMgr.showRewardedVideo('rewardedHint');
+  assert.equal(okRes.status, 'completed');
+  assert.equal(okRes.rewarded, true);
+  assert.equal(audioPausedCount, 2);
+  assert.equal(audioResumedCount, 2);
+  adMgr.markHintUnlocked('c_2');
+  assert.equal(adMgr.requiresHintAd('c_2'), false, 'Same stage must NOT require a second ad for hint');
+
+  // Interstitial warmup (3 wins protected) + every 4 wins + 90s cooldown
+  for (let w = 0; w < 3; w++) {
+    adMgr.recordWin();
+    assert.equal(adMgr.shouldShowWinInterstitial(), false, 'First 3 wins must remain ad-free warmup');
+  }
+  adMgr.recordWin();
+  assert.equal(adMgr.shouldShowWinInterstitial(), true, '4th win must qualify for low-frequency interstitial');
+  assert.equal(adMgr.maybeShowWinInterstitial(), true);
+  await Promise.resolve(); // flush mock interstitial onClose microtask
+  for (let w = 0; w < 4; w++) adMgr.recordWin();
+  assert.equal(adMgr.shouldShowWinInterstitial(), false, '90s cooldown must block back-to-back interstitial');
+  mockNowSec += 95;
+  assert.equal(adMgr.shouldShowWinInterstitial(), true, 'After 90s cooldown interstitial may show again');
+
+  // Banner shows only in menu and hides in gameplay
+  adMgr.syncBannerVisibility(true);
+  assert.equal(bannerShown, true);
+  adMgr.syncBannerVisibility(false);
+  assert.equal(bannerShown, false);
+  adMgr.dispose();
+
+  // Model adBonusInk persists across retry resetBall(true) & resets cleanly on stage switch; Skip unlocks without faking stars
+  const adModel = new RainbowOrbitModel({ persistProgress: false });
+  adModel.loadLevel(2);
+  const baseInk = adModel.getRemainingInk();
+  const addedInk = adModel.grantAdBonusInk(0.35);
+  assert.ok(addedInk >= 80 && adModel.getRemainingInk() === baseInk + addedInk, 'Ad bonus ink must expand remaining ink');
+  adModel.resetBall(true);
+  assert.equal(adModel.getRemainingInk(), baseInk + addedInk, 'Ad bonus ink must persist across fail retry on same stage');
+  adModel.unlockCampaignLevelForSkip(3);
+  assert.equal(adModel.isLevelUnlocked(3), true, 'Rewarded skip must unlock next campaign level');
+  assert.equal(adModel.bestStars[2], 0, 'Rewarded skip must NOT forge stars on skipped level');
+  adModel.loadLevel(3);
+  assert.equal(adModel.adBonusInk, 0, 'Switching stages must reset adBonusInk back to 0');
+
+  console.log(`[test-sandbox-3] PASS 14: sb-rainbow-orbit Scheme B Balance (2.45x Boost, Uphill Anti-Escalator, ${constrainedCampaignCount}/96 Constrained Campaign + ${t3ConstrainedCount}/16 T3+ Endless, Overspeed Skim, Tactile Feel & Ad Reservation Switch)`);
 }
 
 // 15. PASS 15: sb-zombie-rescue Escape-from-Duckov Tactical Extraction Gunplay Suite
