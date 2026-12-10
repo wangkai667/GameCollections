@@ -7,6 +7,7 @@ import {
     INK_COST_MULT,
     InkKind,
     InkStroke,
+    NoDrawZone,
     ORBIT_FIXED_DT,
     ORBIT_LEVELS,
     ORBIT_PAR_INK_RATIO,
@@ -101,18 +102,17 @@ const TIER_META: Record<1 | 2 | 3 | 4 | 5, { label: string; color: string }> = {
 };
 
 /**
- * 5-Tier "Stage 10 Inflection" Difficulty Curve for Endless Rainbow Orbit:
- * - Stages 1..4  (T1 新星): Golden honeymoon! Huge goal (62..60px), wide ramp, full sightline, generous ink (~58% spare), 0 extra hazards.
- * - Stages 5..9  (T2 漫游): Breezy toy discovery! Friendly goal (58..55px), introduces Slingshot, Comet Smash & Wormholes; sightline gently trims on #7..#9.
- * - Stage 10+    (THE REAL CHALLENGE BEGINS!):
- *     • Stages 10..13 (T3 秘境): Sightline OFF! Sharp step-up: smaller goal (48..44px), faster patrols (2.5..3.0), 2 extra hazards, mirrored stages & full 13 archetypes!
- *     • Stages 14..19 (T4 星渊): Narrow goal (43..39px), high-speed counter-phase patrols (3.1..3.8), 2..3 extra hazards, tight surgical ink.
- *     • Stages 20+    (T5 宗师) & Every 5th Stage from #10 (Master Trial ★): Precision goal (38..36px), rapid patrols (3.9..4.4), 3 extra hazards & tightest ink!
+ * 5-Tier "Stage 6 Inflection" Difficulty Curve for Endless Rainbow Orbit:
+ * - Stages 1..5  (T1 新星 / T2 漫游): Breezy welcoming onboarding! Generous goal (60..54px), sightline ON, forgiving ink.
+ * - Stage 6+     (THE REAL CHALLENGE BEGINS AT STAGE 6!):
+ *     • Stages 6..9   (T2/T3 秘境): Sightline OFF! Sharp jump: tighter goal (48..44px), faster patrols (2.5..3.0), procedural No-Draw Zones, tight ink & stroke caps!
+ *     • Stages 10..15 (T4 星渊): Narrow goal (43..39px), high-speed counter-phase patrols (3.1..3.8), pure hand-drawn lock & surgical ink.
+ *     • Stages 16+    (T5 宗师) & Every 5th Stage from #10 (Master Trial ★): Precision goal (38..36px), rapid patrols (3.9..4.5), 3 extra hazards & tightest ink!
  */
 export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
     const s = Math.max(1, Math.floor(stage));
     const isMasterTrial = s >= 10 && s % 5 === 0;
-    const breather = s > 10 && s % 5 === 1 ? -0.55 : 0;
+    const breather = s > 10 && s % 5 === 1 ? -0.45 : 0;
 
     let tier: 1 | 2 | 3 | 4 | 5;
     let diffScore: number;
@@ -124,32 +124,31 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
     let extraHazards: number;
     let inkUsageRatio: number;
 
-    if (s <= 9) {
-        // Stages 1..9: Smooth, welcoming onboarding & toy-discovery honeymoon!
-        const u = (s - 1) / 8; // 0.0 (St1) -> 1.0 (St9)
-        tier = s <= 4 ? 1 : 2;
-        diffScore = Math.round(10 + u * 26); // 10..36
+    if (s <= 5) {
+        // Stages 1..5: Smooth, welcoming onboarding!
+        const u = (s - 1) / 4; // 0.0 (St1) -> 1.0 (St5)
+        tier = s <= 3 ? 1 : 2;
+        diffScore = Math.round(10 + u * 22); // 10..32
         goalRadius = Math.round(62 - u * 7); // 62..55
-        goalGravityRadius = Math.round(256 - u * 22); // 256..234
-        goalStrength = Math.round(16600000 - u * 800000);
+        goalGravityRadius = Math.round(252 - u * 22); // 252..230
+        goalStrength = Math.round(16500000 - u * 800000);
         platformWidth = Math.round(220 - u * 22); // 220..198
-        crystalSpeed = Number((1.3 + u * 0.55).toFixed(2)); // 1.30..1.85
-        extraHazards = s <= 4 ? 0 : 1;
-        inkUsageRatio = Number((0.40 + u * 0.12).toFixed(3)); // 0.40..0.52
+        crystalSpeed = Number((1.3 + u * 0.5).toFixed(2)); // 1.30..1.80
+        extraHazards = s <= 3 ? 0 : 1;
+        inkUsageRatio = Number((0.44 + u * 0.12).toFixed(3)); // 0.44..0.56
     } else {
-        // Stage 10+: Sharp difficulty inflection into T3 -> T4 -> T5 Mastery!
-        const effHard = Math.max(0, s - 10 + (isMasterTrial ? 2.2 : 0) + breather);
-        const u = Math.min(1, effHard / 14); // 0.0 (St10) -> 1.0 (St24+)
-        tier = s <= 13 && !isMasterTrial ? 3 : s <= 13 ? 3 : s <= 19 ? 4 : 5;
-        if (s === 10) tier = 3;
-        diffScore = Math.round(54 + u * 46); // 54..100 (distinct jump from 36 at St9!)
-        goalRadius = Math.round(48 - u * 12); // 48..36
-        goalGravityRadius = Math.round(206 - u * 34); // 206..172
-        goalStrength = Math.round(14900000 - u * 1700000);
-        platformWidth = Math.round(186 - u * 24); // 186..162
-        crystalSpeed = Number((2.45 + u * 1.95).toFixed(2)); // 2.45..4.40
-        extraHazards = tier >= 5 || s >= 17 ? 3 : 2;
-        inkUsageRatio = Number((0.58 + u * 0.20).toFixed(3)); // 0.58..0.78
+        // Stage 6+: Sharp difficulty inflection into T3 -> T4 -> T5 Mastery!
+        const effHard = Math.max(0, s - 6 + (isMasterTrial ? 2.4 : 0) + breather);
+        const u = Math.min(1, effHard / 14); // 0.0 (St6) -> 1.0 (St20+)
+        tier = s <= 9 ? 3 : s <= 15 ? 4 : 5;
+        diffScore = Math.round(54 + u * 46); // 54..100 (distinct jump from 32 at St5!)
+        goalRadius = Math.round(47 - u * 11); // 47..36
+        goalGravityRadius = Math.round(196 - u * 34); // 196..162
+        goalStrength = Math.round(14600000 - u * 1800000);
+        platformWidth = Math.round(182 - u * 24); // 182..158
+        crystalSpeed = Number((2.55 + u * 1.95).toFixed(2)); // 2.55..4.50
+        extraHazards = tier >= 5 || s >= 14 ? 3 : 2;
+        inkUsageRatio = Number((0.64 + u * 0.18).toFixed(3)); // 0.64..0.82
     }
 
     const allowedArchetypes: readonly OrbitArchetype[] =
@@ -1152,13 +1151,13 @@ const ENDLESS_ONBOARD_HINTS: readonly string[] = [
     '画一条彩虹星桥越过断崖，顺着虚线辅助轨迹滚向暖黄星球！',
     '切换粉色弹力垫 [2]，在紫晶石墙前造一个高抛蹦床！',
     '切换薄荷加速道 [3]，迎着斜坡高速冲刺摘星！',
-    '霓虹弹球来啦！顺势滚上撞针享受连环弹射！飞行中按住屏幕可进子弹时间补笔！',
-    '落上软绵粉云借气流起飞！选琥珀星磁笔 [4] 还能无视重力贴轨走！',
-    '贴近浅蓝引力星球边缘，让引力帮你拐出省墨大弯！',
-    '视野收束（半程辅助）：穿过彩虹加速环点亮彗星超载，撞碎橙金裂纹晶墙！',
-    '把小云团送进星门虫洞，直接穿墙飞抵暖黄终点！',
-    '最终热身（短程辅助）：第10关起将关闭辅助线并全面提升难度！',
-    '🔥 第10关·进阶试炼！辅助线关闭、巡逻提速、子弹时间收紧为 1.35 秒——真正挑战开始！',
+    '视野收束（短程辅助）：借霓虹撞针连环弹射，提前观察落点！',
+    '最终热身（短程辅助）：落上粉云借风起飞，第 6 关起将关闭辅助线并开启禁画雷云！',
+    '🔥 第 6 关·硬核起步！辅助线关闭、禁画雷云与紧致紫晶判定开启——不能随手蒙混过关！',
+    '穿过彩虹加速环点亮彗星超载，撞碎禁画区里的橙金裂纹晶墙！',
+    '把小云团精准导进星门虫洞，绕开禁画雷云飞抵暖黄终点！',
+    '利用双星引力拐出省墨弧线，注意顶部限笔数与墨量预算！',
+    '🔥 第 10 关·宗师初试！禁救场与多层巡逻齐上阵，先看清机关再落笔！',
 ];
 
 function mirrorOrbitLevelAndStroke(
@@ -1262,6 +1261,43 @@ function mirrorOrbitLevelAndStroke(
  * 3) Searches candidate bot solutions via deterministic 60Hz forward physics simulation
  * 4) Places 3 collectible Stars along arc-length of verified path & calibrates exact tier-scaled inkBudget!
  */
+function findProceduralNoDrawZone(spec: OrbitLevelSpec, solution: InkStroke): NoDrawZone | null {
+    const goal = spec.planets.find((p) => p.isGoal);
+    if (!goal) return null;
+    const dir = Math.sign(goal.x - spec.ballStart.x) || 1;
+    const xs = dir > 0 ? [600, 685, 515, 745] : [680, 595, 765, 535];
+    const boxes: NoDrawZone[] = [];
+    for (const cx of xs) {
+        boxes.push({ x: cx - 105, y: 155, w: 210, h: 385 });
+        boxes.push({ x: cx - 95, y: 155, w: 190, h: 245 });
+        boxes.push({ x: cx - 95, y: 315, w: 190, h: 255 });
+    }
+    const probe = new RainbowOrbitModel({ persistProgress: false });
+    for (const box of boxes) {
+        if (
+            spec.ballStart.x >= box.x - 55 &&
+            spec.ballStart.x <= box.x + box.w + 55 &&
+            spec.ballStart.y >= box.y - 55 &&
+            spec.ballStart.y <= box.y + box.h + 55
+        ) {
+            continue;
+        }
+        if (
+            goal.x >= box.x - 28 &&
+            goal.x <= box.x + box.w + 28 &&
+            goal.y >= box.y - 28 &&
+            goal.y <= box.y + box.h + 28
+        ) {
+            continue;
+        }
+        probe.loadCustomSpec({ ...spec, noDrawZones: [box] }, null, 'daily', 1, 'ndz_probe');
+        if (probe.doesPolylineTouchNoDrawZone(solution.points, 14) < 0) {
+            return box;
+        }
+    }
+    return null;
+}
+
 export function generateSolvedOrbitLevel(
     baseSeed: number,
     displayId: number,
@@ -1326,10 +1362,12 @@ export function generateSolvedOrbitLevel(
 
         if (bestStroke && bestVerdict) {
             const safeStars = sampleSafeStars(bestVerdict.trajectory, spec);
-            // Calibrate inkBudget tightly by Difficulty Tier (T1 generous ~56% spare -> T5 surgical ~32% spare!)
-            const minHumanMargin = Math.ceil(bestStroke.cost * 1.18);
+            // Calibrate inkBudget tightly from Stage 6+ (T1-T2 welcoming -> T3-T5 surgical!)
+            const effStage = difficultyStageOverride ?? displayId;
+            const minHumanMargin = Math.ceil(bestStroke.cost * (effStage >= 6 ? 1.24 : 1.38));
+            const budgetFloor = effStage >= 6 ? 240 : 480;
             const calibratedBudget = Math.max(
-                Math.max(640, minHumanMargin),
+                Math.max(budgetFloor, minHumanMargin),
                 Math.min(1320, Math.round(bestStroke.cost / diff.inkUsageRatio))
             );
             const customHint =
@@ -1353,12 +1391,21 @@ export function generateSolvedOrbitLevel(
                     finalStroke = mirrored.stroke;
                 }
             }
-            // Scheme B: On ~50% of T3+ Endless (stage >= 10) & Daily stages whose verified solution is pure physics,
-            // lock Boost/Magnet so players truly flex bridges, bounce arcs, gravity slingshots & mechanics!
+            // Stage 6+ & Daily: inject verified procedural No-Draw Storm Zone, stroke limits & pure hand-drawn locks!
+            if (effStage >= 6 || displayId === 99) {
+                const ndz = findProceduralNoDrawZone(finalSpec, finalStroke);
+                if (ndz) {
+                    finalSpec = { ...finalSpec, noDrawZones: [ndz] };
+                }
+                const maxStrokes = effStage >= 10 && finalStroke.cost < 290 ? 1 : 2;
+                const noMidFlightAssist = effStage >= 8 || diff.isMasterTrial || displayId === 99;
+                finalSpec = { ...finalSpec, maxStrokes, noMidFlightAssist };
+            }
+            // Lock Boost/Magnet on ~60% of Stage 6+ pure-physics stages so players must solve with bridges & bounce!
             const canConstrain =
-                ((isMainEndless && displayId >= 10) || displayId === 99) &&
+                (effStage >= 6 || displayId === 99) &&
                 (finalStroke.kind === 'normal' || finalStroke.kind === 'bounce') &&
-                ((dailyMix >>> 2) % 2) === 0;
+                ((dailyMix >>> 2) % 3) !== 0;
             if (canConstrain) {
                 const allowedInks: readonly InkKind[] =
                     finalStroke.kind === 'normal' && ((dailyMix >>> 3) % 3) === 0
@@ -1410,62 +1457,58 @@ export function generateSolvedOrbitLevel(
     };
 }
 
-const _campaignHintCache = new Map<number, InkStroke>();
+const _campaignHintCache = new Map<number, InkStroke[]>();
+
+function cloneHintList(entry: InkStroke | readonly InkStroke[] | null | undefined): InkStroke[] | null {
+    if (!entry) return null;
+    const arr = Array.isArray(entry) ? (entry as readonly InkStroke[]) : [entry as InkStroke];
+    if (arr.length === 0) return null;
+    return arr.map((st) => ({
+        ...st,
+        points: st.points.map((p) => ({ x: p.x, y: p.y })),
+    }));
+}
 
 /**
- * Returns a solver-verified blueprint hint stroke for any of the 60 campaign stages!
- * Lv 11..60 use pre-baked 60Hz-verified strokes (0ms instant); Lv 1..10 cache on first request.
+ * Returns solver-verified blueprint hint stroke(s) for any of the 96 campaign stages!
+ * Supports both single-stroke AND multi-stroke (2–3 stroke) cooperative puzzles!
  */
-export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
+export function getCampaignHintStrokes(levelIndex: number): InkStroke[] {
     const idx = Math.max(0, Math.min(ORBIT_LEVELS.length - 1, levelIndex));
     const cached = _campaignHintCache.get(idx);
-    if (cached) return cached;
+    if (cached) {
+        return cached.map((st) => ({ ...st, points: st.points.map((p) => ({ x: p.x, y: p.y })) }));
+    }
 
     if (idx >= 84) {
-        const bakedMech = ORBIT_MECHANICS_HINTS[idx - 84];
-        if (bakedMech) {
-            const copy: InkStroke = {
-                ...bakedMech,
-                points: bakedMech.points.map((p) => ({ x: p.x, y: p.y })),
-            };
+        const copy = cloneHintList(ORBIT_MECHANICS_HINTS[idx - 84]);
+        if (copy) {
             _campaignHintCache.set(idx, copy);
-            return copy;
+            return copy.map((st) => ({ ...st, points: st.points.map((p) => ({ x: p.x, y: p.y })) }));
         }
     }
 
     if (idx >= 72 && idx < 84) {
-        const bakedCv = ORBIT_CARNIVAL_HINTS[idx - 72];
-        if (bakedCv) {
-            const copy: InkStroke = {
-                ...bakedCv,
-                points: bakedCv.points.map((p) => ({ x: p.x, y: p.y })),
-            };
+        const copy = cloneHintList(ORBIT_CARNIVAL_HINTS[idx - 72]);
+        if (copy) {
             _campaignHintCache.set(idx, copy);
-            return copy;
+            return copy.map((st) => ({ ...st, points: st.points.map((p) => ({ x: p.x, y: p.y })) }));
         }
     }
 
     if (idx >= 60 && idx < 72) {
-        const bakedPg = ORBIT_PLAYGROUND_HINTS[idx - 60];
-        if (bakedPg) {
-            const copy: InkStroke = {
-                ...bakedPg,
-                points: bakedPg.points.map((p) => ({ x: p.x, y: p.y })),
-            };
+        const copy = cloneHintList(ORBIT_PLAYGROUND_HINTS[idx - 60]);
+        if (copy) {
             _campaignHintCache.set(idx, copy);
-            return copy;
+            return copy.map((st) => ({ ...st, points: st.points.map((p) => ({ x: p.x, y: p.y })) }));
         }
     }
 
     if (idx >= 10 && idx < 60) {
-        const baked = ORBIT_EXTRA_CAMPAIGN_HINTS[idx - 10];
-        if (baked) {
-            const copy: InkStroke = {
-                ...baked,
-                points: baked.points.map((p) => ({ x: p.x, y: p.y })),
-            };
+        const copy = cloneHintList(ORBIT_EXTRA_CAMPAIGN_HINTS[idx - 10]);
+        if (copy) {
             _campaignHintCache.set(idx, copy);
-            return copy;
+            return copy.map((st) => ({ ...st, points: st.points.map((p) => ({ x: p.x, y: p.y })) }));
         }
     }
 
@@ -1515,37 +1558,40 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
             cands.push(makeQuadArc({ x: 365, y: 498 }, { x: 635, y: ctrlY }, { x: 840, y: 385 }, 14, 'boost'));
         }
     } else if (idx === 5) {
-        // L6: Guide chute onto bouncy pink cloud -> wind updraft -> goal!
-        cands.push(makeQuadArc({ x: 315, y: 332 }, { x: 360, y: 470 }, { x: 470, y: 485 }, 12, 'bounce'));
-        cands.push(makeQuadArc({ x: 318, y: 332 }, { x: 380, y: 390 }, { x: 420, y: 480 }, 12, 'normal'));
-        cands.push(makeQuadArc({ x: 318, y: 332 }, { x: 380, y: 350 }, { x: 420, y: 480 }, 12, 'normal'));
+        // L6: Guide chute onto bouncy pink cloud -> wind updraft -> Goal (dodging top patrol crystal!)
+        for (const endX of [445, 470, 495, 515]) {
+            for (const ctrlY of [380, 415, 455]) {
+                cands.push(makeQuadArc({ x: 278, y: 315 }, { x: (278 + endX) * 0.5, y: ctrlY }, { x: endX, y: 472 }, 12, 'normal'));
+                cands.push(makeQuadArc({ x: 278, y: 315 }, { x: (278 + endX) * 0.5, y: ctrlY }, { x: endX, y: 472 }, 12, 'bounce'));
+            }
+        }
     } else if (idx === 6) {
         // L7: Sweep under repel planet to trigger Diamond Switch Orb and shoot through unlocked gate!
-        cands.push(makeQuadArc({ x: 400, y: 381 }, { x: 610, y: 530 }, { x: 780, y: 504 }, 14, 'boost'));
-        cands.push(makeQuadArc({ x: 375, y: 365 }, { x: 595, y: 545 }, { x: 790, y: 505 }, 14, 'boost'));
-        for (const ctrlY of [535, 560, 585]) {
-            for (const endY of [500, 530, 470]) {
-                cands.push(makeQuadArc({ x: 345, y: 335 }, { x: 565, y: ctrlY }, { x: 810, y: endY }, 16, 'boost'));
-                cands.push(makeQuadArc({ x: 345, y: 335 }, { x: 610, y: ctrlY }, { x: 835, y: endY }, 16, 'boost'));
+        for (const ctrlY of [515, 535, 555, 575]) {
+            for (const endY of [495, 512, 530]) {
+                cands.push(makeQuadArc({ x: 395, y: 378 }, { x: 610, y: ctrlY }, { x: 785, y: endY }, 14, 'boost'));
+                cands.push(makeQuadArc({ x: 355, y: 345 }, { x: 585, y: ctrlY }, { x: 805, y: endY }, 16, 'boost'));
             }
         }
     } else if (idx === 7) {
         // L8: Guide into Wormhole Portal A to bypass sealed crystal wall!
         for (const dip of [5, 35, 65]) {
             cands.push(makeQuadArc({ x: 300, y: 325 }, { x: 382, y: 385 + dip }, { x: 462, y: 446 }, 12, 'normal'));
-            cands.push(makeQuadArc({ x: 300, y: 325 }, { x: 382, y: 375 + dip }, { x: 462, y: 442 }, 12, 'boost'));
+            cands.push(makeQuadArc({ x: 300, y: 325 }, { x: 382, y: 375 + dip }, { x: 462, y: 442 }, 12, 'bounce'));
         }
     } else if (idx === 8) {
-        // L9: Patrol timing run through moving crystals via clean pure-physics bridge!
-        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 590, y: 395 }, { x: 880, y: 440 }, 16, 'normal'));
-        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 520, y: 470 }, { x: 950, y: 390 }, 16, 'bounce'));
-        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 620, y: 470 }, { x: 820, y: 440 }, 16, 'bounce'));
-        cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 520, y: 520 }, { x: 950, y: 440 }, 16, 'boost'));
+        // L9: Patrol timing run through faster counter-phase crystals!
+        for (const ctrlY of [375, 405, 435, 465, 495]) {
+            for (const endY of [395, 425, 455]) {
+                cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 590, y: ctrlY }, { x: 880, y: endY }, 16, 'normal'));
+                cands.push(makeQuadArc({ x: 300, y: 342 }, { x: 560, y: ctrlY }, { x: 860, y: endY }, 16, 'bounce'));
+            }
+        }
     } else {
         // L10: Finale — ride wind into Wormhole Portal A -> Portal B -> Goal!
         for (const ctrlY of [535, 555, 515]) {
-            cands.push(makeQuadArc({ x: 290, y: 525 }, { x: 405, y: ctrlY }, { x: 515, y: 530 }, 12, 'boost'));
             cands.push(makeQuadArc({ x: 290, y: 525 }, { x: 405, y: ctrlY }, { x: 515, y: 530 }, 12, 'normal'));
+            cands.push(makeQuadArc({ x: 290, y: 525 }, { x: 405, y: ctrlY }, { x: 515, y: 530 }, 12, 'bounce'));
         }
     }
 
@@ -1554,7 +1600,10 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
     for (const cand of cands) {
         if (spec.allowedInks && !spec.allowedInks.includes(cand.kind)) continue;
         if (cand.cost > spec.inkBudget) continue;
-        const v = simulateCandidate(spec, [cand], 340);
+        const probe = new RainbowOrbitModel({ persistProgress: false });
+        probe.loadLevel(idx);
+        if (probe.doesPolylineTouchNoDrawZone(cand.points, 3) >= 0) continue;
+        const v = simulateCandidate(spec, [cand], 400);
         if (!v.won) continue;
         const pureBonus = cand.kind === 'normal' || cand.kind === 'bounce' ? 12 : 0;
         const score = v.stars * 40 + pureBonus - cand.cost * 0.02 + (v.steps < 280 ? 10 : 0);
@@ -1564,11 +1613,19 @@ export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
         }
     }
     if (best) {
-        _campaignHintCache.set(idx, best);
-        return best;
+        _campaignHintCache.set(idx, [best]);
+        return [{ ...best, points: best.points.map((p) => ({ x: p.x, y: p.y })) }];
     }
     // Safe fallback to first candidate if none found (should never hit once verified!)
     const fb = cands[0] ?? null;
-    if (fb) _campaignHintCache.set(idx, fb);
-    return fb;
+    if (fb) {
+        _campaignHintCache.set(idx, [fb]);
+        return [{ ...fb, points: fb.points.map((p) => ({ x: p.x, y: p.y })) }];
+    }
+    return [];
+}
+
+/** Backwards-compatible single-stroke hint accessor (returns first stroke of `getCampaignHintStrokes`). */
+export function getCampaignHintStroke(levelIndex: number): InkStroke | null {
+    return getCampaignHintStrokes(levelIndex)[0] ?? null;
 }

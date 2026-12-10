@@ -26,6 +26,7 @@ import {
     INK_COST_MULT,
     InkKind,
     InkStroke,
+    NoDrawZone,
     ORBIT_BALL_RADIUS,
     ORBIT_CHAPTERS,
     ORBIT_FIXED_DT,
@@ -62,6 +63,7 @@ import {
     DailySeedInfo,
     generateSolvedOrbitLevel,
     getCampaignHintStroke,
+    getCampaignHintStrokes,
     getOrbitArchetypeLabel,
     getTodayDailySeed,
     OrbitDifficultyProfile,
@@ -465,9 +467,9 @@ const HUB_ROAD_W = HUB_HERO_W;
 const HUB_ROAD_H = MENU_Y + MENU_H - 22 - HUB_ROAD_Y;
 const HUB_MILESTONES: readonly { stage: number; title: string; titleEn: string; sub: string; subEn: string }[] = [
     { stage: 1, title: '新手启程', titleEn: 'Start', sub: '完整辅助', subEn: 'Full Guide' },
-    { stage: 5, title: '机关漫游', titleEn: 'Toys', sub: '弹球·加速', subEn: 'Toys' },
-    { stage: 7, title: '视野收束', titleEn: 'Short', sub: '半程辅助', subEn: 'Half Guide' },
-    { stage: 10, title: '进阶门槛', titleEn: 'Hard', sub: '无辅挑战', subEn: 'No Guide' },
+    { stage: 4, title: '视野收束', titleEn: 'Short', sub: '短程辅助', subEn: 'Short Guide' },
+    { stage: 6, title: '硬核门槛', titleEn: 'Hard', sub: '无辅·禁画', subEn: 'No Guide' },
+    { stage: 10, title: '进阶试炼', titleEn: 'Trial', sub: 'T4 禁救场', subEn: 'T4 Trial' },
     { stage: 15, title: '星渊试炼', titleEn: 'Abyss', sub: 'T4 巡逻', subEn: 'T4 Abyss' },
     { stage: 20, title: '宗师之路', titleEn: 'Master', sub: 'T5 精墨', subEn: 'T5 Master' },
     { stage: 30, title: '银河深空', titleEn: 'Galaxy', sub: '全机关', subEn: 'All Toys' },
@@ -776,6 +778,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private _bulletTimeSandMax = 3.0;
     private _livePreviewData: PreviewData | null = null;
     private _inkRefillFlash = 0;
+    private _noDrawZoneFlash: number[] = [];
+    private _noDrawFeedbackCooldown = 0;
+    private _ruleBadgePulse = 0;
     private _feverTriggeredThisRun = false;
     private _gravityFlipFlash = 0;
     private _comboPop = 0;
@@ -2537,7 +2542,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._model.loadLevel(idx, keepStrokes);
         this._menuKeyIdx = this._model.levelIndex;
         this._menuChapterTab = Math.floor(this._model.levelIndex / 12);
-        this._model.solutionHint = getCampaignHintStroke(this._model.levelIndex);
+        this._model.setSolutionHints(getCampaignHintStrokes(this._model.levelIndex));
+        this._noDrawZoneFlash = (this._model.spec.noDrawZones ?? []).map(() => 0);
+        this._ruleBadgePulse = 0;
         this._syncSkyBiome();
         this._resetUiAnimState();
         this._syncWeChatShareContext(false);
@@ -2619,6 +2626,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._ddaHintNudged = false;
         this._hintRibbonDismissed = safeStage > 6;
         this._model.loadCustomSpec(gen.spec, gen.solution, 'endless', safeStage);
+        this._noDrawZoneFlash = (this._model.spec.noDrawZones ?? []).map(() => 0);
+        this._ruleBadgePulse = 0;
         this._syncSkyBiome();
         this._resetUiAnimState();
         this._syncWeChatShareContext(false);
@@ -2629,7 +2638,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         if (!showFeedback) return;
         const L = this._L();
         const tierName = L.tierNames[Math.max(0, Math.min(4, gen.difficulty.tier - 1))] ?? TIER_NAMES[gen.difficulty.tier];
-        if (safeStage === 10) {
+        if (safeStage === 6) {
             this._showStageToast(L.endlessStage10Toast, '#8B5CF6', '#F5F3FF', true);
             if (!this._isShowcaseMode) {
                 this._sfx.playTierFanfare(true);
@@ -2655,7 +2664,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._sfx.playTierFanfare(false);
             }
         } else {
-            const guideTag = safeStage <= 6 ? L.guideFull : safeStage <= 8 ? L.guideHalf : safeStage === 9 ? L.guideShort : L.guideOff;
+            const guideTag = safeStage <= 3 ? L.guideFull : safeStage <= 5 ? L.guideShort : L.guideOff;
             this._showStageToast(
                 L.endlessNormalToast(safeStage, gen.difficulty.tier, tierName, archLabel, guideTag),
                 gen.difficulty.color,
@@ -2682,6 +2691,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const L = this._L();
         const dailySpec = { ...gen.spec, name: `${L.modeDaily} · ${daily.dateKey}` };
         this._model.loadCustomSpec(dailySpec, gen.solution, 'daily', 1, daily.dateKey);
+        this._noDrawZoneFlash = (this._model.spec.noDrawZones ?? []).map(() => 0);
+        this._ruleBadgePulse = 0;
         this._syncSkyBiome();
         this._resetUiAnimState();
         this._syncWeChatShareContext(false);
@@ -3444,7 +3455,15 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
 
         const ruleBadge = this._model.getConstraintBadge();
         const isEnRule = this._meta.settings.language === 'en';
-        const rawRuleW = ruleBadge ? (isEnRule ? 116 : ruleBadge.zh.length <= 4 ? 104 : 132) : 0;
+        const rawRuleW = ruleBadge
+            ? isEnRule
+                ? Math.min(156, Math.max(108, ruleBadge.en.length * 8.6 + 34))
+                : ruleBadge.zh.length <= 4
+                  ? 104
+                  : ruleBadge.zh.length <= 7
+                    ? 132
+                    : 152
+            : 0;
         h.ruleW = rawRuleW * s;
         h.ruleH = TIER_BADGE_H * s;
         h.ruleX = (h.tierW > 0 ? h.tierX + h.tierW : h.topLeftX + h.topLeftW) + gap;
@@ -3921,8 +3940,8 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             return 'stalled_btn';
         }
 
-        // Dedicated Star-Hop pill hit area during flight
-        if (this._model.simulating && !this._liveBulletTime && this._model.activeCannonIdx < 0) {
+        // Dedicated Star-Hop pill hit area during flight (disabled on pure hand-drawn stages)
+        if (this._model.isMidFlightAssistAllowed() && this._model.simulating && !this._liveBulletTime && this._model.activeCannonIdx < 0) {
             if (VfxDraw.hitRect(px, py, h.starHopX - h.starHopW * 0.5 - 4, h.starHopY - h.starHopH * 0.5 - 6, h.starHopW + 8, h.starHopH + 12)) return 'star_hop_btn';
         }
 
@@ -4744,6 +4763,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     this._flightTapMoved = false;
                     // Defer Bullet-Time & live rescue stroke until drag >= 10px OR hold >= 140ms so Quick-Tap Star-Hop has ZERO flicker!
                     if (
+                        this._model.isMidFlightAssistAllowed() &&
                         this._model.tool === 'draw' &&
                         this._model.getRemainingInk() >= 12 &&
                         this._bulletTimeSand >= 0.08
@@ -4754,7 +4774,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                         return;
                     }
                     // If Star-Hop charge is available (even when out of ink/sand!), fire Star-Hop on quick tap!
-                    if (this._model.starHopCharges > 0) {
+                    if (this._model.isMidFlightAssistAllowed() && this._model.starHopCharges > 0) {
                         this._flightTapPending = false;
                         const wTap = this._virtualToWorld(pt.x, pt.y);
                         this._triggerStarHopAction(wTap.x, wTap.y);
@@ -4877,8 +4897,34 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 }
             } else {
                 this._wasAboveParOnDrag = false;
-                this._inkEmptyFeedbackFired = true;
-                this._triggerInkEmptyFeedback(rawX, rawY);
+                const reason = this._model.lastDrawBlockReason;
+                const isEn = this._meta.settings.language === 'en';
+                if (reason === 'nodraw') {
+                    this._triggerNoDrawFeedback(startX, startY, this._model.lastBlockedZoneIdx);
+                } else if (reason === 'stroke_limit') {
+                    this._ruleBadgePulse = 1.0;
+                    this._sfx.playSoftReject();
+                    this._vibrate('light');
+                    const maxSt = this._model.getMaxStrokes() ?? 1;
+                    this._showStageToast(
+                        isEn ? `Max ${maxSt} stroke(s) — Undo or Erase first` : `已达限笔上限（限 ${maxSt} 笔，请先撤销或擦除）`,
+                        '#DC2626',
+                        '#FEF2F2',
+                        false
+                    );
+                } else if (reason === 'midflight_locked') {
+                    this._ruleBadgePulse = 1.0;
+                    this._sfx.playSoftReject();
+                    this._showStageToast(
+                        isEn ? 'Pure Hand-Drawn Stage — Mid-Air Rescue Locked' : '纯手绘关：禁用空中补笔救场',
+                        '#DC2626',
+                        '#FEF2F2',
+                        false
+                    );
+                } else {
+                    this._inkEmptyFeedbackFired = true;
+                    this._triggerInkEmptyFeedback(rawX, rawY);
+                }
             }
         } else {
             if (this._isOverAnyHudElement(pt.x, pt.y)) {
@@ -4986,6 +5032,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 const built = this._model.buildQuickShapePoints(r0, { x: tx, y: ty }, shapeKind, bulge);
                 let safeOk = built.length * mult <= budgetWithoutThis + 0.8;
                 if (safeOk) {
+                    const ndzHit = this._model.doesPolylineTouchNoDrawZone(built.points, 3);
+                    if (ndzHit >= 0) {
+                        safeOk = false;
+                        this._triggerNoDrawFeedback(tx, ty, ndzHit);
+                    }
+                }
+                if (safeOk) {
                     for (let i = 1; i < built.points.length; i++) {
                         if (pointToSegmentDistance(bs.x, bs.y, built.points[i - 1].x, built.points[i - 1].y, built.points[i].x, built.points[i].y).dist < safeR - 1.5) {
                             safeOk = false;
@@ -5041,9 +5094,32 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._inkEmptyFeedbackFired = true;
                 this._triggerInkEmptyFeedback(drawX, drawY);
             }
+        } else if (this._model.lastDrawBlockReason === 'nodraw') {
+            this._triggerNoDrawFeedback(drawX, drawY, this._model.lastBlockedZoneIdx);
         } else if (moveDist >= 8 && this._model.getRemainingInk() < 2.0 && !this._inkEmptyFeedbackFired) {
             this._inkEmptyFeedbackFired = true;
             this._triggerInkEmptyFeedback(drawX, drawY);
+        }
+    }
+
+    private _triggerNoDrawFeedback(wx: number, wy: number, zoneIdx: number): void {
+        const zones = this._model.spec.noDrawZones;
+        if (zones && zones.length > 0) {
+            if (this._noDrawZoneFlash.length !== zones.length) {
+                this._noDrawZoneFlash = zones.map(() => 0);
+            }
+            if (zoneIdx >= 0 && zoneIdx < this._noDrawZoneFlash.length) {
+                this._noDrawZoneFlash[zoneIdx] = 1.0;
+            }
+        }
+        if (this._noDrawFeedbackCooldown <= 0) {
+            this._noDrawFeedbackCooldown = 0.42;
+            this._ruleBadgePulse = Math.max(this._ruleBadgePulse, 0.75);
+            this._spawnBurstRing(wx, wy, '#F43F5E', 24, 0.24);
+            this._sfx.playSoftReject();
+            this._vibrate('light');
+            const isEn = this._meta.settings.language === 'en';
+            this._showStageToast(isEn ? 'No-Draw Storm Zone!' : '禁画雷云区：无法落笔穿过', '#7C3AED', '#F5F3FF', false);
         }
     }
 
@@ -5054,6 +5130,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._flightLiveDrawArmed = false;
         this._flightLiveDrawTouchId = null;
         if (
+            !this._model.isMidFlightAssistAllowed() ||
             !this._model.simulating ||
             this._model.levelWon ||
             this._model.levelFailed ||
@@ -5119,7 +5196,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const midNorm = Math.max(0.2, Math.pow(Math.sin(Math.max(0.05, Math.min(0.95, uCenter)) * Math.PI), 0.72));
         const mult = INK_COST_MULT[st.kind];
         const budgetWithoutThis = Math.max(st.cost, this._model.getRemainingInk() + st.cost);
-        const buildPts = (scale: number): { pts: Vec2[]; len: number; cost: number; clipsBuddy: boolean } => {
+        const buildPts = (scale: number): { pts: Vec2[]; len: number; cost: number; clipsBuddy: boolean; ndzHit: number } => {
             const pts: Vec2[] = new Array(n);
             const dx = rawDx * scale;
             const dy = rawDy * scale;
@@ -5152,17 +5229,21 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     clipsBuddy = true;
                 }
             }
-            return { pts, len, cost: len * mult, clipsBuddy };
+            const ndzHit = this._model.doesPolylineTouchNoDrawZone(pts, 3);
+            return { pts, len, cost: len * mult, clipsBuddy, ndzHit };
         };
         let cand = buildPts(1.0);
-        if (cand.cost > budgetWithoutThis || cand.clipsBuddy) {
+        if (cand.cost > budgetWithoutThis || cand.clipsBuddy || cand.ndzHit >= 0) {
+            if (cand.ndzHit >= 0) {
+                this._triggerNoDrawFeedback(tx, ty, cand.ndzHit);
+            }
             let lo = 0;
             let hi = 1;
             let best = buildPts(0);
             for (let iter = 0; iter < 8; iter++) {
                 const mid = (lo + hi) * 0.5;
                 const probe = buildPts(mid);
-                if (probe.cost <= budgetWithoutThis + 0.5 && !probe.clipsBuddy) {
+                if (probe.cost <= budgetWithoutThis + 0.5 && !probe.clipsBuddy && probe.ndzHit < 0) {
                     best = probe;
                     lo = mid;
                 } else {
@@ -5704,6 +5785,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
         this._bulletTimeAlpha += ((this._liveBulletTime ? 1 : 0) - this._bulletTimeAlpha) * Math.min(1, dt * 16);
         if (this._inkRefillFlash > 0) this._inkRefillFlash = Math.max(0, this._inkRefillFlash - dt * 2.6);
+        if (this._noDrawFeedbackCooldown > 0) this._noDrawFeedbackCooldown = Math.max(0, this._noDrawFeedbackCooldown - dt);
+        if (this._ruleBadgePulse > 0) this._ruleBadgePulse = Math.max(0, this._ruleBadgePulse - dt * 2.4);
+        for (let zi = 0; zi < this._noDrawZoneFlash.length; zi++) {
+            if (this._noDrawZoneFlash[zi] > 0) {
+                this._noDrawZoneFlash[zi] = Math.max(0, this._noDrawZoneFlash[zi] - dt * 2.8);
+            }
+        }
         if (this._gravityFlipFlash > 0) this._gravityFlipFlash = Math.max(0, this._gravityFlipFlash - dt * 2.4);
         if (this._comboPop > 0) this._comboPop = Math.max(0, this._comboPop - dt * 3.2);
         if (this._lastTrickFeedTimer > 0) this._lastTrickFeedTimer = Math.max(0, this._lastTrickFeedTimer - dt);
@@ -7134,6 +7222,13 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             }
         }
 
+        // 2b. Forbidden No-Draw Storm Zones (禁画雷云区)
+        if (this._model.spec.noDrawZones) {
+            for (let zi = 0; zi < this._model.spec.noDrawZones.length; zi++) {
+                this._drawNoDrawZone(wg, this._model.spec.noDrawZones[zi], zi);
+            }
+        }
+
         // 3. Clean Cel-Shaded Gravity Planets
         for (const pl of this._model.spec.planets) {
             this._drawPlanet(wg, pl, buddyX, buddyY);
@@ -7216,11 +7311,19 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (!st.collected) this._drawStar(wg, st.x, st.y, 21, previewHits.includes(i));
         }
 
-        // 8. Clean Edit-Mode Ghost Trail + Trajectory Guide + Solver Hint Blueprint
+        // 8. Clean Edit-Mode Ghost Trail + Trajectory Guide + Solver Hint Blueprint (supports multi-stroke!)
         if (!this._model.simulating && !this._model.levelWon && !this._model.levelFailed) {
             this._drawGhostAndPreview(wg);
-            if (this._model.hintRevealed && this._model.solutionHint) {
-                this._drawHintStroke(wg, this._model.solutionHint);
+            if (this._model.hintRevealed) {
+                const hints =
+                    this._model.solutionHintStrokes.length > 0
+                        ? this._model.solutionHintStrokes
+                        : this._model.solutionHint
+                          ? [this._model.solutionHint]
+                          : [];
+                for (let hi = 0; hi < hints.length; hi++) {
+                    this._drawHintStroke(wg, hints[hi], hi + 1, hints.length);
+                }
             }
         } else if (this._liveBulletTime && this._livePreviewData) {
             this._drawLiveBulletTimePreview(wg, this._livePreviewData);
@@ -7575,6 +7678,161 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 g.drawPath(cx - 36 * s, cy + 5 * s, roundRectPath(72 * s, 20 * s, 10 * s), { fillStyle: '#FFFFFF' });
             }
             g.restore();
+        }
+    }
+
+    /** Storybook cel-art No-Draw Storm Zone (禁画雷云区): soft plum tint, subtle diagonal hatch, animated marching border & crossed-pen chip. */
+    private _drawNoDrawZone(g: Laya.Graphics, z: NoDrawZone, idx: number): void {
+        const flash = this._noDrawZoneFlash[idx] ?? 0;
+        const r = Math.min(22, z.w * 0.16, z.h * 0.16);
+        const fillCol = flash > 0.05 ? '#F43F5E' : '#7C3AED';
+        const lineCol = flash > 0.05 ? '#E11D48' : '#7C3AED';
+        const baseAlpha = 0.095 + flash * 0.15;
+
+        // 1. Soft tinted storm wash
+        VfxDraw.withAlpha(g, baseAlpha, () => {
+            g.drawPath(z.x, z.y, roundRectPath(z.w, z.h, r), { fillStyle: fillCol });
+        });
+
+        // 2. Clean 45° diagonal hatch clipped strictly inside the box bounds
+        const spacing = 26;
+        const inset = 6;
+        const xMin = z.x + inset;
+        const xMax = z.x + z.w - inset;
+        const yMin = z.y + inset;
+        const yMax = z.y + z.h - inset;
+        const spanW = xMax - xMin;
+        const spanH = yMax - yMin;
+        if (spanW > 12 && spanH > 12) {
+            VfxDraw.withAlpha(g, 0.11 + flash * 0.16, () => {
+                for (let d = -spanH; d < spanW; d += spacing) {
+                    const lx0 = Math.max(xMin, xMin + d);
+                    const ly0 = yMin + (lx0 - (xMin + d));
+                    const lx1 = Math.min(xMax, xMin + d + spanH);
+                    const ly1 = yMin + (lx1 - (xMin + d));
+                    if (lx1 - lx0 > 4 && ly0 <= yMax && ly1 >= yMin) {
+                        g.drawLine(lx0, Math.min(yMax, Math.max(yMin, ly0)), lx1, Math.min(yMax, Math.max(yMin, ly1)), lineCol, 1.8);
+                    }
+                }
+            });
+        }
+
+        // 3. Animated marching dashed perimeter border
+        const dash = 12;
+        const gap = 9;
+        const period = dash + gap;
+        const phase = (this._time * 22) % period;
+        const drawDashedSeg = (ax: number, ay: number, bx: number, by: number): void => {
+            const dx = bx - ax;
+            const dy = by - ay;
+            const len = Math.hypot(dx, dy);
+            if (len < 2) return;
+            const ux = dx / len;
+            const uy = dy / len;
+            for (let pos = -phase; pos < len; pos += period) {
+                const s0 = Math.max(0, pos);
+                const s1 = Math.min(len, pos + dash);
+                if (s1 - s0 > 1.5) {
+                    g.drawLine(ax + ux * s0, ay + uy * s0, ax + ux * s1, ay + uy * s1, lineCol, 2.4 + flash * 1.1);
+                }
+            }
+        };
+        VfxDraw.withAlpha(g, 0.62 + flash * 0.34, () => {
+            drawDashedSeg(z.x + r, z.y, z.x + z.w - r, z.y);
+            drawDashedSeg(z.x + z.w, z.y + r, z.x + z.w, z.y + z.h - r);
+            drawDashedSeg(z.x + z.w - r, z.y + z.h, z.x + r, z.y + z.h);
+            drawDashedSeg(z.x, z.y + z.h - r, z.x, z.y + r);
+        });
+
+        // 4. Compact storybook badge pill inside the zone (crossed-circle + "禁画区"),
+        // choosing the cleanest anchor so crystals/stars never cover the label.
+        if (z.w >= 110 && z.h >= 60) {
+            const isEn = this._meta.settings.language === 'en';
+            const chipW = isEn ? 88 : 74;
+            const chipH = 24;
+            const halfW = chipW * 0.5;
+            const padX = Math.min(z.w * 0.5, halfW + 12);
+            const candidates: readonly [number, number][] = [
+                [z.x + z.w * 0.5, z.y + 18],
+                [z.x + padX, z.y + 18],
+                [z.x + z.w - padX, z.y + 18],
+                [z.x + z.w * 0.5, z.y + z.h - 18],
+                [z.x + padX, z.y + z.h - 18],
+            ];
+            let cx = candidates[0][0];
+            let cy = candidates[0][1];
+            let bestClear = -1e9;
+            const spec = this._model.spec;
+            for (let ci = 0; ci < candidates.length; ci++) {
+                const px = candidates[ci][0];
+                const py = candidates[ci][1];
+                let minClear = 1e9;
+                for (let k = 0; k < spec.crystals.length; k++) {
+                    const c = spec.crystals[k];
+                    const clear = Math.hypot(px - c.x, py - c.y) - (c.radius + 22);
+                    if (clear < minClear) minClear = clear;
+                }
+                for (let k = 0; k < spec.stars.length; k++) {
+                    const s = spec.stars[k];
+                    const clear = Math.hypot(px - s.x, py - s.y) - 34;
+                    if (clear < minClear) minClear = clear;
+                }
+                for (let k = 0; k < spec.planets.length; k++) {
+                    const p = spec.planets[k];
+                    const clear = Math.hypot(px - p.x, py - p.y) - (p.radius + 22);
+                    if (clear < minClear) minClear = clear;
+                }
+                if (spec.bumpers) {
+                    for (let k = 0; k < spec.bumpers.length; k++) {
+                        const b = spec.bumpers[k];
+                        const clear = Math.hypot(px - b.x, py - b.y) - (b.radius + 22);
+                        if (clear < minClear) minClear = clear;
+                    }
+                }
+                if (spec.gates) {
+                    for (let k = 0; k < spec.gates.length; k++) {
+                        const sw = spec.gates[k].switchPos;
+                        const clear = Math.hypot(px - sw.x, py - sw.y) - 34;
+                        if (clear < minClear) minClear = clear;
+                    }
+                }
+                if (minClear >= 24) {
+                    cx = px;
+                    cy = py;
+                    break;
+                }
+                if (minClear > bestClear) {
+                    bestClear = minClear;
+                    cx = px;
+                    cy = py;
+                }
+            }
+            VfxDraw.withAlpha(g, 0.88 + flash * 0.12, () => {
+                g.drawPath(cx - chipW * 0.5, cy - chipH * 0.5, roundRectPath(chipW, chipH, 12), {
+                    fillStyle: flash > 0.05 ? '#FFF1F2' : '#FAF5FF',
+                });
+                g.drawPath(
+                    cx - chipW * 0.5,
+                    cy - chipH * 0.5,
+                    roundRectPath(chipW, chipH, 12),
+                    undefined,
+                    { strokeStyle: lineCol, lineWidth: 1.6 }
+                );
+                // Miniature "no-entry" circle glyph on left of chip
+                const icx = cx - chipW * 0.5 + 13;
+                g.drawCircle(icx, cy, 5.5, undefined, lineCol, 1.7);
+                g.drawLine(icx - 3.6, cy - 3.6, icx + 3.6, cy + 3.6, lineCol, 1.7);
+                VfxDraw.drawText(
+                    g,
+                    z.label ?? (isEn ? 'NO DRAW' : '禁画区'),
+                    cx + 7,
+                    cy - 7,
+                    'bold 12px PingFang SC',
+                    lineCol,
+                    'transparent',
+                    0
+                );
+            });
         }
     }
 
@@ -10190,9 +10448,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         g.drawPath(W * 0.5 - bw * 0.5, py + 26, roundRectPath(Math.max(4, bw * prog), 4.5, 2.2), { fillStyle: '#6366F1' });
     }
 
-    /** Clean minimalist mid-flight Star-Hop pill only (arcade Combo/Fever HUD removed for pure puzzle clarity). */
+    /** Clean minimalist mid-flight Star-Hop pill only (hidden on pure hand-drawn stages where assist is locked!). */
     private _drawLiveComboAndHopHud(g: Laya.Graphics): void {
-        if (!this._model.simulating || this._model.levelWon || this._model.levelFailed || this._isAnyModalOpen()) return;
+        if (
+            !this._model.isMidFlightAssistAllowed() ||
+            !this._model.simulating ||
+            this._model.levelWon ||
+            this._model.levelFailed ||
+            this._isAnyModalOpen()
+        ) {
+            return;
+        }
         const isEn = this._meta.settings.language === 'en';
         const h = this._hud;
 
@@ -10558,7 +10824,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         }
     }
 
-    private _drawHintStroke(g: Laya.Graphics, hint: InkStroke): void {
+    private _drawHintStroke(g: Laya.Graphics, hint: InkStroke, stepNum = 1, totalCount = 1): void {
         const pts = hint.points;
         if (pts.length < 2) return;
         const winReady = this._previewData.willWin;
@@ -10631,11 +10897,25 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             g.drawCircle(beadPt.x, beadPt.y, winReady ? 4.4 : 5.5, '#FEF08A', CERAMIC_INK, 1.5);
         });
 
-        // Minimal Start & End anchor dots + Crisp Brush Medallion or Mint Checkmark Badge!
+        // Minimal Start & End anchor dots (+ crisp numbered step badge ①②③ on multi-stroke puzzles!)
         const pStart = pts[0];
         const pEnd = pts[pts.length - 1];
         VfxDraw.withAlpha(g, winReady ? 0.38 : 0.96, () => {
-            g.drawCircle(pStart.x, pStart.y, 5.2, '#FEF08A', CERAMIC_INK, 1.6);
+            if (totalCount > 1) {
+                g.drawCircle(pStart.x, pStart.y, 11.5, '#FEF08A', CERAMIC_INK, 2.0);
+                VfxDraw.drawText(
+                    g,
+                    String(stepNum),
+                    pStart.x,
+                    pStart.y - 8,
+                    'bold 14px PingFang SC',
+                    CERAMIC_INK,
+                    'transparent',
+                    0
+                );
+            } else {
+                g.drawCircle(pStart.x, pStart.y, 5.2, '#FEF08A', CERAMIC_INK, 1.6);
+            }
             g.drawCircle(pEnd.x, pEnd.y, 6.0, hint.color, '#FFFFFF', 1.8);
         });
 
@@ -13358,25 +13638,27 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             );
         }
 
-        // ===== 1c. Scheme B Brush Constraint Badge (e.g. 纯彩虹桥 / 禁加速·纯物理) =====
+        // ===== 1c. Constraint Rule Badge (Brush Lock / Stroke Limit / Pure Hand-Drawn / No-Draw) =====
         const ruleBadge = this._model.getConstraintBadge();
         if (ruleBadge && h.ruleW > 0) {
             const isEnRule = this._meta.settings.language === 'en';
-            this._drawCeramicCapsule(g, h.ruleX, h.ruleY, h.ruleW, h.ruleH, {
-                fill: ruleBadge.bg,
-                alpha: 0.95,
-                border: ruleBadge.accent,
-                borderW: 1.8,
+            const rp = this._ruleBadgePulse;
+            const rShake = rp > 0.05 ? Math.sin(rp * 32) * 3.5 * rp : 0;
+            this._drawCeramicCapsule(g, h.ruleX + rShake, h.ruleY, h.ruleW, h.ruleH, {
+                fill: rp > 0.15 ? '#FEF2F2' : ruleBadge.bg,
+                alpha: 0.96,
+                border: rp > 0.15 ? '#DC2626' : ruleBadge.accent,
+                borderW: rp > 0.15 ? 2.4 : 1.8,
                 shadowY: 3,
             });
-            this._drawMiniPadlock(g, h.ruleX + 16 * s, topCy, 5.4 * s, ruleBadge.accent);
+            this._drawMiniPadlock(g, h.ruleX + rShake + 16 * s, topCy, 5.4 * s, rp > 0.15 ? '#DC2626' : ruleBadge.accent);
             VfxDraw.drawText(
                 g,
                 isEnRule ? ruleBadge.en : ruleBadge.zh,
-                h.ruleX + 26 * s + (h.ruleW - 28 * s) * 0.5,
+                h.ruleX + rShake + 26 * s + (h.ruleW - 28 * s) * 0.5,
                 h.ruleY + h.ruleH * 0.5 - 9 * s,
-                `bold ${Math.round(15.5 * s)}px PingFang SC`,
-                ruleBadge.accent,
+                `bold ${Math.round(15 * s)}px PingFang SC`,
+                rp > 0.15 ? '#DC2626' : ruleBadge.accent,
                 'transparent',
                 0
             );
@@ -14494,7 +14776,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 const px = nodeX[k];
                 const unlocked = ms.stage <= maxReach;
                 const isHere = this._model.playMode === 'endless' && this._model.endlessStage === ms.stage;
-                const isNoGuide = ms.stage >= 10;
+                const isNoGuide = ms.stage >= 6;
                 const sp = this._ui.getSpring(`ms_${m}`);
                 const sc = 1 + sp.hoverT * 0.08 - sp.pressT * 0.08 + Math.sin(sp.popT * Math.PI) * 0.1;
                 const ny = msCy - sp.hoverT * 3 + sp.pressT * 3;

@@ -274,7 +274,7 @@ async function loadTsModule(relPath, outName) {
     assert.equal(lv.id, i + 1, `Level index ${i} must have sequential id ${i + 1}`);
     assert.ok(lv.planets.some((p) => p.isGoal), `Level ${lv.id} must have a goal planet`);
     assert.equal(lv.stars.length, 3, `Level ${lv.id} must have 3 collectible stars`);
-    assert.ok(lv.inkBudget >= (i < 10 ? 900 : 600), `Level ${lv.id} must have valid ink budget (got ${lv.inkBudget})`);
+    assert.ok(lv.inkBudget >= (i < 5 ? 900 : 190), `Level ${lv.id} must have valid surgical ink budget (got ${lv.inkBudget})`);
     if ((lv.launchVx ?? 32) < 0) mirroredCount++;
   }
   assert.ok(mirroredCount >= 15, `Campaign should include varied mirrored right-to-left stages (got ${mirroredCount})`);
@@ -284,38 +284,38 @@ async function loadTsModule(relPath, outName) {
       `Chapter ${c + 1} preview sightline must tighten for Chapter ${c + 2}`
     );
   }
-  assert.equal(ORBIT_CHAPTERS[5].alwaysUnlocked, true, 'Chapter 6 Toy-Box Playground must be always unlocked by default');
-  assert.equal(ORBIT_CHAPTERS[6].alwaysUnlocked, true, 'Chapter 7 Mega Carnival must be always unlocked by default');
-  assert.equal(ORBIT_CHAPTERS[7].alwaysUnlocked, true, 'Chapter 8 Pure Mechanics must be always unlocked by default');
+  assert.ok(!ORBIT_CHAPTERS[5].alwaysUnlocked, 'Chapter 6 must unlock sequentially in late-game progression');
+  assert.ok(!ORBIT_CHAPTERS[6].alwaysUnlocked, 'Chapter 7 must unlock sequentially in late-game progression');
+  assert.ok(!ORBIT_CHAPTERS[7].alwaysUnlocked, 'Chapter 8 must unlock sequentially as the grand-master finale');
   const sightCheck = new RainbowOrbitModel({ persistProgress: false });
   assert.equal(sightCheck.playMode, 'endless', 'Endless Journey must be default main playMode');
-  // Stage 10 Inflection: Stages 1..6 full (320), 7..8 half (170), 9 short (90), Stage 10+ OFF (0) + Hourglass 3.0s -> 1.35s!
+  // Stage 6 Inflection: Stages 1..3 full (320), 4..5 short (140), Stage 6+ OFF (0) + Hourglass 2.8s -> 0.95s!
   sightCheck.endlessStage = 1;
   assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
-  assert.equal(sightCheck.getBulletTimeBudgetSec(), 3.0);
-  sightCheck.endlessStage = 6;
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 2.8);
+  sightCheck.endlessStage = 3;
   assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
-  sightCheck.endlessStage = 7;
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 170);
-  sightCheck.endlessStage = 9;
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 90);
-  assert.equal(sightCheck.getBulletTimeBudgetSec(), 3.0);
-  sightCheck.endlessStage = 10;
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Stage 10+ in Endless must disable guide line (0 steps)');
-  assert.equal(sightCheck.getBulletTimeBudgetSec(), 1.35, 'Stage 10+ must tighten Bullet-Time Hourglass to 1.35s');
+  sightCheck.endlessStage = 4;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 140);
+  sightCheck.endlessStage = 5;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 140);
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 2.8);
+  sightCheck.endlessStage = 6;
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Stage 6+ in Endless must disable guide line (0 steps)');
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 0.95, 'Stage 6+ must tighten Bullet-Time Hourglass to 0.95s');
   assert.equal(sightCheck.getGuideLineStatus().mode, 'off');
   assert.equal(sightCheck.computePreviewData(0).points.length, 0, '0-step preview must emit zero guide-line points');
-  // Story Atlas guide-line fade-out: Lv 1..6 full (320), Lv 7..8 half (170), Lv 9 short (90), Lv 10..60 OFF (0)!
+  // Story Atlas guide-line fade-out: Lv 1..3 full (320), Lv 4..5 short (140), Lv 6..96 OFF (0)!
   sightCheck.loadLevel(0);
   assert.equal(sightCheck.getCampaignPreviewSteps(), 320);
-  sightCheck.loadLevel(6);
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 170);
-  sightCheck.loadLevel(8);
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 90);
-  assert.equal(sightCheck.getBulletTimeBudgetSec(), 3.0);
-  sightCheck.loadLevel(9);
-  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Story Stage 10+ must disable guide line (0 steps)');
-  assert.equal(sightCheck.getBulletTimeBudgetSec(), 1.35, 'Story Stage 10+ must tighten Bullet-Time Hourglass to 1.35s');
+  sightCheck.loadLevel(3);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 140);
+  sightCheck.loadLevel(4);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 140);
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 2.8);
+  sightCheck.loadLevel(5);
+  assert.equal(sightCheck.getCampaignPreviewSteps(), 0, 'Story Stage 6+ must disable guide line (0 steps)');
+  assert.equal(sightCheck.getBulletTimeBudgetSec(), 0, 'Lv 6 pure hand-drawn stage must lock Bullet-Time to 0s');
   assert.equal(getOrbitChapterForLevel(ORBIT_CHAPTERS[4].endIdx).id, 4);
   // Sequential unlock & 10->60 legacy save migration verification
   const progOrb = new RainbowOrbitModel({ persistProgress: false });
@@ -501,22 +501,23 @@ async function loadTsModule(relPath, outName) {
   );
   const d1 = computeOrbitDifficulty(1);
   const d5 = computeOrbitDifficulty(5);
-  const d9 = computeOrbitDifficulty(9);
+  const d6 = computeOrbitDifficulty(6);
   const d10 = computeOrbitDifficulty(10);
   const d16 = computeOrbitDifficulty(16);
   const d25 = computeOrbitDifficulty(25);
   assert.equal(d1.tier, 1);
-  assert.equal(d5.isMasterTrial, false, 'Stages 1..9 must stay welcoming without premature Master Trial spike');
-  assert.equal(d9.tier, 2, 'Stage 9 must remain friendly T2');
-  assert.equal(d10.tier, 3, 'Stage 10 must step sharply into T3');
+  assert.equal(d5.tier, 2, 'Stage 5 must remain friendly T2 onboarding');
+  assert.equal(d5.isMasterTrial, false, 'Stages 1..5 must stay welcoming without premature Master Trial spike');
+  assert.equal(d6.tier, 3, 'Stage 6 must step sharply into T3');
+  assert.equal(d10.tier, 4, 'Stage 10 must escalate into T4 Master Trial');
   assert.equal(d10.isMasterTrial, true, 'Stage 10 must be the opening Master Trial difficulty ramp');
-  assert.ok(d10.difficultyScore >= d9.difficultyScore + 15, 'Stage 10 must trigger a clear difficulty inflection jump');
-  assert.ok(d10.goalRadius <= d9.goalRadius - 5, 'Stage 10 must narrow the goal planet vs Stage 9');
-  assert.ok(d10.crystalSpeed >= d9.crystalSpeed + 0.5, 'Stage 10 must accelerate moving crystal patrols');
+  assert.ok(d6.difficultyScore >= d5.difficultyScore + 18, 'Stage 6 must trigger a clear difficulty inflection jump');
+  assert.ok(d6.goalRadius <= d5.goalRadius - 6, 'Stage 6 must narrow the goal planet vs Stage 5');
+  assert.ok(d6.crystalSpeed >= d5.crystalSpeed + 0.6, 'Stage 6 must accelerate moving crystal patrols');
   assert.equal(d25.tier, 5);
   assert.equal(d25.isMasterTrial, true);
-  assert.ok(d25.goalRadius < d10.goalRadius && d10.goalRadius < d1.goalRadius, 'Goal planet must narrow at higher tiers');
-  assert.ok(d25.inkUsageRatio > d10.inkUsageRatio && d10.inkUsageRatio > d1.inkUsageRatio, 'Ink margin must tighten at higher tiers');
+  assert.ok(d25.goalRadius < d6.goalRadius && d6.goalRadius < d1.goalRadius, 'Goal planet must narrow at higher tiers');
+  assert.ok(d25.inkUsageRatio > d6.inkUsageRatio && d6.inkUsageRatio > d1.inkUsageRatio, 'Ink margin must tighten at higher tiers');
   assert.ok(d25.crystalSpeed > d16.crystalSpeed && d16.crystalSpeed > d1.crystalSpeed, 'Crystal patrol speed must escalate');
   assert.ok(d25.difficultyScore > d16.difficultyScore && d16.difficultyScore > d1.difficultyScore, 'Difficulty score must climb');
 
@@ -3468,10 +3469,10 @@ async function loadTsModule(relPath, outName) {
       generateSolvedOrbitLevel: genToyEndless,
     } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts', 'test_orbit_toybox_g');
 
-    // A. Chapter 6 Always-Unlocked check & 12/12 3-Star Non-Freebie 60Hz Proof!
+    // A. Chapter 6 Sequential Progression check & 12/12 3-Star Non-Freebie 60Hz Proof!
     const freshModel = new ToyModel({ persistProgress: false });
-    assert.equal(freshModel.isLevelUnlocked(60), true, 'Chapter 6 Level 61 must be unlocked for brand-new players');
-    assert.equal(freshModel.isLevelUnlocked(71), true, 'Chapter 6 Level 72 must be unlocked for brand-new players');
+    assert.equal(freshModel.isLevelUnlocked(60), false, 'Chapter 6 Level 61 must unlock sequentially after Chapter 5');
+    assert.equal(freshModel.isLevelUnlocked(71), false, 'Chapter 6 Level 72 must unlock sequentially');
 
     let totalBumpers = 0;
     let totalRings = 0;
@@ -3575,8 +3576,8 @@ async function loadTsModule(relPath, outName) {
     console.log('[test-sandbox-3] PASS 9: sb-rainbow-orbit Toy-Box 100x Gameplay Suite (12/12 Ch6 3-Star Proofs, Magnet Coaster, Bullet-Time Rescue, Star Refill, 4 Contraptions & 3 Endless Archetypes)');
 
     // PASS 10: 100/100 Mega Carnival Fun Overhaul (Ch7 12/12 3-Star Proofs, Prism Clones, Domino StarBombs, Star-Hop, Guts Shield, Combo Engine & 3 Endless Archetypes!)
-    assert.equal(freshModel.isLevelUnlocked(72), true, 'Chapter 7 Level 73 must be unlocked for brand-new players');
-    assert.equal(freshModel.isLevelUnlocked(83), true, 'Chapter 7 Level 84 must be unlocked for brand-new players');
+    assert.equal(freshModel.isLevelUnlocked(72), false, 'Chapter 7 Level 73 must unlock sequentially after Chapter 6');
+    assert.equal(freshModel.isLevelUnlocked(83), false, 'Chapter 7 Level 84 must unlock sequentially');
 
     let cvSplitters = 0;
     let cvBombs = 0;
@@ -3897,7 +3898,7 @@ async function loadTsModule(relPath, outName) {
 // 13. PASS 13: sb-rainbow-orbit 5-Stage Pure Offline Single-Player Upgrades Verification
 {
   const { RainbowOrbitModel, ORBIT_LEVELS, ORBIT_FIXED_DT } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit_p13_m');
-  const { getCampaignHintStroke } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts', 'test_orbit_p13_g');
+  const { getCampaignHintStroke, getCampaignHintStrokes } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts', 'test_orbit_p13_g');
   const { encodeStrokesBlueprint, decodeStrokesBlueprint, encodeWorkshopLevel, decodeWorkshopLevel } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitBlueprintCodec.ts', 'test_orbit_p13_c');
   const { OrbitMetaStore, computeOfflineInkPercentile } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitCosmetics.ts', 'test_orbit_p13_cos');
 
@@ -3943,23 +3944,27 @@ async function loadTsModule(relPath, outName) {
     }
     assert.equal(freeM.levelWon, false, `Ch8 Lv${idx + 1} must NOT be a zero-ink freebie`);
 
-    // 3/3-star deterministic hint proof
+    // 3/3-star deterministic multi-stroke hint proof (Ch8 Lv85..96 require 2..3 coordinated strokes + No-Draw Zones!)
     const hm = new RainbowOrbitModel({ persistProgress: false });
     hm.loadLevel(idx);
-    const hint = getCampaignHintStroke(idx);
-    assert.ok(hint && hint.points.length >= 2, `Ch8 Lv${idx + 1} must provide a valid hint stroke`);
-    const st = hm.startStroke(hint.points[0].x, hint.points[0].y, hint.kind);
-    assert.ok(st);
-    for (let i = 1; i < hint.points.length; i++) hm.extendStroke(st, hint.points[i].x, hint.points[i].y);
-    hm.smoothStroke(st);
+    hm.enableGutsShield = false;
+    const hints = getCampaignHintStrokes(idx);
+    assert.ok(hints.length >= 2, `Ch8 Lv${idx + 1} must require multi-stroke (>=2) cooperative blueprint (got ${hints.length})`);
+    assert.ok((hm.spec.noDrawZones?.length ?? 0) >= 1, `Ch8 Lv${idx + 1} must enforce No-Draw Storm Zone(s)`);
+    assert.equal(hm.spec.noMidFlightAssist, true, `Ch8 Lv${idx + 1} must lock mid-flight assists`);
+    for (const hStroke of hints) {
+      assert.equal(hm.doesPolylineTouchNoDrawZone(hStroke.points, 2), -1, `Ch8 Lv${idx + 1} hint must stay outside No-Draw Zones`);
+      const st = hm.startStroke(hStroke.points[0].x, hStroke.points[0].y, hStroke.kind);
+      assert.ok(st, `Ch8 Lv${idx + 1} hint stroke must start cleanly`);
+      for (let i = 1; i < hStroke.points.length; i++) hm.extendStroke(st, hStroke.points[i].x, hStroke.points[i].y);
+    }
     hm.togglePlay();
     for (let f = 0; f < 60 * 18; f++) {
       hm.stepPhysics(ORBIT_FIXED_DT);
       if (hm.levelWon || hm.levelFailed) break;
     }
-    assert.equal(hm.levelWon, true, `Ch8 Lv${idx + 1} hint must deterministically WIN at 60Hz`);
+    assert.equal(hm.levelWon, true, `Ch8 Lv${idx + 1} multi-stroke hint must deterministically WIN at 60Hz`);
     assert.equal(hm.getCollectedStarCount(), 3, `Ch8 Lv${idx + 1} hint must earn 3/3 stars`);
-    assert.equal(hm.isOneStrokeClear(), true, `Ch8 Lv${idx + 1} hint must qualify for One-Stroke Master medal`);
   }
 
   // 13C. Upgrade 3: 100% Offline Blueprint (RO1-) & Workshop Level (ROL1-) Codecs + Local MetaStore
@@ -4027,6 +4032,7 @@ async function loadTsModule(relPath, outName) {
   const {
     generateSolvedOrbitLevel,
     getCampaignHintStroke,
+    getCampaignHintStrokes,
   } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts', 'test_orbit_p14_g');
 
   // 14A. Ink economy & Uphill Boost Anti-Escalator curve
@@ -4079,18 +4085,29 @@ async function loadTsModule(relPath, outName) {
   const lv2Badge = lockM.getConstraintBadge();
   assert.ok(lv2Badge && lv2Badge.zh === '纯彩虹桥', 'Lv 2 must display 纯彩虹桥 constraint badge');
 
-  lockM.loadLevel(84); // Lv 85: allowedInks = ['normal']
-  const lv85Hint = getCampaignHintStroke(84);
-  assert.ok(lv85Hint && lv85Hint.kind === 'normal');
-  const s85 = lockM.startStroke(lv85Hint.points[0].x, lv85Hint.points[0].y, 'normal');
-  for (let k = 1; k < lv85Hint.points.length; k++) lockM.extendStroke(s85, lv85Hint.points[k].x, lv85Hint.points[k].y);
+  lockM.loadLevel(84); // Lv 85: allowedInks = ['normal', 'bounce'], maxStrokes = 2, noDrawZones = 1, noMidFlightAssist = true
+  const lv85Hints = getCampaignHintStrokes(84);
+  assert.ok(lv85Hints.length === 2, 'Lv 85 must require 2 coordinated pure-physics strokes');
+  // Verify No-Draw Zone rejection, maxStrokes enforcement & mid-flight lock
+  const z85 = lockM.spec.noDrawZones[0];
+  assert.equal(lockM.startStroke(z85.x + z85.w * 0.5, z85.y + z85.h * 0.5, 'normal'), null, 'startStroke inside No-Draw Zone must be rejected');
+  assert.equal(lockM.lastDrawBlockReason, 'nodraw');
+  for (const hSt of lv85Hints) {
+    const s85 = lockM.startStroke(hSt.points[0].x, hSt.points[0].y, hSt.kind);
+    assert.ok(s85);
+    for (let k = 1; k < hSt.points.length; k++) lockM.extendStroke(s85, hSt.points[k].x, hSt.points[k].y);
+  }
+  assert.equal(lockM.startStroke(200, 500, 'normal'), null, '3rd stroke on maxStrokes=2 level must be rejected');
+  assert.equal(lockM.lastDrawBlockReason, 'stroke_limit');
   lockM.launch();
-  for (let f = 0; f < 420; f++) {
+  assert.equal(lockM.tryTriggerStarHop(500, 300), null, 'Star-Hop must be locked when noMidFlightAssist=true');
+  assert.equal(lockM.startStroke(200, 500, 'normal', true), null, 'Mid-flight rescue stroke must be locked when noMidFlightAssist=true');
+  for (let f = 0; f < 460; f++) {
     const ev = lockM.stepPhysics(ORBIT_FIXED_DT);
     if (ev.won || ev.crashed) break;
   }
-  assert.equal(lockM.levelWon, true, 'Lv 85 pure normal hint must win');
-  assert.equal(lockM.isPurePhysicsClear(), true, '3/3-star pure normal clear must award Pure Physics mastery');
+  assert.equal(lockM.levelWon, true, 'Lv 85 2-stroke pure physics hint must win');
+  assert.equal(lockM.isPurePhysicsClear(), true, '3/3-star pure normal/bounce clear must award Pure Physics mastery');
 
   // 14C. Goal Planet Overspeed Rim Skim under reckless Boost-rail velocity
   const skimM = new RainbowOrbitModel({ persistProgress: false });
@@ -4306,14 +4323,13 @@ async function loadTsModule(relPath, outName) {
   sfxProbe.playParRecover();
   sfxProbe.tick(0.2);
 
-  // Verify Seesaw creak telemetry emits on Ch8 Lv85 (index 84) when solving with hint stroke
+  // Verify Seesaw creak telemetry emits on Ch8 Lv85 (index 84) when solving with multi-stroke hint
   const seesawM = new RainbowOrbitModel({ persistProgress: false });
   seesawM.loadLevel(84);
-  const swHint = getCampaignHintStroke(84);
-  if (swHint) seesawM.strokes = [{ ...swHint, points: swHint.points.map((p) => ({ ...p })) }];
+  seesawM.strokes = getCampaignHintStrokes(84).map((st) => ({ ...st, points: st.points.map((p) => ({ ...p })) }));
   seesawM.launch();
   let sawSeesawCreak = false;
-  for (let s = 0; s < 320; s++) {
+  for (let s = 0; s < 360; s++) {
     const ev = seesawM.stepPhysics(ORBIT_FIXED_DT);
     if (ev.seesawCreak && ev.seesawCreak.intensity > 0) sawSeesawCreak = true;
     if (ev.won || ev.crashed) break;
@@ -4323,11 +4339,10 @@ async function loadTsModule(relPath, outName) {
   // Verify Boulder impact telemetry emits on Ch8 Lv90 (index 89)
   const boulderM = new RainbowOrbitModel({ persistProgress: false });
   boulderM.loadLevel(89);
-  const bdHint = getCampaignHintStroke(89);
-  if (bdHint) boulderM.strokes = [{ ...bdHint, points: bdHint.points.map((p) => ({ ...p })) }];
+  boulderM.strokes = getCampaignHintStrokes(89).map((st) => ({ ...st, points: st.points.map((p) => ({ ...p })) }));
   boulderM.launch();
   let sawBoulderImpact = false;
-  for (let s = 0; s < 360; s++) {
+  for (let s = 0; s < 380; s++) {
     const ev = boulderM.stepPhysics(ORBIT_FIXED_DT);
     if (ev.boulderImpact && ev.boulderImpact.speed > 0) sawBoulderImpact = true;
     if (ev.won || ev.crashed) break;

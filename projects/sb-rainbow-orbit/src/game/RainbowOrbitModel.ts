@@ -324,6 +324,17 @@ export interface TwinBuddyState {
     trail: Vec2[];
 }
 
+/** Forbidden storm cloud zone where player ink cannot start, pass through, or be sculpted into. */
+export interface NoDrawZone {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    label?: string;
+}
+
+export type DrawBlockReason = 'none' | 'ink' | 'brush' | 'nodraw' | 'stroke_limit' | 'midflight_locked';
+
 export interface OrbitLevelSpec {
     id: number;
     name: string;
@@ -336,6 +347,12 @@ export interface OrbitLevelSpec {
     allowedInks?: readonly InkKind[];
     /** Optional per-level PAR remaining-ink ratio (defaults to ORBIT_PAR_INK_RATIO = 0.40) */
     parInkRatio?: number;
+    /** Forbidden No-Draw Storm Zones blocking direct bridge-cheese across chasms or puzzles! */
+    noDrawZones?: readonly NoDrawZone[];
+    /** Hard cap on total player strokes allowed (e.g. 1 or 2 strokes) */
+    maxStrokes?: number;
+    /** Locks mid-flight Star-Hop, Bullet-Time live draw & Guts Shield for pure pre-launch physics mastery! */
+    noMidFlightAssist?: boolean;
     platforms: readonly PlatformBlock[];
     planets: readonly GravityPlanet[];
     crystals: readonly CrystalHazard[];
@@ -438,65 +455,78 @@ const ORBIT_BASE_LEVELS: readonly OrbitLevelSpec[] = [
     },
     {
         id: 6,
-        name: '第 6 关 · 粉云蹦床',
-        hint: '粉色厚云弹性极高！画个短引流坡落上云朵，直接跃过晶石墙！',
-        ballStart: { x: 215, y: 235 },
-        inkBudget: 950,
+        name: '第 6 关 · 粉云禁域跃',
+        hint: '第 6 关起关闭辅助线并开启禁画雷云！精准导流落入粉云，借风带避开巡逻晶石！',
+        ballStart: { x: 185, y: 225 },
+        inkBudget: 380,
         allowedInks: ['normal', 'bounce'],
+        maxStrokes: 2,
+        noMidFlightAssist: true,
+        noDrawZones: [{ x: 645, y: 155, w: 225, h: 410 }],
         platforms: [
-            { x: 215, y: 296, w: 210, h: 48, angle: 0.16, color: '#8A7BFF', sideColor: '#6957E5' },
-            { x: 525, y: 535, w: 210, h: 44, angle: -0.06, color: '#F9A8D4', sideColor: '#EC4899', bouncy: true },
+            { x: 185, y: 286, w: 185, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
+            { x: 565, y: 545, w: 185, h: 42, angle: -0.05, color: '#F9A8D4', sideColor: '#EC4899', bouncy: true },
         ],
         planets: [
-            { x: 1020, y: 315, radius: 60, gravityRadius: 240, strength: 15500000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
+            { x: 1035, y: 315, radius: 46, gravityRadius: 186, strength: 14500000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
         ],
         crystals: [
-            { x: 745, y: 465, radius: 36 },
-            { x: 745, y: 382, radius: 34 },
+            { x: 755, y: 470, radius: 36 },
+            { x: 755, y: 388, radius: 34 },
+            { x: 755, y: 138, radius: 26, ampX: 60, speed: 2.7, phase: 0.4 },
         ],
         winds: [
-            { x: 645, y: 175, w: 195, h: 175, fx: 260, fy: -320, color: '#38BDF8' },
+            { x: 655, y: 175, w: 195, h: 175, fx: 260, fy: -320, color: '#38BDF8' },
         ],
-        stars: [{ x: 495, y: 435 }, { x: 745, y: 270 }, { x: 895, y: 295 }],
+        stars: [{ x: 440, y: 315 }, { x: 755, y: 270 }, { x: 905, y: 295 }],
     },
     {
         id: 7,
         name: '第 7 关 · 晶开关与排斥星',
-        hint: '触碰下方菱形晶石开关解锁星门屏障，借粉星排斥弧线直抵太阳星！',
+        hint: '避开禁画雷云与排斥星，精准扫过菱形开关解锁激光门！',
         ballStart: { x: 225, y: 220 },
-        inkBudget: 1100,
+        inkBudget: 1180,
+        maxStrokes: 2,
+        noMidFlightAssist: true,
+        noDrawZones: [{ x: 545, y: 135, w: 225, h: 310 }],
         platforms: [
-            { x: 240, y: 282, w: 220, h: 48, angle: 0.2, color: '#8A7BFF', sideColor: '#6957E5' },
+            { x: 240, y: 282, w: 210, h: 48, angle: 0.2, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
         planets: [
-            { x: 640, y: 390, radius: 52, gravityRadius: 210, strength: -11500000, isGoal: false, bodyColor: '#FBCFE8', patchColorA: '#F472B6', patchColorB: '#FFFFFF' },
-            { x: 1030, y: 430, radius: 58, gravityRadius: 230, strength: 15500000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
+            { x: 640, y: 385, radius: 52, gravityRadius: 210, strength: -11500000, isGoal: false, bodyColor: '#FBCFE8', patchColorA: '#F472B6', patchColorB: '#FFFFFF' },
+            { x: 1035, y: 430, radius: 46, gravityRadius: 188, strength: 14600000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
         ],
-        crystals: [{ x: 640, y: 185, radius: 34 }],
+        crystals: [
+            { x: 640, y: 185, radius: 34 },
+            { x: 805, y: 205, radius: 28, ampY: 50, speed: 2.8, phase: 0.5 },
+        ],
         gates: [
             {
                 id: 'g7',
                 switchPos: { x: 755, y: 505 },
                 switchRadius: 26,
-                gateA: { x: 878, y: 285 },
-                gateB: { x: 878, y: 560 },
+                gateA: { x: 878, y: 245 },
+                gateB: { x: 878, y: 565 },
                 color: '#F59E0B',
             },
         ],
-        stars: [{ x: 465, y: 325 }, { x: 645, y: 525 }, { x: 860, y: 455 }],
+        stars: [{ x: 465, y: 325 }, { x: 655, y: 475 }, { x: 860, y: 455 }],
     },
     {
         id: 8,
         name: '第 8 关 · 虫洞星门',
-        hint: '紫水晶墙挡住了去路！把小蓝引导进左侧梦幻虫洞，直接穿墙飞抵太阳星！',
+        hint: '高墙与右域被禁画雷云封锁！仅限 1 笔躲开巡逻晶石精准滑入虫洞！',
         ballStart: { x: 205, y: 235 },
-        inkBudget: 950,
+        inkBudget: 290,
         allowedInks: ['normal', 'bounce'],
+        maxStrokes: 1,
+        noMidFlightAssist: true,
+        noDrawZones: [{ x: 535, y: 120, w: 390, h: 465 }],
         platforms: [
-            { x: 205, y: 296, w: 200, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
+            { x: 205, y: 296, w: 190, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
         planets: [
-            { x: 1045, y: 365, radius: 60, gravityRadius: 245, strength: 15500000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
+            { x: 1045, y: 365, radius: 46, gravityRadius: 184, strength: 14600000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
         ],
         crystals: [
             { x: 640, y: 170, radius: 38 },
@@ -504,13 +534,14 @@ const ORBIT_BASE_LEVELS: readonly OrbitLevelSpec[] = [
             { x: 640, y: 358, radius: 38 },
             { x: 640, y: 452, radius: 38 },
             { x: 640, y: 546, radius: 38 },
+            { x: 375, y: 535, radius: 28, ampY: 50, speed: 2.8, phase: 0.9 },
         ],
         portals: [
             {
                 id: 'p1',
                 a: { x: 475, y: 430 },
                 b: { x: 805, y: 245 },
-                radius: 34,
+                radius: 29,
                 color: '#A855F7',
                 exitAngleB: 0.28,
             },
@@ -520,45 +551,53 @@ const ORBIT_BASE_LEVELS: readonly OrbitLevelSpec[] = [
     {
         id: 9,
         name: '第 9 关 · 巡逻晶阵',
-        hint: '注意虚线轨道上的移动水晶！用弹力粉或薄荷加速道抢拍穿过空档！',
+        hint: '高速双晶对向巡逻且禁画云封锁中段！把握节奏靠精准弧线穿隙！',
         ballStart: { x: 205, y: 255 },
-        inkBudget: 1150,
+        inkBudget: 760,
+        allowedInks: ['normal', 'bounce'],
+        maxStrokes: 2,
+        noMidFlightAssist: true,
+        noDrawZones: [{ x: 645, y: 135, w: 155, h: 205 }],
         platforms: [
-            { x: 205, y: 316, w: 200, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
+            { x: 205, y: 316, w: 190, h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
         planets: [
             { x: 610, y: 240, radius: 44, gravityRadius: 200, strength: 10500000, isGoal: false, bodyColor: '#93C5FD', patchColorA: '#E0E7FF', patchColorB: '#67E8F9' },
-            { x: 1045, y: 375, radius: 58, gravityRadius: 240, strength: 16000000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
+            { x: 1045, y: 375, radius: 46, gravityRadius: 184, strength: 14800000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
         ],
         crystals: [
-            { x: 525, y: 440, radius: 32, ampY: 88, speed: 2.1, phase: 0 },
-            { x: 815, y: 350, radius: 32, ampY: 96, speed: 2.3, phase: Math.PI },
+            { x: 525, y: 440, radius: 32, ampY: 88, speed: 2.85, phase: 0 },
+            { x: 815, y: 350, radius: 32, ampY: 96, speed: 3.1, phase: Math.PI },
         ],
-        stars: [{ x: 420, y: 355 }, { x: 660, y: 365 }, { x: 915, y: 375 }],
+        stars: [{ x: 420, y: 355 }, { x: 660, y: 365 }, { x: 965, y: 155 }],
     },
     {
         id: 10,
         name: '第 10 关 · ★ 银河大满贯',
-        hint: '第10关起正式关闭辅助线、收紧子弹时间！善用星门与引力弹弓冲向太阳星！',
+        hint: '高难试炼！禁画云封锁直通航线，仅限 1 笔顺风入洞穿越双星斥力阵！',
         ballStart: { x: 195, y: 455 },
-        inkBudget: 1120,
+        inkBudget: 310,
+        allowedInks: ['normal', 'bounce'],
+        maxStrokes: 1,
+        noMidFlightAssist: true,
+        noDrawZones: [{ x: 575, y: 130, w: 345, h: 445 }],
         platforms: [
-            { x: 195, y: 515, w: 195, h: 46, angle: 0.08, color: '#8A7BFF', sideColor: '#6957E5' },
+            { x: 195, y: 515, w: 185, h: 46, angle: 0.08, color: '#8A7BFF', sideColor: '#6957E5' },
         ],
         planets: [
             { x: 545, y: 320, radius: 44, gravityRadius: 205, strength: 11500000, isGoal: false, bodyColor: '#A5F3FC', patchColorA: '#C4B5FD', patchColorB: '#FFFFFF' },
             { x: 855, y: 470, radius: 44, gravityRadius: 195, strength: -9500000, isGoal: false, bodyColor: '#FBCFE8', patchColorA: '#F472B6', patchColorB: '#FFFFFF' },
-            { x: 1065, y: 240, radius: 56, gravityRadius: 240, strength: 16500000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
+            { x: 1065, y: 240, radius: 45, gravityRadius: 182, strength: 14800000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' },
         ],
         crystals: [
-            { x: 695, y: 265, radius: 32, ampY: 74, speed: 2.45, phase: 0.7 },
+            { x: 695, y: 265, radius: 32, ampY: 74, speed: 2.95, phase: 0.7 },
         ],
         portals: [
             {
                 id: 'p_finale',
                 a: { x: 525, y: 515 },
                 b: { x: 830, y: 225 },
-                radius: 34,
+                radius: 29,
                 color: '#14B8A6',
                 exitAngleB: 0.05,
             },
@@ -566,7 +605,7 @@ const ORBIT_BASE_LEVELS: readonly OrbitLevelSpec[] = [
         winds: [
             { x: 315, y: 390, w: 155, h: 175, fx: 210, fy: -120, color: '#38BDF8' },
         ],
-        stars: [{ x: 390, y: 495 }, { x: 755, y: 215 }, { x: 945, y: 235 }],
+        stars: [{ x: 390, y: 495 }, { x: 895, y: 230 }, { x: 965, y: 240 }],
     },
 ];
 
@@ -759,7 +798,10 @@ export class RainbowOrbitModel {
     public dailyCompletedDates: string[] = [];
     public customSpec: OrbitLevelSpec | null = null;
     public solutionHint: InkStroke | null = null;
+    public solutionHintStrokes: InkStroke[] = [];
     public hintRevealed = false;
+    public lastDrawBlockReason: DrawBlockReason = 'none';
+    public lastBlockedZoneIdx = -1;
     public tool: DrawTool = 'draw';
     public inkKind: InkKind = 'normal';
     public simulating = false;
@@ -981,47 +1023,42 @@ export class RainbowOrbitModel {
      * - Stages 1..9 (Endless #1..#9, Story Lv 1..9, Ch6 intro Lv 61..63): breezy honeymoon (guide lines, generous 3.0s Bullet-Time, +14% star ink)
      * - Stage 10+ (Endless #10+, Story Lv 10..60, Ch6 Lv 64..72, Daily): true challenge (0 sightline, tight 1.35s Bullet-Time Hourglass, +9% star ink!)
      */
+    /**
+     * Stage 6+ Difficulty Threshold:
+     * - Stages 1..5 (Story Lv 1..5, Endless #1..#5): welcoming breezy onboarding (guide lines, generous hitbox & rescue)
+     * - Stage 6+ (Story Lv 6..96, Endless #6+, Daily): true precision challenge (0 sightline, honest tight hitboxes, no Guts Shield!)
+     */
     public isHardStage(): boolean {
         if (this.playMode === 'daily') return true;
-        if (this.playMode === 'endless') return this.endlessStage >= 10;
-        if (this.levelIndex >= 60) return this.levelIndex >= 63;
-        return this.levelIndex >= 9;
+        if (this.playMode === 'endless') return this.endlessStage >= 6;
+        return this.levelIndex >= 5;
     }
 
-    /** Real-time Bullet-Time slow-mo hourglass budget per flight (3.0s on Stages 1..9 -> 1.35s on Stage 10+!). */
+    /** Real-time Bullet-Time slow-mo hourglass budget per flight (0s when pure-hand-drawn assist lock is active!). */
     public getBulletTimeBudgetSec(): number {
-        return this.isHardStage() ? 1.35 : 3.0;
+        if (!this.isMidFlightAssistAllowed()) return 0;
+        return this.isHardStage() ? 0.95 : 2.8;
     }
 
     /**
-     * Guide-line (live trajectory preview) step budget — ramps smoothly up to Stage 10!
-     * - Stages 1..6: full 320-step sightline
-     * - Stages 7..8: medium 170-step sightline
-     * - Stage 9: short 90-step warm-up sightline
-     * - Stage 10+ & Daily Challenge: sightline OFF (0 steps — true puzzle mastery begins!)
+     * Guide-line (live trajectory preview) step budget — Stages 1..5 easy onboarding, Stage 6+ OFF!
+     * - Stages 1..3: full 320-step sightline
+     * - Stages 4..5: short 140-step warm-up sightline
+     * - Stage 6..96, Endless #6+ & Daily Challenge: sightline OFF (0 steps — true puzzle thinking begins!)
      */
     public getCampaignPreviewSteps(): number {
         if (this.playMode === 'endless') {
             const st = this.endlessStage;
-            if (st <= 6) return 320;
-            if (st <= 8) return 170;
-            if (st === 9) return 90;
+            if (st <= 3) return 320;
+            if (st <= 5) return 140;
             return 0;
         }
         if (this.playMode === 'daily') {
             return 0;
         }
-        // Ch6 Playground (Lv 61..63) & Ch7 Carnival intro (Lv 73..74) show friendly medium guide; rest OFF!
-        if (this.levelIndex >= 72) {
-            return this.levelIndex <= 73 ? 170 : 0;
-        }
-        if (this.levelIndex >= 60) {
-            return this.levelIndex <= 62 ? 170 : 0;
-        }
-        // Story Atlas mode: Lv 1..6 full (320), Lv 7..8 medium (170), Lv 9 short (90), Lv 10..60 OFF (0)!
-        if (this.levelIndex <= 5) return 320;
-        if (this.levelIndex <= 7) return 170;
-        if (this.levelIndex === 8) return 90;
+        // Story Atlas mode: Lv 1..3 full (320), Lv 4..5 short (140), Lv 6..96 OFF (0)!
+        if (this.levelIndex <= 2) return 320;
+        if (this.levelIndex <= 4) return 140;
         return 0;
     }
 
@@ -1229,11 +1266,28 @@ export class RainbowOrbitModel {
         this._saveProgress();
     }
 
+    public setSolutionHints(hints: readonly InkStroke[] | InkStroke | null): void {
+        if (!hints) {
+            this.solutionHintStrokes = [];
+            this.solutionHint = null;
+            return;
+        }
+        const list: readonly InkStroke[] = Array.isArray(hints) ? hints : [hints as InkStroke];
+        this.solutionHintStrokes = list.map((s) => ({
+            ...s,
+            points: s.points.map((p: Vec2) => ({ x: p.x, y: p.y })),
+        }));
+        this.solutionHint = this.solutionHintStrokes[0] ?? null;
+    }
+
     public loadLevel(idx: number, keepStrokes = false): void {
         this.playMode = 'campaign';
         this.customSpec = null;
         this.solutionHint = null;
+        this.solutionHintStrokes = [];
         this.hintRevealed = false;
+        this.lastDrawBlockReason = 'none';
+        this.lastBlockedZoneIdx = -1;
         this.adBonusInk = 0;
         this.levelIndex = Math.max(0, Math.min(ORBIT_LEVELS.length - 1, idx));
         const sp = this.spec;
@@ -1253,15 +1307,17 @@ export class RainbowOrbitModel {
 
     public loadCustomSpec(
         spec: OrbitLevelSpec,
-        solution: InkStroke | null,
+        solution: InkStroke | readonly InkStroke[] | null,
         mode: 'endless' | 'daily',
         stageNumber = 1,
         dateKey = ''
     ): void {
         this.playMode = mode;
         this.customSpec = spec;
-        this.solutionHint = solution;
+        this.setSolutionHints(solution);
         this.hintRevealed = false;
+        this.lastDrawBlockReason = 'none';
+        this.lastBlockedZoneIdx = -1;
         this.adBonusInk = 0;
         if (mode === 'endless') {
             this.endlessStage = Math.max(1, Math.floor(stageNumber));
@@ -1478,6 +1534,7 @@ export class RainbowOrbitModel {
      */
     public tryTriggerStarHop(tapX?: number, tapY?: number): { x: number; y: number; vx: number; vy: number } | null {
         if (
+            !this.isMidFlightAssistAllowed() ||
             !this.simulating ||
             this.levelWon ||
             this.levelFailed ||
@@ -1572,6 +1629,7 @@ export class RainbowOrbitModel {
                 });
             }
             next.push({ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y });
+            if (this.doesPolylineTouchNoDrawZone(next, 2) >= 0) break;
             stroke.points = next;
         }
         let len = 0;
@@ -1620,20 +1678,180 @@ export class RainbowOrbitModel {
         return allowed.includes(kind);
     }
 
-    /** Compact HUD rule badge when the current stage locks Boost / special brushes. */
+    /** True when mid-flight Star-Hop, Bullet-Time live rescue & Guts Shield are permitted on this stage. */
+    public isMidFlightAssistAllowed(): boolean {
+        return !this.spec.noMidFlightAssist;
+    }
+
+    /** Optional per-stage stroke limit (null when unlimited). */
+    public getMaxStrokes(): number | null {
+        const m = this.spec.maxStrokes;
+        return m !== undefined && m > 0 ? Math.floor(m) : null;
+    }
+
+    /** Remaining strokes available before hitting maxStrokes (null when unlimited). */
+    public getRemainingStrokes(): number | null {
+        const max = this.getMaxStrokes();
+        if (max === null) return null;
+        return Math.max(0, max - this.strokes.length);
+    }
+
+    /** Returns index of the No-Draw Zone containing (x, y) (with optional border padding), or -1. */
+    public isPointInNoDrawZone(x: number, y: number, pad = 4): number {
+        const zones = this.spec.noDrawZones;
+        if (!zones || zones.length === 0) return -1;
+        for (let i = 0; i < zones.length; i++) {
+            const z = zones[i];
+            if (x >= z.x - pad && x <= z.x + z.w + pad && y >= z.y - pad && y <= z.y + z.h + pad) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Exact Liang-Barsky slab intersection test against all No-Draw Zones so fast swipes can NEVER tunnel across!
+     * Returns earliest hit fraction `t` in [0, 1] and hit zone index.
+     */
+    public clipSegmentBeforeNoDrawZones(
+        x0: number,
+        y0: number,
+        x1: number,
+        y1: number,
+        pad = 4
+    ): { hit: boolean; t: number; zoneIdx: number } {
+        const zones = this.spec.noDrawZones;
+        if (!zones || zones.length === 0) return { hit: false, t: 1, zoneIdx: -1 };
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        let bestT = 2;
+        let bestIdx = -1;
+        for (let i = 0; i < zones.length; i++) {
+            const z = zones[i];
+            const minX = z.x - pad;
+            const maxX = z.x + z.w + pad;
+            const minY = z.y - pad;
+            const maxY = z.y + z.h + pad;
+            let tMin = 0;
+            let tMax = 1;
+            let inside = true;
+            if (Math.abs(dx) < 1e-6) {
+                if (x0 < minX || x0 > maxX) inside = false;
+            } else {
+                const invX = 1 / dx;
+                let tx1 = (minX - x0) * invX;
+                let tx2 = (maxX - x0) * invX;
+                if (tx1 > tx2) {
+                    const tmp = tx1;
+                    tx1 = tx2;
+                    tx2 = tmp;
+                }
+                tMin = Math.max(tMin, tx1);
+                tMax = Math.min(tMax, tx2);
+                if (tMin > tMax) inside = false;
+            }
+            if (inside) {
+                if (Math.abs(dy) < 1e-6) {
+                    if (y0 < minY || y0 > maxY) inside = false;
+                } else {
+                    const invY = 1 / dy;
+                    let ty1 = (minY - y0) * invY;
+                    let ty2 = (maxY - y0) * invY;
+                    if (ty1 > ty2) {
+                        const tmp = ty1;
+                        ty1 = ty2;
+                        ty2 = tmp;
+                    }
+                    tMin = Math.max(tMin, ty1);
+                    tMax = Math.min(tMax, ty2);
+                    if (tMin > tMax) inside = false;
+                }
+            }
+            if (inside && tMin >= 0 && tMin <= 1 && tMin < bestT) {
+                bestT = tMin;
+                bestIdx = i;
+            }
+        }
+        return bestIdx >= 0 ? { hit: true, t: bestT, zoneIdx: bestIdx } : { hit: false, t: 1, zoneIdx: -1 };
+    }
+
+    /** Returns hit zone index if any point or segment of `points` enters a No-Draw Zone, or -1 if completely clear. */
+    public doesPolylineTouchNoDrawZone(points: readonly Vec2[], pad = 3): number {
+        const zones = this.spec.noDrawZones;
+        if (!zones || zones.length === 0 || points.length === 0) return -1;
+        for (let i = 0; i < points.length; i++) {
+            const z = this.isPointInNoDrawZone(points[i].x, points[i].y, pad);
+            if (z >= 0) return z;
+            if (i + 1 < points.length) {
+                const clip = this.clipSegmentBeforeNoDrawZones(points[i].x, points[i].y, points[i + 1].x, points[i + 1].y, pad);
+                if (clip.hit) return clip.zoneIdx;
+            }
+        }
+        return -1;
+    }
+
+    /** Compact HUD rule badge surfacing active constraints (brush lock, stroke limit, pure hand-drawn, no-draw). */
     public getConstraintBadge(): { zh: string; en: string; accent: string; bg: string } | null {
         const allowed = this.spec.allowedInks;
-        if (!allowed || allowed.length === 0 || allowed.length >= 4) return null;
-        if (allowed.length === 1 && allowed[0] === 'normal') {
-            return { zh: '纯彩虹桥', en: 'BRIDGE ONLY', accent: '#4338CA', bg: '#EEF2FF' };
+        const maxSt = this.getMaxStrokes();
+        const pureNoAssist = !this.isMidFlightAssistAllowed();
+        const hasNoDraw = (this.spec.noDrawZones?.length ?? 0) > 0;
+
+        const zhParts: string[] = [];
+        const enParts: string[] = [];
+        let accent = '#6D28D9';
+        let bg = '#F5F3FF';
+
+        if (allowed && allowed.length > 0 && allowed.length < 4) {
+            if (allowed.length === 1 && allowed[0] === 'normal') {
+                zhParts.push('纯彩虹桥');
+                enParts.push('BRIDGE ONLY');
+                accent = '#4338CA';
+                bg = '#EEF2FF';
+            } else if (!allowed.includes('boost') && !allowed.includes('magnet')) {
+                zhParts.push('禁加速');
+                enParts.push('NO BOOST');
+                accent = '#BE185D';
+                bg = '#FDF2F8';
+            } else if (!allowed.includes('boost')) {
+                zhParts.push('禁加速');
+                enParts.push('NO BOOST');
+                accent = '#0F766E';
+                bg = '#F0FDFA';
+            }
         }
-        if (!allowed.includes('boost') && !allowed.includes('magnet')) {
-            return { zh: '禁加速·纯物理', en: 'NO BOOST', accent: '#BE185D', bg: '#FDF2F8' };
+        if (maxSt !== null) {
+            const usedSt = this.strokes.length;
+            zhParts.push(usedSt > 0 ? `笔 ${usedSt}/${maxSt}` : `限${maxSt}笔`);
+            enParts.push(usedSt > 0 ? `${usedSt}/${maxSt} STR` : `${maxSt} STROKES`);
+            if (zhParts.length === 1) {
+                accent = usedSt >= maxSt ? '#DC2626' : '#B45309';
+                bg = usedSt >= maxSt ? '#FEF2F2' : '#FFFBEB';
+            }
         }
-        if (!allowed.includes('boost')) {
-            return { zh: '禁加速带', en: 'NO BOOST', accent: '#0F766E', bg: '#F0FDFA' };
+        if (pureNoAssist && zhParts.length < 2) {
+            zhParts.push('禁救场');
+            enParts.push('PURE');
+            if (zhParts.length === 1) {
+                accent = '#DC2626';
+                bg = '#FEF2F2';
+            }
         }
-        return null;
+        if (hasNoDraw && zhParts.length < 2) {
+            zhParts.push('禁画区');
+            enParts.push('NO-DRAW');
+            if (zhParts.length === 1) {
+                accent = '#7C3AED';
+                bg = '#F5F3FF';
+            }
+        }
+        if (zhParts.length === 0) return null;
+        return {
+            zh: zhParts.slice(0, 2).join(' · '),
+            en: enParts.slice(0, 2).join(' · '),
+            accent,
+            bg,
+        };
     }
 
     /** True when player cleared 3/3 stars using ONLY pure physics brushes (normal/bounce — zero boost/magnet!). */
@@ -1652,11 +1870,34 @@ export class RainbowOrbitModel {
     }
 
     public startStroke(x: number, y: number, kindOverride?: InkKind, allowMidFlight = false): InkStroke | null {
-        if ((this.simulating && !allowMidFlight) || this.levelWon || this.levelFailed || this.getRemainingInk() < 12) {
+        this.lastDrawBlockReason = 'none';
+        this.lastBlockedZoneIdx = -1;
+        if (this.levelWon || this.levelFailed) return null;
+        if (this.simulating) {
+            if (!allowMidFlight) return null;
+            if (!this.isMidFlightAssistAllowed()) {
+                this.lastDrawBlockReason = 'midflight_locked';
+                return null;
+            }
+        }
+        const maxSt = this.getMaxStrokes();
+        if (maxSt !== null && this.strokes.length >= maxSt) {
+            this.lastDrawBlockReason = 'stroke_limit';
+            return null;
+        }
+        if (this.getRemainingInk() < 12) {
+            this.lastDrawBlockReason = 'ink';
             return null;
         }
         const kind = kindOverride ?? this.inkKind;
         if (!this.isInkAllowed(kind)) {
+            this.lastDrawBlockReason = 'brush';
+            return null;
+        }
+        const hitZone = this.isPointInNoDrawZone(x, y, 4);
+        if (hitZone >= 0) {
+            this.lastDrawBlockReason = 'nodraw';
+            this.lastBlockedZoneIdx = hitZone;
             return null;
         }
         this._pushUndoSnapshot();
@@ -1695,13 +1936,29 @@ export class RainbowOrbitModel {
         const mult = INK_COST_MULT[stroke.kind];
         const remInk = this.getRemainingInk();
         const maxAllowedLen = remInk / mult;
-        if (maxAllowedLen < 1) return false;
+        if (maxAllowedLen < 1) {
+            this.lastDrawBlockReason = 'ink';
+            return false;
+        }
 
-        // Clamp final segment cleanly to exact remaining ink budget & subdivide fast jumps to <= 16px
-        const drawLen = Math.min(totalLen, maxAllowedLen);
-        const clamped = drawLen < totalLen;
-        const targetX = last.x + (dx / totalLen) * drawLen;
-        const targetY = last.y + (dy / totalLen) * drawLen;
+        // Clamp final segment cleanly to exact remaining ink budget & No-Draw Storm Zone boundary!
+        let drawLen = Math.min(totalLen, maxAllowedLen);
+        let clampedByInk = drawLen < totalLen;
+        let targetX = last.x + (dx / totalLen) * drawLen;
+        let targetY = last.y + (dy / totalLen) * drawLen;
+
+        const clip = this.clipSegmentBeforeNoDrawZones(last.x, last.y, targetX, targetY, 4);
+        if (clip.hit) {
+            this.lastDrawBlockReason = 'nodraw';
+            this.lastBlockedZoneIdx = clip.zoneIdx;
+            const safeT = Math.max(0, clip.t - 0.015);
+            drawLen *= safeT;
+            clampedByInk = false;
+            if (drawLen < 2.2) return false;
+            targetX = last.x + (dx / totalLen) * drawLen;
+            targetY = last.y + (dy / totalLen) * drawLen;
+        }
+
         const subSteps = Math.max(1, Math.ceil(drawLen / 16));
         for (let s = 1; s <= subSteps; s++) {
             const t = s / subSteps;
@@ -1711,7 +1968,7 @@ export class RainbowOrbitModel {
             });
         }
         stroke.length += drawLen;
-        stroke.cost += clamped ? remInk : drawLen * mult;
+        stroke.cost += clampedByInk ? remInk : drawLen * mult;
         return true;
     }
 
@@ -1943,6 +2200,7 @@ export class RainbowOrbitModel {
             ).dist;
             if (d < safeRadius - 1.5) return null;
         }
+        if (this.doesPolylineTouchNoDrawZone(built.points, 3) >= 0) return null;
         stroke.points = built.points;
         stroke.length = built.length;
         stroke.cost = Math.min(budgetWithoutThis, newCost);
@@ -2477,7 +2735,7 @@ export class RainbowOrbitModel {
                 b.x = goalPl.x + Math.cos(b.orbitAngle) * b.orbitRadius;
                 b.y = goalPl.y + Math.sin(b.orbitAngle) * b.orbitRadius;
             }
-            const refillFracWait = this.isHardStage() ? 0.09 : 0.14;
+            const refillFracWait = !this.isMidFlightAssistAllowed() ? 0 : this.isHardStage() ? 0.05 : 0.14;
             const skyGyWait = ORBIT_GRAVITY_Y * this.gravitySign;
             for (let step = 0; step < ORBIT_PHYSICS_SUBSTEPS; step++) {
                 this.simTime += subDt;
@@ -3349,10 +3607,11 @@ export class RainbowOrbitModel {
                 b.overdrive = Math.max(0, b.overdrive - subDt * 0.24);
             }
 
-            // 5. Collectible Floating Stars — checked BEFORE goal capture + Star-Refill Ink (+14% Lv1-9, +9% Lv10+!)
-            // Player-favored generous 1.15x star pickup magnet!
-            const starPickR = ORBIT_BALL_RADIUS + (curSpd > 460 ? 34 : 29);
-            const refillFrac = this.isHardStage() ? 0.09 : 0.14;
+            // 5. Collectible Floating Stars — tight pickup & minimal ink refill on Lv 6+ hard stages!
+            const starPickR =
+                ORBIT_BALL_RADIUS +
+                (this.isHardStage() ? (curSpd > 460 ? 25 : 22) : curSpd > 460 ? 34 : 29);
+            const refillFrac = !this.isMidFlightAssistAllowed() ? 0 : this.isHardStage() ? 0.05 : 0.14;
             for (const st of this.stars) {
                 if (!st.collected && Math.hypot(b.x - st.x, b.y - st.y) < starPickR) {
                     st.collected = true;
@@ -3483,8 +3742,8 @@ export class RainbowOrbitModel {
 
             // 6. Static, Moving & Fragile Breakable Crystal Hazards + Supernova Smash + Earned Guts Shield + Close-Call Graze!
             const crySpd = Math.hypot(b.vx, b.vy);
-            const hurtMul = this.isHardStage() ? 0.78 : 0.74;
-            const ballHurtMul = this.isHardStage() ? 0.8 : 0.76;
+            const hurtMul = this.isHardStage() ? 0.88 : 0.74;
+            const ballHurtMul = this.isHardStage() ? 0.89 : 0.76;
             for (let ci = 0; ci < sp.crystals.length; ci++) {
                 if (this.brokenCrystals[ci]) continue;
                 const cr = sp.crystals[ci];
@@ -3514,9 +3773,11 @@ export class RainbowOrbitModel {
                         recordTrick('超新星破晶', 360);
                         continue;
                     }
-                    // Earned 1-Shot Last-Stand Guts Deflection (strictly 1x/flight, requires combo >= 3 OR overdrive >= 0.4 OR >= 2 stars!)
+                    // Earned 1-Shot Last-Stand Guts Deflection (only on onboarding Stages 1..5; disabled on Stage 6+ hard stages!)
                     if (
                         this.enableGutsShield &&
+                        !this.isHardStage() &&
+                        this.isMidFlightAssistAllowed() &&
                         !this.gutsShieldUsed &&
                         crySpd >= 180 &&
                         (this.comboCount >= 3 || b.overdrive >= 0.4 || this.getCollectedStarCount() >= 2)
@@ -3968,7 +4229,7 @@ export class RainbowOrbitModel {
         }
         let pickedStar = false;
         let refilledInk = false;
-        const refillFrac = this.isHardStage() ? 0.09 : 0.14;
+        const refillFrac = !this.isMidFlightAssistAllowed() ? 0 : this.isHardStage() ? 0.05 : 0.14;
         for (const st of this.stars) {
             if (!st.collected && Math.hypot(st.x - bm.x, st.y - bm.y) <= blastR * 1.08) {
                 st.collected = true;
