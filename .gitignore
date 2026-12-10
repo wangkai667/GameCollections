@@ -8,3 +8,4 @@ projects/*/release/
 projects/*/bin/js/bundles/
 projects/*/src/framework
 projects/*/src/incremental
+release/promo/

@@ -28,6 +28,19 @@ export const WECHAT_GAMES = [
     previewImg: 'R1_果冻分裂跑道2048_JellyRun2048.jpg',
     coverImg: 'cover-jelly.jpg',
   },
+  {
+    id: 'wc-untangle-cord',
+    tier: '竖屏 2.5D 软绳解压 · 无限阶梯',
+    title: '解开耳机线 (Untangle Earphones)',
+    tag: '2.5D Verlet 软绳 × DJ 旋转内盘 × 通电多轨编曲 EQ × 五大实景盘面 × 离线每日一结',
+    desc: '物理软绳调音台烧脑解结：拖动插头归位同色音频孔、轻点中央 DJ 旋钮一键旋开乱麻，融合真三叉耳机、弹簧短卷线与双金属束线环；每通电一根线点亮一路 WebAudio 乐器轨，含 5 大实景盘面、每 5 关升大阶无限关卡与离线每日一结！',
+    controls: '拖动插头至空孔/同色底座 · 点击中央/右下旋钮转内盘 · 快捷键 Z撤销 / H提示 / T旋盘 / R重开',
+    bg: '#EEF4F9',
+    accent: '#10B981',
+    cardBg: '#16241F',
+    previewImg: 'R1_果冻分裂跑道2048_JellyRun2048.jpg',
+    coverImg: 'cover-untangle.jpg',
+  },
 ];
 
 function makeVerticalGameHtml(game) {

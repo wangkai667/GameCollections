@@ -83,9 +83,9 @@ const SECTIONS = [
   },
   {
     key: 'runway2048',
-    pill: '竖屏跑道 2048 · 1 款',
+    pill: `竖屏微信小游戏 · ${wechatRes.games.length} 款`,
     pillBg: '#4ADE80',
-    sub: '《果冻分裂跑道 2048》弹性果冻物理 × 选择倍增门 × 旋转电锯 · ComfyUI AI 热带原声',
+    sub: '《果冻分裂跑道 2048》弹性果冻物理跑道 + 《解开耳机线》2.5D 物理软绳 DJ 调音台烧脑解结',
   },
 ];
 
