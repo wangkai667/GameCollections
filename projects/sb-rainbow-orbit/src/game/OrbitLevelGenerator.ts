@@ -1,5 +1,6 @@
 import {
     BoostRing,
+    BubbleLift,
     CrystalHazard,
     GravityFlipRing,
     GravityPlanet,
@@ -12,13 +13,16 @@ import {
     ORBIT_LEVELS,
     ORBIT_PAR_INK_RATIO,
     OrbitLevelSpec,
+    PhysicsSeesaw,
     PinballBumper,
     PlatformBlock,
     pointToSegmentDistance,
     PrismSplitter,
     RainbowOrbitModel,
+    RollingBoulder,
     StarBomb,
     StarCannon,
+    StarSpinner,
     SwitchGate,
     Vec2,
     WindZone,
@@ -45,7 +49,13 @@ export type OrbitArchetype =
     | 'comet_shatter_run'
     | 'prism_twin_split'
     | 'domino_starbomb_vault'
-    | 'mega_carnival_combo';
+    | 'mega_carnival_combo'
+    | 'bubble_sky_lift'
+    | 'windmill_catapult'
+    | 'cannon_sky_relay'
+    | 'seesaw_vault_chain'
+    | 'boulder_gate_heist'
+    | 'grand_rube_goldberg';
 
 export interface OrbitDifficultyProfile {
     stage: number;
@@ -66,7 +76,10 @@ export interface OrbitDifficultyProfile {
 
 export interface GeneratedOrbitLevel {
     spec: OrbitLevelSpec;
+    /** Primary reference solution stroke (first stroke of `solutionStrokes` for backwards compatibility). */
     solution: InkStroke;
+    /** Full verified multi-stroke blueprint solution (1 or 2 coordinated strokes!). */
+    solutionStrokes: InkStroke[];
     archetype: OrbitArchetype;
     difficulty: OrbitDifficultyProfile;
     seed: number;
@@ -78,12 +91,18 @@ const ARCHETYPE_ORDER: readonly OrbitArchetype[] = [
     'bridge_gap',
     'trampoline_vault',
     'boost_climb',
+    'bubble_sky_lift',
+    'windmill_catapult',
+    'seesaw_vault_chain',
+    'cannon_sky_relay',
+    'boulder_gate_heist',
     'pinball_cascade',
     'prism_twin_split',
     'cloud_bounce_combo',
     'domino_starbomb_vault',
     'gravity_slingshot',
     'comet_shatter_run',
+    'grand_rube_goldberg',
     'dual_planet_weave',
     'antigrav_inversion',
     'mega_carnival_combo',
@@ -153,39 +172,51 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
 
     const allowedArchetypes: readonly OrbitArchetype[] =
         tier === 1
-            ? ['bridge_gap', 'trampoline_vault', 'boost_climb', 'pinball_cascade', 'cloud_bounce_combo']
+            ? ['bridge_gap', 'trampoline_vault', 'boost_climb', 'bubble_sky_lift', 'windmill_catapult', 'pinball_cascade']
             : tier === 2
               ? [
-                    'bridge_gap',
-                    'trampoline_vault',
-                    'boost_climb',
+                    'bubble_sky_lift',
+                    'windmill_catapult',
+                    'cannon_sky_relay',
                     'pinball_cascade',
                     'prism_twin_split',
                     'domino_starbomb_vault',
                     'comet_shatter_run',
                     'cloud_bounce_combo',
                     'gravity_slingshot',
+                    'trampoline_vault',
+                    'boost_climb',
                     'wormhole_maze',
                 ]
               : tier === 3
                 ? ARCHETYPE_ORDER
                 : tier === 4
                   ? [
+                        'grand_rube_goldberg',
+                        'seesaw_vault_chain',
+                        'boulder_gate_heist',
+                        'bubble_sky_lift',
+                        'windmill_catapult',
+                        'cannon_sky_relay',
                         'mega_carnival_combo',
                         'domino_starbomb_vault',
                         'prism_twin_split',
                         'antigrav_inversion',
                         'comet_shatter_run',
-                        'pinball_cascade',
                         'switch_wind_combo',
                         'dual_planet_weave',
                         'dual_wormhole_relay',
                         'twin_gate_fortress',
                         'wormhole_maze',
-                        'gravity_slingshot',
                     ]
                   : [
+                        'boulder_gate_heist',
+                        'windmill_catapult',
+                        'grand_rube_goldberg',
                         'mega_carnival_combo',
+                        'bubble_sky_lift',
+                        'seesaw_vault_chain',
+                        'cannon_sky_relay',
                         'twin_gate_fortress',
                         'domino_starbomb_vault',
                         'dual_wormhole_relay',
@@ -195,8 +226,6 @@ export function computeOrbitDifficulty(stage: number): OrbitDifficultyProfile {
                         'switch_wind_combo',
                         'dual_planet_weave',
                         'wormhole_maze',
-                        'pinball_cascade',
-                        'cloud_bounce_combo',
                     ];
 
     return {
@@ -234,6 +263,12 @@ const ARCHETYPE_CN: Record<OrbitArchetype, string> = {
     prism_twin_split: '彩虹分身',
     domino_starbomb_vault: '星爆多米诺',
     mega_carnival_combo: '超能狂欢',
+    bubble_sky_lift: '云泡升空',
+    windmill_catapult: '风车弹射',
+    cannon_sky_relay: '星炮接力',
+    seesaw_vault_chain: '跷板跃障',
+    boulder_gate_heist: '巨石破闸',
+    grand_rube_goldberg: '奇械大联欢',
 };
 
 export function getOrbitArchetypeLabel(archetype: OrbitArchetype): string {
@@ -326,13 +361,16 @@ interface SimVerdict {
     warps: number;
     switches: number;
     winds: number;
+    bubbles: number;
+    spinners: number;
+    cannons: number;
 }
 
 const _simScratch = new RainbowOrbitModel({ persistProgress: false });
 
 function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps = 340): SimVerdict {
     const sim = _simScratch;
-    sim.loadCustomSpec(spec, null, 'endless');
+    sim.loadCustomSpec(spec, null, 'endless', spec.id);
     sim.strokes = strokes.map((s) => ({ ...s }));
     sim.resetBall(false);
     sim.simulating = true;
@@ -344,6 +382,9 @@ function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps 
     let warps = 0;
     let switches = 0;
     let winds = 0;
+    let bubbles = 0;
+    let spinners = 0;
+    let cannons = 0;
 
     for (let i = 0; i < maxSteps; i++) {
         const ev = sim.stepPhysics(ORBIT_FIXED_DT);
@@ -353,6 +394,9 @@ function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps 
         if (ev.warped) warps++;
         if (ev.switchTriggered) switches++;
         if (ev.inWind) winds++;
+        if (ev.bubbleCaptured) bubbles++;
+        if (ev.spinnerHit) spinners++;
+        if (ev.cannonFired) cannons++;
         if (ev.won) {
             traj.push({ x: sim.ball.x, y: sim.ball.y });
             return {
@@ -366,6 +410,9 @@ function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps 
                 warps,
                 switches,
                 winds,
+                bubbles,
+                spinners,
+                cannons,
             };
         }
         if (ev.crashed) {
@@ -380,6 +427,9 @@ function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps 
                 warps,
                 switches,
                 winds,
+                bubbles,
+                spinners,
+                cannons,
             };
         }
     }
@@ -394,6 +444,9 @@ function simulateCandidate(spec: OrbitLevelSpec, strokes: InkStroke[], maxSteps 
         warps,
         switches,
         winds,
+        bubbles,
+        spinners,
+        cannons,
     };
 }
 
@@ -498,7 +551,7 @@ function buildArchetypeLayout(
     rng: () => number,
     displayId: number,
     diff: OrbitDifficultyProfile
-): { spec: OrbitLevelSpec; candidates: InkStroke[] } {
+): { spec: OrbitLevelSpec; candidates: InkStroke[][] } {
     const goalBase: Omit<GravityPlanet, 'x' | 'y' | 'radius' | 'gravityRadius' | 'strength'> = {
         isGoal: true,
         bodyColor: '#FFE169',
@@ -523,7 +576,13 @@ function buildArchetypeLayout(
     const cannons: StarCannon[] = [];
     const splitters: PrismSplitter[] = [];
     const bombs: StarBomb[] = [];
+    const bubbles: BubbleLift[] = [];
+    const spinners: StarSpinner[] = [];
+    const seesaws: PhysicsSeesaw[] = [];
+    const boulders: RollingBoulder[] = [];
+    const noDrawZones: NoDrawZone[] = [];
     const candidates: InkStroke[] = [];
+    const multiCandidates: InkStroke[][] = [];
     let ballStart: Vec2 = { x: 215, y: 265 };
 
     if (archetype === 'bridge_gap') {
@@ -614,6 +673,17 @@ function buildArchetypeLayout(
             // Mid-air counter-phase gatekeeper crystal!
             crystals.push({ x: 755 + rng() * 55, y: 455, radius: 29, ampY: 55, speed: cSpd * 1.15, phase: 3.4 });
         }
+        // Short surgical Boost launch kickers (4x Boost economy: punchy ~115-210px strips instead of full-screen highways!)
+        for (const startDx of [10, 45, 80]) {
+            for (const span of [120, 160, 200]) {
+                for (const rise of [45, 70, 95]) {
+                    const p0 = { x: 305 + startDx, y: startY + 56 };
+                    const p1 = { x: p0.x + span, y: p0.y - rise };
+                    const ctrl = { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 };
+                    candidates.push(makeQuadArc(p0, ctrl, p1, 10, 'boost'));
+                }
+            }
+        }
         for (const endOffset of [-35, 10, 55]) {
             for (const midDrop of [25, -10, -45]) {
                 const p0 = { x: 312, y: startY + 58 };
@@ -663,8 +733,16 @@ function buildArchetypeLayout(
         for (const ctrlY of isRepel ? [485, 535, 575] : [415, 365, 320]) {
             const p0 = { x: 325, y: startY + 72 };
             const p1 = { x: goalX - 180, y: goalY + 25 };
-            candidates.push(makeQuadArc(p0, { x: 615, y: ctrlY }, p1, 14, 'boost'));
             candidates.push(makeQuadArc(p0, { x: 615, y: ctrlY }, p1, 14, 'normal'));
+            candidates.push(makeQuadArc(p0, { x: 615, y: ctrlY }, p1, 14, 'boost'));
+        }
+        // Compact surgical boost kickers for Gravity Slingshot (avoids bloating ink budget!)
+        for (const span of [115, 165]) {
+            for (const dy of isRepel ? [25, 55] : [-35, -10, 15]) {
+                const p0 = { x: 335, y: startY + 68 };
+                const p1 = { x: p0.x + span, y: p0.y + dy };
+                candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 12 }, p1, 10, 'boost'));
+            }
         }
     } else if (archetype === 'wormhole_maze') {
         const startY = 225 + rng() * 55;
@@ -812,8 +890,16 @@ function buildArchetypeLayout(
         for (const ctrlY of attractFirst ? [415, 365, 325] : [305, 345, 260]) {
             const p0 = { x: 308, y: startY + 66 };
             const p1 = { x: goalX - 210, y: attractFirst ? goalY + 55 : goalY - 35 };
-            candidates.push(makeQuadArc(p0, { x: 560, y: ctrlY }, p1, 14, 'boost'));
             candidates.push(makeQuadArc(p0, { x: 590, y: ctrlY + 18 }, p1, 14, 'normal'));
+            candidates.push(makeQuadArc(p0, { x: 560, y: ctrlY }, p1, 14, 'boost'));
+        }
+        // Compact surgical boost strips for Dual-Planet Weave
+        for (const span of [110, 160]) {
+            for (const dy of attractFirst ? [-35, -10, 15] : [10, 40]) {
+                const p0 = { x: 320, y: startY + 66 };
+                const p1 = { x: p0.x + span, y: p0.y + dy };
+                candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 10 }, p1, 10, 'boost'));
+            }
         }
     } else if (archetype === 'dual_wormhole_relay') {
         // Dual Wormhole Portal Relay across twin amethyst crystal barriers!
@@ -913,7 +999,8 @@ function buildArchetypeLayout(
             const p0 = { x: 288, y: startY + 72 };
             const p1 = { x: swX + 112, y: endY };
             candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 24 }, p1, 14, 'normal'));
-            candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 34 }, p1, 14, 'normal'));
+            candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 42 }, p1, 14, 'normal'));
+            candidates.push(makeQuadArc({ x: 335, y: startY + 125 }, { x: swX - 20, y: swY + 35 }, p1, 12, 'normal'));
             candidates.push(makeQuadArc(p0, { x: swX - 28, y: swY + 24 }, p1, 14, 'boost'));
         }
     } else if (archetype === 'pinball_cascade') {
@@ -942,8 +1029,16 @@ function buildArchetypeLayout(
             const p1 = { x: bmp1X - 42, y: bmp1Y - 22 + dy };
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 22 }, p1, 12, 'normal'));
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 15 }, p1, 12, 'boost'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 12 }, p1, 10, 'bounce'));
+        }
+        // Short boost kicker into Pinball cluster (prevents full-screen boost fallback inflating inkBudget!)
+        for (const dy of [-10, 15, 40]) {
+            const p0 = { x: 295, y: startY + 68 };
+            const p1 = { x: p0.x + 145, y: p0.y + dy };
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 10 }, p1, 10, 'boost'));
         }
         for (const ctrlY of [320, 360, 405]) {
+            candidates.push(makeQuadArc({ x: 285, y: startY + 68 }, { x: 640, y: ctrlY }, { x: goalX - 140, y: goalY + 25 }, 14, 'normal'));
             candidates.push(makeQuadArc({ x: 285, y: startY + 68 }, { x: 640, y: ctrlY }, { x: goalX - 140, y: goalY + 25 }, 14, 'boost'));
         }
     } else if (archetype === 'antigrav_inversion') {
@@ -1009,8 +1104,9 @@ function buildArchetypeLayout(
         for (const dy of [-18, 6, 26]) {
             const p0 = { x: 270, y: startY + 68 };
             const p1 = { x: splitX - 18, y: splitY + dy };
-            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 18 }, p1, 12, 'boost'));
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 15 }, p1, 12, 'normal'));
+            candidates.push(makeQuadArc({ x: 300, y: startY + 72 }, { x: 355, y: startY + 76 + dy * 0.3 }, { x: 410, y: startY + 70 + dy * 0.5 }, 8, 'boost'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 18 }, p1, 12, 'boost'));
         }
     } else if (archetype === 'domino_starbomb_vault') {
         // 'domino_starbomb_vault': Hit StarBomb #1 -> Domino Fuse detonates StarBomb #2 shattering Crystal Fortress!
@@ -1035,8 +1131,9 @@ function buildArchetypeLayout(
         for (const dy of [-18, 6, 26]) {
             const p0 = { x: 270, y: startY + 68 };
             const p1 = { x: bomb1X - 18, y: bomb1Y + dy };
-            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 }, p1, 12, 'boost'));
             candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 14 }, p1, 12, 'normal'));
+            candidates.push(makeQuadArc({ x: 300, y: startY + 72 }, { x: 355, y: startY + 74 + dy * 0.3 }, { x: 410, y: startY + 68 + dy * 0.5 }, 8, 'boost'));
+            candidates.push(makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + 16 }, p1, 12, 'boost'));
         }
     } else if (archetype === 'mega_carnival_combo') {
         // 'mega_carnival_combo': Boost Ring -> Triple Splitter -> StarBomb -> Shatter Fortress -> Sunny Goal!
@@ -1108,6 +1205,327 @@ function buildArchetypeLayout(
         }
     }
 
+    // --- 6 BRAND-NEW COMPLEX MULTI-STAGE ARCHETYPES (Cloud Bubbles, Rotating Windmills, Star Cannons, Seesaws, Boulders & Rube Goldberg Chains!) ---
+    if (archetype === 'bubble_sky_lift') {
+        // Clear default branch (which fell into else switch_wind_combo) and build pure Bubble Sky Lift!
+        platforms.length = 0;
+        planets.length = 0;
+        crystals.length = 0;
+        gates.length = 0;
+        winds.length = 0;
+        candidates.length = 0;
+        const startY = 445 + rng() * 35;
+        const bubX = 435 + rng() * 35;
+        const bubY = startY + 55;
+        const wallX = 630 + rng() * 35;
+        const goalX = 1025 + rng() * 40;
+        const goalY = 215 + rng() * 55;
+        const burstY = 148 + rng() * 18;
+        ballStart = { x: 185, y: startY };
+        platforms.push({ x: 185, y: startY + 58, w: Math.min(196, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        bubbles.push({
+            x: bubX,
+            y: bubY,
+            radius: 42,
+            riseSpeed: 230,
+            driftX: 145,
+            burstY,
+            color: '#38BDF8',
+        });
+        // Tall crystal column blocking naive direct bridges
+        crystals.push({ x: wallX, y: 315, radius: 35 });
+        crystals.push({ x: wallX, y: 405, radius: 36 });
+        crystals.push({ x: wallX, y: 495, radius: 36 });
+        crystals.push({ x: wallX, y: 575, radius: 34 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: wallX + 185, y: 465, radius: 29, ampY: 52, speed: cSpd, phase: rng() * 5 });
+        }
+        // Upper tailwind helping popped bubble glide gracefully (or combine with Stroke 2 upper catch ramp!)
+        winds.push({ x: wallX - 65, y: 120, w: 235, h: 145, fx: 255, fy: 25, color: '#38BDF8' });
+        if (diff.tier >= 3) {
+            noDrawZones.push({ x: wallX - 95, y: 265, w: 205, h: 315 });
+        }
+        // Stroke 1: guide Buddy cleanly into Cloud Bubble; Stroke 2 (T3+): upper angled pop/glide bridge above wall!
+        for (const dip of [8, 28]) {
+            const s1 = makeQuadArc({ x: 270, y: startY + 66 }, { x: (270 + bubX) * 0.5, y: startY + 66 + dip }, { x: bubX - 24, y: bubY + 8 }, 10, 'normal');
+            multiCandidates.push([s1]);
+            for (const topY of [205, 232]) {
+                const s2 = makeQuadArc({ x: wallX - 25, y: topY }, { x: wallX + 115, y: topY + 26 }, { x: goalX - 135, y: goalY + 28 }, 10, 'normal');
+                multiCandidates.push([s1, s2]);
+            }
+        }
+    } else if (archetype === 'windmill_catapult') {
+        platforms.length = 0;
+        planets.length = 0;
+        crystals.length = 0;
+        gates.length = 0;
+        winds.length = 0;
+        candidates.length = 0;
+        const startY = 230 + rng() * 45;
+        const spinX = 515 + rng() * 40;
+        const spinY = 425 + rng() * 30;
+        const wallX = 720 + rng() * 35;
+        const goalX = 1030 + rng() * 40;
+        const goalY = 240 + rng() * 65;
+        ballStart = { x: 185, y: startY };
+        platforms.push({ x: 185, y: startY + 58, w: Math.min(196, platW), h: 46, angle: 0.15, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        spinners.push({
+            x: spinX,
+            y: spinY,
+            radius: 86,
+            bladeWidth: 18,
+            bladeCount: diff.tier >= 3 ? 3 : 4,
+            angularSpeed: 2.35 + diff.tier * 0.14,
+            initialAngle: rng() * 1.4,
+            bouncy: true,
+            color: '#F472B6',
+        });
+        crystals.push({ x: wallX, y: 425, radius: 35 });
+        crystals.push({ x: wallX, y: 515, radius: 36 });
+        crystals.push({ x: spinX, y: 585, radius: 32 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: wallX + 10, y: 125, radius: 26, ampX: 52, speed: cSpd, phase: rng() * 5 });
+        }
+        boostRings.push({ x: wallX + 65, y: Math.max(195, goalY - 10), radius: 46, angle: 0.04, boostSpeed: 720, color: '#14B8A6' });
+        if (diff.tier >= 3) {
+            noDrawZones.push({ x: spinX + 115, y: 315, w: 225, h: 270 });
+        }
+        for (const endDx of [-45, -18, 12]) {
+            for (const dip of [12, 34]) {
+                const p0 = { x: 272, y: startY + 66 };
+                const p1 = { x: spinX + endDx, y: spinY - 82 };
+                const s1 = makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + dip }, p1, 10, 'normal');
+                multiCandidates.push([s1]);
+                // Optional upper guide bridge catching windmill rebound into Goal
+                const s2 = makeQuadArc({ x: wallX - 20, y: 290 }, { x: wallX + 85, y: 310 }, { x: goalX - 120, y: goalY + 25 }, 8, 'normal');
+                multiCandidates.push([s1, s2]);
+                const s2b = buildPolyStroke(
+                    [
+                        { x: wallX - 18, y: 312 },
+                        { x: wallX + 42, y: 316 },
+                        { x: wallX + 102, y: 312 },
+                    ],
+                    'bounce'
+                );
+                multiCandidates.push([s1, s2b]);
+            }
+        }
+    } else if (archetype === 'cannon_sky_relay') {
+        platforms.length = 0;
+        planets.length = 0;
+        crystals.length = 0;
+        gates.length = 0;
+        winds.length = 0;
+        candidates.length = 0;
+        const startY = 240 + rng() * 40;
+        const canX = 445 + rng() * 35;
+        const canY = 415 + rng() * 30;
+        const ringX = 685 + rng() * 35;
+        const goalX = 1055 + rng() * 35;
+        const goalY = 235 + rng() * 55;
+        const ringY = canY + (goalY - canY) * 0.48 - 25;
+        const aimAng = Number(Math.atan2(ringY - canY, ringX - canX).toFixed(3));
+        const ringAng = Number((Math.atan2(goalY - ringY, goalX - ringX) - 0.08).toFixed(3));
+        ballStart = { x: 185, y: startY };
+        platforms.push({ x: 185, y: startY + 58, w: Math.min(192, platW), h: 46, angle: 0.16, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        cannons.push({
+            x: canX,
+            y: canY,
+            radius: 38,
+            minAngle: aimAng - 0.22,
+            maxAngle: aimAng + 0.22,
+            sweepSpeed: 2.0,
+            fireSpeed: 810,
+            autoFireDelay: 0.58,
+            fixedAngle: aimAng,
+            color: '#F59E0B',
+        });
+        boostRings.push({ x: ringX, y: ringY, radius: 44, angle: ringAng, boostSpeed: 840, color: '#EC4899' });
+        const wallX = ringX + 135;
+        crystals.push({ x: wallX, y: goalY - 65, radius: 35, breakable: true });
+        crystals.push({ x: wallX, y: goalY + 15, radius: 37, breakable: true });
+        crystals.push({ x: wallX, y: goalY + 95, radius: 35, breakable: true });
+        crystals.push({ x: wallX, y: 540, radius: 34 });
+        if (diff.tier >= 4) {
+            spinners.push({
+                x: canX - 95,
+                y: 545,
+                radius: 58,
+                bladeWidth: 16,
+                bladeCount: 3,
+                angularSpeed: -2.2,
+                initialAngle: 0.4,
+                color: '#38BDF8',
+            });
+        }
+        noDrawZones.push({ x: canX + 42, y: 145, w: 465, h: 435 });
+        for (const dip of [8, 28, 48]) {
+            const p0 = { x: 268, y: startY + 66 };
+            const p1 = { x: canX - 22, y: canY - 4 };
+            multiCandidates.push([makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + dip }, p1, 10, 'normal')]);
+            multiCandidates.push([makeQuadArc(p0, { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 + dip }, p1, 10, 'bounce')]);
+        }
+    } else if (archetype === 'seesaw_vault_chain') {
+        platforms.length = 0;
+        planets.length = 0;
+        crystals.length = 0;
+        gates.length = 0;
+        winds.length = 0;
+        candidates.length = 0;
+        const startY = 205 + rng() * 25;
+        const swX = 575 + rng() * 25;
+        const swY = 390 + rng() * 18;
+        const wallX = 910 + rng() * 20;
+        const goalX = 1080 + rng() * 20;
+        const goalY = 305 + rng() * 45;
+        ballStart = { x: 170, y: startY };
+        platforms.push({ x: 170, y: startY + 58, w: Math.min(176, platW), h: 44, angle: 0.16, color: '#8A7BFF', sideColor: '#6957E5' });
+        seesaws.push({
+            x: swX,
+            y: swY,
+            w: 275,
+            h: 22,
+            initialAngle: 0.08,
+            maxAngle: 0.44,
+            restoring: 0.34,
+            color: '#F59E0B',
+        });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        crystals.push({ x: swX, y: 550, radius: 34 });
+        crystals.push({ x: wallX, y: 455, radius: 32, ampY: diff.tier >= 3 ? 48 : 0, speed: cSpd * 0.85, phase: 0.5 });
+        crystals.push({ x: wallX, y: 155, radius: 29 });
+        noDrawZones.push({ x: swX - 155, y: 145, w: 310, h: 415 });
+        const s1Opts = [
+            makeQuadArc({ x: 252, y: startY + 72 }, { x: 330, y: startY + 108 }, { x: swX - 165, y: swY - 52 }, 8, 'normal'),
+            makeQuadArc({ x: 252, y: startY + 78 }, { x: 330, y: startY + 116 }, { x: swX - 165, y: swY - 40 }, 8, 'normal'),
+        ];
+        const padLeft = swX + 165;
+        for (const s1 of s1Opts) {
+            for (const padY of [swY + 52, swY + 68, swY + 84]) {
+                for (const tilt of [-4, 8]) {
+                    const s2 = buildPolyStroke(
+                        [
+                            { x: padLeft, y: padY },
+                            { x: padLeft + 52, y: padY + tilt * 0.5 },
+                            { x: padLeft + 104, y: padY + tilt },
+                        ],
+                        'bounce'
+                    );
+                    multiCandidates.push([s1, s2]);
+                }
+            }
+        }
+    } else if (archetype === 'boulder_gate_heist') {
+        platforms.length = 0;
+        planets.length = 0;
+        crystals.length = 0;
+        gates.length = 0;
+        winds.length = 0;
+        candidates.length = 0;
+        const startY = 175 + rng() * 16;
+        const ledgeX = 310 + rng() * 18;
+        const ledgeY = 442 + rng() * 14;
+        const swX = 705 + rng() * 20;
+        const swY = 545;
+        const gateX = 875 + rng() * 15;
+        const goalX = 1065 + rng() * 20;
+        const goalY = 445 + rng() * 35;
+        ballStart = { x: 165, y: startY };
+        platforms.push({ x: 165, y: startY + 58, w: Math.min(168, platW), h: 42, angle: 0.16, color: '#8A7BFF', sideColor: '#6957E5' });
+        platforms.push({ x: ledgeX, y: ledgeY, w: 135, h: 28, angle: 0.24, color: '#94A3B8', sideColor: '#64748B' });
+        boulders.push({ x: ledgeX - 18, y: ledgeY - 40, radius: 22, vx: 82, mass: 2.1, color: '#64748B' });
+        gates.push({
+            id: `ebg_${displayId}`,
+            switchPos: { x: swX, y: swY },
+            switchRadius: 34,
+            gateA: { x: gateX, y: 120 },
+            gateB: { x: gateX, y: 575 },
+            color: '#F59E0B',
+        });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        crystals.push({ x: 560, y: 420, radius: 33 });
+        if (diff.extraHazards >= 2) {
+            crystals.push({ x: 560, y: 122, radius: 25, ampY: 28, speed: cSpd * 0.8, phase: 0.7 });
+        }
+        noDrawZones.push({ x: gateX - 88, y: 120, w: 180, h: 465 });
+        const sBoulder = buildPolyStroke(
+            [
+                { x: ledgeX + 62, y: ledgeY + 26 },
+                { x: (ledgeX + 62 + swX) * 0.5, y: (ledgeY + 26 + swY) * 0.5 + 22 },
+                { x: swX + 18, y: swY + 22 },
+            ],
+            'normal'
+        );
+        for (const ctrlDy of [126, 158, 96]) {
+            for (const endY of [goalY - 125, goalY - 158, goalY - 92, goalY - 60]) {
+                const sHero = makeQuadArc({ x: 245, y: startY + 78 }, { x: 510, y: startY + ctrlDy }, { x: gateX - 102, y: endY }, 12, 'normal');
+                multiCandidates.push([sBoulder, sHero]);
+            }
+        }
+    } else if (archetype === 'grand_rube_goldberg') {
+        platforms.length = 0;
+        planets.length = 0;
+        crystals.length = 0;
+        gates.length = 0;
+        winds.length = 0;
+        candidates.length = 0;
+        const startY = 435 + rng() * 25;
+        const bubX = 375 + rng() * 20;
+        const bubY = startY + 55;
+        const ringX = 720 + rng() * 20;
+        const ringY = 235 + rng() * 20;
+        const wallX = 875 + rng() * 20;
+        const goalX = 1075 + rng() * 20;
+        const goalY = 250 + rng() * 35;
+        const ringAng = Number((Math.atan2(goalY - ringY, goalX - ringX) - 0.04).toFixed(3));
+        ballStart = { x: 175, y: startY };
+        platforms.push({ x: 175, y: startY + 58, w: Math.min(186, platW), h: 46, angle: 0.14, color: '#8A7BFF', sideColor: '#6957E5' });
+        planets.push({ x: goalX, y: goalY, radius: gR, gravityRadius: gGrav, strength: gStr, ...goalBase });
+        bubbles.push({
+            x: bubX,
+            y: bubY,
+            radius: 42,
+            riseSpeed: 235,
+            driftX: 92,
+            burstY: ringY - 62,
+            color: '#38BDF8',
+        });
+        spinners.push({
+            x: 560,
+            y: 465,
+            radius: 74,
+            bladeWidth: 16,
+            bladeCount: 3,
+            angularSpeed: 2.5,
+            initialAngle: rng() * 2,
+            bouncy: true,
+            color: '#F472B6',
+        });
+        boostRings.push({ x: ringX, y: ringY, radius: 46, angle: ringAng, boostSpeed: 850, color: '#EC4899' });
+        crystals.push({ x: wallX, y: goalY - 72, radius: 35, breakable: true });
+        crystals.push({ x: wallX, y: goalY + 8, radius: 37, breakable: true });
+        crystals.push({ x: wallX, y: goalY + 88, radius: 35, breakable: true });
+        crystals.push({ x: wallX, y: 545, radius: 34 });
+        noDrawZones.push({ x: ringX - 20, y: 140, w: 280, h: 435 });
+        const s1 = makeQuadArc({ x: 262, y: startY + 66 }, { x: (262 + bubX) * 0.5, y: startY + 82 }, { x: bubX - 24, y: bubY + 8 }, 10, 'normal');
+        for (const startDx of [95, 130]) {
+            for (const topY of [ringY - 26, ringY - 4, ringY + 18]) {
+                const s2 = makeQuadArc(
+                    { x: bubX + startDx, y: topY },
+                    { x: (bubX + startDx + ringX - 36) * 0.5, y: topY + 26 },
+                    { x: ringX - 36, y: ringY + 14 },
+                    10,
+                    'normal'
+                );
+                multiCandidates.push([s1, s2]);
+            }
+        }
+    }
+
+    const allCandidates: InkStroke[][] = [...multiCandidates, ...candidates.map((c) => [c])];
     const spec: OrbitLevelSpec = {
         id: displayId,
         name: `无限星途 #${displayId} · ${ARCHETYPE_CN[archetype]}`,
@@ -1126,50 +1544,55 @@ function buildArchetypeLayout(
         cannons: cannons.length > 0 ? cannons : undefined,
         splitters: splitters.length > 0 ? splitters : undefined,
         bombs: bombs.length > 0 ? bombs : undefined,
+        bubbles: bubbles.length > 0 ? bubbles : undefined,
+        spinners: spinners.length > 0 ? spinners : undefined,
+        seesaws: seesaws.length > 0 ? seesaws : undefined,
+        boulders: boulders.length > 0 ? boulders : undefined,
+        noDrawZones: noDrawZones.length > 0 ? noDrawZones : undefined,
         stars: [
             { x: 460, y: 360 },
             { x: 640, y: 360 },
             { x: 840, y: 360 },
         ],
     };
-    return { spec, candidates };
+    return { spec, candidates: allCandidates };
 }
 
 const ENDLESS_ONBOARD_ARCHETYPES: readonly OrbitArchetype[] = [
     'bridge_gap',
     'trampoline_vault',
     'boost_climb',
-    'pinball_cascade',
-    'cloud_bounce_combo',
-    'gravity_slingshot',
-    'comet_shatter_run',
-    'wormhole_maze',
-    'dual_planet_weave',
+    'bubble_sky_lift',
+    'windmill_catapult',
+    'seesaw_vault_chain',
+    'cannon_sky_relay',
+    'boulder_gate_heist',
+    'grand_rube_goldberg',
 ];
 
 const ENDLESS_ONBOARD_HINTS: readonly string[] = [
     '画一条彩虹星桥越过断崖，顺着虚线辅助轨迹滚向暖黄星球！',
     '切换粉色弹力垫 [2]，在紫晶石墙前造一个高抛蹦床！',
-    '切换薄荷加速道 [3]，迎着斜坡高速冲刺摘星！',
-    '视野收束（短程辅助）：借霓虹撞针连环弹射，提前观察落点！',
-    '最终热身（短程辅助）：落上粉云借风起飞，第 6 关起将关闭辅助线并开启禁画雷云！',
-    '🔥 第 6 关·硬核起步！辅助线关闭、禁画雷云与紧致紫晶判定开启——不能随手蒙混过关！',
-    '穿过彩虹加速环点亮彗星超载，撞碎禁画区里的橙金裂纹晶墙！',
-    '把小云团精准导进星门虫洞，绕开禁画雷云飞抵暖黄终点！',
-    '利用双星引力拐出省墨弧线，注意顶部限笔数与墨量预算！',
-    '🔥 第 10 关·宗师初试！禁救场与多层巡逻齐上阵，先看清机关再落笔！',
+    '切换薄荷加速道 [3]（4×墨），画一段短距斜坡精准冲刺摘星！',
+    '新机关「云团浮泡」：滑进发光泡泡升空越墙，碰画线或点屏即可戳破！',
+    '新机关「弹力风车」：借旋转风车叶片把小云团甩过晶墙冲进加速环！',
+    '🔥 第 6 关·硬核起步！中段雷云禁画，双笔协同借跷跷板与弹力垫越障！',
+    '导流滑进金色「星轨大炮」轰穿加速环与裂纹晶墙，空中点屏可提前开火！',
+    '分轨解谜！第一笔引滚石撞开底谷激光闸，第二笔护送小云团穿门归星！',
+    '奇械大联欢！云泡升空 + 旋转风车 + 加速环破晶，多段机关一气呵成！',
+    '🔥 第 10 关·宗师初试！禁救场与双禁画区齐上阵，先观察机关再落笔！',
 ];
 
-function mirrorOrbitLevelAndStroke(
+function mirrorOrbitLevelAndStrokes(
     spec: OrbitLevelSpec,
-    stroke: InkStroke
-): { spec: OrbitLevelSpec; stroke: InkStroke } {
+    strokes: InkStroke[]
+): { spec: OrbitLevelSpec; strokes: InkStroke[] } {
     const mx = (x: number) => Number((1280 - x).toFixed(2));
     const mAng = (a: number) => Number((Math.PI - a).toFixed(3));
     const mirroredSpec: OrbitLevelSpec = {
         ...spec,
         ballStart: { x: mx(spec.ballStart.x), y: spec.ballStart.y },
-        launchVx: -32,
+        launchVx: -(spec.launchVx ?? 32),
         platforms: spec.platforms.map((p) => ({
             ...p,
             x: mx(p.x),
@@ -1245,27 +1668,67 @@ function mirrorOrbitLevelAndStroke(
                   x: mx(bm.x),
               }))
             : undefined,
+        bubbles: spec.bubbles
+            ? spec.bubbles.map((bub) => ({
+                  ...bub,
+                  x: mx(bub.x),
+                  ...(bub.driftX !== undefined ? { driftX: -bub.driftX } : {}),
+              }))
+            : undefined,
+        spinners: spec.spinners
+            ? spec.spinners.map((sn) => ({
+                  ...sn,
+                  x: mx(sn.x),
+                  angularSpeed: -sn.angularSpeed,
+                  ...(sn.initialAngle !== undefined ? { initialAngle: mAng(sn.initialAngle) } : {}),
+              }))
+            : undefined,
+        seesaws: spec.seesaws
+            ? spec.seesaws.map((sw) => ({
+                  ...sw,
+                  x: mx(sw.x),
+                  ...(sw.initialAngle !== undefined ? { initialAngle: -sw.initialAngle } : {}),
+              }))
+            : undefined,
+        boulders: spec.boulders
+            ? spec.boulders.map((bd) => ({
+                  ...bd,
+                  x: mx(bd.x),
+                  ...(bd.vx !== undefined ? { vx: -bd.vx } : {}),
+              }))
+            : undefined,
+        noDrawZones: spec.noDrawZones
+            ? spec.noDrawZones.map((z) => ({
+                  ...z,
+                  x: Number((1280 - (z.x + z.w)).toFixed(2)),
+              }))
+            : undefined,
         stars: spec.stars.map((s) => ({ x: mx(s.x), y: s.y })),
     };
-    const mirroredStroke: InkStroke = {
+    const mirroredStrokes: InkStroke[] = strokes.map((stroke) => ({
         ...stroke,
         points: stroke.points.map((p) => ({ x: mx(p.x), y: p.y })),
-    };
-    return { spec: mirroredSpec, stroke: mirroredStroke };
+    }));
+    return { spec: mirroredSpec, strokes: mirroredStrokes };
 }
 
 /**
  * Real-Time Solver-Verified Procedural Level Generator with 5-Tier Sawtooth Difficulty Curve:
  * 1) Computes exact OrbitDifficultyProfile (goal size, patrols, hazards, tight PAR ink budget)
  * 2) Verifies EMPTY run fails (no freebie auto-win levels!)
- * 3) Searches candidate bot solutions via deterministic 60Hz forward physics simulation
- * 4) Places 3 collectible Stars along arc-length of verified path & calibrates exact tier-scaled inkBudget!
+ * 3) Searches 1-stroke & 2-stroke cooperative candidate solutions via deterministic 60Hz forward physics simulation
+ * 4) Places 3 collectible Stars along arc-length of verified path & calibrates exact tier-scaled inkBudget & Dual No-Draw Zones!
  */
-function findProceduralNoDrawZone(spec: OrbitLevelSpec, solution: InkStroke): NoDrawZone | null {
+function findProceduralNoDrawZones(
+    spec: OrbitLevelSpec,
+    solutionStrokes: readonly InkStroke[],
+    maxZones = 1
+): NoDrawZone[] {
+    const existing = spec.noDrawZones ? spec.noDrawZones.slice() : [];
     const goal = spec.planets.find((p) => p.isGoal);
-    if (!goal) return null;
+    if (!goal || existing.length >= maxZones) return existing;
     const dir = Math.sign(goal.x - spec.ballStart.x) || 1;
-    const xs = dir > 0 ? [600, 685, 515, 745] : [680, 595, 765, 535];
+    const xs = dir > 0 ? [600, 745, 515, 845] : [680, 535, 765, 435];
     const boxes: NoDrawZone[] = [];
     for (const cx of xs) {
         boxes.push({ x: cx - 105, y: 155, w: 210, h: 385 });
@@ -1273,7 +1736,9 @@ function findProceduralNoDrawZone(spec: OrbitLevelSpec, solution: InkStroke): No
         boxes.push({ x: cx - 95, y: 315, w: 190, h: 255 });
     }
     const probe = new RainbowOrbitModel({ persistProgress: false });
+    const out = existing.slice();
     for (const box of boxes) {
+        if (out.length >= maxZones) break;
         if (
             spec.ballStart.x >= box.x - 55 &&
             spec.ballStart.x <= box.x + box.w + 55 &&
@@ -1290,12 +1755,33 @@ function findProceduralNoDrawZone(spec: OrbitLevelSpec, solution: InkStroke): No
         ) {
             continue;
         }
+        // Keep dual storm zones cleanly separated
+        let overlaps = false;
+        for (const prev of out) {
+            if (
+                box.x < prev.x + prev.w + 26 &&
+                box.x + box.w + 26 > prev.x &&
+                box.y < prev.y + prev.h + 20 &&
+                box.y + box.h + 20 > prev.y
+            ) {
+                overlaps = true;
+                break;
+            }
+        }
+        if (overlaps) continue;
         probe.loadCustomSpec({ ...spec, noDrawZones: [box] }, null, 'daily', 1, 'ndz_probe');
-        if (probe.doesPolylineTouchNoDrawZone(solution.points, 14) < 0) {
-            return box;
+        let clearOfAll = true;
+        for (const st of solutionStrokes) {
+            if (probe.doesPolylineTouchNoDrawZone(st.points, 14) >= 0) {
+                clearOfAll = false;
+                break;
+            }
+        }
+        if (clearOfAll) {
+            out.push(box);
         }
     }
-    return null;
+    return out;
 }
 
 export function generateSolvedOrbitLevel(
@@ -1332,43 +1818,65 @@ export function generateSolvedOrbitLevel(
         const { spec, candidates } = buildArchetypeLayout(archetype, rng, displayId, diff);
 
         // Hard Gate #1: Anti-Freebie check — level MUST NOT auto-win with 0 strokes!
-        const emptyVerdict = simulateCandidate(spec, [], 340);
+        const emptyVerdict = simulateCandidate(spec, [], 380);
         if (emptyVerdict.won) continue;
 
-        // Hard Gate #2: Forward Physics Solver Search — find highest fun-score guaranteed solution!
-        let bestStroke: InkStroke | null = null;
+        // Hard Gate #2: Forward Physics Solver Search — find highest fun-score guaranteed 1-or-2-stroke solution!
+        let bestStrokes: InkStroke[] | null = null;
         let bestVerdict: SimVerdict | null = null;
-        let bestScore = -1;
+        let bestScore = -1e9;
 
-        for (const cand of candidates) {
-            const v = simulateCandidate(spec, [cand], 340);
+        const ndzProbe = spec.noDrawZones && spec.noDrawZones.length > 0 ? new RainbowOrbitModel({ persistProgress: false }) : null;
+        if (ndzProbe) ndzProbe.loadCustomSpec(spec, null, 'endless', spec.id);
+
+        for (const candList of candidates) {
+            if (ndzProbe) {
+                let blocked = false;
+                for (const st of candList) {
+                    if (ndzProbe.doesPolylineTouchNoDrawZone(st.points, 3) >= 0) {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (blocked) continue;
+            }
+            const v = simulateCandidate(spec, candList, 410);
             if (!v.won) continue;
+            if (archetype === 'windmill_catapult' && v.spinners === 0) continue;
+            if (archetype === 'bubble_sky_lift' && v.bubbles === 0) continue;
+            const totalCost = candList.reduce((acc, st) => acc + st.cost, 0);
+            const allPure = candList.every((st) => st.kind === 'normal' || st.kind === 'bounce');
             const sec = v.steps * ORBIT_FIXED_DT;
-            const timeScore = sec >= 1.3 && sec <= 4.8 ? 40 : 18;
+            const timeScore = sec >= 1.3 && sec <= 5.6 ? 40 : 18;
             const mechScore =
                 (v.warps > 0 ? 35 : 0) +
                 (v.switches > 0 ? 35 : 0) +
+                (v.bubbles > 0 ? 38 : 0) +
+                (v.spinners > 0 ? 36 : 0) +
+                (v.cannons > 0 ? 38 : 0) +
                 (v.winds > 0 ? 22 : 0) +
                 (v.bounces > 0 ? 18 : 0) +
-                (cand.kind === 'normal' ? 16 : cand.kind === 'bounce' ? 18 : 0);
-            const inkScore = Math.max(0, 30 - cand.cost * 0.03);
+                (candList.length >= 2 && diff.tier >= 3 ? 16 : 0) +
+                (allPure ? 22 : 0);
+            const inkScore = Math.max(-60, 42 - totalCost * 0.045);
             const score = timeScore + mechScore + inkScore;
             if (score > bestScore) {
                 bestScore = score;
-                bestStroke = cand;
+                bestStrokes = candList;
                 bestVerdict = v;
             }
         }
 
-        if (bestStroke && bestVerdict) {
+        if (bestStrokes && bestStrokes.length > 0 && bestVerdict) {
             const safeStars = sampleSafeStars(bestVerdict.trajectory, spec);
+            const totalCost = bestStrokes.reduce((acc, st) => acc + st.cost, 0);
             // Calibrate inkBudget tightly from Stage 6+ (T1-T2 welcoming -> T3-T5 surgical!)
             const effStage = difficultyStageOverride ?? displayId;
-            const minHumanMargin = Math.ceil(bestStroke.cost * (effStage >= 6 ? 1.24 : 1.38));
+            const minHumanMargin = Math.ceil(totalCost * (effStage >= 6 ? 1.24 : 1.38));
             const budgetFloor = effStage >= 6 ? 240 : 480;
             const calibratedBudget = Math.max(
                 Math.max(budgetFloor, minHumanMargin),
-                Math.min(1320, Math.round(bestStroke.cost / diff.inkUsageRatio))
+                Math.min(1320, Math.round(totalCost / diff.inkUsageRatio))
             );
             const customHint =
                 isMainEndless && displayId >= 1 && displayId <= ENDLESS_ONBOARD_HINTS.length
@@ -1381,42 +1889,47 @@ export function generateSolvedOrbitLevel(
                 parInkRatio,
                 stars: safeStars,
             };
-            let finalStroke: InkStroke = bestStroke;
+            let finalStrokes: InkStroke[] = bestStrokes;
             if (wantMirror) {
-                const mirrored = mirrorOrbitLevelAndStroke(finalSpec, finalStroke);
-                const mEmpty = simulateCandidate(mirrored.spec, [], 340);
-                const mSol = simulateCandidate(mirrored.spec, [mirrored.stroke], 340);
+                const mirrored = mirrorOrbitLevelAndStrokes(finalSpec, finalStrokes);
+                const mEmpty = simulateCandidate(mirrored.spec, [], 380);
+                const mSol = simulateCandidate(mirrored.spec, mirrored.strokes, 380);
                 if (!mEmpty.won && mSol.won) {
                     finalSpec = mirrored.spec;
-                    finalStroke = mirrored.stroke;
+                    finalStrokes = mirrored.strokes;
                 }
             }
-            // Stage 6+ & Daily: inject verified procedural No-Draw Storm Zone, stroke limits & pure hand-drawn locks!
+            // Stage 6+ & Daily: inject verified procedural No-Draw Storm Zone(s) (up to 2 at T4/T5!), stroke limits & pure locks!
             if (effStage >= 6 || displayId === 99) {
-                const ndz = findProceduralNoDrawZone(finalSpec, finalStroke);
-                if (ndz) {
-                    finalSpec = { ...finalSpec, noDrawZones: [ndz] };
+                const maxZones = diff.tier >= 4 || effStage >= 12 ? 2 : 1;
+                const zones = findProceduralNoDrawZones(finalSpec, finalStrokes, maxZones);
+                if (zones.length > 0) {
+                    finalSpec = { ...finalSpec, noDrawZones: zones };
                 }
-                const maxStrokes = effStage >= 10 && finalStroke.cost < 290 ? 1 : 2;
+                const finalCost = finalStrokes.reduce((acc, st) => acc + st.cost, 0);
+                const maxStrokes =
+                    finalStrokes.length >= 2
+                        ? finalStrokes.length
+                        : effStage >= 10 && finalCost < 290
+                          ? 1
+                          : 2;
                 const noMidFlightAssist = effStage >= 8 || diff.isMasterTrial || displayId === 99;
                 finalSpec = { ...finalSpec, maxStrokes, noMidFlightAssist };
             }
             // Lock Boost/Magnet on ~60% of Stage 6+ pure-physics stages so players must solve with bridges & bounce!
-            const canConstrain =
-                (effStage >= 6 || displayId === 99) &&
-                (finalStroke.kind === 'normal' || finalStroke.kind === 'bounce') &&
-                ((dailyMix >>> 2) % 3) !== 0;
+            const allPureFinal = finalStrokes.every((st) => st.kind === 'normal' || st.kind === 'bounce');
+            const allNormalFinal = finalStrokes.every((st) => st.kind === 'normal');
+            const canConstrain = (effStage >= 6 || displayId === 99) && allPureFinal && ((dailyMix >>> 2) % 3) !== 0;
             if (canConstrain) {
                 const allowedInks: readonly InkKind[] =
-                    finalStroke.kind === 'normal' && ((dailyMix >>> 3) % 3) === 0
-                        ? ['normal']
-                        : ['normal', 'bounce'];
+                    allNormalFinal && ((dailyMix >>> 3) % 3) === 0 ? ['normal'] : ['normal', 'bounce'];
                 finalSpec = { ...finalSpec, allowedInks };
             }
             const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
             return {
                 spec: finalSpec,
-                solution: finalStroke,
+                solution: finalStrokes[0],
+                solutionStrokes: finalStrokes,
                 archetype,
                 difficulty: diff,
                 seed,
@@ -1429,26 +1942,28 @@ export function generateSolvedOrbitLevel(
     // Ultra-safe deterministic fallback (mathematically guaranteed solvable bridge)
     const fallbackRng = createSeededRng(424242);
     const { spec, candidates } = buildArchetypeLayout('bridge_gap', fallbackRng, displayId, diff);
-    let sol = candidates[0];
-    let v = simulateCandidate(spec, [sol], 340);
-    for (const c of candidates) {
-        const cv = simulateCandidate(spec, [c], 340);
+    let solList = candidates[0];
+    let v = simulateCandidate(spec, solList, 360);
+    for (const cList of candidates) {
+        const cv = simulateCandidate(spec, cList, 360);
         if (cv.won) {
-            sol = c;
+            solList = cList;
             v = cv;
             break;
         }
     }
+    const solCost = solList.reduce((acc, st) => acc + st.cost, 0);
     const finalSpec: OrbitLevelSpec = {
         ...spec,
-        inkBudget: Math.max(Math.ceil(sol.cost * 1.25), Math.round(sol.cost / diff.inkUsageRatio)),
+        inkBudget: Math.max(Math.ceil(solCost * 1.25), Math.round(solCost / diff.inkUsageRatio)),
         parInkRatio,
         stars: sampleSafeStars(v.trajectory.length >= 4 ? v.trajectory : [{ x: 460, y: 360 }, { x: 640, y: 380 }, { x: 820, y: 360 }], spec),
     };
     const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return {
         spec: finalSpec,
-        solution: sol,
+        solution: solList[0],
+        solutionStrokes: solList,
         archetype: 'bridge_gap',
         difficulty: diff,
         seed: 424242,
@@ -1525,8 +2040,26 @@ export function getCampaignHintStrokes(levelIndex: number): InkStroke[] {
             cands.push(makeQuadArc({ x: 390, y: 372 }, { x: 615, y: 400 + dip }, { x: 830, y: 432 }, 14, 'normal'));
         }
     } else if (idx === 2) {
-        // L3: Surgical Mint Boost uphill launch ramp (Scheme B: punchy strip fits tight 2.45x boost budget!)
-        cands.push(makeQuadArc({ x: 365, y: 497 }, { x: 519, y: 447 }, { x: 666, y: 386 }, 12, 'boost'));
+        // L3: Surgical Mint Boost uphill launch strip (4.0x Boost economy: compact ~115px kicker instead of long highway!)
+        cands.push(
+            buildPolyStroke(
+                [
+                    { x: 395, y: 497 },
+                    { x: 404.5, y: 498 },
+                    { x: 414, y: 497.5 },
+                    { x: 423.5, y: 495.6 },
+                    { x: 433, y: 492.3 },
+                    { x: 442.5, y: 487.5 },
+                    { x: 452, y: 481.3 },
+                    { x: 461.5, y: 473.6 },
+                    { x: 471, y: 464.5 },
+                    { x: 480.5, y: 454 },
+                    { x: 490, y: 442 },
+                ],
+                'boost'
+            )
+        );
+        cands.push(makeQuadArc({ x: 365, y: 497 }, { x: 445, y: 472 }, { x: 525, y: 432 }, 10, 'boost'));
         for (const drop of [15, -10, -35]) {
             for (const endY of [295, 325, 355]) {
                 cands.push(makeQuadArc({ x: 325, y: 508 }, { x: 605, y: 420 + drop }, { x: 840, y: endY }, 14, 'boost'));
@@ -1551,11 +2084,10 @@ export function getCampaignHintStrokes(levelIndex: number): InkStroke[] {
             }
         }
     } else if (idx === 4) {
-        // L5: Gravity Slingshot under attract planet (short surgical boost or pure normal arc)
-        cands.push(makeQuadArc({ x: 403, y: 491 }, { x: 550, y: 461 }, { x: 685, y: 429 }, 12, 'boost'));
+        // L5: Gravity Slingshot under attract planet (short surgical 4.0x boost kicker or pure normal arc)
+        cands.push(makeQuadArc({ x: 417.1, y: 488.1 }, { x: 452.5, y: 480.8 }, { x: 487.8, y: 473.3 }, 6, 'boost'));
         for (const ctrlY of [450, 420, 395, 475]) {
             cands.push(makeQuadArc({ x: 365, y: 498 }, { x: 635, y: ctrlY }, { x: 840, y: 385 }, 14, 'normal'));
-            cands.push(makeQuadArc({ x: 365, y: 498 }, { x: 635, y: ctrlY }, { x: 840, y: 385 }, 14, 'boost'));
         }
     } else if (idx === 5) {
         // L6: Guide chute onto bouncy pink cloud -> wind updraft -> Goal (dodging top patrol crystal!)
@@ -1567,10 +2099,30 @@ export function getCampaignHintStrokes(levelIndex: number): InkStroke[] {
         }
     } else if (idx === 6) {
         // L7: Sweep under repel planet to trigger Diamond Switch Orb and shoot through unlocked gate!
+        cands.push(
+            buildPolyStroke(
+                [
+                    { x: 410, y: 403 },
+                    { x: 441.7, y: 425.8 },
+                    { x: 473.3, y: 446.1 },
+                    { x: 505, y: 463.6 },
+                    { x: 536.7, y: 478.6 },
+                    { x: 568.3, y: 490.8 },
+                    { x: 600, y: 500.5 },
+                    { x: 631.7, y: 507.5 },
+                    { x: 663.3, y: 511.9 },
+                    { x: 695, y: 513.6 },
+                    { x: 726.7, y: 512.7 },
+                    { x: 758.3, y: 509.2 },
+                    { x: 790, y: 503 },
+                ],
+                'normal'
+            )
+        );
         for (const ctrlY of [515, 535, 555, 575]) {
             for (const endY of [495, 512, 530]) {
-                cands.push(makeQuadArc({ x: 395, y: 378 }, { x: 610, y: ctrlY }, { x: 785, y: endY }, 14, 'boost'));
-                cands.push(makeQuadArc({ x: 355, y: 345 }, { x: 585, y: ctrlY }, { x: 805, y: endY }, 16, 'boost'));
+                cands.push(makeQuadArc({ x: 395, y: 378 }, { x: 610, y: ctrlY }, { x: 785, y: endY }, 14, 'normal'));
+                cands.push(makeQuadArc({ x: 355, y: 345 }, { x: 585, y: ctrlY }, { x: 805, y: endY }, 16, 'normal'));
             }
         }
     } else if (idx === 7) {

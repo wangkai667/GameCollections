@@ -30,7 +30,7 @@ function makeHintStroke(
     for (let i = 1; i < points.length; i++) {
         length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
     }
-    const mult = kind === 'magnet' ? 2.25 : kind === 'boost' ? 2.45 : kind === 'bounce' ? 1.15 : 1.0;
+    const mult = kind === 'magnet' ? 2.25 : kind === 'boost' ? 4.0 : kind === 'bounce' ? 1.15 : 1.0;
     const color =
         kind === 'normal' ? '#6366F1' : kind === 'bounce' ? '#EC4899' : kind === 'boost' ? '#14B8A6' : '#F59E0B';
     return { points, kind, color, length, cost: length * mult };
@@ -55,14 +55,36 @@ function quadPts(
 }
 
 export const ORBIT_CARNIVAL_HINTS: readonly (InkStroke | null)[] = [
-    // Lv 73: Smooth boost chute into Twin-Buddy Prism Splitter -> upper/lower stars -> Goal!
-    makeHintStroke(quadPts({ x: 270, y: 382 }, { x: 400, y: 405 }, { x: 510, y: 365 }, 14), 'boost'),
+    // Lv 73: Short surgical Boost strip into Twin-Buddy Prism Splitter -> upper/lower stars -> Goal!
+    makeHintStroke(
+        [
+            { x: 318.2, y: 388.4 },
+            { x: 332.4, y: 389.4 },
+            { x: 346.6, y: 390.1 },
+            { x: 360.8, y: 390.4 },
+            { x: 375, y: 390.1 },
+            { x: 389.2, y: 389.6 },
+            { x: 403.3, y: 388.5 },
+        ],
+        'boost'
+    ),
     // Lv 74: Elastic bridge straight into StarBomb Vault -> BOOM shatters crystal wall -> Goal!
     makeHintStroke(quadPts({ x: 270, y: 422 }, { x: 425, y: 438 }, { x: 565, y: 380 }, 14), 'bounce'),
     // Lv 75: Ramp into Triple Splitter -> Pinball symphony + Boost Ring -> Goal!
-    makeHintStroke(quadPts({ x: 270, y: 338 }, { x: 375, y: 378 }, { x: 462, y: 356 }, 12), 'boost'),
+    makeHintStroke(quadPts({ x: 270, y: 338 }, { x: 375, y: 378 }, { x: 462, y: 356 }, 12), 'normal'),
     // Lv 76: Short surgical boost strip into Domino StarBomb #1 -> Triple Chain Reaction -> Goal!
-    makeHintStroke(quadPts({ x: 287, y: 418 }, { x: 339, y: 418 }, { x: 390, y: 412 }, 8), 'boost'),
+    makeHintStroke(
+        [
+            { x: 333.4, y: 416.8 },
+            { x: 341.2, y: 416.4 },
+            { x: 348.9, y: 415.9 },
+            { x: 356.6, y: 415.3 },
+            { x: 364.3, y: 414.6 },
+            { x: 372, y: 413.9 },
+            { x: 379.7, y: 413.1 },
+        ],
+        'boost'
+    ),
     // Lv 77: Anti-grav Magnet Coaster along ceiling through Splitter -> Goal!
     makeHintStroke(quadPts({ x: 345, y: 185 }, { x: 650, y: 168 }, { x: 960, y: 192 }, 16), 'magnet'),
     // Lv 78: Normal funnel into Star Cannon -> fires directly into StarBomb Fortress!
@@ -79,12 +101,34 @@ export const ORBIT_CARNIVAL_HINTS: readonly (InkStroke | null)[] = [
         ],
         'magnet'
     ),
-    // Lv 81: Boost arc over Repel Planet into Double StarBomb!
-    makeHintStroke(quadPts({ x: 270, y: 318 }, { x: 465, y: 370 }, { x: 675, y: 325 }, 14), 'boost'),
-    // Lv 82: Boost chute into Boost Ring -> Triple Splitter -> Comet Shatter Wave!
-    makeHintStroke(quadPts({ x: 270, y: 418 }, { x: 395, y: 422 }, { x: 505, y: 388 }, 12), 'boost'),
+    // Lv 81: Short surgical Boost kicker over Repel Planet into Double StarBomb!
+    makeHintStroke(
+        [
+            { x: 329.8, y: 331.6 },
+            { x: 346.6, y: 334.5 },
+            { x: 363.4, y: 337.1 },
+            { x: 380.3, y: 339.5 },
+            { x: 397.2, y: 341.3 },
+            { x: 414.2, y: 343 },
+            { x: 431.2, y: 344.2 },
+        ],
+        'boost'
+    ),
+    // Lv 82: Short surgical Boost kicker into Boost Ring -> Triple Splitter -> Comet Shatter Wave!
+    makeHintStroke(
+        [
+            { x: 293.8, y: 418.4 },
+            { x: 303.7, y: 418.3 },
+            { x: 313.6, y: 418.2 },
+            { x: 323.5, y: 417.9 },
+            { x: 333.4, y: 417.5 },
+            { x: 343.3, y: 416.9 },
+            { x: 353.2, y: 416.3 },
+        ],
+        'boost'
+    ),
     // Lv 83: Ceiling Magnet scoop catching inverted Buddy straight into Star Cannon!
     makeHintStroke(quadPts({ x: 335, y: 205 }, { x: 445, y: 175 }, { x: 545, y: 205 }, 14), 'magnet'),
     // Lv 84: Grand Finale — guide straight onto top of Bumper -> bounces into Star Cannon -> Triple Splitter -> StarBomb!
-    makeHintStroke(quadPts({ x: 265, y: 318 }, { x: 395, y: 392 }, { x: 520, y: 318 }, 14), 'boost'),
+    makeHintStroke(quadPts({ x: 265, y: 318 }, { x: 395, y: 392 }, { x: 520, y: 318 }, 14), 'normal'),
 ];

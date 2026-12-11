@@ -126,7 +126,7 @@ export async function packageWeChatOrbit() {
   // 3. WeChat DevTools project.config.json (bound to registered AppID)
   const appid = process.env.WECHAT_APPID_ORBIT || 'wxcdfba40d60505d2a';
   const projectConfig = {
-    description: '画个路 — 物理画线一笔画益智闯关微信小游戏',
+    description: '画条路 — 物理画线一笔画益智闯关微信小游戏',
     setting: {
       urlCheck: false,
       es6: true,
@@ -144,7 +144,7 @@ export async function packageWeChatOrbit() {
   fs.writeFileSync(path.join(OUT_DIR, 'project.config.json'), JSON.stringify(projectConfig, null, 2), 'utf8');
 
   // 4. WeChat Mini-Game Entry Bootstrapper (game.js)
-  const gameJs = `// WeChat Mini-Game Bootstrap for 《画个路》 (AppID: ${appid})
+  const gameJs = `// WeChat Mini-Game Bootstrap for 《画条路》 (AppID: ${appid})
 require('./weapp-adapter.js');
 require('./libs/laya.core.js');
 require('./libs/laya.webgl_2D.js');
@@ -160,17 +160,17 @@ if (typeof wx !== 'undefined') {
       var ctx = globalThis.__ORBIT_SHARE_CONTEXT__ || {};
       var mode = ctx.mode || 'endless';
       var stage = Number(ctx.stage) || 1;
-      var title = '《画个路》一笔画线解谜！单指画线物理闯关，子弹时间随时救场超解压！';
+      var title = '《画条路》一笔画线解谜！单指画线物理闯关，子弹时间随时救场超解压！';
       if (ctx.won && mode === 'endless' && stage >= 10) {
-        title = '我在《画个路》一笔画线冲过第' + stage + '关！第10关后真烧脑，来试试你能画到哪关？';
+        title = '我在《画条路》一笔画线冲过第' + stage + '关！第10关后真烧脑，来试试你能画到哪关？';
       } else if (mode === 'endless' && stage >= 10) {
-        title = '卡在《画个路》第' + stage + '关物理画线了！求大佬帮我一笔画条路过去！';
+        title = '卡在《画条路》第' + stage + '关物理画线了！求大佬帮我一笔画条路过去！';
       } else if (ctx.isPlayground) {
-        title = '弹球+反重力+星际大炮！《画个路》游乐场第' + stage + '关太解压了，快来玩！';
+        title = '弹球+反重力+星际大炮！《画条路》游乐场第' + stage + '关太解压了，快来玩！';
       } else if (mode === 'daily') {
-        title = '今天的《画个路》每日神图太有意思了，一笔画线闯关来比比谁用墨更省！';
+        title = '今天的《画条路》每日神图太有意思了，一笔画线闯关来比比谁用墨更省！';
       } else if (ctx.won && Number(ctx.stars) >= 3) {
-        title = '三星通关《画个路》！一笔画条彩虹路带小云团回家，这物理益智小游戏真上头！';
+        title = '三星通关《画条路》！一笔画条彩虹路带小云团回家，这物理益智小游戏真上头！';
       }
       return {
         title: title,
@@ -250,7 +250,7 @@ Laya.init({
 `;
   fs.writeFileSync(path.join(OUT_DIR, 'game.js'), gameJs, 'utf8');
 
-  const readme = `# 《画个路》 — 微信小游戏上架包
+  const readme = `# 《画条路》 — 微信小游戏上架包
 
 - **已绑定 AppID**：\`${appid}\`
 - **导入路径**：\`release/wechat/rainbow-orbit/\`

@@ -16,8 +16,10 @@ import { VfxDraw } from '../framework/mvp/VfxDraw';
 import {
     BoostRing,
     BoulderState,
+    BubbleLift,
     computeBoostSlopeEfficiency,
     CrystalHazard,
+    findSculptTargetForBrush,
     getCrystalPos,
     getCrystalPosInto,
     GravityFlipRing,
@@ -46,6 +48,7 @@ import {
     SeesawState,
     StarBomb,
     StarCannon,
+    StarSpinner,
     SwitchGate,
     TwinBuddyState,
     Vec2,
@@ -272,6 +275,14 @@ const TIER_NAMES: Record<1 | 2 | 3 | 4 | 5, string> = {
 const LAUNCH_ANTICIPATION_DUR = 0.11;
 const INPUT_BUFFER_SEC = 0.14;
 const TOUCH_DRAW_LIFT_PX = 10;
+const SCULPT_END_HIT_TOUCH_PX = 20;
+const SCULPT_END_HIT_MOUSE_PX = 15;
+const SCULPT_MID_HIT_TOUCH_PX = 14;
+const SCULPT_MID_HIT_MOUSE_PX = 10;
+const SNAP_SAME_BRUSH_TOUCH_PX = 24;
+const SNAP_SAME_BRUSH_MOUSE_PX = 20;
+const SNAP_CROSS_BRUSH_TOUCH_PX = 16;
+const SNAP_CROSS_BRUSH_MOUSE_PX = 13;
 const HITSTOP_BOUNCE_SEC = 0.042;
 const HITSTOP_SWITCH_SEC = 0.042;
 const HITSTOP_WARP_SEC = 0.046;
@@ -800,6 +811,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     private _nudgeAnchorPt: Vec2 = { x: 0, y: 0 };
     private _nudgeBasePts: Vec2[] = [];
     private _nudgeBaseCost = 0;
+    private _nudgeGrabOffset: Vec2 = { x: 0, y: 0 };
     private _lastSculptSfxPt: Vec2 = { x: 0, y: 0 };
     private _eraseUndoPushedThisDrag = false;
     private _quickShapeStillTimer = 0;
@@ -2102,6 +2114,17 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         if (sp.bombs) {
             for (const bm of sp.bombs) enc(bm.x, bm.y, bm.radius + 18, bm.radius + 18);
         }
+        if (sp.bubbles) {
+            for (const bub of sp.bubbles) {
+                enc(bub.x, bub.y, bub.radius + 20, bub.radius + 20);
+                if (bub.burstY !== undefined) enc(bub.x, bub.burstY, bub.radius + 16, 22);
+            }
+        }
+        if (sp.spinners) {
+            for (const sn of sp.spinners) {
+                enc(sn.x, sn.y, sn.radius + 18, sn.radius + 18);
+            }
+        }
         if (sp.winds) {
             for (const wz of sp.winds) {
                 enc(wz.x, wz.y, 12, 12);
@@ -2122,8 +2145,14 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         if (sp.twin) {
             enc(sp.twin.x, sp.twin.y, 44, 48);
         }
-        if (this._model.solutionHint) {
-            const hPts = this._model.solutionHint.points;
+        const frameHints =
+            this._model.solutionHintStrokes.length > 0
+                ? this._model.solutionHintStrokes
+                : this._model.solutionHint
+                  ? [this._model.solutionHint]
+                  : [];
+        for (const hSt of frameHints) {
+            const hPts = hSt.points;
             for (let i = 0; i < hPts.length; i += 2) {
                 const hp = hPts[i];
                 enc(Math.max(24, Math.min(W - 24, hp.x)), Math.max(40, Math.min(H - 40, hp.y)), 18, 18);
@@ -2362,6 +2391,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             this._nudgeEnd = null;
             this._nudgeBasePts = [];
             this._nudgeBaseCost = 0;
+            this._nudgeGrabOffset = { x: 0, y: 0 };
             this._previewDirty = true;
             this._previewThrottleAccum = 1;
         }
@@ -2625,7 +2655,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._stageFailStreak = 0;
         this._ddaHintNudged = false;
         this._hintRibbonDismissed = safeStage > 6;
-        this._model.loadCustomSpec(gen.spec, gen.solution, 'endless', safeStage);
+        this._model.loadCustomSpec(gen.spec, gen.solutionStrokes, 'endless', safeStage);
         this._noDrawZoneFlash = (this._model.spec.noDrawZones ?? []).map(() => 0);
         this._ruleBadgePulse = 0;
         this._syncSkyBiome();
@@ -2690,7 +2720,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._hintRibbonDismissed = true;
         const L = this._L();
         const dailySpec = { ...gen.spec, name: `${L.modeDaily} · ${daily.dateKey}` };
-        this._model.loadCustomSpec(dailySpec, gen.solution, 'daily', 1, daily.dateKey);
+        this._model.loadCustomSpec(dailySpec, gen.solutionStrokes, 'daily', 1, daily.dateKey);
         this._noDrawZoneFlash = (this._model.spec.noDrawZones ?? []).map(() => 0);
         this._ruleBadgePulse = 0;
         this._syncSkyBiome();
@@ -3119,6 +3149,33 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         this._spawnBoostStreaks(fired.x + dirX * 26, fired.y + dirY * 26, dirX * 720, dirY * 720);
         const isEn = this._meta.settings.language === 'en';
         this._spawnTrickCallout(isEn ? 'STAR BLAST!' : '星炮轰鸣!', fired.x, fired.y - 36, fired.color, '#FFFBEB', '#B45309');
+    }
+
+    /** Pops the active Cloud Bubble mid-flight on player tap for crisp Cut-the-Rope release control! */
+    private _triggerBubblePopAction(): void {
+        const popped = this._model.popActiveBubble(true);
+        if (!popped) return;
+        this._onBubblePoppedJuice(popped);
+    }
+
+    private _onBubblePoppedJuice(popped: { idx: number; x: number; y: number; color: string; manual?: boolean }): void {
+        this._vibrate('light');
+        this._sfx.playBubblePop(this._panFromX(popped.x));
+        this._setBuddyScale(1.24, 0.82, 0);
+        this._buddyRig.applyImpact(0, -1, 0.52, 0.08);
+        this._spawnBurstRing(popped.x, popped.y, popped.color, 52, 0.26);
+        this._spawnBurstRing(popped.x, popped.y, '#FFFFFF', 36, 0.18);
+        this._spawnSparks(popped.x, popped.y, '#BAE6FD', 10);
+        this._spawnSparks(popped.x, popped.y, '#FBCFE8', 6);
+        const isEn = this._meta.settings.language === 'en';
+        this._spawnTrickCallout(
+            popped.manual ? (isEn ? 'POP!' : '指尖破泡!') : isEn ? 'BUBBLE LIFT!' : '云泡破空!',
+            popped.x,
+            popped.y - 34,
+            popped.color,
+            '#F0F9FF',
+            '#0369A1'
+        );
     }
 
     /** Active Mid-Flight Skill: Quick-tap Star-Hop (星闪微跃) — crisp joyful air-puff dodge/star-snag! */
@@ -3686,16 +3743,23 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
      * non-bouncy ramp exit lips, OR Chapter 8 seesaw beam tips so seamless multi-ink bridges weld effortlessly!
      */
     private _findSnapEndpoint(px: number, py: number, kind: InkKind, maxRadius = 24, includePlatformLips = false): Vec2 | null {
+        const zoomNow = Math.max(1.0, this._lastRenderZoom);
+        const crossMaxR = Math.min(
+            maxRadius,
+            (this._isTouchPointer ? SNAP_CROSS_BRUSH_TOUCH_PX : SNAP_CROSS_BRUSH_MOUSE_PX) / zoomNow
+        );
         let bestScore = maxRadius + 4;
         let bestPt: Vec2 | null = null;
         for (const st of this._model.strokes) {
             if (st === this._activeStroke || st.points.length < 2) continue;
-            const kindPenalty = st.kind === kind ? 0 : 4;
+            const sameKind = st.kind === kind;
+            const effectiveR = sameKind ? maxRadius : crossMaxR;
+            const kindPenalty = sameKind ? 0 : 4;
             const ends = [st.points[0], st.points[st.points.length - 1]];
             for (const ep of ends) {
                 const d = Math.hypot(px - ep.x, py - ep.y);
                 const score = d + kindPenalty;
-                if (d < maxRadius && score < bestScore && !this._isWorldPointBlockedFromDrawing(ep.x, ep.y)) {
+                if (d < effectiveR && score < bestScore && !this._isWorldPointBlockedFromDrawing(ep.x, ep.y)) {
                     bestScore = score;
                     bestPt = { x: ep.x, y: ep.y };
                 }
@@ -4751,6 +4815,10 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     this._triggerCannonFireAction();
                     return;
                 }
+                if (this._model.activeBubbleIdx >= 0 && !this._model.levelWon && !this._model.levelFailed) {
+                    this._triggerBubblePopAction();
+                    return;
+                }
                 if (this._model.isStalled && !this._model.levelWon && !this._model.levelFailed) {
                     this._resetFlightToEdit();
                     return;
@@ -4793,47 +4861,23 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 return;
             }
             const wpt = this._virtualToWorld(pt.x, pt.y);
-            // Upgrade 1: Adaptive Fingertip-Ergonomic Any-Stroke Endpoint Drag-Nudge + Mid-Stroke Freehand Bridge Sculpting!
+            const clamped = this._clampDrawPoint(pt.x, pt.y);
+            // Only sculpt strokes whose brush kind matches the currently selected brush!
+            // Switching brush (e.g. Normal -> Bounce) lets players draw right alongside previous strokes without dragging them.
             const zoomNow = Math.max(1.0, this._lastRenderZoom);
-            const endHitR = (this._isTouchPointer ? 26 : 18) / zoomNow;
-            const midHitR = (this._isTouchPointer ? 19 : 12) / zoomNow;
-            let bestNudge: { st: InkStroke; mode: 'start' | 'end' | 'mid'; u: number; pt: Vec2; dist: number } | null = null;
-            for (let si = this._model.strokes.length - 1; si >= 0; si--) {
-                const st = this._model.strokes[si];
-                const pts = st.points;
-                if (pts.length < 2) continue;
-                const dStart = Math.hypot(wpt.x - pts[0].x, wpt.y - pts[0].y);
-                const dEnd = Math.hypot(wpt.x - pts[pts.length - 1].x, wpt.y - pts[pts.length - 1].y);
-                if (dStart <= endHitR && (!bestNudge || dStart < bestNudge.dist)) {
-                    bestNudge = { st, mode: 'start', u: 0, pt: { x: pts[0].x, y: pts[0].y }, dist: dStart };
-                }
-                if (dEnd <= endHitR && (!bestNudge || dEnd < bestNudge.dist)) {
-                    bestNudge = { st, mode: 'end', u: 1, pt: { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y }, dist: dEnd };
-                }
-                if (bestNudge && bestNudge.mode !== 'mid') break;
-                // Check interior segments for smooth bell-curve bridge sculpting (only when > 20px from endpoints)
-                if (st.length >= 64 && Math.min(dStart, dEnd) > endHitR * 1.2) {
-                    let accLen = 0;
-                    for (let j = 1; j < pts.length; j++) {
-                        const segLen = Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y);
-                        const hit = pointToSegmentDistance(wpt.x, wpt.y, pts[j - 1].x, pts[j - 1].y, pts[j].x, pts[j].y);
-                        if (hit.dist <= midHitR && (!bestNudge || hit.dist < bestNudge.dist)) {
-                            const projLen = accLen + Math.hypot(hit.cx - pts[j - 1].x, hit.cy - pts[j - 1].y);
-                            const u = Math.max(0.14, Math.min(0.86, projLen / Math.max(1, st.length)));
-                            bestNudge = { st, mode: 'mid', u, pt: { x: hit.cx, y: hit.cy }, dist: hit.dist };
-                        }
-                        accLen += segLen;
-                    }
-                }
-            }
+            const endHitR = (this._isTouchPointer ? SCULPT_END_HIT_TOUCH_PX : SCULPT_END_HIT_MOUSE_PX) / zoomNow;
+            const midHitR = (this._isTouchPointer ? SCULPT_MID_HIT_TOUCH_PX : SCULPT_MID_HIT_MOUSE_PX) / zoomNow;
+            const bestNudge = findSculptTargetForBrush(this._model.strokes, this._model.inkKind, wpt.x, wpt.y, endHitR, midHitR);
             if (bestNudge) {
                 this._model.pushUndoSnapshot();
-                this._nudgeStroke = bestNudge.st;
+                this._nudgeStroke = bestNudge.stroke;
                 this._nudgeEnd = bestNudge.mode;
                 this._nudgeAnchorU = bestNudge.u;
                 this._nudgeAnchorPt = { x: bestNudge.pt.x, y: bestNudge.pt.y };
-                this._nudgeBasePts = bestNudge.st.points.map((p) => ({ x: p.x, y: p.y }));
-                this._nudgeBaseCost = bestNudge.st.cost;
+                this._nudgeBasePts = bestNudge.stroke.points.map((p) => ({ x: p.x, y: p.y }));
+                this._nudgeBaseCost = bestNudge.stroke.cost;
+                // Preserve grab offset so touch-lifted drag starts with zero jump from the handle anchor
+                this._nudgeGrabOffset = { x: bestNudge.pt.x - clamped.x, y: bestNudge.pt.y - clamped.y };
                 this._lastSculptSfxPt = { x: bestNudge.pt.x, y: bestNudge.pt.y };
                 this._activeTouchId = tid;
                 this._hintRibbonDismissed = true;
@@ -4841,7 +4885,6 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._vibrate('light');
                 return;
             }
-            const clamped = this._clampDrawPoint(pt.x, pt.y);
             let rawX = clamped.x;
             let rawY = clamped.y;
             if (this._isOverBuddyStart(rawX, rawY)) {
@@ -4867,7 +4910,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 rawX,
                 rawY,
                 this._model.inkKind,
-                (this._isTouchPointer ? 30 : 24) / Math.max(1.0, this._lastRenderZoom),
+                (this._isTouchPointer ? SNAP_SAME_BRUSH_TOUCH_PX : SNAP_SAME_BRUSH_MOUSE_PX) / zoomNow,
                 true
             );
             const startX = snapPt ? snapPt.x : rawX;
@@ -5170,8 +5213,12 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const base = this._nudgeBasePts;
         if (!st || !end || base.length < 2) return;
         const clamped = this._clampDrawPoint(ptX, ptY);
-        let tx = clamped.x;
-        let ty = clamped.y;
+        const clampedTarget = this._clampWorldDrawPoint(
+            clamped.x + this._nudgeGrabOffset.x,
+            clamped.y + this._nudgeGrabOffset.y
+        );
+        let tx = clampedTarget.x;
+        let ty = clampedTarget.y;
         const bs = this._model.spec.ballStart;
         const safeR = ORBIT_BALL_RADIUS + 12;
         const dBuddy = Math.hypot(tx - bs.x, ty - bs.y);
@@ -6239,6 +6286,34 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             if (ev.cannonFired) {
                 this._onCannonFiredJuice(ev.cannonFired);
             }
+            if (ev.bubbleCaptured) {
+                const bc = ev.bubbleCaptured;
+                this._sfx.playBubbleCapture(this._panFromX(bc.x));
+                this._vibrate('light');
+                this._setBuddyScale(0.86, 1.18, 0);
+                this._spawnBurstRing(bc.x, bc.y, bc.color, 54, 0.28);
+                this._spawnSparks(bc.x, bc.y, '#E0F2FE', 8);
+                this._spawnTrickCallout(isEn ? 'BUBBLE FLOAT ↑' : '云泡浮升 ↑', bc.x, bc.y - 34, bc.color, '#ECFEFF', '#0E7490');
+            }
+            if (ev.bubblePopped) {
+                this._onBubblePoppedJuice(ev.bubblePopped);
+            }
+            if (ev.spinnerHit) {
+                const sh = ev.spinnerHit;
+                this._sfx.playSpinnerBat(this._panFromX(sh.x), sh.bouncy);
+                this._vibrate(sh.bouncy ? 'medium' : 'light');
+                this._punchCamera(0, -1, sh.bouncy ? 5.6 : 3.2);
+                this._spawnBurstRing(sh.x, sh.y, sh.color, sh.bouncy ? 52 : 36, 0.24);
+                this._spawnSparks(sh.x, sh.y, sh.color, sh.bouncy ? 11 : 6);
+                this._spawnTrickCallout(
+                    sh.bouncy ? (isEn ? 'PINWHEEL LAUNCH!' : '弹力风车!') : isEn ? 'WINDMILL SCOOP!' : '风车抛射!',
+                    sh.x,
+                    sh.y - 34,
+                    sh.color,
+                    sh.bouncy ? '#FDF2F8' : '#F0F9FF',
+                    sh.bouncy ? '#BE185D' : '#0369A1'
+                );
+            }
             if (ev.crystalShattered) {
                 const cs = ev.crystalShattered;
                 this._punchCamera(0, -1, cs.wasNormal ? 9.2 : 6.8);
@@ -7286,6 +7361,16 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._drawStarBomb(wg, this._model.spec.bombs[bi], bi);
             }
         }
+        if (this._model.spec.bubbles) {
+            for (let bi = 0; bi < this._model.spec.bubbles.length; bi++) {
+                this._drawBubbleLift(wg, this._model.spec.bubbles[bi], bi);
+            }
+        }
+        if (this._model.spec.spinners) {
+            for (let si = 0; si < this._model.spec.spinners.length; si++) {
+                this._drawStarSpinner(wg, this._model.spec.spinners[si], si, alpha);
+            }
+        }
 
         // 6. Platforms, Bouncy Clouds & Pure Physics Seesaws / Boulders
         for (let pi = 0; pi < this._model.spec.platforms.length; pi++) {
@@ -7360,6 +7445,9 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                 this._drawTwinBuddy(wg, this._model.twinState, alpha);
             }
             this._drawTripoBuddyHero(wg, alpha);
+            if (this._model.activeBubbleIdx >= 0 && !this._model.levelWon && !this._model.levelFailed) {
+                this._drawActiveBuddyBubble(wg, buddyX, buddyY);
+            }
         }
 
         // 11. Rock-Steady Screen-Space UI Layer (HUD, cursor, modals — zero atmospheric rim glare or arcade callouts!)
@@ -10173,6 +10261,186 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
     }
 
     /** Clean storybook cel-art renderer for Dynamic Pivot Seesaws (120Hz interpolated angle, zero flashy VFX). */
+    private _drawBubbleLift(g: Laya.Graphics, bub: BubbleLift, idx: number): void {
+        if (this._model.bubbleUsed[idx]) return;
+        const bob = Math.sin(this._time * 2.6 + idx * 1.9) * 5.0;
+        const x = bub.x;
+        const y = bub.y + bob;
+        const r = bub.radius;
+        const col = bub.color ?? '#38BDF8';
+        const ink = '#4E4760';
+
+        // Subtle dashed ascent guide up to auto-burst ceiling (only in Edit mode so the puzzle reads clearly!)
+        if (!this._model.simulating && bub.burstY !== undefined && bub.burstY < y - r - 18) {
+            const topY = bub.burstY;
+            VfxDraw.withAlpha(g, 0.34, () => {
+                for (let yy = y - r - 8; yy > topY + 6; yy -= 18) {
+                    const yNext = Math.max(topY + 4, yy - 8);
+                    g.drawLine(x, yy, x, yNext, col, 2.0);
+                }
+                // Tiny upward chevron cap at burstY
+                g.drawLines(0, 0, [x - 8, topY + 8, x, topY, x + 8, topY + 8], col, 2.2);
+            });
+        }
+
+        // Translucent iridescent pastel soap orb
+        VfxDraw.withAlpha(g, 0.24, () => {
+            g.drawCircle(x, y, r, col);
+        });
+        VfxDraw.withAlpha(g, 0.2, () => {
+            g.drawCircle(x + r * 0.16, y + r * 0.18, r * 0.72, '#FBCFE8');
+        });
+        // Crisp storybook rim + inner pearlescent sheen ring
+        g.drawCircle(x, y, r, undefined, col, 3.0);
+        VfxDraw.withAlpha(g, 0.72, () => {
+            g.drawCircle(x, y, r - 3.0, undefined, '#FFFFFF', 1.8);
+        });
+        // Glossy top-left soap bubble crescent highlights
+        g.drawCircle(x - r * 0.34, y - r * 0.34, Math.max(4.5, r * 0.19), '#FFFFFF');
+        g.drawCircle(x - r * 0.12, y - r * 0.54, Math.max(2.5, r * 0.08), '#FFFFFF');
+        // Upward buoyancy micro-arrows inside orb so affordance is instant!
+        const arrowShift = ((this._time * 24) % 14) - 7;
+        VfxDraw.withAlpha(g, 0.72, () => {
+            const ay = y + 2 - arrowShift * 0.5;
+            g.drawLines(0, 0, [x - 7, ay + 4, x, ay - 4, x + 7, ay + 4], ink, 2.4);
+            g.drawLines(0, 0, [x - 7, ay + 4, x, ay - 4, x + 7, ay + 4], '#FFFFFF', 1.4);
+        });
+    }
+
+    /** Renders the shimmering buoyant soap bubble wrapping Buddy mid-flight (+ crisp Tap-to-Pop cue)! */
+    private _drawActiveBuddyBubble(g: Laya.Graphics, bx: number, by: number): void {
+        const bi = this._model.activeBubbleIdx;
+        const bub = this._model.spec.bubbles?.[bi];
+        const col = bub?.color ?? '#38BDF8';
+        const r = ORBIT_BALL_RADIUS + 14 + Math.sin(this._time * 8) * 1.6;
+        VfxDraw.withAlpha(g, 0.26, () => {
+            g.drawCircle(bx, by, r, col);
+        });
+        VfxDraw.withAlpha(g, 0.18, () => {
+            g.drawCircle(bx + 6, by + 6, r * 0.7, '#FBCFE8');
+        });
+        g.drawCircle(bx, by, r, undefined, col, 3.0);
+        VfxDraw.withAlpha(g, 0.82, () => {
+            g.drawCircle(bx, by, r - 2.6, undefined, '#FFFFFF', 1.7);
+        });
+        g.drawCircle(bx - r * 0.34, by - r * 0.34, 6.2, '#FFFFFF');
+        g.drawCircle(bx - r * 0.12, by - r * 0.54, 2.8, '#FFFFFF');
+        // Compact non-intrusive Tap-to-Pop pill above Buddy
+        const isEn = this._meta.settings.language === 'en';
+        const py = Math.max(88, by - r - 24);
+        VfxDraw.withAlpha(g, 0.92, () => {
+            this._drawCeramicCapsule(g, bx - 44, py - 12, 88, 24, {
+                fill: '#F0F9FF',
+                border: col,
+                borderW: 1.6,
+                shadowY: 1.5,
+            });
+            VfxDraw.drawText(
+                g,
+                isEn ? 'TAP POP' : '点屏戳破',
+                bx,
+                py - 7,
+                'bold 12.5px PingFang SC',
+                '#0369A1',
+                'transparent',
+                0
+            );
+        });
+    }
+
+    /** Clean storybook cel-art renderer for Rotating Star Spinners / Windmills (120Hz interpolated angle!). */
+    private _drawStarSpinner(g: Laya.Graphics, sn: StarSpinner, idx: number, alpha = 1): void {
+        const ink = '#4E4760';
+        const bladeCount = sn.bladeCount ?? 4;
+        const hw = (sn.bladeWidth ?? 18) * 0.5;
+        const flash = this._model.spinnerFlash[idx] ?? 0;
+        const isBouncy = Boolean(sn.bouncy);
+        const bodyCol = sn.color ?? (isBouncy ? '#F472B6' : '#38BDF8');
+        const hiCol = isBouncy ? '#FCE7F3' : '#E0F2FE';
+
+        // 120Hz interpolated rotation angle (gentle preview spin in Edit mode so spin direction is unmistakable!)
+        const curA = this._model.spinnerAngles[idx] ?? sn.initialAngle ?? 0;
+        const prevA = this._model.spinnerPrevAngles[idx] ?? curA;
+        const drawAngle = this._model.simulating
+            ? prevA + (curA - prevA) * alpha
+            : (sn.initialAngle ?? 0) + Math.sin(this._time * 2.2) * 0.08 * Math.sign(sn.angularSpeed || 1);
+
+        // Subtle rotation direction sweep guide arc outside tips so player immediately reads CW vs CCW spin!
+        const dirSign = sn.angularSpeed >= 0 ? 1 : -1;
+        const guideR = sn.radius + 11;
+        VfxDraw.withAlpha(g, 0.34 + flash * 0.25, () => {
+            for (let arcIdx = 0; arcIdx < 2; arcIdx++) {
+                const baseA = (this._model.simulating ? drawAngle : this._time * sn.angularSpeed * 0.6) + arcIdx * Math.PI;
+                const span = 0.62 * dirSign;
+                const pts: number[] = [];
+                for (let s = 0; s <= 6; s++) {
+                    const a = baseA + (s / 6) * span;
+                    pts.push(sn.x + Math.cos(a) * guideR, sn.y + Math.sin(a) * guideR);
+                }
+                g.drawLines(0, 0, pts, bodyCol, 2.2);
+                const tipA = baseA + span;
+                const tx = sn.x + Math.cos(tipA) * guideR;
+                const ty = sn.y + Math.sin(tipA) * guideR;
+                const tanX = -Math.sin(tipA) * dirSign;
+                const tanY = Math.cos(tipA) * dirSign;
+                const radX = Math.cos(tipA);
+                const radY = Math.sin(tipA);
+                g.drawLines(
+                    0,
+                    0,
+                    [tx - tanX * 6 + radX * 4, ty - tanY * 6 + radY * 4, tx, ty, tx - tanX * 6 - radX * 4, ty - tanY * 6 - radY * 4],
+                    bodyCol,
+                    2.2
+                );
+            }
+        });
+
+        // Draw each rounded pastel paddle blade in world space
+        const stepAng = (Math.PI * 2) / bladeCount;
+        for (let k = 0; k < bladeCount; k++) {
+            const a = drawAngle + k * stepAng;
+            const cos = Math.cos(a);
+            const sin = Math.sin(a);
+            const nx = -sin;
+            const ny = cos;
+            const rInner = 10;
+            const rOuter = sn.radius;
+            const p0x = sn.x + cos * rInner + nx * hw;
+            const p0y = sn.y + sin * rInner + ny * hw;
+            const p1x = sn.x + cos * rOuter + nx * (hw * 0.92);
+            const p1y = sn.y + sin * rOuter + ny * (hw * 0.92);
+            const p2x = sn.x + cos * rOuter - nx * (hw * 0.92);
+            const p2y = sn.y + sin * rOuter - ny * (hw * 0.92);
+            const p3x = sn.x + cos * rInner - nx * hw;
+            const p3y = sn.y + sin * rInner - ny * hw;
+            const tipX = sn.x + cos * rOuter;
+            const tipY = sn.y + sin * rOuter;
+
+            g.drawPoly(0, 0, [p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y], flash > 0.2 ? '#FEF08A' : bodyCol, ink, 2.8);
+            g.drawCircle(tipX, tipY, hw * 0.94, flash > 0.2 ? '#FEF08A' : bodyCol, ink, 2.6);
+            // Glossy inner bevel stripe
+            VfxDraw.withAlpha(g, 0.55, () => {
+                g.drawLine(
+                    sn.x + cos * (rInner + 8) + nx * (hw * 0.35),
+                    sn.y + sin * (rInner + 8) + ny * (hw * 0.35),
+                    sn.x + cos * (rOuter - 6) + nx * (hw * 0.35),
+                    sn.y + sin * (rOuter - 6) + ny * (hw * 0.35),
+                    hiCol,
+                    3.2
+                );
+            });
+            if (isBouncy) {
+                g.drawCircle(tipX - cos * 4, tipY - sin * 4, 3.2, '#FEF08A');
+            }
+        }
+
+        // Golden ceramic center hub with rotating 4-point star bolt
+        g.drawCircle(sn.x, sn.y, 15.5, '#FEF3C7', ink, 2.8);
+        g.drawCircle(sn.x, sn.y, 9.5, '#F59E0B', ink, 1.8);
+        this._drawStarburst4(g, sn.x, sn.y, 6.5, 2.4, '#FFFFFF', drawAngle);
+    }
+
+    /** Clean storybook cel-art renderer for Dynamic Pivot Seesaws (120Hz interpolated angle, zero flashy VFX). */
     private _drawSeesaw(g: Laya.Graphics, sw: PhysicsSeesaw, st: SeesawState, alpha = 1): void {
         const ink = '#4E4760';
         const hw = sw.w * 0.5;
@@ -11500,12 +11768,23 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
             !this._isShowingResult()
         ) {
             const wPtr = this._virtualToWorld(this._pointer.x, this._pointer.y);
-            const lastIdx = strokes.length - 1;
+            const zoomNow = Math.max(1.0, this._lastRenderZoom);
+            const endHoverR = (this._isTouchPointer ? SCULPT_END_HIT_TOUCH_PX : SCULPT_END_HIT_MOUSE_PX) / zoomNow;
+            const midHoverR = (this._isTouchPointer ? SCULPT_MID_HIT_TOUCH_PX : SCULPT_MID_HIT_MOUSE_PX) / zoomNow;
+            const activeBrush = this._model.inkKind;
+            let lastMatchIdx = -1;
+            for (let si = strokes.length - 1; si >= 0; si--) {
+                if (strokes[si].kind === activeBrush && strokes[si].points.length >= 2) {
+                    lastMatchIdx = si;
+                    break;
+                }
+            }
             const touchScale = this._isTouchPointer ? 1.18 : 1.0;
             for (let si = 0; si < strokes.length; si++) {
                 const st = strokes[si];
-                if (st.points.length < 2) continue;
-                const isLatest = si === lastIdx;
+                // Hide sculpt handles on strokes whose brush differs from the active brush (matches _onDown rule 1:1)
+                if (st.points.length < 2 || st.kind !== activeBrush) continue;
+                const isLatest = si === lastMatchIdx;
                 const isSculpted = this._nudgeStroke === st;
                 const ends: Array<{ kind: 'start' | 'end'; pt: Vec2 }> = [
                     { kind: 'start', pt: st.points[0] },
@@ -11516,7 +11795,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     const hovered =
                         !this._nudgeStroke &&
                         this._pointerInCanvas &&
-                        Math.hypot(wPtr.x - item.pt.x, wPtr.y - item.pt.y) <= (this._isTouchPointer ? 24 : 18);
+                        Math.hypot(wPtr.x - item.pt.x, wPtr.y - item.pt.y) <= endHoverR;
                     if (active || hovered) {
                         const hr = (active ? 9.2 : 8.0) * touchScale;
                         g.drawCircle(item.pt.x, item.pt.y, hr, active ? '#FEF08A' : '#FFFFFF', '#4E4760', 2.4);
@@ -11543,7 +11822,7 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
                     const midHovered =
                         !this._nudgeStroke &&
                         this._pointerInCanvas &&
-                        Math.hypot(wPtr.x - midPt.x, wPtr.y - midPt.y) <= (this._isTouchPointer ? 22 : 18);
+                        Math.hypot(wPtr.x - midPt.x, wPtr.y - midPt.y) <= midHoverR;
                     const mr = (midActive ? 8.8 : midHovered ? 7.6 : isLatest ? 5.6 : 4.4) * touchScale;
                     const col = midActive ? '#D97706' : st.color;
                     VfxDraw.withAlpha(g, midActive || midHovered ? 0.98 : isLatest ? 0.86 : 0.58, () => {
@@ -12406,10 +12685,27 @@ export class RainbowOrbitGameEntry extends BaseGameEntry {
         const col = blocked || inkRatio < 0.015 ? CERAMIC_CORAL : INK_COLORS[this._model.inkKind];
         const kind = this._model.inkKind;
 
-        // Clean endpoint snap indicator dot (zero pulsing outer halo rings!)
+        // Clean endpoint snap indicator dot (only when NOT hovering a same-brush sculpt handle, zero pulsing halo rings!)
         if (!this._activeStroke && !this._nudgeStroke && !blocked && inkRatio >= 0.015) {
             const wCursor = this._virtualToWorld(px, py);
-            const snapPt = this._findSnapEndpoint(wCursor.x, wCursor.y, kind, 24 / Math.max(1.0, this._lastRenderZoom), true);
+            const zoomNow = Math.max(1.0, this._lastRenderZoom);
+            const hoverSculpt = findSculptTargetForBrush(
+                this._model.strokes,
+                kind,
+                wCursor.x,
+                wCursor.y,
+                (this._isTouchPointer ? SCULPT_END_HIT_TOUCH_PX : SCULPT_END_HIT_MOUSE_PX) / zoomNow,
+                (this._isTouchPointer ? SCULPT_MID_HIT_TOUCH_PX : SCULPT_MID_HIT_MOUSE_PX) / zoomNow
+            );
+            const snapPt = hoverSculpt
+                ? null
+                : this._findSnapEndpoint(
+                      wCursor.x,
+                      wCursor.y,
+                      kind,
+                      (this._isTouchPointer ? SNAP_SAME_BRUSH_TOUCH_PX : SNAP_SAME_BRUSH_MOUSE_PX) / zoomNow,
+                      true
+                  );
             if (snapPt) {
                 const snapScreen = this._worldToVirtual(snapPt.x, snapPt.y);
                 VfxDraw.withAlpha(g, 0.78, () => {

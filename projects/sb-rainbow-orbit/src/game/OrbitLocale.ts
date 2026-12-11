@@ -1,5 +1,5 @@
 /**
- * Bilingual Localization Dictionary (zh-CN / en-US) for 《彩虹引力画线 / Rainbow Orbit Draw》.
+ * Bilingual Localization Dictionary (zh-CN / en-US) for 《画条路 / Rainbow Orbit Draw》.
  * Pure TypeScript (zero Laya dependency) for headless unit testing & instant live language switching.
  */
 
@@ -137,7 +137,7 @@ export interface OrbitLocaleStrings {
 }
 
 const ZH_STRINGS: OrbitLocaleStrings = {
-    gameTitle: '画个路',
+    gameTitle: '画条路',
     gameSubtitle: '一笔画条彩虹路，带星云小云团回家',
     titleGestureHint: '拖动任意空白处画线 · Space 发射',
     modeEndless: '无尽',
@@ -193,7 +193,7 @@ const ZH_STRINGS: OrbitLocaleStrings = {
     achTooltipLocked: '未解锁',
     tipBridge: '星桥 [1]（1×省墨·按住Shift画直线）',
     tipBounce: '弹力粉垫 [2]（1.15×墨·高抛越障）',
-    tipBoost: '薄荷加速道 [3]（2.45×墨·平缓助推/陡坡无推力）',
+    tipBoost: '薄荷加速道 [3]（4×墨·短距助推/陡坡无推力）',
     tipMagnet: '星磁过山车 [4]（2.25×墨·倒挂翻滚）',
     tipErase: '橡皮擦 [E] (右键速擦)',
     tipUndo: '撤销 [Z]',
@@ -326,7 +326,7 @@ const EN_STRINGS: OrbitLocaleStrings = {
     achTooltipLocked: 'Locked',
     tipBridge: 'Star Bridge [1] (1× Ink · Shift = Ruler)',
     tipBounce: 'Pink Trampoline [2] (1.15× Ink)',
-    tipBoost: 'Mint Boost Rail [3] (2.45× Ink · Flat/Gentle Only)',
+    tipBoost: 'Mint Boost Rail [3] (4× Ink · Short Burst / Flat-Gentle Only)',
     tipMagnet: 'Magnet Coaster [4] (2.25× Ink · Loops/Ceilings)',
     tipErase: 'Eraser [E] (RMB Quick Erase)',
     tipUndo: 'Undo [Z]',

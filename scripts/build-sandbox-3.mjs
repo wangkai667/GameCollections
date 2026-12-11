@@ -4,7 +4,7 @@
  * 1) sb-zombie-rescue  (暗夜街区双枪)
  * 2) sb-arena-fps      (灰盒钩索 FPS)
  * 3) sb-mosquito-slap  (深夜拍蚊子)
- * 4) sb-rainbow-orbit  (彩虹引力画线)
+ * 4) sb-rainbow-orbit  (画条路)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,7 +74,7 @@ export const SANDBOX_GAMES = [
     id: 'sb-rainbow-orbit',
     is3D: false,
     badge: '治愈物理画线 · 商业发行版',
-    title: '彩虹引力画线 (Rainbow Orbit Draw)',
+    title: '画条路 (Rainbow Orbit Draw)',
     tag: '60关5章剧情 · 4套披风装扮 · 12项成就 · 中英双语 · 3档稳帧自降级',
     desc: '治愈粉彩天空物理画线解谜：星桥/粉红弹垫/薄荷加速 3 种魔法画笔（支持双端磁吸续接、1×/2× 疾速与流动速度珠预测）、表情星球、风场丝带、虫洞与 60 关 5 章主线 + ∞ 5 阶求解器无尽 + 每日挑战 + 4 套星云装扮 + 12 项成就！',
     controls: '左键画线 · 1/2/3 三色画笔 · Shift 直线尺 · 右键/E 擦除 · F 倍速 · H 提示 · Space 发射',
@@ -269,7 +269,7 @@ export async function buildSandbox3() {
     <header>
       <div>
         <h1>横屏精品游戏合集 · 5 款 2D &amp; 3D 实机可玩 (LayaAir 3.4)</h1>
-        <p class="sub">含 3 款真 3D 精品（星穹魔塔 / 暗夜街区双枪 / 灰盒钩索 FPS）+ 2 款 2D 精品（深夜拍蚊子 / 彩虹引力画线）</p>
+        <p class="sub">含 3 款真 3D 精品（星穹魔塔 / 暗夜街区双枪 / 灰盒钩索 FPS）+ 2 款 2D 精品（深夜拍蚊子 / 画条路）</p>
       </div>
       <div class="links">
         <a class="link-btn" href="../index.html">← 返回全部合集总览</a>

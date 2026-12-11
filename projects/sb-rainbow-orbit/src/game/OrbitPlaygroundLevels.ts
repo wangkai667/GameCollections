@@ -70,13 +70,21 @@ export const ORBIT_PLAYGROUND_HINTS: readonly InkStroke[] = [
         length: 174,
         cost: 174,
     },
-    // Lv 65: Boost ramp into Rainbow Boost Ring -> Shatters Fragile Crystal Wall!
+    // Lv 65: Short surgical Boost kicker into Rainbow Boost Ring -> Shatters Fragile Crystal Wall!
     {
-        points: [{ x: 270, y: 438 }, { x: 355, y: 434 }, { x: 445, y: 418 }, { x: 500, y: 404 }],
+        points: [
+            { x: 328.3, y: 435.3 },
+            { x: 338, y: 434.8 },
+            { x: 347.7, y: 434.3 },
+            { x: 357.3, y: 433.6 },
+            { x: 366.9, y: 431.9 },
+            { x: 376.5, y: 430.2 },
+            { x: 386, y: 428.5 },
+        ],
         kind: 'boost',
         color: '#14B8A6',
-        length: 234,
-        cost: 573,
+        length: 58.2,
+        cost: 232.8,
     },
     // Lv 66: Sweep smoothly over Bumper right-shoulder -> Boost Ring -> Goal!
     {
@@ -132,10 +140,10 @@ export const ORBIT_PLAYGROUND_HINTS: readonly InkStroke[] = [
     // Lv 71: Feed into Star Cannon #1 -> Cannon #2 -> Boost Ring -> Goal!
     {
         points: [{ x: 262, y: 318 }, { x: 345, y: 356 }, { x: 435, y: 396 }],
-        kind: 'boost',
-        color: '#14B8A6',
+        kind: 'normal',
+        color: '#6366F1',
         length: 190,
-        cost: 466,
+        cost: 190,
     },
     // Lv 72: Feed onto Bumper right-shoulder -> Star Cannon -> Boost Ring -> Fragile Smash -> Goal!
     {

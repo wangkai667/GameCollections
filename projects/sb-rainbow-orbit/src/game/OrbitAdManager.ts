@@ -1,5 +1,5 @@
 /**
- * WeChat MiniGame Traffic Master (流量主) Ad Reservation Manager for 《画个路 / Rainbow Orbit Draw》.
+ * WeChat MiniGame Traffic Master (流量主) Ad Reservation Manager for 《画条路 / Rainbow Orbit Draw》.
  *
  * Design Principles:
  * 1. SINGLE MASTER SWITCH (`ORBIT_AD_CONFIG.enabled = false` by default):

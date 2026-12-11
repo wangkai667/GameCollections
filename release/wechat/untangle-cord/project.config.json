@@ -1,0 +1,16 @@
+{
+  "description": "解开耳机线 — 2.5D 物理软绳 × DJ 旋盘 × 通电多轨编曲微信小游戏",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "compileHotReLoad": false,
+    "ignoreUploadUnusedFiles": true
+  },
+  "compileType": "game",
+  "libVersion": "latest",
+  "appid": "touristappid",
+  "projectname": "untangle-earphones-cord"
+}

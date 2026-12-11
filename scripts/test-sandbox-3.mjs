@@ -546,13 +546,14 @@ async function loadTsModule(relPath, outName) {
     }
     assert.equal(emptyWon, false, `Endless #${stage} (${gen.archetype}) failed Anti-Freebie check (auto-won with 0 strokes!)`);
 
-    // Proof B: Guaranteed Solvability — returned solution stroke MUST win cleanly (even at T5 Stage 25!)
+    // Proof B: Guaranteed Solvability — returned solution stroke(s) MUST win cleanly (even at T5 Stage 25!)
     const solSim = new RainbowOrbitModel();
-    solSim.loadCustomSpec(gen.spec, gen.solution, 'endless', stage);
-    solSim.strokes = [{ ...gen.solution }];
+    const solList = gen.solutionStrokes && gen.solutionStrokes.length > 0 ? gen.solutionStrokes : [gen.solution];
+    solSim.loadCustomSpec(gen.spec, solList, 'endless', stage);
+    solSim.strokes = solList.map((st) => ({ ...st, points: st.points.map((p) => ({ ...p })) }));
     solSim.togglePlay();
     let solWon = false;
-    for (let s = 0; s < 340; s++) {
+    for (let s = 0; s < 420; s++) {
       const ev = solSim.stepPhysics(ORBIT_FIXED_DT);
       if (ev.won) {
         solWon = true;
@@ -3913,9 +3914,9 @@ async function loadTsModule(relPath, outName) {
 
   const arcSt = qm.startStroke(300, 500, 'boost');
   assert.ok(arcSt);
-  for (let i = 1; i <= 12; i++) {
-    const t = i / 12;
-    qm.extendStroke(arcSt, 300 + t * 300, 500 - Math.sin(t * Math.PI) * 65);
+  for (let i = 1; i <= 10; i++) {
+    const t = i / 10;
+    qm.extendStroke(arcSt, 300 + t * 124, 500 - Math.sin(t * Math.PI) * 32);
   }
   const snappedArc = qm.trySnapStrokeQuickShape(arcSt, qm.spec.ballStart, 30);
   assert.equal(snappedArc?.kind, 'arc', 'Cleanly bowed freehand stroke must QuickShape-snap to smooth arc');
@@ -4028,6 +4029,7 @@ async function loadTsModule(relPath, outName) {
     ORBIT_FIXED_DT,
     INK_COST_MULT,
     computeBoostSlopeEfficiency,
+    findSculptTargetForBrush,
   } = await loadTsModule('projects/sb-rainbow-orbit/src/game/RainbowOrbitModel.ts', 'test_orbit_p14_m');
   const {
     generateSolvedOrbitLevel,
@@ -4036,7 +4038,7 @@ async function loadTsModule(relPath, outName) {
   } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLevelGenerator.ts', 'test_orbit_p14_g');
 
   // 14A. Ink economy & Uphill Boost Anti-Escalator curve
-  assert.equal(INK_COST_MULT.boost, 2.45, 'Boost ink multiplier must be tightened to 2.45x');
+  assert.equal(INK_COST_MULT.boost, 4.0, 'Boost ink multiplier must be tightened to 4.0x');
   assert.equal(INK_COST_MULT.magnet, 2.25, 'Magnet ink multiplier must be tightened to 2.25x');
   assert.equal(computeBoostSlopeEfficiency(0), 1.0, 'Flat boost must deliver 100% thrust');
   assert.equal(computeBoostSlopeEfficiency(0.45), 1.0, 'Downhill boost must deliver 100% thrust');
@@ -4136,18 +4138,22 @@ async function loadTsModule(relPath, outName) {
   }
   assert.equal(sawOverspeed, true, 'High-speed Boost grazing outer Goal Planet rim must emit goalOverspeed deflection');
 
-  // 14D. Endless T3+ deterministic brush constraints + 100% 60Hz solvability
+  // 14D. Endless T3+ deterministic brush constraints + multi-stroke 100% 60Hz solvability
   let t3ConstrainedCount = 0;
   for (let st = 10; st <= 25; st++) {
     const gen = generateSolvedOrbitLevel(20260401 + st * 997, st);
     if (gen.spec.allowedInks) t3ConstrainedCount++;
     const em = new RainbowOrbitModel({ persistProgress: false });
-    em.loadCustomSpec(gen.spec);
-    assert.equal(em.isInkAllowed(gen.solution.kind), true, `Endless #${st} verified solution brush must satisfy allowedInks`);
-    assert.ok(gen.solution.cost <= gen.spec.inkBudget + 1, `Endless #${st} solution cost must fit inkBudget`);
-    const es = em.startStroke(gen.solution.points[0].x, gen.solution.points[0].y, gen.solution.kind);
-    assert.ok(es, `Endless #${st} solution stroke must start cleanly`);
-    for (let k = 1; k < gen.solution.points.length; k++) em.extendStroke(es, gen.solution.points[k].x, gen.solution.points[k].y);
+    const solList = gen.solutionStrokes && gen.solutionStrokes.length > 0 ? gen.solutionStrokes : [gen.solution];
+    em.loadCustomSpec(gen.spec, solList, 'endless', st);
+    const totalSolCost = solList.reduce((acc, s) => acc + s.cost, 0);
+    assert.ok(totalSolCost <= gen.spec.inkBudget + 1, `Endless #${st} total solution cost must fit inkBudget`);
+    for (const solSt of solList) {
+      assert.equal(em.isInkAllowed(solSt.kind), true, `Endless #${st} verified solution brush must satisfy allowedInks`);
+      const es = em.startStroke(solSt.points[0].x, solSt.points[0].y, solSt.kind);
+      assert.ok(es, `Endless #${st} (${gen.archetype}) solution stroke must start cleanly`);
+      for (let k = 1; k < solSt.points.length; k++) em.extendStroke(es, solSt.points[k].x, solSt.points[k].y);
+    }
     em.launch();
     let eWon = false;
     for (let f = 0; f < 420; f++) {
@@ -4155,22 +4161,45 @@ async function loadTsModule(relPath, outName) {
       if (ev.won) { eWon = true; break; }
       if (ev.crashed) break;
     }
-    assert.equal(eWon, true, `Endless #${st} must remain 60Hz deterministically winnable under Scheme B`);
+    assert.equal(eWon, true, `Endless #${st} (${gen.archetype}) must remain 60Hz deterministically winnable`);
   }
   assert.ok(t3ConstrainedCount >= 4, `Endless T3+ stages must include brush-constrained challenges (got ${t3ConstrainedCount}/16)`);
   const constrainedCampaignCount = ORBIT_LEVELS.filter((lv) => Boolean(lv.allowedInks)).length;
   assert.ok(constrainedCampaignCount >= 30, `Campaign must include >=30 pure-physics constrained levels (got ${constrainedCampaignCount})`);
 
-  // 14E. Round Polish Checks: QuickShape setting default & bilingual 96-stage / 2.45x copy parity
+  // 14E. Round Polish Checks: Title 《画条路》, QuickShape setting default, bilingual 96-stage / 4x boost copy & brush-switch sculpt isolation
   const { DEFAULT_ORBIT_SETTINGS } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitCosmetics.ts', 'test_orbit_p14_cos');
   const { getOrbitStrings } = await loadTsModule('projects/sb-rainbow-orbit/src/game/OrbitLocale.ts', 'test_orbit_p14_loc');
   assert.equal(DEFAULT_ORBIT_SETTINGS.quickShape, true, 'QuickShape Auto-Snap must default to true');
   assert.equal(DEFAULT_ORBIT_SETTINGS.screenShake, false, 'Screen Shake must remain permanently false');
   const zhLoc = getOrbitStrings('zh');
   const enLoc = getOrbitStrings('en');
+  assert.equal(zhLoc.gameTitle, '画条路', 'Chinese game title must be 《画条路》');
   assert.ok(zhLoc.modeCampaign.includes('96') && enLoc.modeCampaign.includes('96'), 'Campaign tab strings must reflect 96 stages');
-  assert.ok(zhLoc.tipBoost.includes('2.45') && enLoc.tipBoost.includes('2.45'), 'Boost tooltip must reflect 2.45x ink economy');
+  assert.ok(zhLoc.tipBoost.includes('4×') && enLoc.tipBoost.includes('4×'), 'Boost tooltip must reflect 4x ink economy');
   assert.ok(zhLoc.settingsQuickShape.length > 0 && enLoc.settingsQuickShape.length > 0, 'QuickShape setting label must exist in ZH & EN');
+
+  // Brush-switch sculpting isolation: switching from normal -> bounce/boost/magnet must NEVER grab existing normal stroke!
+  const sculptM = new RainbowOrbitModel({ persistProgress: false });
+  sculptM.loadLevel(2);
+  sculptM.setBrush('normal');
+  const baseLine = sculptM.startStroke(300, 420, 'normal');
+  assert.ok(baseLine, 'Base normal stroke must start');
+  sculptM.extendStroke(baseLine, 420, 420);
+  sculptM.extendStroke(baseLine, 540, 420);
+  assert.ok(findSculptTargetForBrush(sculptM.strokes, 'normal', 540, 420, 15, 10)?.mode === 'end', 'Same brush must sculpt endpoint');
+  assert.ok(findSculptTargetForBrush(sculptM.strokes, 'normal', 420, 422, 15, 10)?.mode === 'mid', 'Same brush must sculpt midpoint');
+  assert.equal(findSculptTargetForBrush(sculptM.strokes, 'bounce', 540, 420, 20, 14), null, 'Switching to Bounce must NOT grab Normal endpoint');
+  assert.equal(findSculptTargetForBrush(sculptM.strokes, 'bounce', 420, 420, 20, 14), null, 'Switching to Bounce must NOT grab Normal body');
+  assert.equal(findSculptTargetForBrush(sculptM.strokes, 'boost', 540, 420, 20, 14), null, 'Switching to Boost must NOT grab Normal stroke');
+  assert.equal(findSculptTargetForBrush(sculptM.strokes, 'magnet', 300, 420, 20, 14), null, 'Switching to Magnet must NOT grab Normal stroke');
+  const springLine = sculptM.startStroke(545, 422, 'bounce');
+  assert.ok(springLine, 'Bounce stroke must start directly next to Normal stroke');
+  sculptM.extendStroke(springLine, 635, 412);
+  const pickedBounce = findSculptTargetForBrush(sculptM.strokes, 'bounce', 545, 422, 15, 10);
+  assert.equal(pickedBounce?.stroke, springLine, 'Active Bounce brush must sculpt only Bounce stroke even right beside Normal');
+  const pickedNormal = findSculptTargetForBrush(sculptM.strokes, 'normal', 540, 420, 15, 10);
+  assert.equal(pickedNormal?.stroke, baseLine, 'Switching back to Normal must sculpt only Normal stroke even right beside Bounce');
 
   // 14F. Tactile Feel Round Checks: 120Hz Seesaw prevAngle interpolation, Sculpt audio, & zero gameplay canvas ripples
   const seesawModel = new RainbowOrbitModel({ persistProgress: false });
@@ -4349,7 +4378,115 @@ async function loadTsModule(relPath, outName) {
   }
   assert.equal(sawBoulderImpact, true, 'Ch8 Boulder level must emit boulderImpact audio telemetry on impact');
 
-  console.log(`[test-sandbox-3] PASS 14: sb-rainbow-orbit Scheme B Balance (2.45x Boost, Uphill Anti-Escalator, ${constrainedCampaignCount}/96 Constrained Campaign + ${t3ConstrainedCount}/16 T3+ Endless, Overspeed Skim, Tactile Soundscape & Ad Reservation Switch)`);
+  // 14I. Gameplay Expansion Suite: Cloud Bubble Lift, Rotating Star Spinner, & 6 Complex Multi-Stroke Procedural Archetypes
+  const bubM = new RainbowOrbitModel({ persistProgress: false });
+  bubM.loadCustomSpec({
+    id: 997,
+    name: 'BubblePhysicsProof',
+    hint: '',
+    ballStart: { x: 300, y: 450 },
+    inkBudget: 1000,
+    platforms: [],
+    planets: [{ x: 1050, y: 200, radius: 50, gravityRadius: 180, strength: 12000000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' }],
+    crystals: [],
+    bubbles: [{ x: 305, y: 455, radius: 42, riseSpeed: 230, driftX: 90, burstY: 220, color: '#38BDF8' }],
+    stars: [{ x: 400, y: 300 }],
+  });
+  bubM.launch();
+  let sawBubCap = false;
+  let sawBubPop = false;
+  let peakBubY = 450;
+  for (let f = 0; f < 160; f++) {
+    const ev = bubM.stepPhysics(ORBIT_FIXED_DT);
+    if (ev.bubbleCaptured) sawBubCap = true;
+    if (ev.bubblePopped) sawBubPop = true;
+    if (bubM.ball.y < peakBubY) peakBubY = bubM.ball.y;
+    if (sawBubPop) break;
+  }
+  assert.equal(sawBubCap, true, 'Cloud Bubble must capture Buddy and float upward');
+  assert.equal(sawBubPop, true, 'Cloud Bubble must auto-pop cleanly upon reaching burstY ceiling');
+  assert.ok(peakBubY <= 230, `Cloud Bubble must lift Buddy upward against gravity (peakY=${peakBubY})`);
+  // Manual Tap-to-Pop verification
+  bubM.resetBall(false);
+  bubM.launch();
+  bubM.stepPhysics(ORBIT_FIXED_DT);
+  assert.equal(bubM.activeBubbleIdx, 0, 'Buddy must be actively inside Bubble #0');
+  const manPop = bubM.popActiveBubble(true);
+  assert.ok(manPop && manPop.manual === true && bubM.activeBubbleIdx === -1, 'Manual popActiveBubble(true) must immediately release Buddy');
+
+  // Rotating Star Spinner 120Hz prevAngle interpolation & bouncy blade catapult test
+  const spinM = new RainbowOrbitModel({ persistProgress: false });
+  spinM.loadCustomSpec({
+    id: 996,
+    name: 'SpinnerPhysicsProof',
+    hint: '',
+    ballStart: { x: 420, y: 310 },
+    inkBudget: 1000,
+    platforms: [],
+    planets: [{ x: 1050, y: 200, radius: 50, gravityRadius: 180, strength: 12000000, isGoal: true, bodyColor: '#FFE169', patchColorA: '#FDA4AF', patchColorB: '#93C5FD' }],
+    crystals: [],
+    spinners: [{ x: 440, y: 400, radius: 86, bladeWidth: 18, bladeCount: 4, angularSpeed: 2.6, initialAngle: 0, bouncy: true, color: '#F472B6' }],
+    stars: [{ x: 600, y: 250 }],
+  });
+  spinM.launch();
+  let sawSpinHit = false;
+  let sawAngleStep = false;
+  for (let f = 0; f < 90; f++) {
+    const ev = spinM.stepPhysics(ORBIT_FIXED_DT);
+    if (spinM.spinnerAngles[0] !== spinM.spinnerPrevAngles[0]) sawAngleStep = true;
+    if (ev.spinnerHit && ev.spinnerHit.bouncy) { sawSpinHit = true; break; }
+  }
+  assert.equal(sawAngleStep, true, 'StarSpinner must advance angle relative to prevAngle for 120Hz interpolation');
+  assert.equal(sawSpinHit, true, 'Bouncy StarSpinner blade must strike and catapult Buddy');
+  sfxProbe.playBubbleCapture(0);
+  sfxProbe.playBubblePop(0.2);
+  sfxProbe.playSpinnerBat(-0.2, true);
+
+  // Verify all 6 brand-new complex procedural archetypes (Anti-Freebie + 60Hz multi-stroke solvability!)
+  const complexArchetypes = [
+    'bubble_sky_lift',
+    'windmill_catapult',
+    'cannon_sky_relay',
+    'seesaw_vault_chain',
+    'boulder_gate_heist',
+    'grand_rube_goldberg',
+  ];
+  let multiStrokeGenerated = 0;
+  let dualNdzGenerated = 0;
+  for (const arch of complexArchetypes) {
+    const gen = generateSolvedOrbitLevel(20261211 + arch.length * 1337, 10, arch);
+    assert.equal(gen.archetype, arch, `Procedural generator must cleanly solve new archetype ${arch}`);
+    assert.ok(gen.solutionStrokes && gen.solutionStrokes.length >= 1, `${arch} must return solutionStrokes`);
+    if (gen.solutionStrokes.length >= 2) multiStrokeGenerated++;
+    if ((gen.spec.noDrawZones?.length ?? 0) >= 2) dualNdzGenerated++;
+    // Anti-freebie
+    const e0 = new RainbowOrbitModel({ persistProgress: false });
+    e0.loadCustomSpec(gen.spec, null, 'endless', 10);
+    e0.launch();
+    let e0Won = false;
+    for (let f = 0; f < 400; f++) {
+      const r = e0.stepPhysics(ORBIT_FIXED_DT);
+      if (r.won) { e0Won = true; break; }
+      if (r.crashed) break;
+    }
+    assert.equal(e0Won, false, `Complex archetype ${arch} must NOT auto-win with 0 strokes`);
+    // Guaranteed multi-stroke solvability
+    const e1 = new RainbowOrbitModel({ persistProgress: false });
+    e1.loadCustomSpec(gen.spec, gen.solutionStrokes, 'endless', 10);
+    e1.strokes = gen.solutionStrokes.map((st) => ({ ...st, points: st.points.map((p) => ({ ...p })) }));
+    e1.launch();
+    let e1Won = false;
+    for (let f = 0; f < 420; f++) {
+      const r = e1.stepPhysics(ORBIT_FIXED_DT);
+      if (r.won) { e1Won = true; break; }
+      if (r.crashed) break;
+    }
+    assert.equal(e1Won, true, `Complex archetype ${arch} must deterministically WIN with its ${gen.solutionStrokes.length}-stroke blueprint`);
+  }
+  assert.ok(multiStrokeGenerated >= 3, `Complex archetypes must generate >=3 true 2-stroke puzzles (got ${multiStrokeGenerated}/6)`);
+  assert.ok(dualNdzGenerated >= 1, `T4+ complex archetypes must exercise Dual No-Draw Storm Zones (got ${dualNdzGenerated})`);
+
+  console.log(`[test-sandbox-3] PASS 14: sb-rainbow-orbit Scheme B Balance & Gameplay Expansion (4.0x Boost, Brush-Isolated Sculpting, BubbleLift + StarSpinner, 6/6 Complex Archetypes [${multiStrokeGenerated} Multi-Stroke, ${dualNdzGenerated} Dual-NDZ], ${constrainedCampaignCount}/96 Constrained Campaign + ${t3ConstrainedCount}/16 T3+ Endless)`);
 }
 
 // 15. PASS 15: sb-zombie-rescue Escape-from-Duckov Tactical Extraction Gunplay Suite

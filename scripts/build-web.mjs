@@ -79,7 +79,7 @@ const SECTIONS = [
     key: 'action',
     pill: `横屏动作 & 策略 · ${sandboxRes.games.length} 款`,
     pillBg: '#FACC15',
-    sub: '真 3D 单塔放置塔防（星穹魔塔 TapTap 专属版）+ 3D 射击（暗夜街区双枪 / 灰盒钩索 FPS）+ 2D 精品（深夜拍蚊子 / 彩虹引力画线）',
+    sub: '真 3D 单塔放置塔防（星穹魔塔 TapTap 专属版）+ 3D 射击（暗夜街区双枪 / 灰盒钩索 FPS）+ 2D 精品（深夜拍蚊子 / 画条路）',
   },
   {
     key: 'runway2048',

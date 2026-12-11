@@ -1,4 +1,4 @@
-# 《画个路》 — 微信小游戏上架包
+# 《画条路》 — 微信小游戏上架包
 
 - **已绑定 AppID**：`wxcdfba40d60505d2a`
 - **导入路径**：`release/wechat/rainbow-orbit/`

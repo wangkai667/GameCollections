@@ -59,8 +59,19 @@ export const ROPE_FEEL = {
     DIAL_RADIUS: 42,
     DIAL_HIT_RADIUS: 54,
     DIAL_SPIN_SEC: 0.28,
+    /** Seamless one-handed Tap-to-Select thresholds alongside full Drag-and-Drop */
+    TAP_SELECT_MAX_MS: 220,
+    TAP_SELECT_MAX_DIST: 18,
+    /** Smooth parabolic plug hop flight duration & peak lift for Tap-Select & Free Undo */
+    PLUG_FLIGHT_SEC: 0.14,
+    PLUG_FLIGHT_ARC_PX: 42,
     /** Live procedural multi-track Lo-Fi synth groove tempo */
     SYNTH_BPM: 112,
+    /** Celebratory board-clear beat before Victory Modal glides in + star stagger */
+    VICTORY_DELAY_SEC: 0.36,
+    STAR_STAGGER_SEC: 0.15,
+    /** Coupled Brass Ring shatter half-arc shard lifetime */
+    RING_SHARD_DUR_SEC: 0.54,
     /** Brief settle delay after dropping a plug before checking clears */
     SETTLE_CHECK_SEC: 0.14,
     /** Micro-hitstop peak tension freeze on single snap vs cascade/ring burst (tactile snap punch!) */
@@ -85,9 +96,10 @@ export const ROPE_FEEL = {
     MAX_FIXED_SUBSTEPS: 4,
     /** Clamped max frame dt (prevents spiral of death on tab resume) */
     MAX_DT_SEC: 0.05,
-    /** Haptic & live-uncross audio throttles */
+    /** Haptic & live-uncross/cord-brush audio throttles */
     HAPTIC_THROTTLE_MS: 110,
     UNCROSS_AUDIO_THROTTLE_MS: 75,
+    CORD_BRUSH_THROTTLE_MS: 95,
     /** Extra moves granted on Revive */
     REVIVE_BONUS_MOVES: 5,
     /** Silent DDA mercy: after 2 consecutive fails on the SAME level, add +1 grace move (max +2) */
@@ -97,6 +109,7 @@ export const ROPE_FEEL = {
     MAX_PARTICLES: 140,
     MAX_FLOAT_TEXTS: 16,
     MAX_RIPPLES: 12,
+    MAX_RING_SHARDS: 12,
 } as const;
 
 export type RopeColorId = 'coral' | 'cobalt' | 'sun' | 'mint' | 'tangerine' | 'violet' | 'sky' | 'berry';
@@ -366,13 +379,255 @@ export function resolveEffectiveSkin(pref: SkinPreference, tier: number, isDaily
     return 'djdeck';
 }
 
-/** Offline-safe IAA Ad Reservation Switch (set enabled=true once WeChat traffic-owner ads are approved) */
-export const UNTANGLE_AD_CONFIG = {
+/** Preview copy for the upcoming Big Tier & real-life scene unlock shown on Victory Modal! */
+export function getNextTierPreview(currentTier: number): { nameZh: string; sceneZh: string } {
+    if (currentTier <= 0) return { nameZh: 'T1 🎧三叉 + 🔄旋盘', sceneZh: '陶瓷洞洞板' };
+    if (currentTier === 1) return { nameZh: 'T2 🔌卷曲短线', sceneZh: '牛仔裤兜' };
+    if (currentTier === 2) return { nameZh: 'T3 💍金属束线环', sceneZh: '原木录音台' };
+    if (currentTier === 3) return { nameZh: 'T4 🎛四维合流', sceneZh: '桌底排插' };
+    if (currentTier === 4) return { nameZh: 'T5 🔩单孔极限', sceneZh: '黑金打碟台' };
+    if (currentTier === 5) return { nameZh: 'T6 🔥双环宗师', sceneZh: '黑金打碟台' };
+    return { nameZh: `T${currentTier + 1} ∞无尽宗师`, sceneZh: '黑金打碟台' };
+}
+
+// ============================================================================
+// Offline Master Sticker Achievements & Milestone Quick-Jump Nodes
+// ============================================================================
+
+export type AchievementId =
+    | 'first_clear'
+    | 'combo_3'
+    | 'dial_wizard'
+    | 'ring_breaker'
+    | 'streak_5'
+    | 'star_collector'
+    | 'tier_denim'
+    | 'daily_master';
+
+export interface AchievementDef {
+    readonly id: AchievementId;
+    readonly icon: string;
+    readonly titleZh: string;
+    readonly descZh: string;
+    readonly color: string;
+}
+
+export const ACHIEVEMENTS: readonly AchievementDef[] = [
+    { id: 'first_clear', icon: '✨', titleZh: '初露锋芒', descZh: '丝滑解开第 1 关', color: '#10B981' },
+    { id: 'combo_3', icon: '🔥', titleZh: '多米诺大师', descZh: '单步连环弹走 ×3', color: '#F97316' },
+    { id: 'dial_wizard', icon: '🔄', titleZh: '搓盘魔术师', descZh: '旋盘单次弹走 2+ 线', color: '#2563EB' },
+    { id: 'ring_breaker', icon: '💍', titleZh: '破环专家', descZh: '触发束线环同步双爆', color: '#F59E0B' },
+    { id: 'streak_5', icon: '⚡', titleZh: '五连胜手感', descZh: '连续 5 关一次通关', color: '#8B5CF6' },
+    { id: 'star_collector', icon: '⭐', titleZh: '三星收藏家', descZh: '累计获得 5 次三星', color: '#EAB308' },
+    { id: 'tier_denim', icon: '👖', titleZh: '裤兜奇兵', descZh: '解锁 T2 牛仔裤兜', color: '#0284C7' },
+    { id: 'daily_master', icon: '📅', titleZh: '每日宗师', descZh: '通关任意今日一结', color: '#EC4899' },
+];
+
+export interface TierMilestoneDef {
+    readonly level: number;
+    readonly tagZh: string;
+    readonly titleZh: string;
+    readonly subZh: string;
+    readonly accent: string;
+}
+
+export const TIER_MILESTONES: readonly TierMilestoneDef[] = [
+    { level: 1, tagZh: 'Lv 1', titleZh: '新手启程', subZh: '软绳连爆 · 陶瓷板', accent: '#10B981' },
+    { level: 5, tagZh: 'Lv 5', titleZh: 'T1 三叉耳机', subZh: 'Y型三端联动', accent: '#3B82F6' },
+    { level: 7, tagZh: 'Lv 7', titleZh: 'T1 DJ 旋盘', subZh: '中央旋钮转内盘', accent: '#2563EB' },
+    { level: 10, tagZh: 'Lv 10', titleZh: 'T2 牛仔裤兜', subZh: '弹簧短卷线接力', accent: '#0284C7' },
+    { level: 15, tagZh: 'Lv 15', titleZh: 'T3 原木束线', subZh: '金属束线环双爆', accent: '#D97706' },
+    { level: 20, tagZh: 'Lv 20', titleZh: 'T4 桌底排插', subZh: '四大机制合流', accent: '#EF4444' },
+    { level: 25, tagZh: 'Lv 25', titleZh: 'T5 黑金打碟', subZh: '单空孔极限腾挪', accent: '#8B5CF6' },
+    { level: 30, tagZh: 'Lv 30', titleZh: 'T6 双环宗师', subZh: '金银双环无尽阶', accent: '#F59E0B' },
+];
+
+/** Commercial WeChat Traffic-Owner IAA Ad Placement Identifiers */
+export type UntangleRewardSlot =
+    | 'hint_refill'
+    | 'snip_refill'
+    | 'revive_moves'
+    | 'victory_double_coins'
+    | 'skin_unlock'
+    | 'extra_socket'
+    | 'skin_trial'
+    | 'checkin_double';
+
+export interface UntangleAdConfig {
+    /**
+     * Master IAA Ad Switch:
+     * - false (default): 100% offline-playable mode (zero network/wx ad calls, zero AD clutter, instant helpers)
+     * - true: activates real WeChat wx.createRewardedVideoAd / Interstitial / Banner / CustomAd flows!
+     */
+    enabled: boolean;
+    /** Granular per-format toggles (only active when master `enabled === true`) */
+    rewardedEnabled: boolean;
+    interstitialEnabled: boolean;
+    bannerEnabled: boolean;
+    customAdEnabled: boolean;
+    /** Anti-churn Interstitial pacing (never before Lv 4, >= 90s cooldown, every 3 clears) */
+    interstitialMinLevel: number;
+    interstitialCooldownSec: number;
+    interstitialEveryNLevels: number;
+    /** Default shared Rewarded Video unit ID (used unless a per-slot override is filled) */
+    rewardedVideoUnitId: string;
+    /** Optional per-placement Rewarded Video unit IDs for granular eCPM reporting in WeChat MP */
+    rewardedSlotUnitIds: Partial<Record<UntangleRewardSlot, string>>;
+    interstitialUnitId: string;
+    bannerUnitId: string;
+    customAdUnitId: string;
+}
+
+/**
+ * Offline-Safe WeChat IAA Ad Configuration.
+ * Once WeChat Traffic-Owner (流量主) is approved:
+ *   1. Set `enabled: true`
+ *   2. Fill `rewardedVideoUnitId` / `interstitialUnitId` / `bannerUnitId` from WeChat MP Console.
+ */
+export const UNTANGLE_AD_CONFIG: UntangleAdConfig = {
     enabled: false,
+    rewardedEnabled: true,
+    interstitialEnabled: true,
+    bannerEnabled: false,
+    customAdEnabled: false,
+    interstitialMinLevel: 4,
+    interstitialCooldownSec: 90,
+    interstitialEveryNLevels: 3,
     rewardedVideoUnitId: '',
+    rewardedSlotUnitIds: {},
     interstitialUnitId: '',
     bannerUnitId: '',
+    customAdUnitId: '',
 };
+
+/** Soft-Currency Economy & IAA Refill Balance Tokens */
+export const ECONOMY_CONFIG = {
+    START_COINS: 80,
+    COIN_BASE_WIN: 20,
+    COIN_PER_STAR: 10,
+    COIN_PER_COMBO: 5,
+    COIN_BOSS_BONUS: 25,
+    COIN_DAILY_BONUS: 60,
+    HINT_REFILL_COINS: 60,
+    SNIP_REFILL_COINS: 80,
+    EXTRA_SOCKET_COINS: 90,
+    HINT_REFILL_AMOUNT: 2,
+    SNIP_REFILL_AMOUNT: 1,
+} as const;
+
+/** Dynamic 2×~5× Victory Multiplier Gauge helper (shared identically by Renderer & Controller!) */
+export function getVictoryMultiplierForPos(pos01: number): 2 | 3 | 5 {
+    const p = Math.max(0, Math.min(1, pos01));
+    if (p >= 0.4 && p <= 0.6) return 5;
+    if (p >= 0.22 && p <= 0.78) return 3;
+    return 2;
+}
+
+/** Smooth 0..1 sine-glide needle position at elapsed time `t` */
+export function sampleVictoryGaugePos(timeSec: number): number {
+    return 0.5 + 0.46 * Math.sin(timeSec * 3.1);
+}
+
+export type CordSkinId = 'silicone' | 'braided' | 'neon' | 'pearl' | 'metallic' | 'rainbow';
+
+export type RarityTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export interface CordSkinDef {
+    readonly id: CordSkinId;
+    readonly nameZh: string;
+    readonly descZh: string;
+    readonly costCoins: number;
+    readonly rarity: RarityTier;
+    readonly accent: string;
+    readonly adUnlockable: boolean;
+    /** Cumulative rewarded video views required to permanently unlock without coins */
+    readonly adUnlockSteps: number;
+}
+
+/** 6 Pure-Procedural Tactile Cord Material Skins (0 KB external images!) */
+export const CORD_SKINS: readonly CordSkinDef[] = [
+    {
+        id: 'silicone',
+        nameZh: '液态硅胶',
+        descZh: '经典Q弹柔滑质感',
+        costCoins: 0,
+        rarity: 'common',
+        accent: '#64748B',
+        adUnlockable: false,
+        adUnlockSteps: 0,
+    },
+    {
+        id: 'braided',
+        nameZh: '发烧编织',
+        descZh: 'Hi-Fi人字尼龙纹',
+        costCoins: 150,
+        rarity: 'uncommon',
+        accent: '#10B981',
+        adUnlockable: true,
+        adUnlockSteps: 2,
+    },
+    {
+        id: 'neon',
+        nameZh: '霓虹光缆',
+        descZh: '赛博透光脉动芯',
+        costCoins: 260,
+        rarity: 'rare',
+        accent: '#06B6D4',
+        adUnlockable: true,
+        adUnlockSteps: 2,
+    },
+    {
+        id: 'pearl',
+        nameZh: '糖果串珠',
+        descZh: '高光弹珠串链感',
+        costCoins: 380,
+        rarity: 'epic',
+        accent: '#D946EF',
+        adUnlockable: true,
+        adUnlockSteps: 3,
+    },
+    {
+        id: 'metallic',
+        nameZh: '钛金软管',
+        descZh: '工业拉丝金属波纹',
+        costCoins: 520,
+        rarity: 'epic',
+        accent: '#94A3B8',
+        adUnlockable: true,
+        adUnlockSteps: 3,
+    },
+    {
+        id: 'rainbow',
+        nameZh: '极光流光',
+        descZh: '全息幻彩流光高光',
+        costCoins: 680,
+        rarity: 'legendary',
+        accent: '#F59E0B',
+        adUnlockable: true,
+        adUnlockSteps: 4,
+    },
+];
+
+export interface CheckInRewardDef {
+    readonly day: number;
+    readonly labelZh: string;
+    readonly icon: string;
+    readonly coins: number;
+    readonly bonusHints?: number;
+    readonly bonusSnips?: number;
+    readonly unlockSkin?: CordSkinId;
+}
+
+/** 7-Day 100% Offline Daily Check-In Retention Ladder */
+export const DAILY_CHECKIN_REWARDS: readonly CheckInRewardDef[] = [
+    { day: 1, labelZh: '+60 金币', icon: '🪙', coins: 60 },
+    { day: 2, labelZh: '+80 金币', icon: '🪙', coins: 80 },
+    { day: 3, labelZh: '提示 +2', icon: '💡', coins: 40, bonusHints: 2 },
+    { day: 4, labelZh: '+120 金币', icon: '🪙', coins: 120 },
+    { day: 5, labelZh: '剪刀 +1', icon: '✂', coins: 60, bonusSnips: 1 },
+    { day: 6, labelZh: '发烧编织线', icon: '🧶', coins: 80, unlockSkin: 'braided' },
+    { day: 7, labelZh: '极光流光限定', icon: '🌈', coins: 200, unlockSkin: 'rainbow' },
+];
 
 export interface HelperLimits {
     readonly hint: number;
@@ -843,7 +1098,8 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
     const ringPairCount = sub >= 2 || endlessIdx >= 1 ? 2 : 1;
     const shortCordCount = shape === 'studio_grid' || shape === 'double_ring' ? 2 : 1;
     const shortMaxReach = Math.max(365, 392 - Math.min(3, endlessIdx) * 6 - sub * 4);
-    const targetJackCount = Math.min(ropeCount, 3 + Math.floor((sub + Math.min(2, endlessIdx)) / 2));
+    const maxTargetJacks = yCableCount >= 1 && ringPairCount >= 2 ? 4 : Math.min(5, ropeCount);
+    const targetJackCount = Math.min(maxTargetJacks, 3 + Math.floor((sub + Math.min(2, endlessIdx)) / 2));
     const pinnedEnds = Math.min(3, 1 + Math.floor((sub + 1 + Math.min(2, endlessIdx)) / 2));
 
     // Strictly monotonic minMoves per sub-step (1->2->3->4->5) + macro climb across infinite tiers!

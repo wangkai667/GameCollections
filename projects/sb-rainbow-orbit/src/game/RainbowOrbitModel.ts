@@ -46,7 +46,7 @@ export const INK_COLORS: Record<InkKind, string> = {
 export const INK_COST_MULT: Record<InkKind, number> = {
     normal: 1.0,
     bounce: 1.15,
-    boost: 2.45,
+    boost: 4.0,
     magnet: 2.25,
 };
 /** Max Overdrive energy earnable purely from riding player-drawn Boost/Magnet ink (shatters fragile crystals >=0.42, cannot cheese normal purple crystals >=0.92!) */
@@ -165,6 +165,39 @@ export interface StarBomb {
     blastRadius?: number;
     /** Radial rocket impulse imparted to Buddy on trigger (default 540) */
     boostPower?: number;
+    color?: string;
+}
+
+/** Buoyant Pastel Cloud Bubble — wraps Buddy and lifts smoothly upward until hitting a drawn bridge, ceiling height, or player tap! */
+export interface BubbleLift {
+    x: number;
+    y: number;
+    radius: number;
+    /** Upward buoyant climb speed in px/s (default 215) */
+    riseSpeed?: number;
+    /** Optional horizontal gentle carry drift while floating (px/s) */
+    driftX?: number;
+    /** Ceiling Y height where bubble auto-pops with an upward-forward hop (default 125) */
+    burstY?: number;
+    color?: string;
+}
+
+/** Kinetic Rotating Star Spinner / Windmill — continuously rotating pastel paddles that scoop, bat & catapult Buddy and boulders! */
+export interface StarSpinner {
+    x: number;
+    y: number;
+    /** Length of each blade measured from center hub to tip */
+    radius: number;
+    /** Blade visual & collision thickness in px (default 18) */
+    bladeWidth?: number;
+    /** Radial blade count: 2 (propeller), 3 (tri-windmill), or 4 (cross wheel) */
+    bladeCount?: 2 | 3 | 4;
+    /** Constant angular velocity in rad/s (+CW, -CCW) */
+    angularSpeed: number;
+    /** Initial angle at simTime=0 (radians) */
+    initialAngle?: number;
+    /** Bouncy candy-pink paddle blades that catapult Buddy strongly on contact */
+    bouncy?: boolean;
     color?: string;
 }
 
@@ -365,6 +398,8 @@ export interface OrbitLevelSpec {
     cannons?: readonly StarCannon[];
     splitters?: readonly PrismSplitter[];
     bombs?: readonly StarBomb[];
+    bubbles?: readonly BubbleLift[];
+    spinners?: readonly StarSpinner[];
     seesaws?: readonly PhysicsSeesaw[];
     boulders?: readonly RollingBoulder[];
     twin?: TwinBuddySpec;
@@ -677,6 +712,9 @@ export interface StepPhysicsResult {
     cloneGravityFlipped?: { sign: 1 | -1; x: number; y: number };
     cloneCannonFired?: { idx: number; x: number; y: number; angle: number; color: string };
     bombDetonated?: { idx: number; x: number; y: number; radius: number; chain: number; shatteredCount: number; color: string };
+    bubbleCaptured?: { idx: number; x: number; y: number; color: string };
+    bubblePopped?: { idx: number; x: number; y: number; color: string; manual?: boolean };
+    spinnerHit?: { idx: number; x: number; y: number; color: string; bouncy: boolean };
     magnetLoop?: { x: number; y: number; isFullLoop: boolean };
     gutsSaved?: { x: number; y: number };
     comboCount?: number;
@@ -778,6 +816,68 @@ export function pointToSegmentDistance(px: number, py: number, x1: number, y1: n
     return { dist: Math.hypot(px - cx, py - cy), cx, cy, t };
 }
 
+export interface StrokeSculptTarget {
+    stroke: InkStroke;
+    strokeIndex: number;
+    mode: 'start' | 'end' | 'mid';
+    u: number;
+    pt: Vec2;
+    dist: number;
+}
+
+/**
+ * Finds an endpoint/midpoint sculpt target ONLY among strokes whose brush `kind` matches `activeBrush`.
+ * Once the player switches to a different brush (e.g. Normal -> Bounce), pressing near or right beside
+ * previous strokes will never hijack input into dragging them — it draws the newly selected brush directly.
+ */
+export function findSculptTargetForBrush(
+    strokes: readonly InkStroke[],
+    activeBrush: InkKind,
+    wx: number,
+    wy: number,
+    endHitR: number,
+    midHitR: number
+): StrokeSculptTarget | null {
+    let best: StrokeSculptTarget | null = null;
+    for (let si = strokes.length - 1; si >= 0; si--) {
+        const st = strokes[si];
+        if (st.kind !== activeBrush) continue;
+        const pts = st.points;
+        if (pts.length < 2) continue;
+        const dStart = Math.hypot(wx - pts[0].x, wy - pts[0].y);
+        const dEnd = Math.hypot(wx - pts[pts.length - 1].x, wy - pts[pts.length - 1].y);
+        if (dStart <= endHitR && (!best || dStart < best.dist)) {
+            best = { stroke: st, strokeIndex: si, mode: 'start', u: 0, pt: { x: pts[0].x, y: pts[0].y }, dist: dStart };
+        }
+        if (dEnd <= endHitR && (!best || dEnd < best.dist)) {
+            best = {
+                stroke: st,
+                strokeIndex: si,
+                mode: 'end',
+                u: 1,
+                pt: { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y },
+                dist: dEnd,
+            };
+        }
+        if (best && best.mode !== 'mid') break;
+        // Check interior segments for smooth bell-curve bridge sculpting (only when > 20px from endpoints)
+        if (st.length >= 64 && Math.min(dStart, dEnd) > endHitR * 1.2) {
+            let accLen = 0;
+            for (let j = 1; j < pts.length; j++) {
+                const segLen = Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y);
+                const hit = pointToSegmentDistance(wx, wy, pts[j - 1].x, pts[j - 1].y, pts[j].x, pts[j].y);
+                if (hit.dist <= midHitR && (!best || hit.dist < best.dist)) {
+                    const projLen = accLen + Math.hypot(hit.cx - pts[j - 1].x, hit.cy - pts[j - 1].y);
+                    const u = Math.max(0.14, Math.min(0.86, projLen / Math.max(1, st.length)));
+                    best = { stroke: st, strokeIndex: si, mode: 'mid', u, pt: { x: hit.cx, y: hit.cy }, dist: hit.dist };
+                }
+                accLen += segLen;
+            }
+        }
+    }
+    return best;
+}
+
 const STORAGE_KEY = 'sb_rainbow_orbit_v2';
 
 export type OrbitPlayMode = 'campaign' | 'endless' | 'daily';
@@ -833,6 +933,14 @@ export class RainbowOrbitModel {
     public bombFuseTimer: number[] = [];
     public bombFlash: number[] = [];
     public bombChainCount = 0;
+    public bubbleUsed: boolean[] = [];
+    public bubbleFlash: number[] = [];
+    public activeBubbleIdx = -1;
+    public activeBubbleTimer = 0;
+    public spinnerAngles: number[] = [];
+    public spinnerPrevAngles: number[] = [];
+    public spinnerFlash: number[] = [];
+    public spinnerCooldown: number[] = [];
     public readonly clones: CloneBall[] = [
         { active: false, x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0, rot: 0, overdrive: 0, portalCooldown: 0, hueColor: '#38BDF8', trail: [] },
         { active: false, x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0, rot: 0, overdrive: 0, portalCooldown: 0, hueColor: '#FB7185', trail: [] },
@@ -1395,6 +1503,14 @@ export class RainbowOrbitModel {
         this.bombFuseTimer = (sp.bombs ?? []).map(() => 0);
         this.bombFlash = (sp.bombs ?? []).map(() => 0);
         this.bombChainCount = 0;
+        this.bubbleUsed = (sp.bubbles ?? []).map(() => false);
+        this.bubbleFlash = (sp.bubbles ?? []).map(() => 0);
+        this.activeBubbleIdx = -1;
+        this.activeBubbleTimer = 0;
+        this.spinnerAngles = (sp.spinners ?? []).map((sn) => sn.initialAngle ?? 0);
+        this.spinnerPrevAngles = (sp.spinners ?? []).map((sn) => sn.initialAngle ?? 0);
+        this.spinnerFlash = (sp.spinners ?? []).map(() => 0);
+        this.spinnerCooldown = (sp.spinners ?? []).map(() => 0);
         for (const c of this.clones) {
             c.active = false;
             c.trail.length = 0;
@@ -1500,6 +1616,33 @@ export class RainbowOrbitModel {
         this.confinedTimer = 0;
         this.registerTrick('星炮直击', 220);
         return { idx: ci, x: c.x, y: c.y, angle, color: c.color ?? '#F59E0B' };
+    }
+
+    /** Deterministic rotation angle of StarSpinner `si` at timestamp `time`. */
+    public getSpinnerAngle(si: number, time = this.simTime): number {
+        const sn = this.spec.spinners?.[si];
+        if (!sn) return 0;
+        return (sn.initialAngle ?? 0) + time * sn.angularSpeed;
+    }
+
+    /** Pops Buddy out of the active Cloud Bubble (called on ceiling burst, stroke contact, OR mid-flight player tap!). */
+    public popActiveBubble(manual = false): { idx: number; x: number; y: number; color: string; manual?: boolean } | null {
+        const bi = this.activeBubbleIdx;
+        const bub = this.spec.bubbles?.[bi];
+        if (bi < 0 || !bub || !this.simulating || this.levelWon || this.levelFailed) return null;
+        const b = this.ball;
+        this.activeBubbleIdx = -1;
+        this.activeBubbleTimer = 0;
+        this.bubbleFlash[bi] = 1.0;
+        // Crisp joyful release pop impulse while preserving horizontal flow
+        b.vy = manual ? Math.min(b.vy, -135) : Math.min(b.vy, -88);
+        if (bub.driftX !== undefined && Math.abs(b.vx) < Math.abs(bub.driftX) * 0.9) {
+            b.vx = bub.driftX;
+        }
+        this.stallTimer = 0;
+        this.confinedTimer = 0;
+        this.registerTrick(manual ? '指尖破泡' : '云泡破空', 160);
+        return { idx: bi, x: b.x, y: b.y, color: bub.color ?? '#38BDF8', manual: manual || undefined };
     }
 
     /** Registers a stylish trick into the live Combo Escalation Engine (×1..×10) & Victory Trick Breakdown! */
@@ -2517,6 +2660,12 @@ export class RainbowOrbitModel {
         shadow.splitterUsed = this.splitterUsed.slice();
         shadow.bombDetonated = this.bombDetonated.slice();
         shadow.bombFuseTimer = this.bombFuseTimer.slice();
+        shadow.bubbleUsed = this.bubbleUsed.slice();
+        shadow.activeBubbleIdx = this.activeBubbleIdx;
+        shadow.activeBubbleTimer = this.activeBubbleTimer;
+        shadow.spinnerAngles = this.spinnerAngles.slice();
+        shadow.spinnerPrevAngles = this.spinnerPrevAngles.slice();
+        shadow.spinnerCooldown = this.spinnerCooldown.slice();
         for (let ci = 0; ci < shadow.clones.length; ci++) {
             const src = this.clones[ci];
             const dst = shadow.clones[ci];
@@ -2664,6 +2813,9 @@ export class RainbowOrbitModel {
         let cloneGravityFlipped: StepPhysicsResult['cloneGravityFlipped'];
         let cloneCannonFired: StepPhysicsResult['cloneCannonFired'];
         let bombDetonated: StepPhysicsResult['bombDetonated'];
+        let bubbleCaptured: StepPhysicsResult['bubbleCaptured'];
+        let bubblePopped: StepPhysicsResult['bubblePopped'];
+        let spinnerHit: StepPhysicsResult['spinnerHit'];
         let magnetLoop: StepPhysicsResult['magnetLoop'];
         let gutsSaved: StepPhysicsResult['gutsSaved'];
         let trickLabel: string | undefined;
@@ -2706,6 +2858,15 @@ export class RainbowOrbitModel {
         }
         for (let i = 0; i < this.bombFlash.length; i++) {
             if (this.bombFlash[i] > 0) this.bombFlash[i] = Math.max(0, this.bombFlash[i] - dt * 3.2);
+        }
+        for (let i = 0; i < this.bubbleFlash.length; i++) {
+            if (this.bubbleFlash[i] > 0) this.bubbleFlash[i] = Math.max(0, this.bubbleFlash[i] - dt * 3.5);
+        }
+        for (let i = 0; i < this.spinnerFlash.length; i++) {
+            if (this.spinnerFlash[i] > 0) this.spinnerFlash[i] = Math.max(0, this.spinnerFlash[i] - dt * 4.2);
+        }
+        for (let i = 0; i < this.spinnerAngles.length; i++) {
+            this.spinnerPrevAngles[i] = this.spinnerAngles[i];
         }
         for (const c of this.clones) {
             if (c.active) {
@@ -2868,15 +3029,34 @@ export class RainbowOrbitModel {
             for (let i = 0; i < this.cannonCooldown.length; i++) {
                 if (this.cannonCooldown[i] > 0) this.cannonCooldown[i] = Math.max(0, this.cannonCooldown[i] - subDt);
             }
+            for (let i = 0; i < this.spinnerCooldown.length; i++) {
+                if (this.spinnerCooldown[i] > 0) this.spinnerCooldown[i] = Math.max(0, this.spinnerCooldown[i] - subDt);
+            }
+            if (sp.spinners) {
+                for (let si = 0; si < sp.spinners.length; si++) {
+                    this.spinnerAngles[si] = (sp.spinners[si].initialAngle ?? 0) + this.simTime * sp.spinners[si].angularSpeed;
+                }
+            }
 
             let stepHasContact = false;
             let stepContactNx = 0;
             let stepContactNy = -1;
 
-            // 1. Ambient gentle sky gravity (invertible via Gravity Flip Rings!) + Cosmic Wind + Planet Gravity Wells!
+            // 1. Ambient gentle sky gravity (or buoyant Cloud Bubble Lift!) + Cosmic Wind + Planet Gravity Wells!
             let ax = 0;
             const skyGy = ORBIT_GRAVITY_Y * this.gravitySign;
             let ay = skyGy;
+            const ridingBubble = this.activeBubbleIdx >= 0 ? sp.bubbles?.[this.activeBubbleIdx] : undefined;
+            if (ridingBubble) {
+                this.activeBubbleTimer += subDt;
+                const riseSpd = ridingBubble.riseSpeed ?? 215;
+                ay = (-riseSpd - b.vy) * 8.5;
+                if (ridingBubble.driftX !== undefined) {
+                    ax += (ridingBubble.driftX - b.vx) * 2.4;
+                } else {
+                    ax += -b.vx * 0.65;
+                }
+            }
 
             if (sp.winds) {
                 for (const wz of sp.winds) {
@@ -2901,7 +3081,7 @@ export class RainbowOrbitModel {
                         const u = Math.max(0, Math.min(1, (pl.gravityRadius - dist) / fadeBand));
                         edgeWeight = u * u * (3 - 2 * u);
                     }
-                    const force = (pl.strength / (clampedD * clampedD)) * edgeWeight;
+                    const force = (pl.strength / (clampedD * clampedD)) * edgeWeight * (ridingBubble && !pl.isGoal ? 0.45 : 1.0);
                     ax += (dx / dist) * force;
                     ay += (dy / dist) * force;
                     // Goal Rim "Lip-In" Kindness: gently pull Buddy home when grazing the outer rim at low speed!
@@ -3000,6 +3180,39 @@ export class RainbowOrbitModel {
             }
             if (hitSeesaw.creak && (!seesawCreak || hitSeesaw.creak.intensity > seesawCreak.intensity)) {
                 seesawCreak = hitSeesaw.creak;
+            }
+
+            // 2a2. Kinetic Rotating Star Spinners / Windmills (real blade tangential scoop & catapult!)
+            if (sp.spinners && sp.spinners.length > 0) {
+                const spHit = this._collideBodyWithSpinners(b, ORBIT_BALL_RADIUS, true);
+                if (spHit.contact) {
+                    stepHasContact = true;
+                    stepContactNx = spHit.nx;
+                    stepContactNy = spHit.ny;
+                }
+                if (spHit.hit) {
+                    bounced = true;
+                    if (spHit.bouncy) {
+                        bounceStrong = true;
+                        bouncedKind = 'bumper';
+                    } else if (!bounceStrong && !bouncedKind) {
+                        bouncedKind = 'platform';
+                    }
+                    if (spHit.impactSpeed >= bounceSpeed || spHit.bouncy) {
+                        bounceSpeed = Math.max(bounceSpeed, spHit.impactSpeed);
+                        hasBounceNormal = true;
+                        bounceNx = spHit.nx;
+                        bounceNy = spHit.ny;
+                    }
+                    if (spHit.spinnerEvent) {
+                        spinnerHit = spHit.spinnerEvent;
+                        if (spHit.bouncy) {
+                            b.overdrive = Math.min(1, b.overdrive + 0.34);
+                            this._rechargeStarHop(1);
+                        }
+                        recordTrick(spHit.bouncy ? '弹力风车' : '风车抛射', 175);
+                    }
+                }
             }
 
             // 2b. Orbital Switch Orbs & Prismatic Barrier Gates!
@@ -3380,6 +3593,36 @@ export class RainbowOrbitModel {
             const rotLinear = stepHasContact ? b.vx * -stepContactNy + b.vy * stepContactNx : b.vx * 0.68;
             b.rot += (rotLinear / ORBIT_BALL_RADIUS) * subDt;
 
+            // 3b. Cloud Bubble Lift — ceiling burstY auto-pop, stroke/platform contact auto-pop, OR capture into unused bubble!
+            if (this.activeBubbleIdx >= 0 && sp.bubbles?.[this.activeBubbleIdx]) {
+                const activeBub = sp.bubbles[this.activeBubbleIdx];
+                const burstCeiling = activeBub.burstY ?? 125;
+                const hitSurfaceAfterGrace = this.activeBubbleTimer >= 0.16 && (stepHasContact || bounced || bounceStrong || boosted);
+                if (b.y <= burstCeiling || hitSurfaceAfterGrace) {
+                    const popped = this.popActiveBubble(false);
+                    if (popped) bubblePopped = popped;
+                }
+            } else if (sp.bubbles) {
+                for (let bi = 0; bi < sp.bubbles.length; bi++) {
+                    if (this.bubbleUsed[bi]) continue;
+                    const bub = sp.bubbles[bi];
+                    if (Math.hypot(b.x - bub.x, b.y - bub.y) < bub.radius + ORBIT_BALL_RADIUS * 0.55) {
+                        this.bubbleUsed[bi] = true;
+                        this.activeBubbleIdx = bi;
+                        this.activeBubbleTimer = 0;
+                        this.bubbleFlash[bi] = 1.0;
+                        b.vy = Math.min(b.vy * 0.25, -80);
+                        b.vx = b.vx * 0.55 + (bub.driftX ?? 0) * 0.5;
+                        this._rechargeStarHop(1);
+                        this.stallTimer = 0;
+                        this.confinedTimer = 0;
+                        bubbleCaptured = { idx: bi, x: bub.x, y: bub.y, color: bub.color ?? '#38BDF8' };
+                        recordTrick('云泡浮升', 180);
+                        break;
+                    }
+                }
+            }
+
             // 4. Bidirectional Pastel Wormhole Portals!
             if (sp.portals && b.portalCooldown <= 0) {
                 for (const p of sp.portals) {
@@ -3691,6 +3934,9 @@ export class RainbowOrbitModel {
                             splitterHit,
                             cloneRelay,
                             bombDetonated,
+                            bubbleCaptured,
+                            bubblePopped,
+                            spinnerHit,
                             magnetLoop,
                             gutsSaved,
                             comboCount: this.comboCount || undefined,
@@ -4108,6 +4354,9 @@ export class RainbowOrbitModel {
             cloneGravityFlipped,
             cloneCannonFired,
             bombDetonated,
+            bubbleCaptured,
+            bubblePopped,
+            spinnerHit,
             magnetLoop,
             gutsSaved,
             comboCount: this.comboCount || undefined,
@@ -4126,6 +4375,8 @@ export class RainbowOrbitModel {
 
     private _finalizeVictory(goalPlanet: GravityPlanet, winX: number, winY: number): void {
         const b = this.ball;
+        this.activeBubbleIdx = -1;
+        this.activeBubbleTimer = 0;
         this.levelWon = true;
         this.victoryTimer = ORBIT_VICTORY_ORBIT_DURATION;
         b.captured = true;
@@ -4744,6 +4995,118 @@ export class RainbowOrbitModel {
         }
     }
 
+    /** Collides a circular dynamic body (Hero, Rolling Boulder, or Twin Buddy) against all rotating StarSpinner blades! */
+    private _collideBodyWithSpinners(
+        body: { x: number; y: number; vx: number; vy: number },
+        bodyRadius: number,
+        emitHeroEvent: boolean
+    ): {
+        hit: boolean;
+        contact: boolean;
+        nx: number;
+        ny: number;
+        impactSpeed: number;
+        bouncy: boolean;
+        spinnerEvent?: { idx: number; x: number; y: number; color: string; bouncy: boolean };
+    } {
+        const spinners = this.spec.spinners;
+        if (!spinners || spinners.length === 0) {
+            return { hit: false, contact: false, nx: 0, ny: -1, impactSpeed: 0, bouncy: false };
+        }
+        let hit = false;
+        let contact = false;
+        let outNx = 0;
+        let outNy = -1;
+        let bestImpact = 0;
+        let anyBouncy = false;
+        let spinnerEvent: { idx: number; x: number; y: number; color: string; bouncy: boolean } | undefined;
+
+        for (let si = 0; si < spinners.length; si++) {
+            const sn = spinners[si];
+            const angle0 = this.spinnerAngles[si] ?? sn.initialAngle ?? 0;
+            const bladeCount = sn.bladeCount ?? 4;
+            const halfW = (sn.bladeWidth ?? 18) * 0.5;
+            const minR = bodyRadius + halfW;
+            const stepAng = (Math.PI * 2) / bladeCount;
+
+            for (let k = 0; k < bladeCount; k++) {
+                const a = angle0 + k * stepAng;
+                const x2 = sn.x + Math.cos(a) * sn.radius;
+                const y2 = sn.y + Math.sin(a) * sn.radius;
+                const seg = pointToSegmentDistanceInto(body.x, body.y, sn.x, sn.y, x2, y2, this._segOut);
+                if (seg.dist >= minR) continue;
+
+                let nx: number;
+                let ny: number;
+                if (seg.dist > 0.0001) {
+                    nx = (body.x - seg.cx) / seg.dist;
+                    ny = (body.y - seg.cy) / seg.dist;
+                } else {
+                    const sgn = sn.angularSpeed >= 0 ? 1 : -1;
+                    nx = -Math.sin(a) * sgn;
+                    ny = Math.cos(a) * sgn;
+                }
+                body.x = seg.cx + nx * (minR + 0.5);
+                body.y = seg.cy + ny * (minR + 0.5);
+
+                // Exact kinematic blade surface velocity v_blade = omega x r
+                const rx = seg.cx - sn.x;
+                const ry = seg.cy - sn.y;
+                const bladeVx = -sn.angularSpeed * ry;
+                const bladeVy = sn.angularSpeed * rx;
+                const relVx = body.vx - bladeVx;
+                const relVy = body.vy - bladeVy;
+                const relVn = relVx * nx + relVy * ny;
+
+                contact = true;
+                outNx = nx;
+                outNy = ny;
+
+                if (relVn < 0) {
+                    const rest = sn.bouncy ? 1.18 : 0.48;
+                    const j = -(1 + rest) * relVn;
+                    body.vx += j * nx;
+                    body.vy += j * ny;
+
+                    // Tangential scoop transfer so spinning windmill paddles gracefully carry & fling Buddy!
+                    const tx = -ny;
+                    const ty = nx;
+                    const relVt = (body.vx - bladeVx) * tx + (body.vy - bladeVy) * ty;
+                    const scoop = sn.bouncy ? 0.55 : 0.42;
+                    body.vx -= relVt * scoop * tx;
+                    body.vy -= relVt * scoop * ty;
+
+                    if (sn.bouncy) {
+                        const outN = body.vx * nx + body.vy * ny;
+                        if (outN < 440) {
+                            body.vx += nx * (440 - outN);
+                            body.vy += ny * (440 - outN);
+                        }
+                    }
+
+                    const imp = Math.abs(relVn) + Math.hypot(bladeVx, bladeVy) * 0.35;
+                    if (imp > 45 || sn.bouncy) {
+                        hit = true;
+                        if (sn.bouncy) anyBouncy = true;
+                        if (imp > bestImpact) bestImpact = imp;
+                        this.spinnerFlash[si] = 1.0;
+                        if (emitHeroEvent && (this.spinnerCooldown[si] ?? 0) <= 0) {
+                            this.spinnerCooldown[si] = 0.18;
+                            spinnerEvent = {
+                                idx: si,
+                                x: seg.cx,
+                                y: seg.cy,
+                                color: sn.color ?? (sn.bouncy ? '#F472B6' : '#38BDF8'),
+                                bouncy: Boolean(sn.bouncy),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        return { hit, contact, nx: outNx, ny: outNy, impactSpeed: bestImpact, bouncy: anyBouncy, spinnerEvent };
+    }
+
     private _collideBodyWithSeesaws(
         body: { x: number; y: number; vx: number; vy: number },
         radius: number,
@@ -4833,6 +5196,7 @@ export class RainbowOrbitModel {
                 if (pHit.hit) noteBoulderHit(bd.x, bd.y + bd.radius * 0.7, pHit.impactSpeed);
             }
             const swHit = this._collideBodyWithSeesaws(bd, bd.radius, bd.mass, subDt);
+            this._collideBodyWithSpinners(bd, bd.radius, false);
             if (swHit.hit) noteBoulderHit(bd.x, bd.y + bd.radius * 0.7, swHit.impactSpeed);
             if (swHit.creak && (!seesawCreak || swHit.creak.intensity > seesawCreak.intensity)) {
                 seesawCreak = swHit.creak;
@@ -5015,6 +5379,7 @@ export class RainbowOrbitModel {
             this._collideBodyWithOBB(tw, ORBIT_BALL_RADIUS, plat.x, plat.y, plat.w, plat.h, plat.angle, Boolean(plat.bouncy));
         }
         this._collideBodyWithSeesaws(tw, ORBIT_BALL_RADIUS, 0.9, subDt);
+        this._collideBodyWithSpinners(tw, ORBIT_BALL_RADIUS, false);
 
         if (sp.gates) {
             for (let gi = 0; gi < sp.gates.length; gi++) {
@@ -7483,6 +7848,82 @@ export class RainbowOrbitAudio {
             osc.start(t);
             osc.stop(t + 0.24);
         });
+    }
+
+    /** Toy-Box Audio: Dreamy iridescent Cloud Bubble wrap bloop! */
+    public playBubbleCapture(pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(290, now);
+        osc.frequency.exponentialRampToValueAtTime(640, now + 0.085);
+        osc.frequency.exponentialRampToValueAtTime(860, now + 0.16);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.14, now + 0.016);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.19);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.21);
+    }
+
+    /** Toy-Box Audio: Ultra-crisp tactile soap-bubble PLOP + sparkle chime! */
+    public playBubblePop(pan = 0): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const pop = this._ctx.createOscillator();
+        const pg = this._ctx.createGain();
+        pop.type = 'sine';
+        pop.frequency.setValueAtTime(480, now);
+        pop.frequency.exponentialRampToValueAtTime(1480, now + 0.055);
+        pg.gain.setValueAtTime(0.001, now);
+        pg.gain.linearRampToValueAtTime(0.18, now + 0.006);
+        pg.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+        pop.connect(pg);
+        pg.connect(out);
+        pop.start(now);
+        pop.stop(now + 0.085);
+        const chime = this._ctx.createOscillator();
+        const cg = this._ctx.createGain();
+        chime.type = 'triangle';
+        const harm = this._nextHarmonicNote();
+        chime.frequency.setValueAtTime(harm.freq * 1.5, now + 0.02);
+        cg.gain.setValueAtTime(0.001, now + 0.02);
+        cg.gain.linearRampToValueAtTime(0.07, now + 0.03);
+        cg.gain.exponentialRampToValueAtTime(0.0008, now + 0.17);
+        chime.connect(cg);
+        cg.connect(out);
+        chime.start(now + 0.02);
+        chime.stop(now + 0.19);
+    }
+
+    /** Toy-Box Audio: Crisp pastel windmill paddle scoop / bouncy pinwheel catapult! */
+    public playSpinnerBat(pan = 0, bouncy = false): void {
+        if (this.muted || !this._ctx) return;
+        const master = this._ensureMasterBus();
+        if (!master) return;
+        const out = this._routePan(master, pan);
+        const now = this._ctx.currentTime;
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = bouncy ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(bouncy ? 340 : 260, now);
+        osc.frequency.exponentialRampToValueAtTime(bouncy ? 780 : 480, now + 0.11);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(bouncy ? 0.18 : 0.13, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.17);
     }
 
     /** Toy-Box Audio: Dreamy Bullet-Time Chrono Swell (enter/exit mid-flight rescue drawing)! */

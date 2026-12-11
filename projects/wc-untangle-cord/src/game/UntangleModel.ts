@@ -50,6 +50,8 @@ export interface SocketSlot {
     /** Currently plugged rope ID, or null if empty */
     occupantRopeId: number | null;
     occupantEnd: RopeEndId | null;
+    /** True when unlocked via the Board Extra Reserve Socket (🔓 +1 空孔) slot */
+    isExtraSocket?: boolean;
 }
 
 export type RopeState = 'active' | 'snapping' | 'zipping' | 'cleared';
@@ -144,9 +146,32 @@ export interface DragState {
     hoverRingBreak: boolean;
     /** True when pulling a short coiled cable past maxStretch */
     overstretched: boolean;
+    /** Current stretch ratio (0..1.1) for short coiled cords */
+    stretchRatio: number;
     /** Anchor point of the fixed end for rendering max-reach radius on short cords */
     stretchAnchor: Vec2 | null;
     stretchMax: number | null;
+}
+
+/** One-handed Tap-to-Select state: tap a plug briefly, then tap any glowing empty socket! */
+export interface SelectedPlugState {
+    ropeId: number;
+    end: RopeEndId;
+    fromSocket: number;
+    stretchAnchor: Vec2 | null;
+    stretchMax: number | null;
+}
+
+/** Smooth parabolic mid-air plug hop for one-handed Tap-Select & Free Undo! */
+export interface PlugFlightState {
+    ropeId: number;
+    end: RopeEndId;
+    fromX: number;
+    fromY: number;
+    toX: number;
+    toY: number;
+    t: number;
+    dur: number;
 }
 
 export type HintSuggestion =
@@ -169,6 +194,9 @@ export interface PhysicsStepEvents {
         kind: RopeKind;
         combo: number;
         ringBroken: boolean;
+        ringPlatinum: boolean;
+        ringX: number;
+        ringY: number;
         midX: number;
         midY: number;
     }>;
@@ -332,7 +360,10 @@ export class UntangleModel {
     public ropes: RopeEntity[] = [];
     public crossings: CrossingPoint[] = [];
     public drag: DragState | null = null;
+    public selectedPlug: SelectedPlugState | null = null;
+    public plugFlight: PlugFlightState | null = null;
     public activeHint: HintSuggestion | null = null;
+    public lastMoveWasDial = false;
 
     public status: GameStatus = 'playing';
     public snipMode = false;
@@ -362,6 +393,10 @@ export class UntangleModel {
     public dialBounce = 0;
     public dialBlockedShake = 0;
 
+    /** Board-edge Locked Reserve Extra Socket (🔓 +1 空孔) — high-conversion IAA & coin relief slot (Lv 3+) */
+    public extraSocketPos: Vec2 | null = null;
+    public extraSocketUnlocked = false;
+
     public helpersRemaining = {
         hint: HELPER_LIMITS.hint,
         snip: HELPER_LIMITS.snip,
@@ -372,7 +407,7 @@ export class UntangleModel {
     private _pendingClearCheck = false;
     private _undoStack: UndoRecord[] = [];
     private _pendingUndoRecord: UndoRecord | null = null;
-    private _pendingRingBrokenIds = new Set<number>();
+    private _pendingRingBrokenInfo = new Map<number, { x: number; y: number; platinum: boolean }>();
     private _dialAnimTimer = 0;
     private _dialStartOffset = 0;
     private _innerBaseAngles: number[] = [];
@@ -408,19 +443,24 @@ export class UntangleModel {
         this.status = 'playing';
         this.snipMode = false;
         this.drag = null;
+        this.selectedPlug = null;
+        this.plugFlight = null;
         this.activeHint = null;
+        this.lastMoveWasDial = false;
         this.movesUsed = 0;
         this.clearedCount = 0;
         this.cascadeCombo = 0;
         this.maxCascadeCombo = 0;
         this.reviveUsed = false;
+        this.extraSocketPos = null;
+        this.extraSocketUnlocked = false;
         this.hitstopTimer = 0;
         this._zCounter = 10;
         this._settleTimer = 0;
         this._pendingClearCheck = false;
         this._undoStack = [];
         this._pendingUndoRecord = null;
-        this._pendingRingBrokenIds.clear();
+        this._pendingRingBrokenInfo.clear();
         this.helpersRemaining = {
             hint: HELPER_LIMITS.hint,
             snip: HELPER_LIMITS.snip,
@@ -464,6 +504,29 @@ export class UntangleModel {
         return this.status === 'failed' && !this.reviveUsed;
     }
 
+    public canUnlockExtraSocket(): boolean {
+        return this.status === 'playing' && !this.extraSocketUnlocked && this.extraSocketPos !== null;
+    }
+
+    /** Unlocks the board-edge Reserve Extra Socket (🔓 +1 空孔) as a real interactive staging hole for this level! */
+    public unlockExtraSocket(): number | null {
+        if (!this.canUnlockExtraSocket() || !this.extraSocketPos) return null;
+        const id = this.sockets.length;
+        this.sockets.push({
+            id,
+            x: this.extraSocketPos.x,
+            y: this.extraSocketPos.y,
+            group: 99,
+            targetColor: null,
+            occupantRopeId: null,
+            occupantEnd: null,
+            isExtraSocket: true,
+        });
+        this.extraSocketUnlocked = true;
+        this.activeHint = null;
+        return id;
+    }
+
     public getRopeById(id: number): RopeEntity | undefined {
         for (let i = 0; i < this.ropes.length; i++) {
             if (this.ropes[i].id === id) return this.ropes[i];
@@ -484,6 +547,7 @@ export class UntangleModel {
             this.hasRotaryDial &&
             this.innerSocketCount > 0 &&
             socketId >= this.innerSocketStart &&
+            socketId < this.innerSocketStart + this.innerSocketCount &&
             Math.abs(this.dialAngleOffset) > 0.001
         ) {
             const idx = socketId - this.innerSocketStart;
@@ -559,13 +623,127 @@ export class UntangleModel {
         return out;
     }
 
-    /** Checks whether an empty socket is within physical reach of the currently dragged short coiled cord */
+    /** Checks whether an empty socket is within physical reach of the currently dragged OR tap-selected short coiled cord */
     public isSocketReachableForCurrentDrag(socketId: number): boolean {
-        if (!this.drag || this.drag.stretchAnchor === null || this.drag.stretchMax === null) return true;
+        const anchor = this.drag?.stretchAnchor ?? this.selectedPlug?.stretchAnchor ?? null;
+        const max = this.drag?.stretchMax ?? this.selectedPlug?.stretchMax ?? null;
+        if (anchor === null || max === null) return true;
         const s = this.sockets[socketId];
         if (!s) return false;
-        const d = Math.hypot(s.x - this.drag.stretchAnchor.x, s.y - this.drag.stretchAnchor.y);
-        return d <= this.drag.stretchMax + 1;
+        const d = Math.hypot(s.x - anchor.x, s.y - anchor.y);
+        return d <= max + 1;
+    }
+
+    /** Activates one-handed Tap-to-Select mode on a plug so the player can simply tap an empty socket next! */
+    public selectPlug(ropeId: number, end: RopeEndId): boolean {
+        if (this.status !== 'playing' || this.drag || this.snipMode) return false;
+        const rope = this.getRopeById(ropeId);
+        if (!rope || rope.state !== 'active' || this._isRopeEndPinned(rope, end)) return false;
+        const fromSocket = this._getRopeEndSocket(rope, end);
+        let stretchAnchor: Vec2 | null = null;
+        let stretchMax: number | null = null;
+        if (rope.kind === 'standard' && rope.maxStretch !== null) {
+            const otherSock = end === 'A' ? rope.socketB : rope.socketA;
+            const os = this.sockets[otherSock];
+            stretchAnchor = { x: os.x, y: os.y };
+            stretchMax = rope.maxStretch;
+        }
+        rope.zOrder = ++this._zCounter;
+        this.selectedPlug = { ropeId, end, fromSocket, stretchAnchor, stretchMax };
+        return true;
+    }
+
+    public clearSelectedPlug(): void {
+        this.selectedPlug = null;
+    }
+
+    /** If a plug is tap-selected and user taps an empty socket, snaps it smoothly there! */
+    public tryTapEmptySocketForSelected(
+        x: number,
+        y: number
+    ):
+        | { kind: 'none' }
+        | { kind: 'out_of_reach'; x: number; y: number }
+        | {
+              kind: 'moved';
+              ropeId: number;
+              color: RopeColorId;
+              fromSocket: number;
+              toSocket: number;
+              crossingsBefore: number;
+              crossingsAfter: number;
+              jackPoweredNow: boolean;
+          } {
+        if (!this.selectedPlug || this.status !== 'playing' || this.drag || this.snipMode) {
+            return { kind: 'none' };
+        }
+        const sel = this.selectedPlug;
+        const rope = this.getRopeById(sel.ropeId);
+        if (!rope || rope.state !== 'active') {
+            this.selectedPlug = null;
+            return { kind: 'none' };
+        }
+
+        // Find nearest empty socket within generous tap radius
+        let nearest: SocketSlot | null = null;
+        let bestDist: number = ROPE_FEEL.SOCKET_SNAP_RADIUS;
+        for (let i = 0; i < this.sockets.length; i++) {
+            const s = this.sockets[i];
+            if (s.occupantRopeId !== null || s.id === sel.fromSocket) continue;
+            const vp = this.getSocketVisualPos(s.id);
+            const d = Math.hypot(x - vp.x, y - vp.y);
+            if (d < bestDist) {
+                bestDist = d;
+                nearest = s;
+            }
+        }
+        if (!nearest) return { kind: 'none' };
+
+        if (sel.stretchAnchor && sel.stretchMax !== null) {
+            if (Math.hypot(nearest.x - sel.stretchAnchor.x, nearest.y - sel.stretchAnchor.y) > sel.stretchMax + 1) {
+                return { kind: 'out_of_reach', x: nearest.x, y: nearest.y };
+            }
+        }
+
+        const crossingsBefore = this.crossings.length;
+        const wasJackSat = rope.jackSatisfied;
+        const prevMovesUsed = this.movesUsed;
+        this.selectedPlug = null;
+        this.lastMoveWasDial = false;
+        this._startPlugFlight(rope.id, sel.end, sel.fromSocket, nearest.id);
+        this._moveRopeEndInternal(rope, sel.end, nearest.id);
+        this.movesUsed++;
+        this.activeHint = null;
+        this.cascadeCombo = 0;
+
+        this._pendingUndoRecord = {
+            kind: 'move',
+            ropeId: rope.id,
+            end: sel.end,
+            fromSocket: sel.fromSocket,
+            toSocket: nearest.id,
+            prevMovesUsed,
+            restoredRopes: [],
+        };
+        this._undoStack.push(this._pendingUndoRecord);
+        if (this._undoStack.length > 36) this._undoStack.shift();
+
+        this._triggerPlugDropWave(rope, sel.end);
+        this.recomputeCrossings();
+        const jackPoweredNow = rope.requiresTargetJack && !wasJackSat && rope.jackSatisfied;
+        this._pendingClearCheck = true;
+        this._settleTimer = Math.max(ROPE_FEEL.SETTLE_CHECK_SEC, ROPE_FEEL.PLUG_FLIGHT_SEC * 0.9);
+
+        return {
+            kind: 'moved',
+            ropeId: rope.id,
+            color: rope.color,
+            fromSocket: sel.fromSocket,
+            toSocket: nearest.id,
+            crossingsBefore,
+            crossingsAfter: this.crossings.length,
+            jackPoweredNow,
+        };
     }
 
     // ============================================================================
@@ -654,6 +832,7 @@ export class UntangleModel {
             hoverClearCount: 0,
             hoverRingBreak: false,
             overstretched: false,
+            stretchRatio: 0,
             stretchAnchor,
             stretchMax,
         };
@@ -671,33 +850,99 @@ export class UntangleModel {
         hoverChanged: boolean;
         hoverSocket: number | null;
         hoverClearCount: number;
+        hoverRingBreak: boolean;
         newlyOverstretched: boolean;
+        stretchRatio: number;
         crossingDelta: number;
+        dissolvedCrossings: Vec2[];
+        brushedNewCord: boolean;
     } {
         if (!this.drag) {
             return {
                 hoverChanged: false,
                 hoverSocket: null,
                 hoverClearCount: 0,
+                hoverRingBreak: false,
                 newlyOverstretched: false,
+                stretchRatio: 0,
                 crossingDelta: 0,
+                dissolvedCrossings: [],
+                brushedNewCord: false,
             };
         }
         const prevHover = this.drag.hoverSocket;
         const prevOver = this.drag.overstretched;
-        const prevCrossings = this.crossings.length;
+        const prevCrossingsList = this.crossings;
         this._applyDragCoords(x, y);
         const hoverChanged = prevHover !== this.drag.hoverSocket;
         if (hoverChanged) {
             this._updateHoverClearPreview();
         }
         this.recomputeCrossings();
+
+        // Collect exact (x, y) coordinates where red crossing knots just dissolved while sweeping!
+        const dissolvedCrossings: Vec2[] = [];
+        if (prevCrossingsList.length > 0) {
+            for (let i = 0; i < prevCrossingsList.length; i++) {
+                const oldCp = prevCrossingsList[i];
+                let stillExists = false;
+                for (let j = 0; j < this.crossings.length; j++) {
+                    const curCp = this.crossings[j];
+                    if (
+                        (curCp.ropeA === oldCp.ropeA && curCp.ropeB === oldCp.ropeB) ||
+                        (curCp.ropeA === oldCp.ropeB && curCp.ropeB === oldCp.ropeA)
+                    ) {
+                        stillExists = true;
+                        break;
+                    }
+                }
+                if (!stillExists) {
+                    dissolvedCrossings.push({ x: oldCp.x, y: oldCp.y });
+                }
+            }
+        }
+
+        // Detect newly crossed cord underneath dragged plug & inject gentle physical rubber ripple!
+        let brushedNewCord = false;
+        if (this.crossings.length > prevCrossingsList.length) {
+            for (let j = 0; j < this.crossings.length; j++) {
+                const curCp = this.crossings[j];
+                let existed = false;
+                for (let i = 0; i < prevCrossingsList.length; i++) {
+                    const oldCp = prevCrossingsList[i];
+                    if (
+                        (curCp.ropeA === oldCp.ropeA && curCp.ropeB === oldCp.ropeB) ||
+                        (curCp.ropeA === oldCp.ropeB && curCp.ropeB === oldCp.ropeA)
+                    ) {
+                        existed = true;
+                        break;
+                    }
+                }
+                if (!existed) {
+                    brushedNewCord = true;
+                    const otherId = curCp.ropeA === this.drag.ropeId ? curCp.ropeB : curCp.ropeA;
+                    const otherRope = this.getRopeById(otherId);
+                    if (otherRope && otherRope.state === 'active') {
+                        const midIdx = Math.floor(otherRope.nodes.length * 0.5);
+                        if (otherRope.nodes[midIdx]) {
+                            otherRope.nodes[midIdx].ox -= 2.4;
+                            otherRope.nodes[midIdx].oy -= 2.4;
+                        }
+                    }
+                }
+            }
+        }
+
         return {
             hoverChanged,
             hoverSocket: this.drag.hoverSocket,
             hoverClearCount: this.drag.hoverClearCount,
+            hoverRingBreak: this.drag.hoverRingBreak,
             newlyOverstretched: !prevOver && this.drag.overstretched,
-            crossingDelta: this.crossings.length - prevCrossings,
+            stretchRatio: this.drag.stretchRatio,
+            crossingDelta: this.crossings.length - prevCrossingsList.length,
+            dissolvedCrossings,
+            brushedNewCord,
         };
     }
 
@@ -767,6 +1012,7 @@ export class UntangleModel {
             const dx = cx - ax;
             const dy = cy - ay;
             const dist = Math.hypot(dx, dy);
+            this.drag.stretchRatio = Math.min(1.12, dist / Math.max(1, this.drag.stretchMax));
             if (dist > this.drag.stretchMax + 3) {
                 this.drag.overstretched = true;
                 const extra = Math.min(ROPE_FEEL.SHORT_CORD_OVERPULL_PX, (dist - this.drag.stretchMax) * 0.18);
@@ -780,6 +1026,7 @@ export class UntangleModel {
             }
         } else {
             this.drag.overstretched = false;
+            this.drag.stretchRatio = 0;
             this.drag.x = cx;
             this.drag.y = cy;
         }
@@ -831,6 +1078,7 @@ export class UntangleModel {
 
         const wasJackSat = rope.jackSatisfied;
         const prevMovesUsed = this.movesUsed;
+        this.lastMoveWasDial = false;
         this._moveRopeEndInternal(rope, d.end, targetSocket);
         this.movesUsed++;
         this.activeHint = null;
@@ -927,6 +1175,8 @@ export class UntangleModel {
             return { kind: 'blocked_short' };
         }
 
+        this.selectedPlug = null;
+        this.lastMoveWasDial = true;
         const prevMovesUsed = this.movesUsed;
         const movedEnds = this._applyInnerDialPermutation(dir);
         this.movesUsed++;
@@ -1039,9 +1289,10 @@ export class UntangleModel {
     public useUndo(): boolean {
         if (!this.canUndo()) return false;
         const rec = this._undoStack.pop()!;
+        this.selectedPlug = null;
         this._pendingClearCheck = false;
         this._pendingUndoRecord = null;
-        this._pendingRingBrokenIds.clear();
+        this._pendingRingBrokenInfo.clear();
         this.activeHint = null;
 
         for (const rr of rec.restoredRopes) {
@@ -1071,6 +1322,7 @@ export class UntangleModel {
         } else {
             const movedRope = this.getRopeById(rec.ropeId);
             if (movedRope && movedRope.state === 'active') {
+                this._startPlugFlight(movedRope.id, rec.end, rec.toSocket, rec.fromSocket);
                 this._moveRopeEndInternal(movedRope, rec.end, rec.fromSocket);
                 this._triggerPlugDropWave(movedRope, rec.end);
             }
@@ -1181,7 +1433,28 @@ export class UntangleModel {
         this.reviveUsed = true;
         this.moveBudget += ROPE_FEEL.REVIVE_BONUS_MOVES;
         this.status = 'playing';
+        // Value-added rescue pack: +1 bonus free Smart Hint & auto-illuminate the next winning move!
+        this.helpersRemaining.hint += 1;
+        if (!this.activeHint) {
+            this.useHint();
+        }
         return true;
+    }
+
+    /** Refills Smart Hints or Snip Scissors mid-level via Soft-Currency Coins or IAA Rewarded Video! */
+    public refillHelper(kind: 'hint' | 'snip', amount: number): void {
+        if (amount <= 0) return;
+        this.helpersRemaining[kind] += Math.floor(amount);
+    }
+
+    /** Concise human-readable instruction for the active Smart Hint (zero jargon!) */
+    public getActiveHintCopyZh(): string | null {
+        const h = this.activeHint;
+        if (!h) return null;
+        if (h.kind === 'rotate_dial') return '💡 提示：点击中央或右下 DJ 旋钮顺时针转内盘 ↻';
+        const r = this.getRopeById(h.ropeId);
+        const colName = r ? (ROPE_COLORS.find((c) => c.id === r.color)?.nameZh ?? '彩色') : '彩色';
+        return `💡 提示：将【${colName}】插头拖入绿色脉动空孔`;
     }
 
     // ============================================================================
@@ -1213,6 +1486,21 @@ export class UntangleModel {
         if (this.dialBounce > 0) this.dialBounce = Math.max(0, this.dialBounce - dt / 0.22);
         if (this.dialBlockedShake > 0) this.dialBlockedShake = Math.max(0, this.dialBlockedShake - dt / 0.24);
 
+        // Update smooth parabolic plug hop flight (one-handed Tap-Select & Free Undo!)
+        if (this.plugFlight) {
+            this.plugFlight.t += dt;
+            if (this.plugFlight.t >= this.plugFlight.dur) {
+                const landed = this.getRopeById(this.plugFlight.ropeId);
+                if (landed && landed.state === 'active') {
+                    if (this.plugFlight.end === 'A') landed.squashA = 1;
+                    else if (this.plugFlight.end === 'B') landed.squashB = 1;
+                    else landed.squashC = 1;
+                    this._triggerPlugDropWave(landed, this.plugFlight.end);
+                }
+                this.plugFlight = null;
+            }
+        }
+
         const subDt = dt / ROPE_FEEL.VERLET_SUBSTEPS;
         const gravStep = ROPE_FEEL.ROPE_GRAVITY * subDt * subDt;
         const damp = Math.pow(ROPE_FEEL.ROPE_DAMPING, subDt * 60);
@@ -1226,14 +1514,8 @@ export class UntangleModel {
                 if (r.kind === 'y_earphone' && r.socketC !== null) {
                     this._stepYEarphoneVerlet(r, isDragged, gravStep, damp);
                 } else {
-                    const aPos =
-                        isDragged && this.drag!.end === 'A'
-                            ? this._getActiveDragAnchor()
-                            : this.getSocketVisualPos(r.socketA);
-                    const bPos =
-                        isDragged && this.drag!.end === 'B'
-                            ? this._getActiveDragAnchor()
-                            : this.getSocketVisualPos(r.socketB);
+                    const aPos = this._getRopeEndVisualAnchor(r, 'A', isDragged);
+                    const bPos = this._getRopeEndVisualAnchor(r, 'B', isDragged);
                     this._stepChainVerlet(
                         r.nodes,
                         aPos,
@@ -1263,7 +1545,12 @@ export class UntangleModel {
         for (let i = 0; i < this.ropes.length; i++) {
             const r = this.ropes[i];
             const isDragged = this.drag !== null && this.drag.ropeId === r.id;
-            const targetLift = isDragged ? 1 : 0;
+            const isSelected = this.selectedPlug !== null && this.selectedPlug.ropeId === r.id;
+            const flightLift =
+                this.plugFlight !== null && this.plugFlight.ropeId === r.id
+                    ? Math.sin(Math.min(1, this.plugFlight.t / Math.max(0.01, this.plugFlight.dur)) * Math.PI) * 0.85
+                    : 0;
+            const targetLift = isDragged ? 1 : flightLift > 0 ? flightLift : isSelected ? 0.62 : 0;
             r.lift += (targetLift - r.lift) * Math.min(1, dt * 18);
             if (r.squashA > 0) r.squashA = Math.max(0, r.squashA - dt / ROPE_FEEL.PLUG_SQUASH_SEC);
             if (r.squashB > 0) r.squashB = Math.max(0, r.squashB - dt / ROPE_FEEL.PLUG_SQUASH_SEC);
@@ -1285,8 +1572,9 @@ export class UntangleModel {
                             this.maxCascadeCombo = this.cascadeCombo;
                         }
                         const mid = this._getRopeVisualMidpoint(r);
-                        const ringBroken = this._pendingRingBrokenIds.has(r.id);
-                        this._pendingRingBrokenIds.delete(r.id);
+                        const ringInfo = this._pendingRingBrokenInfo.get(r.id);
+                        const ringBroken = Boolean(ringInfo);
+                        this._pendingRingBrokenInfo.delete(r.id);
                         // Trigger crisp tactile micro-hitstop (32ms single / 52ms cascade or ring burst!)
                         this.hitstopTimer = Math.max(
                             this.hitstopTimer,
@@ -1300,6 +1588,9 @@ export class UntangleModel {
                             kind: r.kind,
                             combo: this.cascadeCombo,
                             ringBroken,
+                            ringPlatinum: ringInfo?.platinum ?? false,
+                            ringX: ringInfo?.x ?? mid.x,
+                            ringY: ringInfo?.y ?? mid.y,
                             midX: mid.x,
                             midY: mid.y,
                         });
@@ -1441,12 +1732,9 @@ export class UntangleModel {
     }
 
     private _stepYEarphoneVerlet(r: RopeEntity, isDragged: boolean, gravStep: number, damp: number): void {
-        const aPos =
-            isDragged && this.drag!.end === 'A' ? this._getActiveDragAnchor() : this.getSocketVisualPos(r.socketA);
-        const bPos =
-            isDragged && this.drag!.end === 'B' ? this._getActiveDragAnchor() : this.getSocketVisualPos(r.socketB);
-        const cPos =
-            isDragged && this.drag!.end === 'C' ? this._getActiveDragAnchor() : this.getSocketVisualPos(r.socketC!);
+        const aPos = this._getRopeEndVisualAnchor(r, 'A', isDragged);
+        const bPos = this._getRopeEndVisualAnchor(r, 'B', isDragged);
+        const cPos = this._getRopeEndVisualAnchor(r, 'C', isDragged);
 
         const targetHub = computeYCentroid(aPos, bPos, cPos);
         const h = r.hub;
@@ -1477,11 +1765,18 @@ export class UntangleModel {
             const clearIds = this._findClearableIds(simRem);
             if (clearIds.size === 0) break;
 
-            // Track ring groups that break in this wave so renderer/audio can burst golden sparks!
-            const brokenGroups = new Set<number>();
+            // Snapshot exact live positions of any Coupled Brass Rings about to shatter so metallic shards burst from the ring!
+            const liveRings = this.getActiveRings();
+            const brokenGroupMeta = new Map<number, { x: number; y: number; platinum: boolean }>();
             for (const r of remaining) {
-                if (clearIds.has(r.id) && r.ringGroupId !== null) {
-                    brokenGroups.add(r.ringGroupId);
+                if (clearIds.has(r.id) && r.ringGroupId !== null && !brokenGroupMeta.has(r.ringGroupId)) {
+                    const lr = liveRings.find((item) => item.groupId === r.ringGroupId);
+                    const mid = this._getRopeVisualMidpoint(r);
+                    brokenGroupMeta.set(r.ringGroupId, {
+                        x: lr ? lr.x : mid.x,
+                        y: lr ? lr.y : mid.y,
+                        platinum: r.ringGroupId >= 2,
+                    });
                 }
             }
 
@@ -1498,8 +1793,8 @@ export class UntangleModel {
                         ringGroupId: r.ringGroupId,
                     });
                 }
-                if (r.ringGroupId !== null && brokenGroups.has(r.ringGroupId)) {
-                    this._pendingRingBrokenIds.add(r.id);
+                if (r.ringGroupId !== null && brokenGroupMeta.has(r.ringGroupId)) {
+                    this._pendingRingBrokenInfo.set(r.id, brokenGroupMeta.get(r.ringGroupId)!);
                 }
                 this._releaseRopeSockets(r);
                 r.state = 'snapping';
@@ -1978,6 +2273,39 @@ export class UntangleModel {
         return rope.pinnedC;
     }
 
+    private _startPlugFlight(ropeId: number, end: RopeEndId, fromSocket: number, toSocket: number): void {
+        const from = this.getSocketVisualPos(fromSocket);
+        const to = this.getSocketVisualPos(toSocket);
+        this.plugFlight = {
+            ropeId,
+            end,
+            fromX: from.x,
+            fromY: from.y,
+            toX: to.x,
+            toY: to.y,
+            t: 0,
+            dur: ROPE_FEEL.PLUG_FLIGHT_SEC,
+        };
+    }
+
+    private _getRopeEndVisualAnchor(r: RopeEntity, end: RopeEndId, isDragged: boolean): Vec2 {
+        if (isDragged && this.drag && this.drag.end === end) {
+            return this._getActiveDragAnchor();
+        }
+        const f = this.plugFlight;
+        if (f && f.ropeId === r.id && f.end === end) {
+            const p = Math.min(1, f.t / Math.max(0.01, f.dur));
+            const ease = p * p * (3 - 2 * p);
+            const arcY = -Math.sin(p * Math.PI) * ROPE_FEEL.PLUG_FLIGHT_ARC_PX;
+            return {
+                x: f.fromX + (f.toX - f.fromX) * ease,
+                y: f.fromY + (f.toY - f.fromY) * ease + arcY,
+            };
+        }
+        const sockId = end === 'A' ? r.socketA : end === 'B' ? r.socketB : r.socketC!;
+        return this.getSocketVisualPos(sockId);
+    }
+
     private _getActiveDragAnchor(): Vec2 {
         if (!this.drag) return { x: LAYOUT.boardCenterX, y: LAYOUT.boardCenterY };
         if (this.drag.hoverSocket !== null) {
@@ -2272,6 +2600,11 @@ export class UntangleModel {
             this._finalizeLevelBudget(3, ddaBonusMoves);
             return;
         }
+        if (cfg.level === 9) {
+            this._buildLv9TwinYBoss();
+            this._finalizeLevelBudget(4, ddaBonusMoves);
+            return;
+        }
         if (cfg.level === 10) {
             this._buildLv8ShortCoilDebut();
             this._finalizeLevelBudget(3, ddaBonusMoves);
@@ -2300,8 +2633,12 @@ export class UntangleModel {
             score: number;
         } | null = null;
 
-        const maxRetries = 22;
+        const baseRetries = cfg.yCableCount >= 2 ? 12 : 22;
+        const maxRetries = baseRetries + 10;
         for (let retry = 0; retry < maxRetries; retry++) {
+            // Stop after baseRetries if we already secured a valid solver-verified board
+            if (retry >= baseRetries && bestCandidate) break;
+
             const built = this._buildPlanarSolvedCandidate(cfg, colorOrder, rng);
             if (!built) continue;
 
@@ -2310,7 +2647,14 @@ export class UntangleModel {
                 this.sockets[s].targetColor = built.targetColors[s];
             }
 
-            const scrambled = this._reverseScramble(built.ropes, cfg, rng);
+            // Adaptive scramble easing on late rescue retries so deep T8+/Lv45+ boss boards ALWAYS find a fast A*-verified solution!
+            const needRescue = !bestCandidate && retry >= 10;
+            const effScramble = needRescue
+                ? Math.max(cfg.minMoves + 1, Math.round(cfg.scrambleMoves * Math.max(0.38, 1 - (retry - 9) * 0.06)))
+                : cfg.scrambleMoves;
+            const scrambleCfg = effScramble === cfg.scrambleMoves ? cfg : { ...cfg, scrambleMoves: effScramble };
+
+            const scrambled = this._reverseScramble(built.ropes, scrambleCfg, rng);
             const initEval = this._evaluateSimState(scrambled);
             if (initEval.clearableIds.size > 0) continue;
 
@@ -2322,7 +2666,8 @@ export class UntangleModel {
                 solvedDepth = tooEasy.depth;
             } else {
                 // 2. Verify forward solvability & depth via fast A*!
-                const astar = this._solveAStar(scrambled, Math.max(cfg.maxMoves, cfg.minMoves + 3), 1500);
+                const astarBudget = needRescue ? 2400 : 1500;
+                const astar = this._solveAStar(scrambled, Math.max(cfg.maxMoves, cfg.minMoves + 3), astarBudget);
                 if (!astar) continue;
                 solvedDepth = astar.depth;
             }
@@ -2356,7 +2701,11 @@ export class UntangleModel {
             }
 
             // Early exit once target band is cleanly hit (keeps mobile generation < 50ms!)
-            if (meetsMin && meetsMax && (initEval.totalCrossings >= cfg.minCrossings || retry >= 6)) {
+            if (
+                meetsMin &&
+                meetsMax &&
+                (initEval.totalCrossings >= cfg.minCrossings || retry >= (cfg.yCableCount >= 2 ? 2 : 6))
+            ) {
                 break;
             }
         }
@@ -2387,6 +2736,35 @@ export class UntangleModel {
         // 3-star par = exactMin on short/medium puzzles (<=4), exactMin + 1 on deep 5+ puzzles!
         this.parMoves = exactMin >= 5 ? exactMin + 1 : exactMin;
         this.moveBudget = exactMin + this.config.moveSlack + ddaBonusMoves;
+        // Position the optional locked Reserve Extra Socket cleanly away from all sockets & corner buttons (Lv 3+)
+        this.extraSocketPos = this.config.level >= 3 || this.isDailyMode ? this._computeReserveSocketPos() : null;
+    }
+
+    private _computeReserveSocketPos(): Vec2 {
+        const candidates: Vec2[] = [
+            { x: 646, y: 362 }, // Top-right architectural corner (ideal on double_ring / circle_ring / hex_frame!)
+            { x: 104, y: 362 }, // Top-left architectural corner
+            { x: 658, y: 648 }, // Mid-right apron (ideal on dual_rail / studio_grid!)
+            { x: 92, y: 648 },  // Mid-left apron
+        ];
+        if (!this.hasRotaryDial) {
+            candidates.push({ x: 646, y: 952 }); // Bottom-right when DJ button isn't occupying it
+        }
+        let best = candidates[0];
+        let bestMinDist = -1;
+        for (let i = 0; i < candidates.length; i++) {
+            const c = candidates[i];
+            let minD = 9999;
+            for (let s = 0; s < this.sockets.length; s++) {
+                const d = Math.hypot(c.x - this.sockets[s].x, c.y - this.sockets[s].y);
+                if (d < minD) minD = d;
+            }
+            if (minD > bestMinDist) {
+                bestMinDist = minD;
+                best = c;
+            }
+        }
+        return best;
     }
 
     /** Builds a strictly 0-crossing solved planar state supporting Y-cables, Short Cords, Target Jacks & Rings */
@@ -2479,9 +2857,10 @@ export class UntangleModel {
                         const pA = this.sockets[a];
                         const pB = this.sockets[b];
                         const pC = this.sockets[c];
-                        // Ensure crisp non-collinear Y-triangle area
+                        // Ensure crisp non-collinear Y-triangle area (adapt cleanly to denser 14-socket rings!)
                         const area2 = Math.abs((pB.x - pA.x) * (pC.y - pA.y) - (pC.x - pA.x) * (pB.y - pA.y));
-                        if (area2 < 9000) continue;
+                        const minArea2 = S >= 13 ? 3800 : 9000;
+                        if (area2 < minArea2) continue;
                         const trial: SimRope = {
                             id: ropes.length + 1,
                             kind: 'y_earphone',
@@ -2551,7 +2930,8 @@ export class UntangleModel {
                         this.sockets[b].x - this.sockets[a].x,
                         this.sockets[b].y - this.sockets[a].y
                     );
-                    if (d < 130 || d > maxLen) continue;
+                    const minChordLen = S >= 13 ? 92 : 130;
+                    if (d < minChordLen || d > maxLen) continue;
                     const trial: SimRope = {
                         id: ropes.length + 1,
                         kind: 'standard',
@@ -3175,6 +3555,78 @@ export class UntangleModel {
                 pinnedB: false,
                 pinnedC: false,
                 requiresTargetJack: true,
+                maxStretch: null,
+                ringGroupId: null,
+            },
+        ];
+        this._materializeSimRopes(sim);
+    }
+
+    /**
+     * Lv 9 (🏆 T1·5 Climax Boss — Symmetrical Twin 3-End Y-Earphone Musical-Chairs on hex_frame 12 sockets):
+     * - Colored Audio Jacks: 0 (Coral⚡), 4 (Cobalt⚡), 8 (Mint⚡) — forming a 3-way cyclic Huarongdao swap!
+     * - Coral Y-Earphone (bolted 11) blocks Cobalt⚡ (4); Cobalt Y-Earphone (bolted 5) blocks Mint⚡ (8);
+     *   Mint blocks Coral⚡ (0); neutral Sun slices across (2 <-> 9).
+     * - Exact 5-move tactical climax, instant <1.5ms generation!
+     */
+    private _buildLv9TwinYBoss(): void {
+        this.sockets[0].targetColor = 'coral';
+        this.sockets[4].targetColor = 'cobalt';
+        this.sockets[8].targetColor = 'mint';
+        const sim: SimRope[] = [
+            {
+                id: 1,
+                kind: 'y_earphone',
+                color: 'coral',
+                a: 4,
+                b: 11,
+                c: 1,
+                pinnedA: false,
+                pinnedB: true,
+                pinnedC: false,
+                requiresTargetJack: true,
+                maxStretch: null,
+                ringGroupId: null,
+            },
+            {
+                id: 2,
+                kind: 'y_earphone',
+                color: 'cobalt',
+                a: 8,
+                b: 5,
+                c: 3,
+                pinnedA: false,
+                pinnedB: true,
+                pinnedC: false,
+                requiresTargetJack: true,
+                maxStretch: null,
+                ringGroupId: null,
+            },
+            {
+                id: 3,
+                kind: 'standard',
+                color: 'mint',
+                a: 0,
+                b: 7,
+                c: null,
+                pinnedA: false,
+                pinnedB: false,
+                pinnedC: false,
+                requiresTargetJack: true,
+                maxStretch: null,
+                ringGroupId: null,
+            },
+            {
+                id: 4,
+                kind: 'standard',
+                color: 'sun',
+                a: 2,
+                b: 9,
+                c: null,
+                pinnedA: false,
+                pinnedB: false,
+                pinnedC: false,
+                requiresTargetJack: false,
                 maxStretch: null,
                 ringGroupId: null,
             },
