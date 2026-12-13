@@ -411,7 +411,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
         );
         const curHpRatio = this._model.hp / Math.max(1, this._model.maxHp);
         const hypeActive = this._model.overdriveTimer > 0 || this._model.killStreak >= 10;
-        this._audio.updateBgm(clamped, this._phase === 'play' && !this._paused, Boolean(this._model.getActiveBoss()), curHpRatio, hypeActive);
+        const activeWorldIdx = this._phase === 'title' ? this._profile.selectedWorld : this._model.worldSpec.index;
+        this._audio.updateBgm(clamped, this._phase === 'play' && !this._paused, Boolean(this._model.getActiveBoss()), curHpRatio, hypeActive, activeWorldIdx);
 
         this._sync3D(clamped);
         this._renderAllHud();
@@ -481,6 +482,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                         const isPyro = ev.label === 'pyro_blast';
                         this._scene3d.spawnSparks(ev.x, 1.1, ev.z, isPyro ? 8 : 3, 'gold');
                         this._scene3d.vfx.spawnCritStarburst(ev.x, 1.25, ev.z, isPyro ? 1.75 : 1.05);
+                        this._scene3d.vfx.spawnHitImpact(ev.x, 1.15, ev.z, isPyro ? 'fire' : 'crit', isPyro ? 1.45 : 1.05);
                         if (isPyro) this._scene3d.vfx.spawnScorchDecal(ev.x, ev.z, 2.8);
                     }
                     break;
@@ -511,7 +513,9 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     if (ev.x !== undefined && ev.z !== undefined) {
                         this._scene3d.spawnSparks(ev.x, 1.5, ev.z, 18, 'gold');
                         this._scene3d.spawnDeathBurst(ev.x, ev.z, 'boss', ev.knockX, ev.knockZ);
+                        this._scene3d.triggerCombatLightFlash(ev.x, 2.2, ev.z, '#FACC15', 3.4, 0.36);
                         this._scene3d.vfx.spawnCritStarburst(ev.x, 1.8, ev.z, 2.3);
+                        this._scene3d.vfx.spawnHitImpact(ev.x, 1.6, ev.z, 'crit', 2.2);
                         this._scene3d.vfx.spawnLootArc(ev.x, ev.z, 'gem');
                         this._scene3d.vfx.spawnLootArc(ev.x + 0.6, ev.z - 0.4, 'soul');
                     }
@@ -537,6 +541,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                         const b = this._model.beams[bi];
                         if (b.colorHex === '#FBBF24' && b.timer >= b.maxTimer - MT_FIXED_DT * 2) {
                             this._scene3d.vfx.spawnSolarMeteor(b.x, b.z, b.radius);
+                            this._scene3d.triggerCombatLightFlash(b.x, 2.0, b.z, '#FB923C', 3.2, 0.32);
                         }
                     }
                     break;
@@ -545,17 +550,24 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     this._scene3d.fovPunch = Math.max(this._scene3d.fovPunch, 1.8);
                     this._audio.playFrostDome();
                     this._scene3d.triggerMageCast(0.9, 1.0, 'frost');
+                    this._scene3d.triggerCombatLightFlash(0, 2.6, 0, '#38BDF8', 2.8, 0.36);
                     this._scene3d.vfx.spawnFrostShardBurst(16);
                     break;
                 case 'shatter':
-                    this._audio.playShatter();
-                    this._scene3d.trauma = Math.min(1, this._scene3d.trauma + 0.24);
-                    this._scene3d.fovPunch = Math.max(this._scene3d.fovPunch, 1.6);
+                    if (ev.label && ev.label.includes('破招')) {
+                        this._audio.playGuardBreak();
+                    } else {
+                        this._audio.playShatter();
+                    }
+                    this._scene3d.trauma = Math.min(1, this._scene3d.trauma + (ev.label?.includes('破招') ? 0.42 : 0.24));
+                    this._scene3d.fovPunch = Math.max(this._scene3d.fovPunch, ev.label?.includes('破招') ? 2.6 : 1.6);
                     this._bridge.vibrateNative(35, 0.72);
                     if (ev.x !== undefined && ev.z !== undefined) {
                         this._scene3d.spawnSparks(ev.x, 1.25, ev.z, 8, 'cyan');
                         this._scene3d.spawnSparks(ev.x, 1.35, ev.z, 7, 'gold');
+                        this._scene3d.triggerCombatLightFlash(ev.x, 1.8, ev.z, '#67E8F9', 3.0, 0.26);
                         this._scene3d.vfx.spawnCritStarburst(ev.x, 1.45, ev.z, 1.9);
+                        this._scene3d.vfx.spawnHitImpact(ev.x, 1.35, ev.z, 'frost', 1.6);
                         this._scene3d.vfx.spawnFrostShardBurst(10, ev.x, ev.z);
                     }
                     break;
@@ -564,6 +576,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     if (ev.label === 'chain_blast' && ev.x !== undefined && ev.z !== undefined) {
                         this._scene3d.spawnSparks(ev.x, 1.2, ev.z, 8, 'cyan');
                         this._scene3d.vfx.spawnCritStarburst(ev.x, 1.3, ev.z, 1.65);
+                        this._scene3d.vfx.spawnHitImpact(ev.x, 1.25, ev.z, 'frost', 1.4);
                     }
                     break;
                 case 'tower_hit':
@@ -625,6 +638,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     if (ev.x !== undefined && ev.z !== undefined) {
                         this._spawnSmiteBolt(ev.x, ev.z, '#38BDF8', 5.2);
                         this._scene3d.spawnSparks(ev.x, 1.1, ev.z, 7, 'cyan');
+                        this._scene3d.triggerCombatLightFlash(ev.x, 1.8, ev.z, '#67E8F9', 2.4, 0.22);
                         this._scene3d.vfx.spawnCritStarburst(ev.x, 1.25, ev.z, 1.45);
                     }
                     break;
@@ -639,6 +653,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
                     if (ev.x !== undefined && ev.z !== undefined) {
                         this._spawnSmiteBolt(ev.x, ev.z, '#FACC15', 5.8);
                         this._scene3d.spawnSparks(ev.x, 1.4, ev.z, 16, 'gold');
+                        this._scene3d.triggerCombatLightFlash(ev.x, 2.0, ev.z, '#FACC15', 2.8, 0.28);
                         this._scene3d.vfx.spawnCritStarburst(ev.x, 1.6, ev.z, 2.1);
                         this._scene3d.vfx.spawnFrostShardBurst(10, ev.x, ev.z);
                         this._scene3d.vfx.spawnLootArc(ev.x, ev.z, 'gold');
@@ -697,7 +712,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             paused: this._paused,
             time: this._time,
             isIaaMode: this.platform.isIaaMode,
-            channelLabel: this._bridge.sdkChannel === 'taptap' ? 'TapTap 云存档 · 纯IAA' : typeof (globalThis as { wx?: unknown }).wx !== 'undefined' ? '微信小游戏 · 纯IAA' : '纯IAA自愿激励版',
+            channelLabel: this._bridge.sdkChannel === 'taptap' ? 'TapTap 云存档' : typeof (globalThis as { wx?: unknown }).wx !== 'undefined' ? '微信云存档' : '',
             offlinePending: this._offlinePending,
             pendingCheckpoint: this._pendingCheckpoint,
             smiteBolts: this._smiteBolts,
@@ -1156,38 +1171,53 @@ export class MageTowerGameEntry extends BaseGameEntry {
             else if (this._paused) this._modalsRenderer.renderPauseModal(g, modalCtx);
         }
 
+        // Dynamic Top Clearance Y so Wave Banner, Toast & Telemetry NEVER collide with Boss HP or Slam Bar!
+        const activeBoss = this._phase === 'play' ? this._model.getActiveBoss() : null;
+        let topClearY = this._vp.isPortrait ? Math.max(8, this._vp.safeTop) + 96 : 62;
+        if (activeBoss) {
+            topClearY += 56;
+            if (activeBoss.bossSlamWindup > 0 || (activeBoss.bossArchetype === 'void_weaver' && this._model.hasActiveVoidObelisk()) || (activeBoss.bossCryoArmor ?? 0) > 0) {
+                topClearY += 32;
+            }
+        } else if (this._phase === 'play' && this._model.hazardActiveLabel) {
+            topClearY += 34;
+        }
+        if (this._phase === 'play') topClearY += 32; // clear active boon badges / streak row
+
         // Non-blocking Wave / Evolution Celebration Banner
         if (this._waveBannerTimer > 0 && this._waveBannerText && this._phase === 'play') {
             const a = Math.min(1, this._waveBannerTimer * 2.2);
             const bw = Math.min(440, W - 48);
-            const by = this._vp.isPortrait ? this._vp.safeTop + 178 : 66;
+            const by = topClearY;
             VfxDraw.withAlpha(g, a, () => {
-                MtUiDraw.drawOrnatePanel(g, (W - bw) * 0.5, by, bw, 48, { cut: 10, border: this._waveBannerColor, borderW: 1.8, alpha: 0.94 });
-                VfxDraw.drawText(g, this._waveBannerText, W * 0.5, by + 6, 'bold 15px', this._waveBannerColor, '#070B14', 1.4, 'center');
+                MtUiDraw.drawGlassCard(g, (W - bw) * 0.5, by, bw, 46, { cut: 10, fill: '#0C1426', border: this._waveBannerColor, borderW: 1.6, alpha: 0.94 });
+                VfxDraw.drawText(g, this._waveBannerText, W * 0.5, by + 6, 'bold 14.5px', this._waveBannerColor, '#070B14', 1.4, 'center');
                 if (this._waveBannerSub) {
-                    VfxDraw.drawCrispText(g, this._waveBannerSub, W * 0.5, by + 27, '11px', MT_THEME.ivoryText, 'center', 0.65);
+                    VfxDraw.drawCrispText(g, this._waveBannerSub, W * 0.5, by + 26, '11px', MT_THEME.ivoryText, 'center', 0.65);
                 }
             });
+            topClearY += 54;
         }
 
         // Non-blocking Toast
         if (this._toastTimer > 0 && this._toastText) {
             const a = Math.min(1, this._toastTimer * 2.5);
-            const tw = Math.min(W - 40, Math.max(220, this._toastText.length * 15 + 42));
-            const ty = this._vp.isPortrait ? this._vp.safeTop + 236 : 122;
+            const tw = Math.min(W - 40, Math.max(220, MtUiDraw.measureTextWidth(this._toastText, 'bold 13px') + 42));
+            const ty = this._phase === 'title' ? (this._vp.isPortrait ? Math.max(8, this._vp.safeTop) + 148 : 172) : topClearY;
             VfxDraw.withAlpha(g, a, () => {
-                MtUiDraw.drawOrnatePanel(g, (W - tw) * 0.5, ty, tw, 36, { cut: 8, border: this._toastColor, borderW: 1.5, alpha: 0.95 });
-                VfxDraw.drawText(g, this._toastText, W * 0.5, ty + 10, 'bold 13px', this._toastColor, 'transparent', 0, 'center');
+                MtUiDraw.drawGlassCard(g, (W - tw) * 0.5, ty, tw, 34, { cut: 8, fill: '#0B1222', border: this._toastColor, borderW: 1.4, alpha: 0.95 });
+                VfxDraw.drawText(g, this._toastText, W * 0.5, ty + 9, 'bold 13px', this._toastColor, 'transparent', 0, 'center');
             });
         }
 
-        // Optional Telemetry Strip
+        // Optional Telemetry Strip (docked cleanly at bottom-left above Deck or safe corner)
         if (this._showTelemetry) {
             const fps = this._scene3d.vfx.getEstimatedFps();
             const qLabel = this._scene3d.vfx.qualityTier === 'high' ? '高' : this._scene3d.vfx.qualityTier === 'medium' ? '中' : '低';
-            const info = `FPS ${fps} · 画质:${qLabel} · 敌:${this._model.getAliveEnemyCount()} · 模式:${this._vp.isPortrait ? '9:16' : '16:9'}`;
-            g.drawPath(12, this._vp.safeTop + 98, chamferPath(292, 24, 5), { fillStyle: 'rgba(8,13,24,0.86)' }, { strokeStyle: 'rgba(212,175,106,0.45)', lineWidth: 1 });
-            VfxDraw.drawCrispText(g, info, 158, this._vp.safeTop + 103, 'bold 11px', '#93C5FD', 'center', 0.65);
+            const info = `FPS ${fps} · 画质:${qLabel} · 敌:${this._model.getAliveEnemyCount()} · ${this._vp.isPortrait ? '9:16' : '16:9'}`;
+            const telY = this._vp.isPortrait ? H - (318 + this._vp.safeBottom) - 104 : 94;
+            g.drawPath(12, telY, chamferPath(268, 22, 5), { fillStyle: 'rgba(8,13,24,0.86)' }, { strokeStyle: 'rgba(214,182,114,0.40)', lineWidth: 1 });
+            VfxDraw.drawCrispText(g, info, 146, telY + 4.5, 'bold 10.5px', '#93C5FD', 'center', 0.65);
         }
 
         // Desktop Hover Tooltip (disabled on narrow portrait screens so touch never leaves sticky tooltips!)
@@ -1258,8 +1288,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
         }
 
         // Direct 3D Battlefield Tap-Smite, Shrine/Obelisk Shatter & Focus Lock!
-        const arenaTop = this._vp.isPortrait ? this._vp.safeTop + 90 : 54;
-        const arenaBot = this._vp.isPortrait ? this._vp.height - (382 + this._vp.safeBottom) - 42 : this._vp.height - 200;
+        const arenaTop = this._vp.isPortrait ? Math.max(8, this._vp.safeTop) + 86 : 54;
+        const arenaBot = this._vp.isPortrait ? this._vp.height - (318 + this._vp.safeBottom) - 76 : this._vp.height - 200;
         if (this._phase === 'play' && !this._paused && !this._settingsOpenInBattle && vy > arenaTop && vy < arenaBot) {
             this._handleBattlefieldTap(vx, vy, rawX, rawY);
         }
@@ -1326,6 +1356,9 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 break;
             }
         }
+        if (hit && hit !== this._hoveredId && !this._vp.isPortrait) {
+            this._audio.playUiHover();
+        }
         this._hoveredId = hit;
         this._hoveredTooltip = tip;
         if (typeof document !== 'undefined' && document.body) {
@@ -1384,7 +1417,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 } else this._bufFrostTimer = 0.14;
             } else if (code === 'KeyF') {
                 const next = this._model.cycleTargetPriority();
-                this._showToast(`锁敌策略：${next}`, '#FACC15');
+                const names: Record<MtTargetPriority, string> = { closest: '最近威胁', strongest: '最高生命', boss: '首领精英优先', low_hp: '残血收割' };
+                this._showToast(`锁敌策略：${names[next]}`, '#FACC15');
             } else if (code === 'Space') {
                 const maxSpd = (this._profile.skillLevels.chrono_clock ?? 0) > 0 ? 3 : 2;
                 this._model.speedMode = (this._model.speedMode >= maxSpd ? 1 : this._model.speedMode + 1) as 1 | 2 | 3;
@@ -1458,7 +1492,7 @@ export class MageTowerGameEntry extends BaseGameEntry {
             this._model.startRun(this._profile, 0);
             this._model.wave = 7;
             this._model.awaitingRevive = true;
-            this._model.reviveCountdown = 5.4;
+            this._model.reviveCountdown = 6.5;
             this._phase = 'revive';
         } else if (q.includes('showcase=summary')) {
             this._model.startRun(this._profile, 0);
@@ -1473,8 +1507,36 @@ export class MageTowerGameEntry extends BaseGameEntry {
             this._model.runTimeSec = 248;
             this._model.finishRun(this._profile, false);
             this._phase = 'summary';
+        } else if (q.includes('showcase=combat')) {
+            const worldMatch = q.match(/world=(\d)/);
+            const wIdx = worldMatch ? Math.max(0, Math.min(MT_WORLDS.length - 1, parseInt(worldMatch[1], 10))) : 0;
+            this._profile.selectedWorld = wIdx;
+            this._scene3d.applyWorldBiome(wIdx, true);
+            this._model.startRun(this._profile, wIdx);
+            this._model.wave = 8;
+            this._model.gold = 540;
+            this._model.upgradesBoughtRun = 42;
+            this._model.upgradeLevels.damage = 8;
+            this._model.upgradeLevels.atkSpeed = 6;
+            this._model.upgradeLevels.multiBounce = 2;
+            this._model.boonStacks.boon_inferno_ring = 2;
+            this._model.boonStacks.boon_meteor_cascade = 1;
+            this._model.boonStacks.boon_prism_split = 2;
+            this._model.boonStacks.boon_glacier_dome = 1;
+            this._model.killStreak = 14;
+            this._model.overdriveTimer = 4.8;
+            for (let i = 0; i < 360; i++) {
+                this._model.step(MT_FIXED_DT, this._profile);
+                if (this._model.events.length > 0) this._model.events.length = 0;
+            }
+            this._model.killStreak = 14;
+            this._model.overdriveTimer = 4.2;
+            this._model.crystals.push({ id: 9902, x: 5.4, z: 3.4, life: 12, maxLife: 14, alive: true, kind: 'gold' });
+            this._spawnSmiteBolt(-4.2, 4.1, '#38BDF8', 5.2);
+            this._phase = 'play';
         } else if (q.includes('showcase=play') || q.includes('showcase=boss')) {
-            const wIdx = q.includes('showcase=boss') ? 1 : 0;
+            const worldMatch = q.match(/world=(\d)/);
+            const wIdx = worldMatch ? Math.max(0, Math.min(MT_WORLDS.length - 1, parseInt(worldMatch[1], 10))) : q.includes('showcase=boss') ? 1 : 0;
             this._profile.selectedWorld = wIdx;
             this._scene3d.applyWorldBiome(wIdx, true);
             this._model.startRun(this._profile, wIdx);
@@ -1493,6 +1555,8 @@ export class MageTowerGameEntry extends BaseGameEntry {
                 boss.prevX = boss.x;
                 boss.prevZ = boss.z;
                 boss.yawRad = Math.atan2(-boss.x, -boss.z);
+                boss.hp = boss.maxHp * 0.44;
+                boss.phase2 = true;
             }
             this._model.castUltMeteor();
             this._model.castUltFrost();

@@ -5,9 +5,11 @@
 
 import { GlbInstance, Scene3DHelper } from '../framework/mvp/Scene3DHelper';
 import {
+    MT_BOON_MAP,
     MT_SKIN_MAP,
     MT_SPIRE_SKIN_MAP,
     MT_WORLDS,
+    MtBoonId,
     MtSkinId,
     MtSpireSkinId,
 } from './MageTowerConfig';
@@ -38,6 +40,9 @@ interface EnemyPoolSlot {
     specialPropMr: Laya.MeshRenderer;
     shieldDome: Laya.Sprite3D;
     chillRing: Laya.Sprite3D;
+    eliteCrown: Laya.Sprite3D;
+    castOrb: Laya.Sprite3D;
+    castOrbMr: Laya.MeshRenderer;
     activeKind: MtEnemyKind | null;
     flashing: boolean;
     chilled: boolean;
@@ -95,18 +100,37 @@ export class MageTowerScene3D {
     public orientCheckMode = false;
 
     private _sunLight!: Laya.DirectionLightCom;
+    private _fillLight!: Laya.DirectionLightCom;
+    private _spireLight!: Laya.PointLightCom;
+    private _combatLight!: Laya.PointLightCom;
+    private _combatLightNode!: Laya.Sprite3D;
+    private _combatLightTimer = 0;
+    private _combatLightMax = 0.35;
+    private _combatLightPeak = 3.8;
     private _groundNode!: Laya.Sprite3D;
     private _groundMr!: Laya.MeshRenderer;
     private _groundTex: Laya.Texture2D | null = null;
     private _groundMat: Laya.BlinnPhongMaterial | null = null;
+    private _plazaNode!: Laya.Sprite3D;
+    private _plazaMr!: Laya.MeshRenderer;
+    private _plazaTex: Laya.Texture2D | null = null;
+    private _plazaMat: Laya.BlinnPhongMaterial | null = null;
     private _biomePropsRoot!: Laya.Sprite3D;
     private _biomeMats: Laya.Material[] = [];
+    private _persistentBiomeMats: Laya.Material[] = [];
 
     private _castleRoot!: Laya.Sprite3D;
     private _castleFallback!: Laya.Sprite3D;
     private _castleBaseRing!: Laya.Sprite3D;
     private _castleBaseRingMat!: Laya.UnlitMaterial;
-    private readonly _castleTierPylons: Laya.Sprite3D[] = [];
+    private readonly _castleTierPylons: Array<{
+        root: Laya.Sprite3D;
+        fallback: Laya.Sprite3D;
+        glbHolder: Laya.Sprite3D;
+        glbInst: GlbInstance | null;
+        crystal: Laya.Sprite3D;
+        riseProg: number;
+    }> = [];
     private readonly _cornerWisps: Laya.Sprite3D[] = [];
     private readonly _wispHaloMrs: Laya.MeshRenderer[] = [];
 
@@ -179,17 +203,30 @@ export class MageTowerScene3D {
     private _matDustPuff!: Laya.UnlitMaterial;
     private _matDeathEmber!: Laya.UnlitMaterial;
     private _matDeathGold!: Laya.UnlitMaterial;
+    private _matDeathRing!: Laya.UnlitMaterial;
     private _matChillAura!: Laya.UnlitMaterial;
     private _matShieldDome!: Laya.UnlitMaterial;
     private _matObeliskBeacon!: Laya.UnlitMaterial;
     private _matShrineGold!: Laya.UnlitMaterial;
     private _matShrineCyan!: Laya.UnlitMaterial;
+    private _matGlowHaloViolet!: Laya.UnlitMaterial;
+    private _matGlowHaloGold!: Laya.UnlitMaterial;
+    private _matGlowHaloCyan!: Laya.UnlitMaterial;
+    private _matEliteCrown!: Laya.UnlitMaterial;
+    private _matBossEnrage!: Laya.UnlitMaterial;
+    private _matResFlame!: Laya.UnlitMaterial;
+    private _matResFrost!: Laya.UnlitMaterial;
+    private _matResArcane!: Laya.UnlitMaterial;
+    private _matResGold!: Laya.UnlitMaterial;
+    private _lastResonanceKey = '';
     private readonly _auraMats: Record<string, Laya.UnlitMaterial> = {};
     private readonly _skinFallbackMats = new Map<MtSkinId, { robe: Laya.BlinnPhongMaterial; eye: Laya.UnlitMaterial; orb: Laya.UnlitMaterial }>();
     private readonly _skinGlbMats = new Map<MtSkinId, Laya.Material[][]>();
+    private readonly _spireGlbMats = new Map<MtSpireSkinId, Laya.Material[][]>();
     private readonly _spireGlowMats = new Map<MtSpireSkinId, Laya.UnlitMaterial>();
     private readonly _enemyMats: Record<MtEnemyKind, { body: Laya.BlinnPhongMaterial; head: Laya.BlinnPhongMaterial; accent: Laya.UnlitMaterial }> =
         {} as Record<MtEnemyKind, { body: Laya.BlinnPhongMaterial; head: Laya.BlinnPhongMaterial; accent: Laya.UnlitMaterial }>;
+    private _burnSparkAccum = 0;
 
     private readonly _tmpCamPos = new Laya.Vector3();
     private readonly _tmpCamTarget = new Laya.Vector3();
@@ -209,30 +246,56 @@ export class MageTowerScene3D {
         Laya.stage.addChildAt(this.scene, 0);
 
         this.scene.ambientMode = Laya.AmbientMode.SolidColor;
-        this.scene.ambientColor = Scene3DHelper.hexColor('#6F8B78');
+        this.scene.ambientColor = Scene3DHelper.hexColor('#506A5E');
         this.scene.enableFog = true;
         this.scene.fogMode = Laya.FogMode.Linear;
-        this.scene.fogColor = Scene3DHelper.hexColor('#2B513D');
-        this.scene.fogStart = 32;
-        this.scene.fogEnd = 74;
+        this.scene.fogColor = Scene3DHelper.hexColor('#233F35');
+        this.scene.fogStart = 21;
+        this.scene.fogEnd = 52;
 
+        // Key Sun Light with Real-Time Soft Shadows!
         const sunSp = new Laya.Sprite3D();
         this._sunLight = sunSp.addComponent(Laya.DirectionLightCom);
-        this._sunLight.color = Scene3DHelper.hexColor('#FFF6D8');
-        this._sunLight.intensity = 1.18;
-        sunSp.transform.localRotationEuler = new Laya.Vector3(-56, 36, 0);
+        this._sunLight.color = Scene3DHelper.hexColor('#FFF0C8');
+        this._sunLight.intensity = 1.32;
+        this._sunLight.shadowMode = Laya.ShadowMode.SoftLow;
+        this._sunLight.shadowResolution = 1024;
+        this._sunLight.shadowDistance = 44;
+        this._sunLight.shadowStrength = 0.52;
+        this._sunLight.shadowDepthBias = 1.4;
+        this._sunLight.shadowNormalBias = 0.55;
+        sunSp.transform.localRotationEuler = new Laya.Vector3(-52, 38, 0);
         this.scene.addChild(sunSp);
 
+        // Dramatic Biome Rim / Counter-Fill Light for crisp 3D figurine silhouettes
         const fillSp = new Laya.Sprite3D();
-        const fill = fillSp.addComponent(Laya.DirectionLightCom);
-        fill.color = Scene3DHelper.hexColor('#A5B4FC');
-        fill.intensity = 0.44;
-        fillSp.transform.localRotationEuler = new Laya.Vector3(-34, -142, 0);
+        this._fillLight = fillSp.addComponent(Laya.DirectionLightCom);
+        this._fillLight.color = Scene3DHelper.hexColor('#93C5FD');
+        this._fillLight.intensity = 0.52;
+        fillSp.transform.localRotationEuler = new Laya.Vector3(-24, -142, 0);
         this.scene.addChild(fillSp);
 
-        this.camera = new Laya.Camera(0, 0.5, 135);
+        // Heroic Spire Summit Point Light (casts live warm arcane light onto castle battlements & plaza!)
+        const spireLightNode = new Laya.Sprite3D();
+        spireLightNode.transform.localPosition = new Laya.Vector3(0, 4.4, 0);
+        this._spireLight = spireLightNode.addComponent(Laya.PointLightCom);
+        this._spireLight.color = Scene3DHelper.hexColor('#E9D5FF');
+        this._spireLight.intensity = 1.65;
+        this._spireLight.range = 13.5;
+        this.scene.addChild(spireLightNode);
+
+        // Dynamic Combat Impact Flash Point Light (snaps to Meteor / Frost / Smite impacts!)
+        this._combatLightNode = new Laya.Sprite3D();
+        this._combatLightNode.transform.localPosition = new Laya.Vector3(0, 2.2, 0);
+        this._combatLight = this._combatLightNode.addComponent(Laya.PointLightCom);
+        this._combatLight.color = Scene3DHelper.hexColor('#FB923C');
+        this._combatLight.intensity = 0;
+        this._combatLight.range = 14;
+        this.scene.addChild(this._combatLightNode);
+
+        this.camera = new Laya.Camera(0, 0.5, 140);
         this.camera.clearFlag = Laya.CameraClearFlags.SolidColor;
-        this.camera.clearColor = Scene3DHelper.hexColor('#203E2E');
+        this.camera.clearColor = Scene3DHelper.hexColor('#1A302A');
         this.camera.fieldOfView = 42;
         this.scene.addChild(this.camera);
 
@@ -264,7 +327,78 @@ export class MageTowerScene3D {
         if (ultPulse > 0) {
             this._mageUltPulse = Math.max(this._mageUltPulse, ultPulse);
             this._mageUltKind = kind;
+            this.triggerCombatLightFlash(0, 3.8, 0, kind === 'frost' ? '#38BDF8' : '#FB923C', 3.4, 0.48);
         }
+    }
+
+    /** Pulse the dynamic 3D combat PointLight at any spell/meteor/smite impact coordinate! */
+    public triggerCombatLightFlash(wx: number, wy: number, wz: number, hex: string, peakIntensity = 3.8, durSec = 0.34): void {
+        if (!this._combatLight) return;
+        this._tmpV1.setValue(wx, wy, wz);
+        this._combatLightNode.transform.localPosition = this._tmpV1;
+        this._combatLight.color = Scene3DHelper.hexColor(hex);
+        this._combatLightPeak = peakIntensity;
+        this._combatLightMax = Math.max(0.08, durSec);
+        this._combatLightTimer = this._combatLightMax;
+        this._combatLight.intensity = peakIntensity;
+    }
+
+    private _makeAdditiveUnlit(hex: string, alpha = 0.65): Laya.UnlitMaterial {
+        const mat = new Laya.UnlitMaterial();
+        mat.albedoColor = Scene3DHelper.hexColor(hex, alpha);
+        mat.materialRenderMode = Laya.MaterialRenderMode.RENDERMODE_ADDTIVE;
+        mat.depthWrite = false;
+        mat.cull = Laya.RenderState.CULL_NONE;
+        return mat;
+    }
+
+    /** Apply shadow casting + calibrated PBR metallic/roughness (prevents dark muddy glTFPBR without cubemap IBL). */
+    private _tuneGlbInstance(inst: GlbInstance, castShadow = true, receiveShadow = true): void {
+        for (let i = 0; i < inst.renderers.length; i++) {
+            const slot = inst.renderers[i];
+            slot.r.castShadow = castShadow;
+            slot.r.receiveShadow = receiveShadow;
+            for (let m = 0; m < slot.orig.length; m++) {
+                const mat = slot.orig[m];
+                if (!mat) continue;
+                try {
+                    if (typeof mat.setFloat === 'function') {
+                        mat.setFloat('u_MetallicFactor', 0.22);
+                        mat.setFloat('u_RoughnessFactor', 0.78);
+                    }
+                } catch {
+                    // non-glTFPBR fallback
+                }
+            }
+        }
+    }
+
+    /** Set color factor + optional emissive glow safely on Laya 3.4 glTFPBR materials. */
+    private _applyGlbMaterialTint(
+        mat: Laya.Material,
+        hex: string,
+        emissionHex?: string,
+        emissionStrength = 0
+    ): void {
+        const c = Scene3DHelper.hexColor(hex, 1);
+        try {
+            if (typeof mat.setVector4 === 'function') {
+                mat.setVector4('u_BaseColorFactor', new Laya.Vector4(c.r, c.g, c.b, 1));
+            }
+            if (typeof mat.setFloat === 'function') {
+                mat.setFloat('u_MetallicFactor', 0.22);
+                mat.setFloat('u_RoughnessFactor', 0.76);
+            }
+            if (emissionHex && emissionStrength > 0 && typeof mat.setVector3 === 'function' && typeof mat.setFloat === 'function') {
+                const e = Scene3DHelper.hexColor(emissionHex, 1);
+                mat.setVector3('u_EmissionFactor', new Laya.Vector3(e.r, e.g, e.b));
+                mat.setFloat('u_EmissionStrength', emissionStrength);
+            }
+        } catch {
+            // fallback
+        }
+        const legacy = mat as Laya.Material & { albedoColor?: Laya.Color };
+        if (legacy.albedoColor) legacy.albedoColor = c;
     }
 
     private _bindWebGLRecovery(): void {
@@ -283,44 +417,88 @@ export class MageTowerScene3D {
     }
 
     private _initSharedMaterials(): void {
-        this._matFlashWhite = Scene3DHelper.makeUnlitMat('#FFFFFF', 1);
+        this._matFlashWhite = Scene3DHelper.makeUnlitMat('#FFFBEB', 1);
         this._matChillIce = Scene3DHelper.makeLitMat('#67E8F9', null, 1, 1, 0.3, 0.45);
-        this._matBoltPlayer = Scene3DHelper.makeUnlitMat('#C084FC', 1);
-        this._matBoltCrit = Scene3DHelper.makeUnlitMat('#FACC15', 1);
-        this._matBoltEnemy = Scene3DHelper.makeUnlitMat('#38BDF8', 1);
-        this._matSparkGold = Scene3DHelper.makeUnlitMat('#FDE047', 1);
-        this._matSparkPurple = Scene3DHelper.makeUnlitMat('#E879F9', 1);
-        this._matSparkCyan = Scene3DHelper.makeUnlitMat('#67E8F9', 1);
-        this._matDustPuff = Scene3DHelper.makeUnlitMat('#CBD5E1', 0.65);
-        this._matDeathEmber = Scene3DHelper.makeUnlitMat('#C084FC', 0.92);
-        this._matDeathGold = Scene3DHelper.makeUnlitMat('#FACC15', 0.96);
-        this._matShieldDome = Scene3DHelper.makeUnlitMat('#38BDF8', 0.30);
-        this._matObeliskBeacon = Scene3DHelper.makeUnlitMat('#E879F9', 0.96);
-        this._matShrineGold = Scene3DHelper.makeUnlitMat('#FACC15', 0.96);
-        this._matShrineCyan = Scene3DHelper.makeUnlitMat('#38BDF8', 0.96);
+        this._matBoltPlayer = Scene3DHelper.makeUnlitMat('#F5D0FE', 1);
+        this._matBoltCrit = Scene3DHelper.makeUnlitMat('#FEF9C3', 1);
+        this._matBoltEnemy = Scene3DHelper.makeUnlitMat('#BAE6FD', 1);
+        this._matGlowHaloViolet = this._makeAdditiveUnlit('#A855F7', 0.62);
+        this._matGlowHaloGold = this._makeAdditiveUnlit('#F59E0B', 0.72);
+        this._matGlowHaloCyan = this._makeAdditiveUnlit('#38BDF8', 0.62);
+        this._matSparkGold = this._makeAdditiveUnlit('#FDE047', 0.95);
+        this._matSparkPurple = this._makeAdditiveUnlit('#E879F9', 0.92);
+        this._matSparkCyan = this._makeAdditiveUnlit('#67E8F9', 0.92);
+        this._matDustPuff = Scene3DHelper.makeUnlitMat('#CBD5E1', 0.42);
+        this._matDeathEmber = this._makeAdditiveUnlit('#C084FC', 0.88);
+        this._matDeathGold = this._makeAdditiveUnlit('#FACC15', 0.95);
+        this._matShieldDome = this._makeAdditiveUnlit('#38BDF8', 0.34);
+        this._matObeliskBeacon = this._makeAdditiveUnlit('#E879F9', 0.92);
+        this._matShrineGold = this._makeAdditiveUnlit('#FACC15', 0.92);
+        this._matShrineCyan = this._makeAdditiveUnlit('#38BDF8', 0.92);
+        this._matEliteCrown = Scene3DHelper.makeUnlitMat('#FDE047', 0.98);
+        this._matBossEnrage = this._makeAdditiveUnlit('#F43F5E', 0.52);
+        this._matResFlame = this._makeAdditiveUnlit('#FB923C', 0.94);
+        this._matResFrost = this._makeAdditiveUnlit('#38BDF8', 0.94);
+        this._matResArcane = this._makeAdditiveUnlit('#C084FC', 0.94);
+        this._matResGold = this._makeAdditiveUnlit('#FACC15', 0.96);
 
         const shadowTex = Scene3DHelper.createCanvasTexture(64, (ctx, s) => {
             const grd = ctx.createRadialGradient(s * 0.5, s * 0.5, 2, s * 0.5, s * 0.5, s * 0.48);
-            grd.addColorStop(0, 'rgba(0,0,0,0.52)');
-            grd.addColorStop(1, 'rgba(0,0,0,0)');
+            grd.addColorStop(0, 'rgba(6,10,18,0.78)');
+            grd.addColorStop(0.58, 'rgba(6,10,18,0.42)');
+            grd.addColorStop(1, 'rgba(6,10,18,0)');
             ctx.fillStyle = grd;
             ctx.fillRect(0, 0, s, s);
         });
-        this._matShadow = Scene3DHelper.makeDecalMat(shadowTex, '#000000', 0.65, false);
+        this._matShadow = Scene3DHelper.makeDecalMat(shadowTex, '#000000', 0.88, false);
 
+        // Crisp razor-sharp engraved rune aura ring (eliminates thick white blurry additive blow-out!)
         const fxRingTex = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
             const cx = s * 0.5;
-            const grd = ctx.createRadialGradient(cx, cx, s * 0.30, cx, cx, s * 0.49);
-            grd.addColorStop(0, 'rgba(255,255,255,0)');
-            grd.addColorStop(0.7, 'rgba(255,255,255,0.85)');
-            grd.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.fillStyle = grd;
+            ctx.clearRect(0, 0, s, s);
+            const soft = ctx.createRadialGradient(cx, cx, s * 0.39, cx, cx, s * 0.49);
+            soft.addColorStop(0, 'rgba(255,255,255,0)');
+            soft.addColorStop(0.60, 'rgba(255,255,255,0.22)');
+            soft.addColorStop(0.82, 'rgba(255,255,255,0.90)');
+            soft.addColorStop(0.93, 'rgba(255,255,255,0.24)');
+            soft.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = soft;
             ctx.beginPath();
             ctx.arc(cx, cx, s * 0.49, 0, Math.PI * 2);
             ctx.fill();
+            // Crisp hairline inner compass edge
+            ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.arc(cx, cx, s * 0.46, 0, Math.PI * 2);
+            ctx.stroke();
         });
+
+        // Dedicated crisp 6-point crystalline frost debuff ring (sits cleanly concentric inside Boss aura!)
+        const chillRingTex = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
+            const cx = s * 0.5;
+            ctx.clearRect(0, 0, s, s);
+            ctx.strokeStyle = 'rgba(224,242,254,0.88)';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.arc(cx, cx, s * 0.42, 0, Math.PI * 2);
+            ctx.stroke();
+            for (let k = 0; k < 6; k++) {
+                const a = (k / 6) * Math.PI * 2;
+                const ca = Math.cos(a);
+                const sa = Math.sin(a);
+                ctx.strokeStyle = 'rgba(186,230,253,0.92)';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(cx + ca * s * 0.33, cx + sa * s * 0.33);
+                ctx.lineTo(cx + ca * s * 0.48, cx + sa * s * 0.48);
+                ctx.stroke();
+            }
+        });
+
         this._flameRingMat = Scene3DHelper.makeDecalMat(fxRingTex, '#FB923C', 0.01, true);
-        this._matChillAura = Scene3DHelper.makeDecalMat(fxRingTex, '#67E8F9', 0.78, true);
+        this._matDeathRing = Scene3DHelper.makeDecalMat(fxRingTex, '#E879F9', 0.68, true);
+        this._matChillAura = Scene3DHelper.makeDecalMat(chillRingTex, '#38BDF8', 0.64, true);
 
         const auraColors: Record<string, string> = {
             imp: '#C084FC',
@@ -338,7 +516,7 @@ export class MageTowerScene3D {
             obelisk: '#E879F9',
         };
         for (const [k, hex] of Object.entries(auraColors)) {
-            this._auraMats[k] = Scene3DHelper.makeDecalMat(fxRingTex, hex, 0.68, true);
+            this._auraMats[k] = Scene3DHelper.makeDecalMat(fxRingTex, hex, 0.50, true);
         }
 
         const mkEnemyMat = (body: string, head: string, accent: string) => ({
@@ -368,60 +546,101 @@ export class MageTowerScene3D {
         }
         for (const id of Object.keys(MT_SPIRE_SKIN_MAP) as MtSpireSkinId[]) {
             const sp = MT_SPIRE_SKIN_MAP[id];
-            this._spireGlowMats.set(id, Scene3DHelper.makeUnlitMat(sp.glowHex, 0.65));
+            this._spireGlowMats.set(id, this._makeAdditiveUnlit(sp.glowHex, 0.58));
         }
     }
 
     private _buildArenaAndPools(): void {
-        const initGroundMat = Scene3DHelper.makeLitMat('#FFFFFF', null, 16, 16, 0.04, 0.06);
+        const initGroundMat = Scene3DHelper.makeLitMat('#3A5E3E', null, 1, 1, 0.03, 0.04);
         this._groundMat = initGroundMat;
-        this._groundNode = Scene3DHelper.addMeshNode(this.scene, Scene3DHelper.getUnitPlane(), initGroundMat, 62, 1, 62, 0, 0, 0);
+        // Expanded 96×96 seamless arena plane so edges dissolve cleanly into atmospheric biome fog!
+        this._groundNode = Scene3DHelper.addMeshNode(this.scene, Scene3DHelper.getUnitPlane(), initGroundMat, 96, 1, 96, 0, 0, 0);
         this._groundMr = this._groundNode.getComponent(Laya.MeshRenderer)!;
+        this._groundMr.receiveShadow = true;
+
+        // Dedicated 7.6× sharper 1024×1024 carved central Sanctuary Courtyard disc (12.6m×12.6m, RENDERMODE_CUTOUT -> receives live shadows & lights!)
+        const initPlazaMat = Scene3DHelper.makeLitMat('#64748B', null, 1, 1, 0.08, 0.14);
+        this._plazaMat = initPlazaMat;
+        this._plazaNode = Scene3DHelper.addMeshNode(this.scene, Scene3DHelper.getUnitPlane(), initPlazaMat, 12.6, 1, 12.6, 0, 0.022, 0);
+        this._plazaMr = this._plazaNode.getComponent(Laya.MeshRenderer)!;
+        this._plazaMr.receiveShadow = true;
+        this._plazaMr.castShadow = false;
 
         this._biomePropsRoot = new Laya.Sprite3D();
         this.scene.addChild(this._biomePropsRoot);
 
-        // Glowing White Range Ring
-        const ringTex = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
+        // High-Res 512×512 Engraved Arcane Compass Range Ring (delicate filigree hairline + degree ticks!)
+        const ringTex = Scene3DHelper.createCanvasTexture(512, (ctx, s) => {
             ctx.clearRect(0, 0, s, s);
             const cx = s * 0.5;
-            const r = s * 0.465;
+            const r = s * 0.468;
+            // Subtle atmospheric outer glow
             ctx.beginPath();
             ctx.arc(cx, cx, r, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-            ctx.lineWidth = 10;
+            ctx.strokeStyle = 'rgba(246,224,166,0.16)';
+            ctx.lineWidth = 11;
             ctx.stroke();
+            // Crisp primary engraved golden-ivory ring
             ctx.beginPath();
             ctx.arc(cx, cx, r, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(255,255,255,0.94)';
-            ctx.lineWidth = 4;
+            ctx.strokeStyle = 'rgba(254,243,199,0.78)';
+            ctx.lineWidth = 2.4;
             ctx.stroke();
+            // Delicate inner dashed companion ring
+            ctx.save();
+            ctx.setLineDash([12, 10]);
+            ctx.beginPath();
+            ctx.arc(cx, cx, r - 9, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(186,230,253,0.42)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.restore();
+            // 32 compass ticks + 8 cardinal diamond markers
+            for (let i = 0; i < 32; i++) {
+                const a = (i / 32) * Math.PI * 2;
+                const major = i % 4 === 0;
+                const r0 = r - (major ? 14 : 7);
+                ctx.beginPath();
+                ctx.moveTo(cx + Math.cos(a) * r0, cx + Math.sin(a) * r0);
+                ctx.lineTo(cx + Math.cos(a) * (r + (major ? 4 : 2)), cx + Math.sin(a) * (r + (major ? 4 : 2)));
+                ctx.strokeStyle = major ? 'rgba(254,240,138,0.88)' : 'rgba(226,232,240,0.45)';
+                ctx.lineWidth = major ? 2.4 : 1.4;
+                ctx.stroke();
+            }
         });
-        const rangeMat = Scene3DHelper.makeDecalMat(ringTex, '#FFFFFF', 0.86, false);
-        this._rangeRingNode = Scene3DHelper.addGroundDecal(this.scene, 17, 17, rangeMat, 0, 0.04, 0);
+        const rangeMat = Scene3DHelper.makeDecalMat(ringTex, '#FFFFFF', 0.72, true);
+        this._rangeRingNode = Scene3DHelper.addGroundDecal(this.scene, 17, 17, rangeMat, 0, 0.045, 0);
 
         this._flameRingNode = Scene3DHelper.addGroundDecal(this.scene, 4, 4, this._flameRingMat, 0, 0.08, 0);
         this._flameRingNode.active = false;
 
         this._buildCastleAndMage();
 
-        // Orbiting Arcane Orbs Pool (6)
-        const orbMat = Scene3DHelper.makeUnlitMat('#38BDF8', 1);
-        const orbGlowMat = Scene3DHelper.makeUnlitMat('#E0F2FE', 0.55);
+        // Luminous Multi-Layer Orbiting Arcane Orbs Pool (6: hot white core + additive cyan aura + spinning crystal ring!)
+        const orbCoreMat = Scene3DHelper.makeUnlitMat('#F0F9FF', 1);
+        const orbHaloMat = this._makeAdditiveUnlit('#38BDF8', 0.62);
+        const orbRingMat = this._makeAdditiveUnlit('#A855F7', 0.55);
         for (let i = 0; i < 6; i++) {
             const orbRoot = new Laya.Sprite3D();
-            Scene3DHelper.addSphere(orbRoot, 0.62, orbMat, 0, 0, 0);
-            Scene3DHelper.addSphere(orbRoot, 0.92, orbGlowMat, 0, 0, 0);
+            Scene3DHelper.addSphere(orbRoot, 0.34, orbCoreMat, 0, 0, 0);
+            Scene3DHelper.addSphere(orbRoot, 0.68, orbHaloMat, 0, 0, 0);
+            const ring = Scene3DHelper.addBox(orbRoot, 0.56, 0.06, 0.56, orbRingMat, 0, 0, 0, 45);
+            ring.transform.localRotationEuler = new Laya.Vector3(24, 45, 0);
             orbRoot.active = false;
             this.scene.addChild(orbRoot);
             this._orbNodes.push(orbRoot);
         }
 
-        // Projectile Pool (60)
+        // Velocity-Aligned Glowing Energy Bolts Pool (60: inner hot needle + additive plasma aura!)
         for (let i = 0; i < 60; i++) {
-            const p = Scene3DHelper.addSphere(this.scene, 0.38, this._matBoltPlayer, 0, -20, 0);
-            p.active = false;
-            this._projNodes.push({ node: p, mr: p.getComponent(Laya.MeshRenderer)! });
+            const pRoot = new Laya.Sprite3D();
+            const core = Scene3DHelper.addSphere(pRoot, 0.24, this._matBoltPlayer, 0, 0, 0);
+            core.transform.localScale = new Laya.Vector3(0.22, 0.22, 0.88);
+            const aura = Scene3DHelper.addSphere(pRoot, 0.42, this._matGlowHaloViolet, 0, 0, -0.14);
+            aura.transform.localScale = new Laya.Vector3(0.42, 0.42, 1.35);
+            pRoot.active = false;
+            this.scene.addChild(pRoot);
+            this._projNodes.push({ node: pRoot, mr: aura.getComponent(Laya.MeshRenderer)! });
         }
 
         // P0 FIX: Per-Kind Independent Enemy Pools (48 Goblin + 14 Caster + 10 Golem + 2 Boss = 74 total max!)
@@ -432,19 +651,19 @@ export class MageTowerScene3D {
             }
         }
 
-        // Hit Spark Pool (64)
+        // Hit Spark Pool (64: crisp glowing additive diamond motes)
         for (let i = 0; i < 64; i++) {
-            const sp = Scene3DHelper.addBox(this.scene, 0.2, 0.2, 0.2, this._matSparkGold, 0, -20, 0);
+            const sp = Scene3DHelper.addBox(this.scene, 0.16, 0.16, 0.34, this._matSparkGold, 0, -20, 0, 45);
             sp.active = false;
             this._sparkPool.push({ node: sp, mr: sp.getComponent(Laya.MeshRenderer)!, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.3 });
         }
 
-        // Death Pop-Burst Pool (18)
+        // Death Pop-Burst Pool (18: dedicated additive death ring — fixes shared _flameRingMat bug!)
         for (let i = 0; i < 18; i++) {
             const dRoot = new Laya.Sprite3D();
             dRoot.active = false;
-            const dCore = Scene3DHelper.addSphere(dRoot, 0.92, this._matDeathEmber, 0, 0.65, 0);
-            const dRing = Scene3DHelper.addGroundDecal(dRoot, 1.8, 1.8, this._flameRingMat, 0, 0.07, 0);
+            const dCore = Scene3DHelper.addSphere(dRoot, 0.78, this._matDeathEmber, 0, 0.65, 0);
+            const dRing = Scene3DHelper.addGroundDecal(dRoot, 1.9, 1.9, this._matDeathRing, 0, 0.075, 0);
             this.scene.addChild(dRoot);
             this._deathPool.push({
                 root: dRoot,
@@ -461,17 +680,18 @@ export class MageTowerScene3D {
             });
         }
 
-        // Interactive 3D Shrines / Void Obelisks Pool (4)
+        // Interactive 3D Shrines / Void Obelisks Pool (4: grounded contact shadow + full unburied obelisk + crystal beacon!)
         for (let i = 0; i < 4; i++) {
             const cRoot = new Laya.Sprite3D();
             cRoot.active = false;
+            Scene3DHelper.addGroundDecal(cRoot, 2.4, 2.4, this._matShadow, 0, 0.04, 0);
             const cFallback = new Laya.Sprite3D();
-            Scene3DHelper.addBox(cFallback, 0.72, 1.9, 0.72, this._matShrineCyan, 0, 0.95, 0, 45);
+            Scene3DHelper.addBox(cFallback, 0.66, 1.85, 0.66, this._matShrineCyan, 0, 0.95, 0, 45);
             cRoot.addChild(cFallback);
             const cGlbHolder = new Laya.Sprite3D();
             cRoot.addChild(cGlbHolder);
-            const cRing = Scene3DHelper.addGroundDecal(cRoot, 2.7, 2.7, this._auraMats.caster, 0, 0.08, 0);
-            const cBeacon = Scene3DHelper.addSphere(cRoot, 0.44, this._matShrineGold, 0, 2.55, 0);
+            const cRing = Scene3DHelper.addGroundDecal(cRoot, 2.8, 2.8, this._auraMats.caster, 0, 0.08, 0);
+            const cBeacon = Scene3DHelper.addBox(cRoot, 0.34, 0.56, 0.34, this._matShrineGold, 0, 2.85, 0, 45);
             this.scene.addChild(cRoot);
             this._crystalPool.push({
                 root: cRoot,
@@ -508,6 +728,19 @@ export class MageTowerScene3D {
         const chillRing = Scene3DHelper.addGroundDecal(root, 1.9, 1.9, this._matChillAura, 0, 0.09, 0);
         chillRing.active = false;
 
+        // Floating 3D Gilded Elite / Treasure Crown Marker (instant silhouette prestige in dense waves!)
+        const eliteCrown = new Laya.Sprite3D();
+        const crownDiamond = Scene3DHelper.addBox(eliteCrown, 0.28, 0.42, 0.28, this._matEliteCrown, 0, 0, 0, 45);
+        crownDiamond.transform.localRotationEuler = new Laya.Vector3(35, 45, 0);
+        Scene3DHelper.addBox(eliteCrown, 0.56, 0.06, 0.06, this._matShrineGold, 0, -0.02, 0, 0);
+        Scene3DHelper.addBox(eliteCrown, 0.06, 0.06, 0.56, this._matShrineGold, 0, -0.02, 0, 0);
+        eliteCrown.active = false;
+        root.addChild(eliteCrown);
+
+        // Dual-purpose Caster/Priest Cast-Charge Orb & Boss Phase-2 Crimson Enrage Aura Pillar
+        const castOrb = Scene3DHelper.addSphere(root, 0.48, this._matShrineCyan, 0, 1.85, 0);
+        castOrb.active = false;
+
         this.scene.addChild(root);
         return {
             group,
@@ -531,6 +764,9 @@ export class MageTowerScene3D {
             specialPropMr: specialProp.getComponent(Laya.MeshRenderer)!,
             shieldDome,
             chillRing,
+            eliteCrown,
+            castOrb,
+            castOrbMr: castOrb.getComponent(Laya.MeshRenderer)!,
             activeKind: null,
             flashing: false,
             chilled: false,
@@ -544,24 +780,37 @@ export class MageTowerScene3D {
         const stoneLight = Scene3DHelper.makeLitMat('#94A3B8');
         const stoneMid = Scene3DHelper.makeLitMat('#64748B');
         const stoneDark = Scene3DHelper.makeLitMat('#334155');
+        const plinthMat = Scene3DHelper.makeLitMat('#475569', null, 1, 1, 0.06, 0.08);
         const doorMat = Scene3DHelper.makeLitMat('#1E293B');
         const shieldRim = Scene3DHelper.makeLitMat('#EAB308');
         const shieldCore = Scene3DHelper.makeLitMat('#38BDF8');
 
-        Scene3DHelper.addGroundDecal(this._castleRoot, 4.6, 4.6, this._matShadow, 0, 0.04, 0);
+        // Deep grounded ambient occlusion shadow + subtle stepped stone sanctuary dais beneath castle keep!
+        Scene3DHelper.addGroundDecal(this._castleRoot, 5.4, 5.4, this._matShadow, 0, 0.04, 0);
+        const dais = Scene3DHelper.addCylinder(this._castleRoot, 3.35, 0.22, plinthMat, 0, 0.09, 0);
+        const daisMr = dais.getComponent(Laya.MeshRenderer);
+        if (daisMr) {
+            daisMr.receiveShadow = true;
+            daisMr.castShadow = true;
+        }
 
         // Spire Skin Glowing Base Ring
-        const baseRingTex = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
+        const baseRingTex = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
             const c = s * 0.5;
             ctx.clearRect(0, 0, s, s);
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = 14;
+            ctx.beginPath();
+            ctx.arc(c, c, s * 0.43, 0, Math.PI * 2);
+            ctx.stroke();
             ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-            ctx.lineWidth = 6;
+            ctx.lineWidth = 4;
             ctx.beginPath();
             ctx.arc(c, c, s * 0.43, 0, Math.PI * 2);
             ctx.stroke();
         });
-        this._castleBaseRingMat = Scene3DHelper.makeDecalMat(baseRingTex, '#FB923C', 0.45, true);
-        this._castleBaseRing = Scene3DHelper.addGroundDecal(this._castleRoot, 4.2, 4.2, this._castleBaseRingMat, 0, 0.07, 0);
+        this._castleBaseRingMat = Scene3DHelper.makeDecalMat(baseRingTex, '#FB923C', 0.48, true);
+        this._castleBaseRing = Scene3DHelper.addGroundDecal(this._castleRoot, 4.4, 4.4, this._castleBaseRingMat, 0, 0.07, 0);
 
         this._castleFallback = new Laya.Sprite3D();
         this._castleRoot.addChild(this._castleFallback);
@@ -569,48 +818,98 @@ export class MageTowerScene3D {
         Scene3DHelper.addBox(this._castleFallback, 2.35, 1.55, 2.35, stoneMid, 0, 1.05, 0);
         Scene3DHelper.addBox(this._castleFallback, 2.55, 0.28, 2.55, stoneLight, 0, 1.88, 0);
         Scene3DHelper.addBox(this._castleFallback, 1.85, 0.12, 1.85, stoneDark, 0, 2.02, 0);
+        Scene3DHelper.addBox(this._castleFallback, 1.92, 0.24, 1.92, stoneDark, 0, 2.15, 0);
         Scene3DHelper.addBox(this._castleFallback, 0.72, 0.92, 0.18, doorMat, 0, 0.62, 1.18);
         Scene3DHelper.addCylinder(this._castleFallback, 1.05, 0.16, shieldRim, 0, 1.18, 1.24).transform.localRotationEuler =
             new Laya.Vector3(90, 0, 0);
         Scene3DHelper.addCylinder(this._castleFallback, 0.78, 0.20, shieldCore, 0, 1.18, 1.26).transform.localRotationEuler =
             new Laya.Vector3(90, 0, 0);
 
-        Scene3DHelper.addBox(this._castleRoot, 1.92, 0.24, 1.92, stoneDark, 0, 2.15, 0);
-
-        // 4 Mid-Run Evolution Pylons (rise & glow as in-run upgrade tiers unlock!)
-        const pylonMat = Scene3DHelper.makeUnlitMat('#FACC15', 0.88);
+        // 4 Sculpted Rune Obelisk Tier Pylons (uses prop_rune_obelisk.glb + spinning floating arcane crystal crown!)
+        const crystalCoreMat = Scene3DHelper.makeUnlitMat('#FEF9C3', 1);
+        const crystalHaloMat = this._makeAdditiveUnlit('#F59E0B', 0.56);
         const pylonCoords: Array<[number, number]> = [
-            [-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9],
+            [-2.25, -2.25], [2.25, -2.25], [-2.25, 2.25], [2.25, 2.25],
         ];
         for (const [px, pz] of pylonCoords) {
             const pRoot = new Laya.Sprite3D();
             pRoot.transform.localPosition = new Laya.Vector3(px, 0, pz);
-            Scene3DHelper.addBox(pRoot, 0.28, 1.15, 0.28, stoneDark, 0, 0.58, 0, 45);
-            Scene3DHelper.addSphere(pRoot, 0.30, pylonMat, 0, 1.38, 0);
+            Scene3DHelper.addGroundDecal(pRoot, 1.45, 1.45, this._matShadow, 0, 0.045, 0);
+
+            const pFallback = new Laya.Sprite3D();
+            Scene3DHelper.addCylinder(pFallback, 0.52, 0.22, plinthMat, 0, 0.11, 0);
+            Scene3DHelper.addCylinder(pFallback, 0.28, 1.05, stoneMid, 0, 0.68, 0);
+            pRoot.addChild(pFallback);
+
+            const pGlbHolder = new Laya.Sprite3D();
+            pRoot.addChild(pGlbHolder);
+
+            // Floating spinning beveled crystal shard + soft additive glow halo!
+            const crystal = new Laya.Sprite3D();
+            crystal.transform.localPosition = new Laya.Vector3(0, 1.65, 0);
+            const shard = Scene3DHelper.addBox(crystal, 0.19, 0.38, 0.19, crystalCoreMat, 0, 0, 0, 45);
+            shard.transform.localRotationEuler = new Laya.Vector3(18, 45, 18);
+            Scene3DHelper.addSphere(crystal, 0.44, crystalHaloMat, 0, 0, 0);
+            pRoot.addChild(crystal);
+
             pRoot.active = false;
             this._castleRoot.addChild(pRoot);
-            this._castleTierPylons.push(pRoot);
+            this._castleTierPylons.push({
+                root: pRoot,
+                fallback: pFallback,
+                glbHolder: pGlbHolder,
+                glbInst: null,
+                crystal,
+                riseProg: 0,
+            });
         }
 
-        // 4 Layered Corner Brazier Wisps
-        const wispCoreMat = Scene3DHelper.makeUnlitMat('#FEF08A', 1);
-        const wispHaloMat = Scene3DHelper.makeUnlitMat('#FB923C', 0.46);
+        // 4 Layered Additive Corner Brazier Wisps
+        const wispCoreMat = Scene3DHelper.makeUnlitMat('#FEF9C3', 1);
+        const wispHaloMat = this._makeAdditiveUnlit('#FB923C', 0.56);
         const wispCoords: Array<[number, number]> = [
-            [-1.18, -1.18], [1.18, -1.18], [-1.18, 1.18], [1.18, 1.18],
+            [-1.12, -1.12], [1.12, -1.12], [-1.12, 1.12], [1.12, 1.12],
         ];
         for (const [wx, wz] of wispCoords) {
             const wispRoot = new Laya.Sprite3D();
-            wispRoot.transform.localPosition = new Laya.Vector3(wx, 2.86, wz);
-            Scene3DHelper.addSphere(wispRoot, 0.16, wispCoreMat, 0, 0, 0);
-            const halo = Scene3DHelper.addSphere(wispRoot, 0.30, wispHaloMat, 0, 0.04, 0);
+            wispRoot.transform.localPosition = new Laya.Vector3(wx, 2.84, wz);
+            Scene3DHelper.addSphere(wispRoot, 0.13, wispCoreMat, 0, 0, 0);
+            const halo = Scene3DHelper.addSphere(wispRoot, 0.34, wispHaloMat, 0, 0.03, 0);
             this._wispHaloMrs.push(halo.getComponent(Laya.MeshRenderer)!);
             this._castleRoot.addChild(wispRoot);
             this._cornerWisps.push(wispRoot);
         }
 
-        // Chibi Mage perched on castle battlements
+        // Sculpted stone battlement roof terrace + carved altar platform + soft boot contact shadow so Mage stands solidly planted!
+        const roofDeck = Scene3DHelper.addBox(
+            this._castleRoot,
+            2.38,
+            0.18,
+            2.38,
+            Scene3DHelper.makeLitMat('#8B8478', null, 1, 1, 0.04, 0.06),
+            0,
+            2.50,
+            0
+        );
+        const roofDeckMr = roofDeck.getComponent(Laya.MeshRenderer);
+        if (roofDeckMr) roofDeckMr.receiveShadow = true;
+
+        const summitAltar = Scene3DHelper.addCylinder(
+            this._castleRoot,
+            1.76,
+            0.10,
+            Scene3DHelper.makeLitMat('#645F58', null, 1, 1, 0.08, 0.12),
+            0,
+            2.61,
+            0
+        );
+        const summitAltarMr = summitAltar.getComponent(Laya.MeshRenderer);
+        if (summitAltarMr) summitAltarMr.receiveShadow = true;
+        Scene3DHelper.addGroundDecal(this._castleRoot, 1.35, 1.35, this._matShadow, 0, 2.675, 0);
+
+        // Chibi Mage perched cleanly ON TOP of sculpted stone altar (y = 2.67, solidly grounded!)
         this._mageRoot = new Laya.Sprite3D();
-        this._mageRoot.transform.localPosition = new Laya.Vector3(0, 2.26, 0);
+        this._mageRoot.transform.localPosition = new Laya.Vector3(0, 2.67, 0);
         this._castleRoot.addChild(this._mageRoot);
         this._mageFallback = new Laya.Sprite3D();
         this._mageRoot.addChild(this._mageFallback);
@@ -632,29 +931,35 @@ export class MageTowerScene3D {
         this._mageHatMr = hatTop.getComponent(Laya.MeshRenderer)!;
         Scene3DHelper.addCylinder(this._mageFallback, 0.10, 1.25, staffWood, 0.52, 0.78, 0.16);
 
+        // Luminous additive staff cast-focus orb (subtly tucked in front during active casting, hidden when idle with GLB!)
         const staffOrbRoot = new Laya.Sprite3D();
-        staffOrbRoot.transform.localPosition = new Laya.Vector3(0.68, 1.48, 0.28);
-        const orbCore = Scene3DHelper.addSphere(staffOrbRoot, 0.20, initMats.orb, 0, 0, 0);
-        Scene3DHelper.addSphere(staffOrbRoot, 0.36, Scene3DHelper.makeUnlitMat('#E879F9', 0.34), 0, 0, 0);
+        staffOrbRoot.transform.localPosition = new Laya.Vector3(0.54, 1.32, 0.42);
+        const orbCore = Scene3DHelper.addSphere(staffOrbRoot, 0.14, initMats.orb, 0, 0, 0);
+        Scene3DHelper.addSphere(staffOrbRoot, 0.34, this._makeAdditiveUnlit('#E879F9', 0.42), 0, 0, 0);
         this._mageRoot.addChild(staffOrbRoot);
         this._mageStaffOrb = staffOrbRoot;
         this._mageStaffOrbMr = orbCore.getComponent(Laya.MeshRenderer)!;
 
-        // Tower Summit Heroic Foot Halo + Orbiting Crown Motes
-        const haloTex = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
+        // Tower Summit Heroic Foot Halo + Orbiting Crown Motes (sits flush at y = 2.65!)
+        const haloTex = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
             const cx = s * 0.5;
             ctx.clearRect(0, 0, s, s);
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.arc(cx, cx, s * 0.42, 0, Math.PI * 2);
+            ctx.stroke();
             ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-            ctx.lineWidth = 4;
+            ctx.lineWidth = 3;
             ctx.beginPath();
             ctx.arc(cx, cx, s * 0.42, 0, Math.PI * 2);
             ctx.stroke();
         });
-        this._mageFootHaloMat = Scene3DHelper.makeDecalMat(haloTex, '#FACC15', 0.42, true);
-        this._mageFootHalo = Scene3DHelper.addGroundDecal(this._castleRoot, 2.25, 2.25, this._mageFootHaloMat, 0, 2.31, 0);
+        this._mageFootHaloMat = Scene3DHelper.makeDecalMat(haloTex, '#FACC15', 0.46, true);
+        this._mageFootHalo = Scene3DHelper.addGroundDecal(this._castleRoot, 1.85, 1.85, this._mageFootHaloMat, 0, 2.685, 0);
 
         this._mageGrimoireRoot = new Laya.Sprite3D();
-        this._mageGrimoireRoot.transform.localPosition = new Laya.Vector3(0, 3.25, 0);
+        this._mageGrimoireRoot.transform.localPosition = new Laya.Vector3(0, 3.65, 0);
         this._castleRoot.addChild(this._mageGrimoireRoot);
         const moteCoords: Array<[number, number, number]> = [
             [0.98, 0.12, 0],
@@ -662,7 +967,7 @@ export class MageTowerScene3D {
             [0, 0.08, 0.98],
         ];
         for (const [mx, my, mz] of moteCoords) {
-            const m = Scene3DHelper.addSphere(this._mageGrimoireRoot, 0.12, initMats.orb, mx, my, mz);
+            const m = Scene3DHelper.addSphere(this._mageGrimoireRoot, 0.11, initMats.orb, mx, my, mz);
             this._grimoireOrbMrs.push(m.getComponent(Laya.MeshRenderer)!);
         }
     }
@@ -676,14 +981,17 @@ export class MageTowerScene3D {
 
         Scene3DHelper.loadGlbPrefab(`${base}/castle_tower.glb`).then((prefab) => {
             if (!prefab || !this.scene || this.scene.destroyed || this._castleGlb) return;
-            this._castleGlb = Scene3DHelper.instantiateGlb(prefab, this._castleRoot, 2.65, -90, 1.32);
+            this._castleGlb = Scene3DHelper.instantiateGlb(prefab, this._castleRoot, 2.65, -90, 1.38);
+            this._tuneGlbInstance(this._castleGlb, true, true);
             this._castleFallback.active = false;
+            this._buildSpireSkinGlbCache(this._castleGlb);
             this.applySpireSkinVisuals(this._currentSpireSkinId);
         });
 
         Scene3DHelper.loadGlbPrefab(`${base}/mage_hero.glb`).then((prefab) => {
             if (!prefab || !this.scene || this.scene.destroyed || this._mageGlb) return;
-            const inst = Scene3DHelper.instantiateGlb(prefab, this._mageRoot, 1.95, -90, 0);
+            const inst = Scene3DHelper.instantiateGlb(prefab, this._mageRoot, 1.92, -90, 0);
+            this._tuneGlbInstance(inst, true, true);
             Scene3DHelper.playGlbAnim(inst, 'idle', 1.0, true);
             this._mageGlb = inst;
             this._mageFallback.active = false;
@@ -701,6 +1009,7 @@ export class MageTowerScene3D {
                     if (!slots[i].glbInst) {
                         const inst = Scene3DHelper.instantiateGlb(prefab, slots[i].glbHolder, 1.0, -90, 0);
                         if (inst) {
+                            this._tuneGlbInstance(inst, true, true);
                             slots[i].glbInst = inst;
                             Scene3DHelper.playGlbAnim(inst, anim, spd, true);
                             if (slots[i].root.active) slots[i].fallbackRoot.active = false;
@@ -724,35 +1033,138 @@ export class MageTowerScene3D {
         Scene3DHelper.loadGlbPrefab(`${base}/prop_rune_obelisk.glb`).then((prefab) => {
             if (!prefab || !this.scene || this.scene.destroyed) return;
             this._obeliskPrefab = prefab;
+            // Attach full unburied Rune Obelisks (`min.y=-0.50` -> `yOffset = +0.50 * scale`) to Shrines!
             for (const cSlot of this._crystalPool) {
                 if (!cSlot.glbInst) {
-                    cSlot.glbInst = Scene3DHelper.instantiateGlb(prefab, cSlot.glbHolder, 2.25, 0, 0);
+                    cSlot.glbInst = Scene3DHelper.instantiateGlb(prefab, cSlot.glbHolder, 2.25, 0, 1.12);
+                    this._tuneGlbInstance(cSlot.glbInst, true, true);
                     cSlot.fallback.active = false;
                 }
             }
-            if (this._currentWorldIdx >= 0) this.applyWorldBiome(this._currentWorldIdx, true);
+            // Also upgrade the 4 Castle Tier Evolution Pylons to sculpted mini Rune Obelisks!
+            for (let i = 0; i < this._castleTierPylons.length; i++) {
+                const py = this._castleTierPylons[i];
+                if (!py.glbInst) {
+                    py.glbInst = Scene3DHelper.instantiateGlb(prefab, py.glbHolder, 1.32, i * 90 + 45, 0.66);
+                    this._tuneGlbInstance(py.glbInst, true, true);
+                    py.fallback.active = false;
+                }
+            }
+            if (this._currentWorldIdx >= 0) {
+                this._syncPersistentGlbBiomeTints(this._currentWorldIdx);
+                this.applyWorldBiome(this._currentWorldIdx, true);
+            }
         });
     }
 
-    /** Clone & tint original PBR materials per skin ID so all 6 3D Mage Skins look genuinely distinct! */
+    /** Clone & biome-tint GLB materials using green-channel-neutralizing PBR multipliers (W0 moss, W1 sandstone, W2 glacial ice, W3 obsidian). */
+    private _applyBiomeTintToGlb(
+        inst: GlbInstance | null,
+        worldIndex: number,
+        matBucket: Laya.Material[],
+        isTree = false
+    ): void {
+        if (!inst) return;
+        if (worldIndex === 0) {
+            for (let i = 0; i < inst.renderers.length; i++) {
+                inst.renderers[i].r.sharedMaterials = inst.renderers[i].orig;
+            }
+            return;
+        }
+        // Calibrated RGB multipliers suppress baked green moss in non-forest worlds while keeping crisp rocky relief!
+        const [cr, cg, cb]: [number, number, number] = isTree
+            ? [0.78, 0.86, 1.32]
+            : worldIndex === 1
+              ? [1.18, 0.76, 0.44]
+              : worldIndex === 2
+                ? [0.70, 0.74, 1.36]
+                : [0.68, 0.34, 1.12];
+        const emHex = isTree
+            ? '#7DD3FC'
+            : worldIndex === 1
+              ? '#D97706'
+              : worldIndex === 2
+                ? '#38BDF8'
+                : '#C084FC';
+        const emStr = isTree ? 0.14 : worldIndex === 1 ? 0.12 : worldIndex === 2 ? 0.24 : 0.26;
+        const emCol = Scene3DHelper.hexColor(emHex, 1);
+
+        for (let i = 0; i < inst.renderers.length; i++) {
+            const slot = inst.renderers[i];
+            const clonedList: Laya.Material[] = [];
+            for (let m = 0; m < slot.orig.length; m++) {
+                const cloned = slot.orig[m].clone() as Laya.Material;
+                try {
+                    if (typeof cloned.setVector4 === 'function') {
+                        cloned.setVector4('u_BaseColorFactor', new Laya.Vector4(cr, cg, cb, 1));
+                    }
+                    if (typeof cloned.setFloat === 'function') {
+                        cloned.setFloat('u_MetallicFactor', 0.20);
+                        cloned.setFloat('u_RoughnessFactor', 0.78);
+                    }
+                    if (typeof cloned.setVector3 === 'function' && typeof cloned.setFloat === 'function') {
+                        cloned.setVector3('u_EmissionFactor', new Laya.Vector3(emCol.r, emCol.g, emCol.b));
+                        cloned.setFloat('u_EmissionStrength', emStr);
+                    }
+                } catch {
+                    // fallback
+                }
+                matBucket.push(cloned);
+                clonedList.push(cloned);
+            }
+            slot.r.sharedMaterials = clonedList;
+        }
+    }
+
+    /** Re-tint persistent pooled Shrines & Castle Tier Pylons whenever biome changes or obelisk GLB finishes loading. */
+    private _syncPersistentGlbBiomeTints(worldIndex: number): void {
+        for (let i = 0; i < this._persistentBiomeMats.length; i++) this._persistentBiomeMats[i].destroy();
+        this._persistentBiomeMats.length = 0;
+        for (let i = 0; i < this._crystalPool.length; i++) {
+            this._applyBiomeTintToGlb(this._crystalPool[i].glbInst, worldIndex, this._persistentBiomeMats);
+        }
+        for (let i = 0; i < this._castleTierPylons.length; i++) {
+            this._applyBiomeTintToGlb(this._castleTierPylons[i].glbInst, worldIndex, this._persistentBiomeMats);
+        }
+    }
+
+    /** Clone & tint original glTFPBR materials per Mage Skin ID using real `u_BaseColorFactor` uniform! */
     private _buildMageSkinGlbCache(inst: GlbInstance): void {
         this._skinGlbMats.clear();
         for (const id of Object.keys(MT_SKIN_MAP) as MtSkinId[]) {
             const sk = MT_SKIN_MAP[id];
             if (id === 'arcane_violet') continue;
-            const tint = Scene3DHelper.hexColor(sk.tintHex, 1);
             const perRenderer: Laya.Material[][] = [];
             for (const slot of inst.renderers) {
                 const clonedList: Laya.Material[] = [];
                 for (const m of slot.orig) {
-                    const cloned = m.clone() as Laya.Material & { albedoColor?: Laya.Color; baseColor?: Laya.Color };
-                    if (cloned.albedoColor) cloned.albedoColor = tint;
-                    else if (cloned.baseColor) cloned.baseColor = tint;
+                    const cloned = m.clone() as Laya.Material;
+                    this._applyGlbMaterialTint(cloned, sk.tintHex, sk.staffHex, 0.08);
                     clonedList.push(cloned);
                 }
                 perRenderer.push(clonedList);
             }
             this._skinGlbMats.set(id, perRenderer);
+        }
+    }
+
+    /** Clone & tint castle_tower.glb glTFPBR materials per Spire Skin ID! */
+    private _buildSpireSkinGlbCache(inst: GlbInstance): void {
+        this._spireGlbMats.clear();
+        for (const id of Object.keys(MT_SPIRE_SKIN_MAP) as MtSpireSkinId[]) {
+            const sp = MT_SPIRE_SKIN_MAP[id];
+            if (id === 'stone_keep') continue;
+            const perRenderer: Laya.Material[][] = [];
+            for (const slot of inst.renderers) {
+                const clonedList: Laya.Material[] = [];
+                for (const m of slot.orig) {
+                    const cloned = m.clone() as Laya.Material;
+                    this._applyGlbMaterialTint(cloned, sp.stoneHex, sp.glowHex, 0.06);
+                    clonedList.push(cloned);
+                }
+                perRenderer.push(clonedList);
+            }
+            this._spireGlbMats.set(id, perRenderer);
         }
     }
 
@@ -770,6 +1182,9 @@ export class MageTowerScene3D {
         }
         if (this._mageFootHaloMat) {
             this._mageFootHaloMat.albedoColor = Scene3DHelper.hexColor(skin.staffHex, 0.52);
+        }
+        if (this._spireLight) {
+            this._spireLight.color = Scene3DHelper.hexColor(skin.staffHex);
         }
         if (this._mageGlb) {
             const custom = this._skinGlbMats.get(skinId);
@@ -793,6 +1208,547 @@ export class MageTowerScene3D {
         for (let i = 0; i < this._wispHaloMrs.length; i++) {
             this._wispHaloMrs[i].sharedMaterial = wMat;
         }
+        if (this._castleGlb) {
+            const custom = this._spireGlbMats.get(skinId);
+            if (custom) {
+                for (let i = 0; i < this._castleGlb.renderers.length; i++) {
+                    this._castleGlb.renderers[i].r.sharedMaterials = custom[i];
+                }
+            } else {
+                for (let i = 0; i < this._castleGlb.renderers.length; i++) {
+                    this._castleGlb.renderers[i].r.sharedMaterials = this._castleGlb.renderers[i].orig;
+                }
+            }
+        }
+    }
+
+    /**
+     * Generates a bespoke 1024×1024 painterly non-repeating arena ground texture per biome (0 KB external assets!):
+     * Replaces the raw checkerboard with sunlit dappled terrain, carved sanctuary flagstones,
+     * 8 ancient approach stepping-stone paths, outer sanctuary ring & smooth fog-matched edge vignette.
+     */
+    private _buildBiomeTerrainTexture(worldIndex: number): Laya.Texture2D | null {
+        const ws = MT_WORLDS[worldIndex] ?? MT_WORLDS[0];
+        let seed = (worldIndex + 1) * 9187 + 1337;
+        const rng = (): number => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+
+        const tex = Scene3DHelper.createCanvasTexture(1024, (ctx, s) => {
+            const c = s * 0.5;
+            // 1. Base Radial Biome Clearing Gradient (warm lit sanctuary center -> deep moody forest/canyon/abyss edge)
+            const baseGrd = ctx.createRadialGradient(c, c, s * 0.04, c, c, s * 0.52);
+            if (worldIndex === 0) {
+                baseGrd.addColorStop(0, '#4B7448');
+                baseGrd.addColorStop(0.26, '#385C3B');
+                baseGrd.addColorStop(0.56, '#294732');
+                baseGrd.addColorStop(1, '#1B3227');
+            } else if (worldIndex === 1) {
+                baseGrd.addColorStop(0, '#BC915D');
+                baseGrd.addColorStop(0.28, '#A07648');
+                baseGrd.addColorStop(0.60, '#7E5A35');
+                baseGrd.addColorStop(1, '#54381F');
+            } else if (worldIndex === 2) {
+                baseGrd.addColorStop(0, '#5E8AB0');
+                baseGrd.addColorStop(0.28, '#3F6990');
+                baseGrd.addColorStop(0.58, '#284A6B');
+                baseGrd.addColorStop(1, '#142840');
+            } else {
+                baseGrd.addColorStop(0, '#271A3E');
+                baseGrd.addColorStop(0.28, '#1B112D');
+                baseGrd.addColorStop(0.58, '#120B20');
+                baseGrd.addColorStop(1, '#090512');
+            }
+            ctx.fillStyle = baseGrd;
+            ctx.fillRect(0, 0, s, s);
+
+            // 2. Organic Multi-Scale Painterly Terrain Patches (360 soft feathered organic blotches — zero grid!)
+            const patches =
+                worldIndex === 0
+                    ? ['rgba(94,138,76,0.22)', 'rgba(32,62,40,0.28)', 'rgba(68,108,62,0.20)', 'rgba(20,42,30,0.24)']
+                    : worldIndex === 1
+                      ? ['rgba(218,176,112,0.22)', 'rgba(116,74,38,0.24)', 'rgba(176,126,74,0.18)', 'rgba(84,52,26,0.22)']
+                      : worldIndex === 2
+                        ? ['rgba(212,236,252,0.24)', 'rgba(22,50,82,0.32)', 'rgba(128,186,222,0.20)', 'rgba(14,34,58,0.28)']
+                        : ['rgba(68,36,116,0.24)', 'rgba(10,6,20,0.38)', 'rgba(42,24,72,0.28)', 'rgba(128,52,168,0.12)'];
+
+            for (let i = 0; i < 360; i++) {
+                const px = rng() * s;
+                const py = rng() * s;
+                const rx = 18 + rng() * 64;
+                const ry = rx * (0.45 + rng() * 0.55);
+                const rot = rng() * Math.PI;
+                ctx.save();
+                ctx.translate(px, py);
+                ctx.rotate(rot);
+                ctx.fillStyle = patches[i % patches.length];
+                ctx.beginPath();
+                ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 3. Biome-Specific Surface Micro-Craft (Grass Blades / Wind Sand Ripples / Luminous Ice Veins / Volcanic Rift Faults!)
+            if (worldIndex === 0) {
+                // Stylized painterly grass tufts & scattered sunlit wildflowers
+                for (let i = 0; i < 520; i++) {
+                    const ang = rng() * Math.PI * 2;
+                    const rad = 52 + rng() * 340;
+                    const gx = c + Math.cos(ang) * rad;
+                    const gy = c + Math.sin(ang) * rad;
+                    const h = 4 + rng() * 6;
+                    ctx.strokeStyle = i % 3 === 0 ? 'rgba(118,164,88,0.38)' : 'rgba(26,52,32,0.36)';
+                    ctx.lineWidth = 1.4;
+                    ctx.beginPath();
+                    ctx.moveTo(gx, gy);
+                    ctx.lineTo(gx - 2.2, gy - h);
+                    ctx.moveTo(gx + 1.5, gy);
+                    ctx.lineTo(gx + 3.8, gy - h * 0.85);
+                    ctx.stroke();
+                    if (i % 19 === 0 && rad > 70 && rad < 250) {
+                        ctx.fillStyle = i % 38 === 0 ? 'rgba(254,240,138,0.55)' : 'rgba(241,245,249,0.45)';
+                        ctx.beginPath();
+                        ctx.arc(gx, gy - h * 0.5, 1.8, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            } else if (worldIndex === 1) {
+                // Sculpted desert dune wind-ripple waves
+                ctx.lineWidth = 2.2;
+                for (let i = 0; i < 180; i++) {
+                    const rx = rng() * s;
+                    const ry = rng() * s;
+                    const len = 36 + rng() * 72;
+                    ctx.strokeStyle = i % 2 === 0 ? 'rgba(240,204,142,0.22)' : 'rgba(92,56,26,0.22)';
+                    ctx.beginPath();
+                    ctx.moveTo(rx, ry);
+                    ctx.quadraticCurveTo(rx + len * 0.5, ry - 6 - rng() * 8, rx + len, ry + 2);
+                    ctx.stroke();
+                }
+            } else if (worldIndex === 2) {
+                // World 3 Frost Tundra: Deep luminous crystalline glacial ice fracture veins & shimmering snowdrifts!
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                for (let i = 0; i < 42; i++) {
+                    const ang = rng() * Math.PI * 2;
+                    const rad = 62 + rng() * 230;
+                    let x0 = c + Math.cos(ang) * rad;
+                    let y0 = c + Math.sin(ang) * rad;
+                    const dir = ang + (rng() - 0.5) * 1.4;
+                    const pts: Array<[number, number]> = [[x0, y0]];
+                    let curA = dir;
+                    for (let k = 0; k < 4; k++) {
+                        curA += (rng() - 0.5) * 0.72;
+                        const seg = 16 + rng() * 26;
+                        x0 += Math.cos(curA) * seg;
+                        y0 += Math.sin(curA) * seg;
+                        pts.push([x0, y0]);
+                    }
+                    // Subsurface frozen turquoise glow
+                    ctx.strokeStyle = 'rgba(103,232,249,0.24)';
+                    ctx.lineWidth = 4.2;
+                    ctx.beginPath();
+                    pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+                    ctx.stroke();
+                    // Razor crisp sunlit frost crystal crack
+                    ctx.strokeStyle = 'rgba(240,249,255,0.56)';
+                    ctx.lineWidth = 1.25;
+                    ctx.stroke();
+                }
+                // Delicate sparkling ice flecks on snow surface
+                for (let i = 0; i < 240; i++) {
+                    const ang = rng() * Math.PI * 2;
+                    const rad = 56 + rng() * 310;
+                    ctx.fillStyle = `rgba(224,242,254,${(0.18 + rng() * 0.34).toFixed(2)})`;
+                    ctx.beginPath();
+                    ctx.arc(c + Math.cos(ang) * rad, c + Math.sin(ang) * rad, 1.2 + rng() * 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else {
+                // World 4 Obsidian Rift: Organic irregular jagged volcanic tectonic fissures (zero uniform spoke wheel!)
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                // Dark craggy basalt hexagonal slab joints
+                for (let i = 0; i < 60; i++) {
+                    const bx = rng() * s;
+                    const by = rng() * s;
+                    const br = 22 + rng() * 36;
+                    ctx.strokeStyle = 'rgba(8,4,16,0.48)';
+                    ctx.lineWidth = 2.0;
+                    ctx.beginPath();
+                    for (let k = 0; k < 6; k++) {
+                        const a = (k / 6) * Math.PI * 2 + (i % 3) * 0.35;
+                        const px = bx + Math.cos(a) * br;
+                        const py = by + Math.sin(a) * br;
+                        if (k === 0) ctx.moveTo(px, py);
+                        else ctx.lineTo(px, py);
+                    }
+                    ctx.closePath();
+                    ctx.stroke();
+                }
+                // 14 irregular branching glowing magenta-crimson void rift fissures
+                for (let i = 0; i < 14; i++) {
+                    const a = (i / 14) * Math.PI * 2 + (rng() - 0.5) * 0.36;
+                    let r = 64 + rng() * 36;
+                    let x0 = c + Math.cos(a) * r;
+                    let y0 = c + Math.sin(a) * r;
+                    let curA = a + (rng() - 0.5) * 0.55;
+                    const pts: Array<[number, number]> = [[x0, y0]];
+                    for (let step = 0; step < 5; step++) {
+                        curA += (rng() - 0.5) * 0.72;
+                        const len = 24 + rng() * 34;
+                        x0 += Math.cos(curA) * len;
+                        y0 += Math.sin(curA) * len;
+                        pts.push([x0, y0]);
+                    }
+                    const isCrimson = i % 3 === 0;
+                    ctx.strokeStyle = isCrimson ? 'rgba(244,63,94,0.22)' : 'rgba(192,132,252,0.22)';
+                    ctx.lineWidth = 6.5;
+                    ctx.beginPath();
+                    pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+                    ctx.stroke();
+                    ctx.strokeStyle = isCrimson ? 'rgba(253,164,175,0.62)' : 'rgba(245,208,254,0.64)';
+                    ctx.lineWidth = 1.6;
+                    ctx.stroke();
+                    // Secondary short fork crack
+                    if (pts.length >= 4) {
+                        const [fx, fy] = pts[2];
+                        const fa = curA + (rng() > 0.5 ? 0.75 : -0.75);
+                        ctx.strokeStyle = isCrimson ? 'rgba(244,63,94,0.34)' : 'rgba(216,180,254,0.36)';
+                        ctx.lineWidth = 2.0;
+                        ctx.beginPath();
+                        ctx.moveTo(fx, fy);
+                        ctx.lineTo(fx + Math.cos(fa) * 32, fy + Math.sin(fa) * 32);
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            // 4. Outer Ancient Carved Stone Sanctuary Ring (r = 154..170px -> world r ~ 14.4..16m)
+            const stoneBase =
+                worldIndex === 0 ? '#5D6C65' : worldIndex === 1 ? '#B89568' : worldIndex === 2 ? '#6D8AA4' : '#3C3158';
+            const stoneHi =
+                worldIndex === 0 ? '#839489' : worldIndex === 1 ? '#DCC093' : worldIndex === 2 ? '#A6C4DC' : '#6D5899';
+            const stoneDark =
+                worldIndex === 0 ? '#23302B' : worldIndex === 1 ? '#573B21' : worldIndex === 2 ? '#23384D' : '#130D21';
+
+            for (let i = 0; i < 48; i++) {
+                const a0 = (i / 48) * Math.PI * 2;
+                const a1 = a0 + (Math.PI * 2) / 48 - 0.018;
+                const rIn = 152 + (i % 2) * 2;
+                const rOut = 166 + ((i * 7) % 3) * 2;
+                ctx.beginPath();
+                ctx.arc(c, c, rOut, a0, a1);
+                ctx.arc(c, c, rIn, a1, a0, true);
+                ctx.closePath();
+                ctx.fillStyle = i % 3 === 0 ? stoneHi : stoneBase;
+                ctx.globalAlpha = 0.58 + (i % 4) * 0.06;
+                ctx.fill();
+                ctx.strokeStyle = stoneDark;
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+
+            // 5. Eight Weathered Stepping-Stone Approach Paths radiating from Courtyard to Outer Ring
+            for (let p = 0; p < 8; p++) {
+                const a = (p / 8) * Math.PI * 2;
+                for (let st = 0; st < 7; st++) {
+                    const rad = 60 + st * 14.2 + (rng() - 0.5) * 2.5;
+                    const sx = c + Math.cos(a) * rad + (rng() - 0.5) * 3.5;
+                    const sy = c + Math.sin(a) * rad + (rng() - 0.5) * 3.5;
+                    ctx.save();
+                    ctx.translate(sx, sy);
+                    ctx.rotate(a + (rng() - 0.5) * 0.28);
+                    ctx.fillStyle = stoneDark;
+                    ctx.globalAlpha = 0.42;
+                    ctx.fillRect(-5.5, -6.5, 11, 14);
+                    ctx.fillStyle = st % 2 === 0 ? stoneBase : stoneHi;
+                    ctx.globalAlpha = 0.62 - st * 0.04;
+                    ctx.fillRect(-5, -6, 10, 12);
+                    ctx.restore();
+                }
+            }
+            ctx.globalAlpha = 1;
+
+            // 6. Soft grounded contact halo under the high-res 7.6x Sanctuary Courtyard disc (r = 55..66px)
+            const curbHalo = ctx.createRadialGradient(c, c, 44, c, c, 67);
+            curbHalo.addColorStop(0, 'rgba(6,10,16,0.52)');
+            curbHalo.addColorStop(0.68, 'rgba(6,10,16,0.28)');
+            curbHalo.addColorStop(1, 'rgba(6,10,16,0)');
+            ctx.fillStyle = curbHalo;
+            ctx.beginPath();
+            ctx.arc(c, c, 67, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 7. Smooth Outer Atmospheric Horizon Vignette (blends edges seamlessly into biome fog!)
+            const edgeGrd = ctx.createRadialGradient(c, c, s * 0.24, c, c, s * 0.52);
+            edgeGrd.addColorStop(0, 'rgba(0,0,0,0)');
+            edgeGrd.addColorStop(0.68, 'rgba(0,0,0,0.18)');
+            edgeGrd.addColorStop(1, ws.fogHex);
+            ctx.fillStyle = edgeGrd;
+            ctx.fillRect(0, 0, s, s);
+        });
+
+        if (tex) {
+            tex.wrapModeU = Laya.WrapMode.Clamp;
+            tex.wrapModeV = Laya.WrapMode.Clamp;
+        }
+        return tex;
+    }
+
+    /**
+     * Generates a dedicated 1024×1024 museum-grade carved stone Sanctuary Plaza texture (12.6m×12.6m = 81 px/m -> 7.6× sharper!).
+     * Rendered via BlinnPhongMaterial RENDERMODE_CUTOUT so it receives real-time Sun shadows & Spire PointLights with zero z-sort artifacts!
+     */
+    private _buildSanctuaryPlazaTexture(worldIndex: number): Laya.Texture2D | null {
+        let seed = (worldIndex + 7) * 6151 + 4219;
+        const rng = (): number => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+
+        const palettes = [
+            {
+                base: ['#57685F', '#65786D', '#4B5B53', '#708277'],
+                mortar: '#1A2721',
+                weather: 'rgba(66,128,72,0.44)',
+                inlay: 'rgba(218,178,98,0.78)',
+                inlayGlow: 'rgba(246,216,138,0.26)',
+            },
+            {
+                base: ['#B78F5F', '#C7A06E', '#9F7A4D', '#D3AE7C'],
+                mortar: '#4B3118',
+                weather: 'rgba(218,176,112,0.38)',
+                inlay: 'rgba(246,196,98,0.82)',
+                inlayGlow: 'rgba(253,224,138,0.28)',
+            },
+            {
+                base: ['#5F81A2', '#7599BB', '#4B6B8A', '#8BAFD0'],
+                mortar: '#1A314A',
+                weather: 'rgba(186,230,253,0.48)',
+                inlay: 'rgba(125,211,252,0.84)',
+                inlayGlow: 'rgba(186,230,253,0.30)',
+            },
+            {
+                base: ['#362952', '#47366B', '#281E3E', '#584382'],
+                mortar: '#120A22',
+                weather: 'rgba(217,70,239,0.44)',
+                inlay: 'rgba(232,121,249,0.86)',
+                inlayGlow: 'rgba(240,171,252,0.30)',
+            },
+        ];
+        const pal = palettes[worldIndex] ?? palettes[0];
+
+        const tex = Scene3DHelper.createCanvasTexture(1024, (ctx, s) => {
+            ctx.clearRect(0, 0, s, s);
+            const c = s * 0.5;
+
+            // 1. Sculpted Stone Cutout Silhouette: Circular Curb (r=444) + 8 Cardinal Approach Threshold Keystones
+            ctx.fillStyle = pal.mortar;
+            ctx.beginPath();
+            ctx.arc(c, c, 444, 0, Math.PI * 2);
+            ctx.fill();
+
+            for (let p = 0; p < 8; p++) {
+                const a = (p / 8) * Math.PI * 2;
+                ctx.save();
+                ctx.translate(c, c);
+                ctx.rotate(a);
+                ctx.fillStyle = pal.mortar;
+                ctx.beginPath();
+                ctx.moveTo(428, -42);
+                ctx.lineTo(476, -34);
+                ctx.lineTo(476, 34);
+                ctx.lineTo(428, 42);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = pal.base[1];
+                ctx.beginPath();
+                ctx.moveTo(432, -35);
+                ctx.lineTo(469, -28);
+                ctx.lineTo(469, 28);
+                ctx.lineTo(432, 35);
+                ctx.closePath();
+                ctx.fill();
+
+                // Crisp top-edge stone bevel + cardinal bronze diamond emblem
+                ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.moveTo(433, -34);
+                ctx.lineTo(468, -27);
+                ctx.stroke();
+
+                ctx.fillStyle = pal.inlay;
+                ctx.beginPath();
+                ctx.moveTo(459, 0);
+                ctx.lineTo(449, -11);
+                ctx.lineTo(439, 0);
+                ctx.lineTo(449, 11);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 2. Four Concentric Hand-Beveled Ashlar Masonry Rings
+            const ringSpecs = [
+                { rIn: 398, rOut: 439, segs: 32, off: 0.04 },
+                { rIn: 304, rOut: 392, segs: 24, off: 0.12 },
+                { rIn: 222, rOut: 298, segs: 20, off: 0.02 },
+                { rIn: 132, rOut: 216, segs: 16, off: 0.16 },
+            ];
+            for (const ring of ringSpecs) {
+                const step = (Math.PI * 2) / ring.segs;
+                for (let i = 0; i < ring.segs; i++) {
+                    const gap = 0.011 + (ring.segs <= 20 ? 0.004 : 0);
+                    const a0 = i * step + ring.off;
+                    const a1 = a0 + step - gap;
+                    const rJitter = (rng() - 0.5) * 4;
+                    const rO = ring.rOut + rJitter;
+                    const rI = ring.rIn;
+
+                    ctx.beginPath();
+                    ctx.arc(c, c, rO, a0, a1);
+                    ctx.arc(c, c, rI, a1, a0, true);
+                    ctx.closePath();
+                    ctx.fillStyle = pal.base[Math.floor(rng() * pal.base.length)];
+                    ctx.fill();
+
+                    // Carved stone bevel highlight (outer arc) & deep underside bevel (inner arc)
+                    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+                    ctx.lineWidth = 2.6;
+                    ctx.beginPath();
+                    ctx.arc(c, c, rO - 2.2, a0 + 0.008, a1 - 0.008);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+                    ctx.lineWidth = 3.0;
+                    ctx.beginPath();
+                    ctx.arc(c, c, rI + 2.2, a0 + 0.008, a1 - 0.008);
+                    ctx.stroke();
+
+                    // Hairline weathered chisel crack on ~36% of masonry blocks
+                    if (rng() < 0.36) {
+                        const ca = a0 + (a1 - a0) * (0.28 + rng() * 0.44);
+                        const cr0 = rI + (rO - rI) * (0.15 + rng() * 0.25);
+                        const cr1 = rI + (rO - rI) * (0.62 + rng() * 0.26);
+                        const cm = (cr0 + cr1) * 0.5;
+                        ctx.strokeStyle = pal.mortar;
+                        ctx.globalAlpha = 0.48;
+                        ctx.lineWidth = 1.6;
+                        ctx.beginPath();
+                        ctx.moveTo(c + Math.cos(ca) * cr0, c + Math.sin(ca) * cr0);
+                        ctx.lineTo(c + Math.cos(ca + 0.03) * cm, c + Math.sin(ca + 0.03) * cm);
+                        ctx.lineTo(c + Math.cos(ca - 0.02) * cr1, c + Math.sin(ca - 0.02) * cr1);
+                        ctx.stroke();
+                        ctx.globalAlpha = 1;
+                    }
+                }
+            }
+
+            // Inner Core Keep Flagstone Disc (r = 0..128)
+            ctx.fillStyle = pal.base[2];
+            ctx.beginPath();
+            ctx.arc(c, c, 128, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 3. Clip to Stone Plaza Circle for Tactile Grain, Biome Weathering, Inlays & Contact AO
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(c, c, 441, 0, Math.PI * 2);
+            ctx.clip();
+
+            // 1,600 fine tactile mineral speckles for real close-up stonework grain
+            for (let i = 0; i < 1600; i++) {
+                const a = rng() * Math.PI * 2;
+                const rad = Math.sqrt(rng()) * 438;
+                const gx = c + Math.cos(a) * rad;
+                const gy = c + Math.sin(a) * rad;
+                const sz = 1.5 + rng() * 3.4;
+                ctx.fillStyle = rng() > 0.46 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.13)';
+                ctx.fillRect(gx, gy, sz, sz);
+            }
+
+            // Biome weathering along joints & outer rim (moss tufts / windblown sand / frost rime / void energy seepage)
+            for (let i = 0; i < 64; i++) {
+                const a = rng() * Math.PI * 2;
+                const rad = worldIndex === 3 ? 215 + rng() * 218 : 345 + rng() * 94;
+                const wx = c + Math.cos(a) * rad;
+                const wy = c + Math.sin(a) * rad;
+                const wr = 7 + rng() * 18;
+                const wg = ctx.createRadialGradient(wx, wy, 1, wx, wy, wr);
+                wg.addColorStop(0, pal.weather);
+                wg.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = wg;
+                ctx.beginPath();
+                ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // World 3 Obsidian Rift: glowing amethyst-crimson energy veins seeping cleanly through concentric mortar channels
+            if (worldIndex === 3) {
+                ctx.strokeStyle = 'rgba(217,70,239,0.34)';
+                ctx.lineWidth = 4.5;
+                for (const rr of [219, 301, 395]) {
+                    ctx.beginPath();
+                    ctx.arc(c, c, rr, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+
+            // 4. Recessed Engraved Metallic Arcane Filigree Rings + 8 Radial Compass Channels
+            for (const rr of [219, 301, 395]) {
+                ctx.strokeStyle = pal.inlayGlow;
+                ctx.lineWidth = 7.5;
+                ctx.beginPath();
+                ctx.arc(c, c, rr, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.strokeStyle = pal.inlay;
+                ctx.lineWidth = 2.6;
+                ctx.beginPath();
+                ctx.arc(c, c, rr, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            for (let p = 0; p < 8; p++) {
+                const a = (p / 8) * Math.PI * 2;
+                ctx.strokeStyle = pal.inlay;
+                ctx.globalAlpha = 0.56;
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(c + Math.cos(a) * 219, c + Math.sin(a) * 219);
+                ctx.lineTo(c + Math.cos(a) * 395, c + Math.sin(a) * 395);
+                ctx.stroke();
+                // Carved circular rune rivet at mid-band intersection
+                ctx.fillStyle = pal.inlay;
+                ctx.globalAlpha = 0.85;
+                ctx.beginPath();
+                ctx.arc(c + Math.cos(a) * 301, c + Math.sin(a) * 301, 6.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // 5. Deep Architectural Contact Ambient Occlusion directly under Castle Dais (r = 0..225px)
+            const aoGrd = ctx.createRadialGradient(c, c, 60, c, c, 232);
+            aoGrd.addColorStop(0, 'rgba(5,8,16,0.72)');
+            aoGrd.addColorStop(0.58, 'rgba(5,8,16,0.34)');
+            aoGrd.addColorStop(1, 'rgba(5,8,16,0)');
+            ctx.fillStyle = aoGrd;
+            ctx.beginPath();
+            ctx.arc(c, c, 232, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        });
+
+        if (tex) {
+            tex.wrapModeU = Laya.WrapMode.Clamp;
+            tex.wrapModeV = Laya.WrapMode.Clamp;
+        }
+        return tex;
     }
 
     public applyWorldBiome(worldIndex: number, forceRebuild = false): void {
@@ -804,79 +1760,169 @@ export class MageTowerScene3D {
         this.scene.fogColor = Scene3DHelper.hexColor(ws.fogHex);
         this._sunLight.color = Scene3DHelper.hexColor(ws.sunHex);
         this.camera.clearColor = Scene3DHelper.hexColor(ws.skyHex);
+        // Adapt rim counter-light per biome for cinematic stylized depth!
+        const rimColors = ['#93C5FD', '#FDE68A', '#67E8F9', '#E879F9'];
+        this._fillLight.color = Scene3DHelper.hexColor(rimColors[worldIndex] ?? '#93C5FD');
         this.vfx.applyBiome(worldIndex);
 
         // P0 FIX: Properly destroy old ground Texture2D & biome materials to eliminate WebGL leaks!
         const oldTex = this._groundTex;
         const oldMat = this._groundMat;
-        const checkerTex = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
-            const half = s * 0.5;
-            ctx.fillStyle = ws.checkerA;
-            ctx.fillRect(0, 0, s, s);
-            ctx.fillStyle = ws.checkerB;
-            ctx.fillRect(0, 0, half, half);
-            ctx.fillRect(half, half, half, half);
-        });
-        const newGroundMat = Scene3DHelper.makeLitMat('#FFFFFF', checkerTex, 16, 16, 0.04, 0.05);
+        const terrainTex = this._buildBiomeTerrainTexture(worldIndex);
+        const newGroundMat = Scene3DHelper.makeLitMat('#FFFFFF', terrainTex, 1, 1, 0.03, 0.04);
         this._groundMr.sharedMaterial = newGroundMat;
-        this._groundTex = checkerTex;
+        this._groundMr.receiveShadow = true;
+        this._groundTex = terrainTex;
         this._groundMat = newGroundMat;
         if (oldMat) oldMat.destroy();
         if (oldTex) oldTex.destroy();
+
+        // High-res 1024×1024 carved central Sanctuary Courtyard (7.6× sharper than 96m terrain, receives real sun shadows!)
+        const oldPlazaTex = this._plazaTex;
+        const oldPlazaMat = this._plazaMat;
+        const plazaTex = this._buildSanctuaryPlazaTexture(worldIndex);
+        const newPlazaMat = Scene3DHelper.makeLitMat('#FFFFFF', plazaTex, 1, 1, 0.08, 0.16);
+        newPlazaMat.materialRenderMode = Laya.MaterialRenderMode.RENDERMODE_CUTOUT;
+        newPlazaMat.alphaTestValue = 0.45;
+        this._plazaMr.sharedMaterial = newPlazaMat;
+        this._plazaMr.receiveShadow = true;
+        this._plazaTex = plazaTex;
+        this._plazaMat = newPlazaMat;
+        if (oldPlazaMat) oldPlazaMat.destroy();
+        if (oldPlazaTex) oldPlazaTex.destroy();
+
+        this._syncPersistentGlbBiomeTints(worldIndex);
 
         this._biomePropsRoot.destroyChildren();
         for (let i = 0; i < this._biomeMats.length; i++) this._biomeMats[i].destroy();
         this._biomeMats.length = 0;
 
-        const mainMat = Scene3DHelper.makeLitMat(ws.propMain);
-        const accentMat = Scene3DHelper.makeLitMat(ws.propAccent);
-        const trunkMat = Scene3DHelper.makeLitMat('#6B4423');
-        const crystalGlow = Scene3DHelper.makeUnlitMat(ws.accentHex, 0.92);
-        this._biomeMats.push(mainMat, accentMat, trunkMat, crystalGlow);
+        const mainMat = Scene3DHelper.makeLitMat(ws.propMain, null, 1, 1, 0.05, 0.08);
+        const rockMat = Scene3DHelper.makeLitMat(ws.propAccent, null, 1, 1, 0.06, 0.12);
+        const darkSlateMat = Scene3DHelper.makeLitMat(worldIndex === 3 ? '#1B122C' : worldIndex === 2 ? '#294461' : '#3E4B45', null, 1, 1, 0.06, 0.10);
+        const trunkMat = Scene3DHelper.makeLitMat('#5C3A21');
+        const crystalGlow = this._makeAdditiveUnlit(ws.accentHex, 0.78);
+        const iceFacetMat = Scene3DHelper.makeLitMat('#7DD3FC', null, 1, 1, 0.35, 0.55);
+        this._biomeMats.push(mainMat, rockMat, darkSlateMat, trunkMat, crystalGlow, iceFacetMat);
 
+        // Ring 1 (24 hero perimeter props: tailored 4-World architecture + sculpted faceted outcrops — ZERO smooth sphere boulders!)
         for (let i = 0; i < 24; i++) {
-            const angle = (i / 24) * Math.PI * 2 + (i % 2) * 0.08;
-            const r = 16.0 + (i % 3) * 2.2;
+            const angle = (i / 24) * Math.PI * 2 + (i % 2) * 0.07;
+            const r = 15.6 + (i % 3) * 1.9;
             const px = Math.cos(angle) * r;
             const pz = Math.sin(angle) * r;
-            const scale = 0.85 + (i % 4) * 0.22;
+            const scale = 0.88 + (i % 4) * 0.22;
+
+            Scene3DHelper.addGroundDecal(this._biomePropsRoot, 3.2 * scale, 3.2 * scale, this._matShadow, px, 0.035, pz);
 
             if (worldIndex === 0) {
                 if (i % 6 === 0 && this._obeliskPrefab) {
-                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 3.1 * scale, i * 43, 0);
+                    const s = 3.0 * scale;
+                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, s, i * 43, s * 0.50);
+                    this._tuneGlbInstance(ob, true, true);
                     ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
                 } else if (this._treePrefab) {
-                    const tr = Scene3DHelper.instantiateGlb(this._treePrefab, this._biomePropsRoot, 3.2 * scale, i * 57, 0);
+                    const s = 3.3 * scale;
+                    const tr = Scene3DHelper.instantiateGlb(this._treePrefab, this._biomePropsRoot, s, i * 57, s * 0.48);
+                    this._tuneGlbInstance(tr, true, true);
                     tr.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
                 } else {
-                    Scene3DHelper.addCylinder(this._biomePropsRoot, 0.45 * scale, 1.2 * scale, trunkMat, px, 0.6 * scale, pz);
-                    Scene3DHelper.addSphere(this._biomePropsRoot, 1.9 * scale, mainMat, px, 1.65 * scale, pz);
+                    Scene3DHelper.addCylinder(this._biomePropsRoot, 0.45 * scale, 1.3 * scale, trunkMat, px, 0.65 * scale, pz);
+                    Scene3DHelper.addSphere(this._biomePropsRoot, 1.9 * scale, mainMat, px, 1.75 * scale, pz);
                 }
             } else if (worldIndex === 1) {
-                if (this._obeliskPrefab) {
-                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 2.9 * scale, i * 37, 0);
+                if (this._obeliskPrefab && i % 2 === 0) {
+                    const s = 2.9 * scale;
+                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, s, i * 37, s * 0.50);
+                    this._tuneGlbInstance(ob, true, true);
+                    this._applyBiomeTintToGlb(ob, worldIndex, this._biomeMats);
                     ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
                 } else {
-                    Scene3DHelper.addBox(this._biomePropsRoot, 1.4 * scale, 2.6 * scale, 1.2 * scale, mainMat, px, 1.3 * scale, pz, i * 27);
+                    const b1 = Scene3DHelper.addBox(this._biomePropsRoot, 1.5 * scale, 1.4 * scale, 1.2 * scale, rockMat, px, 0.6 * scale, pz, i * 29);
+                    b1.transform.localRotationEuler = new Laya.Vector3(6, i * 29, -5);
+                    Scene3DHelper.addBox(this._biomePropsRoot, 0.9 * scale, 0.85 * scale, 0.85 * scale, mainMat, px + 0.7 * scale, 0.38 * scale, pz + 0.4 * scale, i * 51);
                 }
             } else if (worldIndex === 2) {
-                if (this._obeliskPrefab && i % 2 === 0) {
-                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 3.3 * scale, i * 41, 0);
+                // World 3 Frost Tundra: Sculpted Towering Glacial Crystal Spires + Frosted Glacial Runestones!
+                if (i % 3 === 0 && this._obeliskPrefab) {
+                    const s = 3.1 * scale;
+                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, s, i * 41, s * 0.50);
+                    this._tuneGlbInstance(ob, true, true);
+                    this._applyBiomeTintToGlb(ob, worldIndex, this._biomeMats);
                     ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
-                } else if (this._treePrefab) {
-                    const tr = Scene3DHelper.instantiateGlb(this._treePrefab, this._biomePropsRoot, 2.8 * scale, i * 63, 0);
-                    tr.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
                 } else {
-                    Scene3DHelper.addBox(this._biomePropsRoot, 0.85 * scale, 2.8 * scale, 0.85 * scale, crystalGlow, px, 1.35 * scale, pz, i * 33);
+                    // 3-piece tilted faceted glacial crystal spire cluster!
+                    const spA = Scene3DHelper.addBox(this._biomePropsRoot, 0.62 * scale, 3.2 * scale, 0.62 * scale, iceFacetMat, px, 1.45 * scale, pz, i * 37);
+                    spA.transform.localRotationEuler = new Laya.Vector3(8, i * 37, -10);
+                    const spB = Scene3DHelper.addBox(this._biomePropsRoot, 0.44 * scale, 2.2 * scale, 0.44 * scale, crystalGlow, px + 0.45 * scale, 1.0 * scale, pz - 0.32 * scale, i * 53);
+                    spB.transform.localRotationEuler = new Laya.Vector3(-12, i * 53, 14);
+                    const spC = Scene3DHelper.addBox(this._biomePropsRoot, 0.48 * scale, 1.65 * scale, 0.48 * scale, darkSlateMat, px - 0.42 * scale, 0.75 * scale, pz + 0.35 * scale, i * 19);
+                    spC.transform.localRotationEuler = new Laya.Vector3(10, i * 19, 12);
+                    const mrA = spA.getComponent(Laya.MeshRenderer);
+                    if (mrA) { mrA.castShadow = true; mrA.receiveShadow = true; }
                 }
             } else {
-                if (this._obeliskPrefab) {
-                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, 3.5 * scale, i * 29, 0.45);
+                // World 4 Obsidian Rift: Levitating Dark Void Monoliths + Floating Glowing Magenta Shards!
+                if (this._obeliskPrefab && i % 2 === 0) {
+                    const s = 3.2 * scale;
+                    const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, s, i * 29, s * 0.50 + 0.38);
+                    this._tuneGlbInstance(ob, true, true);
+                    this._applyBiomeTintToGlb(ob, worldIndex, this._biomeMats);
                     ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
                 } else {
-                    Scene3DHelper.addBox(this._biomePropsRoot, 0.9 * scale, 3.0 * scale, 0.9 * scale, mainMat, px, 1.85 * scale, pz, i * 25);
+                    const crag = Scene3DHelper.addBox(this._biomePropsRoot, 0.85 * scale, 2.8 * scale, 0.85 * scale, darkSlateMat, px, 1.3 * scale, pz, i * 25);
+                    crag.transform.localRotationEuler = new Laya.Vector3(11, i * 25, -8);
+                    const mrC = crag.getComponent(Laya.MeshRenderer);
+                    if (mrC) { mrC.castShadow = true; mrC.receiveShadow = true; }
                 }
-                Scene3DHelper.addBox(this._biomePropsRoot, 0.42 * scale, 0.42 * scale, 0.42 * scale, crystalGlow, px, 3.85 * scale, pz, 45);
+                const gem = Scene3DHelper.addBox(this._biomePropsRoot, 0.38 * scale, 0.68 * scale, 0.38 * scale, crystalGlow, px, 3.65 * scale, pz, 45);
+                gem.transform.localRotationEuler = new Laya.Vector3(18, 45 + i * 17, 18);
+            }
+
+            // Sculpted angular faceted rock / ice / obsidian crystal outcrops nestled right alongside the perimeter line!
+            if (i % 2 === 1) {
+                const ba = angle + 0.13;
+                const br = r - 0.55;
+                const ox = Math.cos(ba) * br;
+                const oz = Math.sin(ba) * br;
+                const baseCol = worldIndex === 2 ? iceFacetMat : worldIndex === 3 ? darkSlateMat : rockMat;
+                const subCol = worldIndex === 2 ? crystalGlow : worldIndex === 3 ? crystalGlow : mainMat;
+                const r1 = Scene3DHelper.addBox(this._biomePropsRoot, 1.05 * scale, 0.42 * scale, 0.85 * scale, baseCol, ox, 0.18 * scale, oz, i * 41);
+                r1.transform.localRotationEuler = new Laya.Vector3(8, i * 41, -10);
+                const r2 = Scene3DHelper.addBox(
+                    this._biomePropsRoot,
+                    worldIndex >= 2 ? 0.34 * scale : 0.64 * scale,
+                    worldIndex >= 2 ? 1.18 * scale : 0.34 * scale,
+                    worldIndex >= 2 ? 0.34 * scale : 0.58 * scale,
+                    subCol,
+                    ox + 0.28 * scale,
+                    worldIndex >= 2 ? 0.54 * scale : 0.32 * scale,
+                    oz - 0.18 * scale,
+                    i * 67
+                );
+                r2.transform.localRotationEuler = new Laya.Vector3(-14, i * 67, 16);
+                const mr1 = r1.getComponent(Laya.MeshRenderer);
+                if (mr1) { mr1.castShadow = true; mr1.receiveShadow = true; }
+            }
+        }
+
+        // Ring 2 (14 tall distant backdrop silhouettes dissolving gently into biome fog for deep layered forest/canyon!)
+        for (let i = 0; i < 14; i++) {
+            const angle = ((i + 0.5) / 14) * Math.PI * 2;
+            const r = 22.8 + (i % 3) * 2.4;
+            const px = Math.cos(angle) * r;
+            const pz = Math.sin(angle) * r;
+            const s = (worldIndex === 0 || worldIndex === 2 ? 4.2 : 3.8) + (i % 3) * 0.6;
+            if ((worldIndex === 0 || worldIndex === 2) && this._treePrefab) {
+                const tr = Scene3DHelper.instantiateGlb(this._treePrefab, this._biomePropsRoot, s, i * 71, s * 0.48);
+                this._tuneGlbInstance(tr, false, false);
+                if (worldIndex === 2) this._applyBiomeTintToGlb(tr, worldIndex, this._biomeMats, true);
+                tr.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
+            } else if (this._obeliskPrefab) {
+                const ob = Scene3DHelper.instantiateGlb(this._obeliskPrefab, this._biomePropsRoot, s, i * 53, s * 0.50);
+                this._tuneGlbInstance(ob, false, false);
+                this._applyBiomeTintToGlb(ob, worldIndex, this._biomeMats);
+                ob.root.transform.localPosition = new Laya.Vector3(px, 0, pz);
             }
         }
     }
@@ -906,15 +1952,21 @@ export class MageTowerScene3D {
         this._deathCursor = (this._deathCursor + 1) % this._deathPool.length;
         slot.x = wx;
         slot.z = wz;
-        slot.vx = knockX * 0.45;
-        slot.vz = knockZ * 0.45;
+        slot.vx = knockX * 0.48;
+        slot.vz = knockZ * 0.48;
         slot.scale = kind === 'boss' ? 2.6 : kind === 'golem' || kind === 'siege' ? 1.55 : kind === 'imp' ? 0.88 : 1.1;
-        slot.maxLife = kind === 'boss' ? 0.46 : 0.30;
+        slot.maxLife = kind === 'boss' ? 0.50 : 0.32;
         slot.life = slot.maxLife;
         slot.coreMr.sharedMaterial = kind === 'boss' || kind === 'treasure' ? this._matDeathGold : this._matDeathEmber;
         slot.root.active = true;
         this._tmpV1.setValue(wx, 0, wz);
         slot.root.transform.localPosition = this._tmpV1;
+
+        // Directional kinetic debris & ember shatter shower on every kill (scaled up dramatically on Boss/Elite!)
+        const shardCount = kind === 'boss' ? 14 : kind === 'golem' || kind === 'siege' ? 7 : 4;
+        const col = kind === 'boss' || kind === 'treasure' ? 'gold' : kind === 'caster' || kind === 'priest' ? 'cyan' : 'purple';
+        this.spawnSparks(wx, 0.85, wz, shardCount, col);
+        this.spawnSparks(wx, 0.25, wz, kind === 'boss' ? 6 : 2, 'dust');
     }
 
     public raycastGround(rawClientX: number, rawClientY: number): { x: number; z: number } | null {
@@ -949,71 +2001,153 @@ export class MageTowerScene3D {
     ): void {
         if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - dt * 2.6);
         if (this.fovPunch > 0) this.fovPunch = Math.max(0, this.fovPunch - dt * 9.5);
+        if (this._combatLightTimer > 0) {
+            this._combatLightTimer = Math.max(0, this._combatLightTimer - dt);
+            const lr = this._combatLightTimer / Math.max(0.01, this._combatLightMax);
+            this._combatLight.intensity = lr * lr * this._combatLightPeak;
+        }
+        // Auto-downgrade sun shadow map on low QualityTier to guarantee smooth 60fps
+        const wantShadow = this.vfx.qualityTier === 'low' ? Laya.ShadowMode.None : Laya.ShadowMode.SoftLow;
+        if (this._sunLight.shadowMode !== wantShadow) {
+            this._sunLight.shadowMode = wantShadow;
+        }
 
         const shakeMult = shakeEnabled ? 1 : 0;
         const shakeAmt = this.trauma * this.trauma * 0.44 * shakeMult;
-        const sx = shakeAmt > 0.002 ? (Math.random() - 0.5) * shakeAmt * 2 : 0;
-        const sz = shakeAmt > 0.002 ? (Math.random() - 0.5) * shakeAmt * 2 : 0;
+        const sx = shakeAmt > 0.002 ? Math.sin(time * 58) * shakeAmt : 0;
+        const sz = shakeAmt > 0.002 ? Math.cos(time * 49) * shakeAmt : 0;
 
         // Dual-Orientation Camera Framing:
-        // Portrait 9:16 uses wider vFOV=58 & elevated pull-back so the full circular range ring fits inside 720w above the bottom 37% deck!
-        const baseFov = isPortrait ? (isTitle ? 50 : 58) : 42;
+        // Tighter, more heroic Portrait 9:16 framing (Castle + Enemies ~20% larger & crisper above compact deck!)
+        const baseFov = isPortrait ? (isTitle ? 46 : 54) : 41;
         this.camera.fieldOfView = baseFov - this.fovPunch * shakeMult;
 
         if (this.orientCheckMode) {
             this._tmpCamPos.setValue(0, 7.6, 11.4);
             this._tmpCamTarget.setValue(0, 1.45, 1.1);
         } else if (isTitle) {
-            const orbitA = time * 0.22;
-            const r = isPortrait ? 16.2 : 13.5;
-            const camY = isPortrait ? 13.6 : 11.2;
+            const orbitA = time * 0.20;
+            const r = isPortrait ? 14.2 : 12.6;
+            const camY = isPortrait ? 11.2 : 9.8;
             this._tmpCamPos.setValue(Math.sin(orbitA) * r, camY, Math.cos(orbitA) * r);
-            this._tmpCamTarget.setValue(0, 1.35, isPortrait ? 1.5 : 0);
+            this._tmpCamTarget.setValue(0, 1.85, isPortrait ? 0.6 : 0);
         } else if (isPortrait) {
-            const rScale = Math.max(0, model.stats.range - 8.4) * 0.85;
-            this._tmpCamPos.setValue(sx, 26.2 + rScale * 1.35, 22.4 + rScale * 1.1 + sz);
-            // Offset target south (+z) so Castle centers cleanly in upper 55% playable arena above bottom 2x3 deck!
-            this._tmpCamTarget.setValue(sx * 0.5, 0.3, 5.15 + sz * 0.5);
+            const rScale = Math.max(0, model.stats.range - 8.4) * 0.80;
+            this._tmpCamPos.setValue(sx, 23.0 + rScale * 1.25, 19.6 + rScale * 1.05 + sz);
+            this._tmpCamTarget.setValue(sx * 0.5, 0.4, 3.85 + sz * 0.5);
         } else {
             const rScale = Math.max(0, model.stats.range - 8.4) * 0.65;
-            this._tmpCamPos.setValue(sx, 17.8 + rScale * 1.15, 16.4 + rScale + sz);
-            this._tmpCamTarget.setValue(sx * 0.5, 0.4, 2.55 + sz * 0.5);
+            this._tmpCamPos.setValue(sx, 17.2 + rScale * 1.10, 15.8 + rScale + sz);
+            this._tmpCamTarget.setValue(sx * 0.5, 0.5, 2.35 + sz * 0.5);
         }
         this.camera.transform.position = this._tmpCamPos;
         this.camera.transform.lookAt(this._tmpCamTarget, this._tmpUp, false);
 
-        // Castle Tier Evolution Pylons (rise at 8 / 20 / 40 in-run upgrades!)
+        // Sculpted Rune Obelisk Tier Pylons (smoothly rise out of the stone plaza at 8 / 20 / 40 upgrades!)
         const activePylons = isTitle ? 4 : model.upgradesBoughtRun >= 40 ? 4 : model.upgradesBoughtRun >= 20 ? 2 : model.upgradesBoughtRun >= 8 ? 1 : 0;
         for (let i = 0; i < this._castleTierPylons.length; i++) {
-            const p = this._castleTierPylons[i];
-            p.active = i < activePylons;
-            if (p.active) {
-                const pos = p.transform.localPosition;
-                this._tmpV1.setValue(pos.x, Math.sin(time * 3.0 + i * 1.6) * 0.14, pos.z);
-                p.transform.localPosition = this._tmpV1;
+            const py = this._castleTierPylons[i];
+            const shouldShow = i < activePylons;
+            if (shouldShow) {
+                py.root.active = true;
+                py.riseProg = isTitle ? 1 : Math.min(1, py.riseProg + dt * 2.8);
+                const ease = 1 - (1 - py.riseProg) * (1 - py.riseProg);
+                const pos = py.root.transform.localPosition;
+                this._tmpV1.setValue(pos.x, -1.6 * (1 - ease), pos.z);
+                py.root.transform.localPosition = this._tmpV1;
+                this._tmpV2.setValue(0, 1.62 + Math.sin(time * 3.2 + i * 1.5) * 0.12, 0);
+                py.crystal.transform.localPosition = this._tmpV2;
+                this._tmpV3.setValue(0, time * 72 + i * 90, 0);
+                py.crystal.transform.localRotationEuler = this._tmpV3;
+            } else {
+                py.riseProg = 0;
+                py.root.active = false;
             }
         }
 
-        // Reactive Castle Corner Wisps & Grimoire
+        // Reactive Castle Corner Wisps, Spire Summit Light & Grimoire
         const streakBoost = !isTitle && model.killStreak >= 5 ? 0.32 : 0;
         const wispScale = 1 + this._mageUltPulse * 0.55 + streakBoost + Math.sin(time * 7) * 0.08;
         for (let i = 0; i < this._cornerWisps.length; i++) {
             const w = this._cornerWisps[i];
             const pos = w.transform.localPosition;
-            this._tmpV1.setValue(pos.x, 2.84 + Math.sin(time * 3.8 + i * 1.5) * 0.12 + this._mageUltPulse * 0.14, pos.z);
+            this._tmpV1.setValue(pos.x, 2.86 + Math.sin(time * 3.8 + i * 1.5) * 0.10 + this._mageUltPulse * 0.14, pos.z);
             w.transform.localPosition = this._tmpV1;
             this._tmpV2.setValue(wispScale, wispScale * 1.15, wispScale);
             w.transform.localScale = this._tmpV2;
         }
         if (this._mageUltPulse > 0) this._mageUltPulse = Math.max(0, this._mageUltPulse - dt * 1.65);
-        this._tmpV1.setValue(0, time * 42, 0);
-        this._mageGrimoireRoot.transform.localRotationEuler = this._tmpV1;
-        this._tmpV2.setValue(0, 3.25 + Math.sin(time * 2.4) * 0.08 + this._mageUltPulse * 0.22, 0);
-        this._mageGrimoireRoot.transform.localPosition = this._tmpV2;
 
+        // Dominant Elemental / Evolution Resonance Aura (visually channels Flame / Frost / Arcane / Overdrive atop the Spire!)
+        let resKey = 'skin';
+        if (!isTitle) {
+            if (model.overdriveTimer > 0) {
+                resKey = 'gold';
+            } else {
+                let cFlame = 0;
+                let cFrost = 0;
+                let cArcane = 0;
+                let cEcon = 0;
+                const bKeys = Object.keys(model.boonStacks) as MtBoonId[];
+                for (let bi = 0; bi < bKeys.length; bi++) {
+                    const cnt = model.boonStacks[bKeys[bi]] ?? 0;
+                    if (cnt <= 0) continue;
+                    const arch = MT_BOON_MAP[bKeys[bi]]?.archetype;
+                    if (arch === 'flame') cFlame += cnt;
+                    else if (arch === 'frost') cFrost += cnt;
+                    else if (arch === 'arcane') cArcane += cnt;
+                    else if (arch === 'economy') cEcon += cnt;
+                }
+                const maxArch = Math.max(cFlame, cFrost, cArcane, cEcon);
+                if (maxArch >= 2 || model.evolutions.length > 0) {
+                    if (cFlame >= cFrost && cFlame >= cArcane && cFlame >= cEcon) resKey = 'flame';
+                    else if (cFrost >= cArcane && cFrost >= cEcon) resKey = 'frost';
+                    else if (cArcane >= cEcon) resKey = 'arcane';
+                    else resKey = 'gold';
+                }
+            }
+        }
         const skinAccent = (MT_SKIN_MAP[skinId] ?? MT_SKIN_MAP.arcane_violet).staffHex;
+        if (resKey !== this._lastResonanceKey) {
+            this._lastResonanceKey = resKey;
+            const cachedSkin = this._skinFallbackMats.get(skinId) ?? this._skinFallbackMats.get('arcane_violet')!;
+            const orbMat =
+                resKey === 'flame'
+                    ? this._matResFlame
+                    : resKey === 'frost'
+                      ? this._matResFrost
+                      : resKey === 'arcane'
+                        ? this._matResArcane
+                        : resKey === 'gold'
+                          ? this._matResGold
+                          : cachedSkin.orb;
+            for (let i = 0; i < this._grimoireOrbMrs.length; i++) {
+                this._grimoireOrbMrs[i].sharedMaterial = orbMat;
+            }
+            const spireHex =
+                resKey === 'flame'
+                    ? '#FB923C'
+                    : resKey === 'frost'
+                      ? '#38BDF8'
+                      : resKey === 'arcane'
+                        ? '#C084FC'
+                        : resKey === 'gold'
+                          ? '#FACC15'
+                          : skinAccent;
+            if (this._spireLight) this._spireLight.color = Scene3DHelper.hexColor(spireHex);
+        }
+        const resBoost = resKey !== 'skin' ? 1 : 0;
+        this._spireLight.intensity = 1.65 + resBoost * 0.45 + this._mageUltPulse * 1.8 + (!isTitle && model.overdriveTimer > 0 ? 0.85 : 0) + Math.sin(time * 4.2) * 0.15;
+        this._tmpV1.setValue(0, time * (resBoost ? 68 : 42), 0);
+        this._mageGrimoireRoot.transform.localRotationEuler = this._tmpV1;
+        this._tmpV2.setValue(0, 3.65 + Math.sin(time * 2.4) * 0.08 + this._mageUltPulse * 0.22, 0);
+        this._mageGrimoireRoot.transform.localPosition = this._tmpV2;
+        const grimSc = resBoost ? 1.18 + Math.sin(time * 5.2) * 0.08 : 1.0;
+        this._tmpV3.setValue(grimSc, grimSc, grimSc);
+        this._mageGrimoireRoot.transform.localScale = this._tmpV3;
+
         const isOverdrive = !isTitle && model.overdriveTimer > 0;
-        const haloScale = 2.15 + this._mageUltPulse * 1.25 + (isOverdrive ? 0.55 : 0) + Math.sin(time * (isOverdrive ? 8 : 3.2)) * 0.1;
+        const haloScale = 2.05 + this._mageUltPulse * 1.15 + (isOverdrive ? 0.50 : 0) + Math.sin(time * (isOverdrive ? 8 : 3.2)) * 0.08;
         this._tmpV1.setValue(haloScale, 1, haloScale);
         this._mageFootHalo.transform.localScale = this._tmpV1;
         this._tmpV2.setValue(0, time * 35, 0);
@@ -1023,43 +2157,53 @@ export class MageTowerScene3D {
             0.38 + this._mageUltPulse * 0.5 + (isOverdrive ? 0.35 : 0)
         );
 
-        // Smooth Mage yaw tracking & cast recoil
-        const targetYaw = isTitle ? Math.sin(time * 0.6) * 0.45 : model.mageYawRad;
+        // Smooth Mage yaw tracking & energetic cast pose (boots solidly planted on stone altar at y = 2.67!)
+        const targetYaw = isTitle ? Math.sin(time * 0.55) * 0.42 : model.mageYawRad;
         const yawDiff = Math.atan2(Math.sin(targetYaw - this._mageVisualYawRad), Math.cos(targetYaw - this._mageVisualYawRad));
         this._mageVisualYawRad += yawDiff * Math.min(1, dt * 14);
         const yawDeg = (this._mageVisualYawRad * 180) / Math.PI;
         const castRecoil = model.mageCastRecoil;
-        this._tmpV1.setValue(0, 2.26 + this._mageUltPulse * 0.24 + castRecoil * 0.05, 0);
+        this._tmpV1.setValue(0, 2.67 + this._mageUltPulse * 0.24 + castRecoil * 0.08, 0);
         this._mageRoot.transform.localPosition = this._tmpV1;
-        this._tmpV2.setValue(castRecoil * 7.5, yawDeg, 0);
+        this._tmpV2.setValue(castRecoil * 10.5, yawDeg, 0);
         this._mageRoot.transform.localRotationEuler = this._tmpV2;
-        this._tmpV1.setValue(0.68, 1.48 + castRecoil * 0.14, 0.28 + castRecoil * 0.26);
-        this._mageStaffOrb.transform.localPosition = this._tmpV1;
-        const orbSc = 1 + castRecoil * 0.45 + this._mageUltPulse * 0.35;
-        this._tmpV2.setValue(orbSc, orbSc, orbSc);
-        this._mageStaffOrb.transform.localScale = this._tmpV2;
+        // Hide stray detached pink sphere when idle with GLB; flash it crisply on active casts!
+        const showStaffSpark = !this._mageGlb || (!isTitle && (castRecoil > 0.08 || this._mageUltPulse > 0.08));
+        this._mageStaffOrb.active = showStaffSpark;
+        if (showStaffSpark) {
+            this._tmpV1.setValue(0.54, 1.32 + castRecoil * 0.14, 0.42 + castRecoil * 0.26);
+            this._mageStaffOrb.transform.localPosition = this._tmpV1;
+            const orbSc = 0.85 + castRecoil * 0.65 + this._mageUltPulse * 0.45;
+            this._tmpV2.setValue(orbSc, orbSc, orbSc);
+            this._mageStaffOrb.transform.localScale = this._tmpV2;
+        }
         if (this._mageCastAnimTimer > 0) this._mageCastAnimTimer = Math.max(0, this._mageCastAnimTimer - dt);
         if (this._mageGlb) {
+            const freezeAnim = !isTitle && model.hitstopTimer > 0;
             if (!isTitle && this._mageCastAnimTimer > 0) {
-                Scene3DHelper.playGlbAnim(this._mageGlb, 'cast', 1.75, false, 0.1);
+                Scene3DHelper.playGlbAnim(this._mageGlb, 'cast', freezeAnim ? 0 : 1.75, false, 0.1);
             } else {
-                Scene3DHelper.playGlbAnim(this._mageGlb, 'idle', 1.0, false, 0.16);
+                Scene3DHelper.playGlbAnim(this._mageGlb, 'idle', freezeAnim ? 0 : 1.0, false, 0.16);
             }
         }
 
-        // Range ring dynamic scale
+        // Range ring dynamic scale + subtle astrolabe drift
         const rangeDiameter = model.stats.range * 2;
         this._tmpV1.setValue(rangeDiameter, 1, rangeDiameter);
         this._rangeRingNode.transform.localScale = this._tmpV1;
+        this._tmpV2.setValue(0, time * 3.5, 0);
+        this._rangeRingNode.transform.localRotationEuler = this._tmpV2;
 
-        // Orbiting Arcane Orbs
+        // Orbiting Luminous Arcane Orbs (with continuous gyro spin!)
         for (let i = 0; i < this._orbNodes.length; i++) {
             const node = this._orbNodes[i];
             if (i < model.orbs.length && !isTitle) {
                 const o = model.orbs[i];
                 node.active = true;
-                this._tmpV1.setValue(o.x, 1.05 + Math.sin(time * 5 + i) * 0.15, o.z);
+                this._tmpV1.setValue(o.x, 1.08 + Math.sin(time * 5 + i) * 0.14, o.z);
                 node.transform.localPosition = this._tmpV1;
+                this._tmpV2.setValue(time * 85, time * 140 + i * 60, 0);
+                node.transform.localRotationEuler = this._tmpV2;
             } else {
                 node.active = false;
             }
@@ -1100,25 +2244,34 @@ export class MageTowerScene3D {
 
         const interpAlpha = !isTitle && !paused ? Math.min(1, accum / MT_FIXED_DT) : 1;
 
-        // Projectiles
+        // Projectiles: velocity-aligned glowing plasma spears (white-hot needle + additive aura!)
         for (let i = 0; i < this._projNodes.length; i++) {
             const slot = this._projNodes[i];
             if (i < model.projectiles.length && !isTitle) {
                 const p = model.projectiles[i];
                 slot.node.active = true;
-                this._tmpV1.setValue(p.prevX + (p.x - p.prevX) * interpAlpha, p.y, p.prevZ + (p.z - p.prevZ) * interpAlpha);
+                const px = p.prevX + (p.x - p.prevX) * interpAlpha;
+                const pz = p.prevZ + (p.z - p.prevZ) * interpAlpha;
+                this._tmpV1.setValue(px, p.y, pz);
                 slot.node.transform.localPosition = this._tmpV1;
-                slot.mr.sharedMaterial = p.fromEnemy ? this._matBoltEnemy : p.isCrit ? this._matBoltCrit : this._matBoltPlayer;
-                const sc = p.isCrit ? 1.35 : 1.0;
-                this._tmpV2.setValue(0.38 * sc, 0.38 * sc, 0.38 * sc);
+                const dx = p.x - p.prevX;
+                const dz = p.z - p.prevZ;
+                if (dx * dx + dz * dz > 1e-6) {
+                    const yawDeg = (Math.atan2(dx, dz) * 180) / Math.PI;
+                    this._tmpV3.setValue(0, yawDeg, 0);
+                    slot.node.transform.localRotationEuler = this._tmpV3;
+                }
+                slot.mr.sharedMaterial = p.fromEnemy ? this._matGlowHaloCyan : p.isCrit ? this._matGlowHaloGold : this._matGlowHaloViolet;
+                const sc = p.isCrit ? 1.38 : 1.05;
+                this._tmpV2.setValue(sc, sc, sc);
                 slot.node.transform.localScale = this._tmpV2;
             } else {
                 slot.node.active = false;
             }
         }
 
-        // P0 FIX: ID-Bound Per-Kind Enemy Sync (Zero splice flicker, zero runtime Vector3 allocations!)
-        this._syncEnemiesIdBound(dt, time, isTitle ? [] : model.enemies, interpAlpha);
+        // P0 FIX: ID-Bound Per-Kind Enemy Sync (Zero splice flicker, flat ground decals, true hitstop freeze!)
+        this._syncEnemiesIdBound(dt, time, isTitle ? [] : model.enemies, interpAlpha, !isTitle && model.hitstopTimer > 0);
 
         // Sparks
         for (let i = 0; i < this._sparkPool.length; i++) {
@@ -1233,6 +2386,7 @@ export class MageTowerScene3D {
         const prefab = this._prefabs[slot.group];
         if (!slot.glbInst && prefab) {
             slot.glbInst = Scene3DHelper.instantiateGlb(prefab, slot.glbHolder, 1.0, -90, 0);
+            this._tuneGlbInstance(slot.glbInst, true, true);
             const initClip = slot.group === 'goblin' ? 'run' : 'walk';
             Scene3DHelper.playGlbAnim(slot.glbInst, initClip, 1.05, true);
         }
@@ -1257,7 +2411,7 @@ export class MageTowerScene3D {
             slot.fallbackRoot.transform.localScale = this._tmpV1;
         }
 
-        const shSc = e.kind === 'boss' ? 2.9 : e.kind === 'golem' || e.kind === 'siege' ? 1.9 : 1.2;
+        const shSc = e.kind === 'boss' ? 3.4 : e.kind === 'golem' || e.kind === 'siege' ? 2.25 : 1.55;
         this._tmpV1.setValue(shSc, 1, shSc);
         slot.shadow.transform.localScale = this._tmpV1;
 
@@ -1284,8 +2438,17 @@ export class MageTowerScene3D {
         }
     }
 
-    private _syncEnemiesIdBound(dt: number, time: number, enemies: readonly MtEnemy[], interpAlpha: number): void {
+    private _syncEnemiesIdBound(
+        dt: number,
+        time: number,
+        enemies: readonly MtEnemy[],
+        interpAlpha: number,
+        hitstopFrozen = false
+    ): void {
         this._seenAliveIds.clear();
+        this._burnSparkAccum += dt;
+        const emitBurnNow = this._burnSparkAccum >= 0.14;
+        if (emitBurnNow) this._burnSparkAccum = 0;
 
         for (let i = 0; i < enemies.length; i++) {
             const e = enemies[i];
@@ -1302,26 +2465,77 @@ export class MageTowerScene3D {
             const glb = slot.glbInst;
             const dist = Math.hypot(e.x, e.z);
             const attacking = e.kind !== 'treasure' && dist <= e.attackRange + 0.35;
-            const bob = glb ? 0 : Math.abs(Math.sin(e.wobblePhase)) * (e.kind === 'boss' ? 0.14 : 0.18);
+            const bob = glb ? Math.abs(Math.sin(e.wobblePhase)) * 0.05 : Math.abs(Math.sin(e.wobblePhase)) * (e.kind === 'boss' ? 0.14 : 0.18);
             const ex = e.prevX + (e.x - e.prevX) * interpAlpha;
             const ez = e.prevZ + (e.z - e.prevZ) * interpAlpha;
-            this._tmpV1.setValue(ex, bob + e.attackWindup * 0.12, ez);
-            slot.root.transform.localPosition = this._tmpV1;
 
+            // Keep slot.root STRICTLY flat on ground (y = 0, yaw-only) so shadow/aura/chill rings NEVER tilt or float!
             const faceYawDeg = (e.yawRad * 180) / Math.PI;
+            this._tmpV1.setValue(ex, 0, ez);
+            slot.root.transform.localPosition = this._tmpV1;
+            this._tmpV2.setValue(0, faceYawDeg, 0);
+            slot.root.transform.localRotationEuler = this._tmpV2;
+
+            // Apply hop, attack windup & knockback pitch recoil cleanly to the character mesh holder ONLY!
             const kbSpd = Math.hypot(e.vx, e.vz);
             const recoilF = Math.min(1, kbSpd / 4.2);
             const recoilPitch = -24 * recoilF - e.attackWindup * 14;
-            this._tmpV2.setValue(recoilPitch, faceYawDeg, 0);
-            slot.root.transform.localRotationEuler = this._tmpV2;
+            const hopY = bob + e.attackWindup * 0.14;
+            this._tmpV1.setValue(0, hopY, 0);
+            slot.glbHolder.transform.localPosition = this._tmpV1;
+            slot.fallbackRoot.transform.localPosition = this._tmpV1;
+            this._tmpV2.setValue(recoilPitch, 0, 0);
+            slot.glbHolder.transform.localRotationEuler = this._tmpV2;
+            slot.fallbackRoot.transform.localRotationEuler = this._tmpV2;
 
-            const sqXZ = (1 + e.hitSquash * 0.22) * (1 - e.attackWindup * 0.08);
-            const sqY = (1 - e.hitSquash * 0.17) * (1 + e.attackWindup * 0.18);
+            // Snappier elastic hit-squash & energetic knockback recoil for visceral combat impact!
+            const sqXZ = (1 + e.hitSquash * 0.34) * (1 - e.attackWindup * 0.08);
+            const sqY = (1 - e.hitSquash * 0.25) * (1 + e.attackWindup * 0.20);
             this._tmpV3.setValue(sqXZ, sqY, sqXZ);
             slot.glbHolder.transform.localScale = this._tmpV3;
+            slot.fallbackRoot.transform.localScale = this._tmpV3;
 
             if (kbSpd > 2.4 && dt > 0 && Math.random() < dt * 10) {
                 this.spawnSparks(ex, 0.16, ez, 1, 'dust');
+            }
+            if (emitBurnNow && e.burnTimer > 0) {
+                this.spawnSparks(ex, 0.85, ez, 1, 'gold');
+            }
+
+            // Hovering Gilded 3D Crown for Elite Enemies & Treasure Goblins
+            const showCrown = (e.elite && e.kind !== 'boss') || e.kind === 'treasure';
+            slot.eliteCrown.active = showCrown;
+            if (showCrown) {
+                const crownY = (e.kind === 'golem' || e.kind === 'siege' ? 2.85 : e.kind === 'caster' || e.kind === 'priest' ? 2.45 : 2.15) + Math.sin(time * 4.4 + e.id) * 0.12;
+                this._tmpV1.setValue(0, crownY, 0);
+                slot.eliteCrown.transform.localPosition = this._tmpV1;
+                this._tmpV2.setValue(0, time * 95 + e.id * 41, 0);
+                slot.eliteCrown.transform.localRotationEuler = this._tmpV2;
+            }
+
+            // Caster / Priest Cast-Charge Orb & Boss Phase-2 Overhead Crimson Enrage Crown-Beacon (never obscures Boss silhouette!)
+            if (e.kind === 'boss' && e.phase2) {
+                slot.castOrb.active = true;
+                slot.castOrbMr.sharedMaterial = this._matBossEnrage;
+                const pPulse = 0.72 + Math.sin(time * 10.5) * 0.18;
+                this._tmpV1.setValue(0, 3.65 + Math.sin(time * 5.2) * 0.12, 0);
+                slot.castOrb.transform.localPosition = this._tmpV1;
+                this._tmpV2.setValue(pPulse, pPulse * 0.55, pPulse);
+                slot.castOrb.transform.localScale = this._tmpV2;
+                slot.archetypeAuraMr.sharedMaterial = this._auraMats.boss_behemoth;
+                if (emitBurnNow) {
+                    this.spawnSparks(ex + (Math.random() - 0.5) * 1.6, 0.9 + Math.random() * 1.4, ez + (Math.random() - 0.5) * 1.6, 2, 'gold');
+                }
+            } else if ((e.kind === 'caster' || e.kind === 'priest') && e.attackWindup > 0.04) {
+                slot.castOrb.active = true;
+                slot.castOrbMr.sharedMaterial = e.kind === 'priest' ? this._matShrineGold : this._matShrineCyan;
+                const ch = 0.55 + Math.min(1, e.attackWindup) * 1.25;
+                this._tmpV1.setValue(0, 2.05, 0.36);
+                slot.castOrb.transform.localPosition = this._tmpV1;
+                this._tmpV2.setValue(ch, ch, ch);
+                slot.castOrb.transform.localScale = this._tmpV2;
+            } else {
+                slot.castOrb.active = false;
             }
 
             if (e.kind === 'boss' && slot.archetypeAura.active) {
@@ -1358,7 +2572,15 @@ export class MageTowerScene3D {
                             : attacking
                               ? 'slash'
                               : 'run';
-                const animSpd = e.chillTimer > 0 ? 0.55 : e.kind === 'imp' || e.kind === 'bomber' ? 1.55 : e.kind === 'boss' ? 1.05 : 1.22;
+                const animSpd = hitstopFrozen
+                    ? 0
+                    : e.chillTimer > 0
+                      ? 0.55
+                      : e.kind === 'imp' || e.kind === 'bomber'
+                        ? 1.55
+                        : e.kind === 'boss'
+                          ? 1.05
+                          : 1.22;
                 Scene3DHelper.playGlbAnim(glb, clip, animSpd, false, 0.14);
             }
 
@@ -1366,9 +2588,18 @@ export class MageTowerScene3D {
             const isChill = e.chillTimer > 0;
             slot.chillRing.active = isChill;
             if (isChill) {
-                const cr = e.kind === 'boss' ? 4.4 : e.kind === 'golem' ? 2.6 : 1.75;
+                // Keep crystalline frost ring cleanly concentric INSIDE Boss aura (3.1m vs 4.2m) so colors NEVER sum to white fog!
+                const cr = e.kind === 'boss' ? 3.05 : e.kind === 'golem' ? 2.1 : 1.48;
                 this._tmpV1.setValue(cr, 1, cr);
                 slot.chillRing.transform.localScale = this._tmpV1;
+                this._tmpV2.setValue(0, -time * 36, 0);
+                slot.chillRing.transform.localRotationEuler = this._tmpV2;
+            }
+            if (isFlash && !slot.flashing) {
+                // Rising-edge projectile/orb hit moment -> spawn crisp 3D elemental impact shockwave burst!
+                const hitKind = e.burnTimer > 0 ? 'fire' : e.chillTimer > 0 ? 'frost' : 'arcane';
+                const hitY = e.kind === 'boss' ? 1.85 : e.kind === 'golem' || e.kind === 'siege' ? 1.35 : 0.98;
+                this.vfx.spawnHitImpact(ex, hitY, ez, hitKind, e.kind === 'boss' ? 1.45 : 0.92);
             }
             if (isFlash !== slot.flashing || isChill !== slot.chilled) {
                 slot.flashing = isFlash;
@@ -1389,6 +2620,8 @@ export class MageTowerScene3D {
                 slot.root.active = false;
                 slot.shieldDome.active = false;
                 slot.chillRing.active = false;
+                slot.eliteCrown.active = false;
+                slot.castOrb.active = false;
                 this._activeEnemySlots.delete(id);
             }
         }
@@ -1405,7 +2638,10 @@ export class MageTowerScene3D {
         }
         if (this._groundMat) this._groundMat.destroy();
         if (this._groundTex) this._groundTex.destroy();
+        if (this._plazaMat) this._plazaMat.destroy();
+        if (this._plazaTex) this._plazaTex.destroy();
         for (let i = 0; i < this._biomeMats.length; i++) this._biomeMats[i].destroy();
+        for (let i = 0; i < this._persistentBiomeMats.length; i++) this._persistentBiomeMats[i].destroy();
         this.scene.destroy(true);
     }
 }

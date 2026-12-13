@@ -43,7 +43,16 @@ export type MtIconKind =
     | 'scroll'
     | 'hat'
     | 'gear'
-    | 'gem';
+    | 'gem'
+    | 'sound_on'
+    | 'sound_off'
+    | 'chevron_l'
+    | 'chevron_r'
+    | 'play_video'
+    | 'close_x'
+    | 'warning'
+    | 'pause'
+    | 'speed';
 
 export class MtIcons {
     /** Draw a crisp multi-layer fantasy game icon centered at (cx, cy) with outer radius `r`. */
@@ -58,11 +67,28 @@ export class MtIcons {
     ): void {
         switch (kind) {
             case 'sword': {
-                // Diagonal greatsword blade + gold crossguard + pommel
-                g.drawLine(cx - r * 0.65, cy + r * 0.65, cx + r * 0.72, cy - r * 0.72, accent, Math.max(2, r * 0.28));
-                g.drawLine(cx - r * 0.48, cy + r * 0.48, cx + r * 0.68, cy - r * 0.68, color, Math.max(1.4, r * 0.14));
-                g.drawLine(cx - r * 0.56, cy + r * 0.16, cx - r * 0.16, cy + r * 0.56, '#E2C285', Math.max(2, r * 0.22));
-                g.drawCircle(cx - r * 0.68, cy + r * 0.68, r * 0.17, '#FACC15');
+                // Sculpted faceted diagonal greatsword blade + curved gold crossguard + ruby pommel
+                g.drawPoly(
+                    cx,
+                    cy,
+                    [
+                        r * 0.78, -r * 0.78,
+                        r * 0.62, -r * 0.30,
+                        -r * 0.22, r * 0.44,
+                        -r * 0.44, r * 0.22,
+                        r * 0.30, -r * 0.62,
+                    ],
+                    color,
+                    accent,
+                    1.1
+                );
+                // Crisp center fuller highlight ridge
+                g.drawLine(cx - r * 0.24, cy + r * 0.24, cx + r * 0.68, cy - r * 0.68, accent, Math.max(1.2, r * 0.1));
+                // Gilded crossguard
+                g.drawLine(cx - r * 0.56, cy + r * 0.06, cx - r * 0.06, cy + r * 0.56, '#F6E0A6', Math.max(2.2, r * 0.22));
+                // Grip + pommel
+                g.drawLine(cx - r * 0.34, cy + r * 0.34, cx - r * 0.66, cy + r * 0.66, '#78350F', Math.max(2.2, r * 0.2));
+                g.drawCircle(cx - r * 0.70, cy + r * 0.70, r * 0.17, '#FACC15', '#78350F', 0.8);
                 break;
             }
             case 'haste': {
@@ -112,23 +138,50 @@ export class MtIcons {
                 break;
             }
             case 'range': {
-                // Concentric arcane range rings + outward cardinal arrows
-                g.drawCircle(cx, cy, r * 0.78, undefined, color, Math.max(1.5, r * 0.14));
-                g.drawCircle(cx, cy, r * 0.42, undefined, accent, Math.max(1.2, r * 0.1));
-                g.drawCircle(cx, cy, r * 0.16, color);
+                // Concentric arcane range compass + 4 outward cardinal arrows
+                g.drawCircle(cx, cy, r * 0.62, undefined, color, Math.max(1.5, r * 0.14));
+                g.drawCircle(cx, cy, r * 0.24, color, accent, 1.0);
+                const dirs: Array<[number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+                for (const [dx, dy] of dirs) {
+                    const tipX = cx + dx * r * 0.92;
+                    const tipY = cy + dy * r * 0.92;
+                    const bx = cx + dx * r * 0.58;
+                    const by = cy + dy * r * 0.58;
+                    g.drawPoly(
+                        0,
+                        0,
+                        [tipX, tipY, bx - dy * r * 0.16, by + dx * r * 0.16, bx + dy * r * 0.16, by - dx * r * 0.16],
+                        accent
+                    );
+                }
                 break;
             }
             case 'multishot': {
-                // 3 fanned arcane bolts radiating up-right
+                // 3 fanned tapered energy arrows with crisp arrowheads
                 const angles = [-0.42, 0, 0.42];
                 for (let i = 0; i < angles.length; i++) {
                     const a = -Math.PI * 0.25 + angles[i];
-                    const x0 = cx - Math.cos(a) * r * 0.55;
-                    const y0 = cy - Math.sin(a) * r * 0.55;
-                    const x1 = cx + Math.cos(a) * r * 0.75;
-                    const y1 = cy + Math.sin(a) * r * 0.75;
-                    g.drawLine(x0, y0, x1, y1, i === 1 ? accent : color, Math.max(1.6, r * 0.16));
-                    g.drawCircle(x1, y1, r * 0.16, accent);
+                    const ca = Math.cos(a);
+                    const sa = Math.sin(a);
+                    const nx = -sa;
+                    const ny = ca;
+                    const x0 = cx - ca * r * 0.58;
+                    const y0 = cy - sa * r * 0.58;
+                    const x1 = cx + ca * r * 0.78;
+                    const y1 = cy + sa * r * 0.78;
+                    g.drawLine(x0, y0, x1 - ca * r * 0.22, y1 - sa * r * 0.22, i === 1 ? accent : color, Math.max(1.7, r * 0.16));
+                    const headBaseX = x1 - ca * r * 0.34;
+                    const headBaseY = y1 - sa * r * 0.34;
+                    g.drawPoly(
+                        0,
+                        0,
+                        [
+                            x1, y1,
+                            headBaseX + nx * r * 0.19, headBaseY + ny * r * 0.19,
+                            headBaseX - nx * r * 0.19, headBaseY - ny * r * 0.19,
+                        ],
+                        i === 1 ? '#FFFFFF' : accent
+                    );
                 }
                 break;
             }
@@ -162,8 +215,18 @@ export class MtIcons {
                 g.drawCircle(cx, cy, r * 0.14, accent);
                 break;
             }
+            case 'bastion': {
+                // Dedicated crenellated castle tower parapet
+                g.drawRect(cx - r * 0.58, cy - r * 0.18, r * 1.16, r * 0.96, color, accent, 1.2);
+                // 3 battlement merlons
+                g.drawRect(cx - r * 0.66, cy - r * 0.72, r * 0.34, r * 0.54, color, accent, 1.1);
+                g.drawRect(cx - r * 0.17, cy - r * 0.72, r * 0.34, r * 0.54, color, accent, 1.1);
+                g.drawRect(cx + r * 0.32, cy - r * 0.72, r * 0.34, r * 0.54, color, accent, 1.1);
+                // Arched gate slit
+                g.drawRect(cx - r * 0.16, cy + r * 0.16, r * 0.32, r * 0.58, '#0B101E');
+                break;
+            }
             case 'shield':
-            case 'bastion':
             case 'aegis': {
                 // Heraldic tower kite shield with central gold ridge
                 g.drawPoly(
@@ -236,8 +299,14 @@ export class MtIcons {
                 g.drawCircle(cx - r * 0.16, cy + r * 0.18, r * 0.14, accent);
                 break;
             }
+            case 'wave_gold': {
+                // Twin stacked embossed bounty coins
+                g.drawCircle(cx + r * 0.26, cy - r * 0.22, r * 0.54, '#CA8A04', accent, 1.2);
+                g.drawCircle(cx - r * 0.20, cy + r * 0.18, r * 0.58, color, accent, 1.4);
+                g.drawPoly(cx - r * 0.20, cy + r * 0.18, [0, -r * 0.24, r * 0.18, 0, 0, r * 0.24, -r * 0.18, 0], accent);
+                break;
+            }
             case 'coin':
-            case 'wave_gold':
             case 'fountain': {
                 // Embossed gold coin with inner star diamond
                 g.drawCircle(cx, cy, r * 0.78, color, accent, 1.4);
@@ -252,8 +321,14 @@ export class MtIcons {
                 g.drawRect(cx + r * 0.36, cy - r * 0.58, r * 0.32, r * 1.28, accent);
                 break;
             }
-            case 'soul':
             case 'pendant': {
+                // Ornate arcane amulet medallion on gilded chain arc
+                g.drawLines(cx, cy, [-r * 0.52, -r * 0.72, 0, -r * 0.24, r * 0.52, -r * 0.72], '#F6E0A6', Math.max(1.5, r * 0.14));
+                g.drawCircle(cx, cy + r * 0.22, r * 0.56, '#1E1B4B', '#F6E0A6', 1.6);
+                g.drawPoly(cx, cy + r * 0.22, [0, -r * 0.34, r * 0.28, 0, 0, r * 0.34, -r * 0.28, 0], color, accent, 1.0);
+                break;
+            }
+            case 'soul': {
                 // Faceted violet soul crystal
                 g.drawPoly(
                     cx,
@@ -313,11 +388,21 @@ export class MtIcons {
                 break;
             }
             case 'meteor': {
-                // Falling solar comet orb + fiery speed streaks
-                g.drawLine(cx - r * 0.25, cy - r * 0.78, cx + r * 0.62, cy - r * 0.78 + r * 0.05, '#FB923C', 2);
-                g.drawLine(cx - r * 0.65, cy - r * 0.35, cx + r * 0.35, cy - r * 0.85, '#FDE047', 2.2);
-                g.drawLine(cx - r * 0.1, cy + r * 0.1, cx + r * 0.78, cy - r * 0.52, '#FB923C', 2);
-                g.drawCircle(cx - r * 0.24, cy + r * 0.24, r * 0.48, color, '#FEF08A', 1.6);
+                // Cohesive blazing diagonal solar comet + fiery wake streaks
+                g.drawPoly(
+                    cx,
+                    cy,
+                    [
+                        -r * 0.58, r * 0.04,
+                        r * 0.68, -r * 0.84,
+                        r * 0.18, -r * 0.06,
+                        r * 0.82, -r * 0.38,
+                        r * 0.04, r * 0.56,
+                    ],
+                    '#EA580C'
+                );
+                g.drawLine(cx - r * 0.32, cy + r * 0.06, cx + r * 0.58, cy - r * 0.76, '#FDE047', Math.max(1.8, r * 0.18));
+                g.drawCircle(cx - r * 0.24, cy + r * 0.24, r * 0.46, color, '#FEF08A', 1.5);
                 g.drawCircle(cx - r * 0.32, cy + r * 0.16, r * 0.20, '#FFFFFF');
                 break;
             }
@@ -349,19 +434,22 @@ export class MtIcons {
                 break;
             }
             case 'frost': {
-                // 6-point crystalline frost ward snowflake
-                for (let k = 0; k < 3; k++) {
-                    const a = (k / 3) * Math.PI;
-                    g.drawLine(
-                        cx - Math.cos(a) * r * 0.82,
-                        cy - Math.sin(a) * r * 0.82,
-                        cx + Math.cos(a) * r * 0.82,
-                        cy + Math.sin(a) * r * 0.82,
-                        color,
-                        Math.max(1.8, r * 0.17)
-                    );
+                // True 6-branch crystalline frost snowflake with outer V-barbs
+                const lw = Math.max(1.6, r * 0.15);
+                for (let k = 0; k < 6; k++) {
+                    const a = (k / 6) * Math.PI * 2 - Math.PI * 0.5;
+                    const ca = Math.cos(a);
+                    const sa = Math.sin(a);
+                    g.drawLine(cx, cy, cx + ca * r * 0.86, cy + sa * r * 0.86, color, lw);
+                    // Crisp outer crystal V-barbs
+                    const bx = cx + ca * r * 0.52;
+                    const by = cy + sa * r * 0.52;
+                    const b1 = a + 0.68;
+                    const b2 = a - 0.68;
+                    g.drawLine(bx, by, bx + Math.cos(b1) * r * 0.28, by + Math.sin(b1) * r * 0.28, accent, Math.max(1.1, r * 0.1));
+                    g.drawLine(bx, by, bx + Math.cos(b2) * r * 0.28, by + Math.sin(b2) * r * 0.28, accent, Math.max(1.1, r * 0.1));
                 }
-                g.drawPoly(cx, cy, [0, -r * 0.36, r * 0.32, 0, 0, r * 0.36, -r * 0.32, 0], accent);
+                g.drawPoly(cx, cy, [0, -r * 0.30, r * 0.26, 0, 0, r * 0.30, -r * 0.26, 0], accent);
                 break;
             }
             case 'grimoire':
@@ -428,11 +516,11 @@ export class MtIcons {
                 break;
             }
             case 'hat': {
-                // Iconic pointed Wizard Hat silhouette
+                // Sculpted curved-brim pointed Wizard Hat with golden star band
                 g.drawPoly(
                     cx,
                     cy,
-                    [r * 0.12, -r * 0.88, r * 0.56, r * 0.34, -r * 0.56, r * 0.34],
+                    [-r * 0.90, r * 0.44, -r * 0.36, r * 0.22, r * 0.36, r * 0.22, r * 0.90, r * 0.44, 0, r * 0.68],
                     color,
                     accent,
                     1.2
@@ -440,11 +528,13 @@ export class MtIcons {
                 g.drawPoly(
                     cx,
                     cy,
-                    [-r * 0.88, r * 0.46, 0, r * 0.24, r * 0.88, r * 0.46, 0, r * 0.72],
+                    [r * 0.24, -r * 0.86, -r * 0.08, -r * 0.42, r * 0.54, r * 0.32, -r * 0.54, r * 0.32],
                     color,
                     accent,
                     1.2
                 );
+                g.drawLine(cx - r * 0.48, cy + r * 0.24, cx + r * 0.48, cy + r * 0.24, '#FACC15', Math.max(2, r * 0.18));
+                g.drawPoly(cx, cy + r * 0.10, [0, -r * 0.16, r * 0.12, 0, 0, r * 0.16, -r * 0.12, 0], '#FEF08A');
                 break;
             }
             case 'gear': {
@@ -462,6 +552,66 @@ export class MtIcons {
                         Math.max(2.2, r * 0.2)
                     );
                 }
+                break;
+            }
+            case 'sound_on': {
+                // Crisp vector speaker cone + dual sound arcs
+                g.drawPoly(
+                    cx,
+                    cy,
+                    [-r * 0.72, -r * 0.28, -r * 0.32, -r * 0.28, r * 0.14, -r * 0.68, r * 0.14, r * 0.68, -r * 0.32, r * 0.28, -r * 0.72, r * 0.28],
+                    color
+                );
+                g.drawLines(cx, cy, [r * 0.38, -r * 0.34, r * 0.56, 0, r * 0.38, r * 0.34], accent, Math.max(1.6, r * 0.16));
+                g.drawLines(cx, cy, [r * 0.64, -r * 0.56, r * 0.86, 0, r * 0.64, r * 0.56], color, Math.max(1.5, r * 0.15));
+                break;
+            }
+            case 'sound_off': {
+                // Muted speaker cone + crisp crimson slash
+                g.drawPoly(
+                    cx,
+                    cy,
+                    [-r * 0.72, -r * 0.28, -r * 0.32, -r * 0.28, r * 0.14, -r * 0.68, r * 0.14, r * 0.68, -r * 0.32, r * 0.28, -r * 0.72, r * 0.28],
+                    '#64748B'
+                );
+                g.drawLine(cx + r * 0.32, cy - r * 0.36, cx + r * 0.82, cy + r * 0.36, '#F43F5E', Math.max(1.8, r * 0.18));
+                g.drawLine(cx + r * 0.82, cy - r * 0.36, cx + r * 0.32, cy + r * 0.36, '#F43F5E', Math.max(1.8, r * 0.18));
+                break;
+            }
+            case 'chevron_l': {
+                g.drawLines(cx, cy, [r * 0.28, -r * 0.62, -r * 0.34, 0, r * 0.28, r * 0.62], color, Math.max(2.2, r * 0.24));
+                break;
+            }
+            case 'chevron_r': {
+                g.drawLines(cx, cy, [-r * 0.28, -r * 0.62, r * 0.34, 0, -r * 0.28, r * 0.62], color, Math.max(2.2, r * 0.24));
+                break;
+            }
+            case 'play_video': {
+                // Sleek rounded video play badge
+                g.drawCircle(cx, cy, r * 0.82, undefined, color, Math.max(1.5, r * 0.16));
+                g.drawPoly(cx, cy, [-r * 0.26, -r * 0.44, r * 0.50, 0, -r * 0.26, r * 0.44], accent);
+                break;
+            }
+            case 'close_x': {
+                const lw = Math.max(2, r * 0.22);
+                g.drawLine(cx - r * 0.56, cy - r * 0.56, cx + r * 0.56, cy + r * 0.56, color, lw);
+                g.drawLine(cx + r * 0.56, cy - r * 0.56, cx - r * 0.56, cy + r * 0.56, color, lw);
+                break;
+            }
+            case 'warning': {
+                g.drawPoly(cx, cy, [0, -r * 0.82, r * 0.84, r * 0.70, -r * 0.84, r * 0.70], color, accent, 1.2);
+                g.drawLine(cx, cy - r * 0.32, cx, cy + r * 0.18, '#1A0B0E', Math.max(2, r * 0.22));
+                g.drawCircle(cx, cy + r * 0.44, Math.max(1.4, r * 0.13), '#1A0B0E');
+                break;
+            }
+            case 'pause': {
+                g.drawRect(cx - r * 0.46, cy - r * 0.58, r * 0.32, r * 1.16, color);
+                g.drawRect(cx + r * 0.14, cy - r * 0.58, r * 0.32, r * 1.16, color);
+                break;
+            }
+            case 'speed': {
+                g.drawPoly(cx, cy, [-r * 0.74, -r * 0.52, -r * 0.04, 0, -r * 0.74, r * 0.52], color);
+                g.drawPoly(cx, cy, [0, -r * 0.52, r * 0.74, 0, 0, r * 0.52], accent);
                 break;
             }
         }

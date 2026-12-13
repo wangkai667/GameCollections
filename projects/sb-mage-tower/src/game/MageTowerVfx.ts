@@ -39,6 +39,7 @@ interface IceShardSlot {
 
 interface CrescentSlot {
     node: Laya.Sprite3D;
+    mat: Laya.UnlitMaterial;
     angle: number;
     radius: number;
     speed: number;
@@ -86,12 +87,26 @@ interface MeteorSunSlot {
     root: Laya.Sprite3D;
     sunOrb: Laya.Sprite3D;
     beam: Laya.Sprite3D;
+    beamMat: Laya.UnlitMaterial;
     impactRing: Laya.Sprite3D;
+    impactMat: Laya.UnlitMaterial;
     x: number;
     z: number;
     life: number;
     maxLife: number;
     scorchSpawned: boolean;
+}
+
+interface HitImpactSlot {
+    root: Laya.Sprite3D;
+    ring: Laya.Sprite3D;
+    ringMat: Laya.UnlitMaterial;
+    core: Laya.Sprite3D;
+    coreMat: Laya.UnlitMaterial;
+    hex: string;
+    baseScale: number;
+    life: number;
+    maxLife: number;
 }
 
 export class MageTowerVfx {
@@ -136,7 +151,6 @@ export class MageTowerVfx {
     private _matTrailGold!: Laya.UnlitMaterial;
     private _matTrailCyan!: Laya.UnlitMaterial;
     private _matIceShard!: Laya.UnlitMaterial;
-    private _matCrescentFire!: Laya.UnlitMaterial;
     private _matStarGold!: Laya.UnlitMaterial;
     private _matLootGold!: Laya.UnlitMaterial;
     private _matLootSoul!: Laya.UnlitMaterial;
@@ -158,6 +172,8 @@ export class MageTowerVfx {
     private _starCursor = 0;
     private readonly _lootArcs: LootArcSlot[] = [];
     private _lootCursor = 0;
+    private readonly _hitImpacts: HitImpactSlot[] = [];
+    private _hitImpactCursor = 0;
     private readonly _weatherMotes: WeatherMoteSlot[] = [];
 
     private _fpsSmooth = 60;
@@ -173,72 +189,129 @@ export class MageTowerVfx {
         this._buildPools();
     }
 
+    private _makeAdditiveUnlit(hex: string, alpha = 0.75): Laya.UnlitMaterial {
+        const mat = new Laya.UnlitMaterial();
+        mat.albedoColor = Scene3DHelper.hexColor(hex, alpha);
+        mat.materialRenderMode = Laya.MaterialRenderMode.RENDERMODE_ADDTIVE;
+        mat.depthWrite = false;
+        mat.cull = Laya.RenderState.CULL_NONE;
+        return mat;
+    }
+
     private _buildProceduralTextures(): void {
-        // 1. Intricate Astrolabe Arcane Ground Rune Circle (256x256)
-        this._texAstrolabe = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
+        // 1. High-Res Intricate Astrolabe Arcane Ground Rune Circle (512x512)
+        this._texAstrolabe = Scene3DHelper.createCanvasTexture(512, (ctx, s) => {
             const c = s * 0.5;
             ctx.clearRect(0, 0, s, s);
-            ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-            ctx.lineWidth = 3.5;
+
+            // Soft subtle luminous outer halo
+            const halo = ctx.createRadialGradient(c, c, s * 0.34, c, c, s * 0.49);
+            halo.addColorStop(0, 'rgba(255,255,255,0)');
+            halo.addColorStop(0.75, 'rgba(255,255,255,0.16)');
+            halo.addColorStop(0.92, 'rgba(255,255,255,0.08)');
+            halo.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = halo;
             ctx.beginPath();
-            ctx.arc(c, c, s * 0.46, 0, Math.PI * 2);
+            ctx.arc(c, c, s * 0.49, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Primary outer double engraved compass bezel
+            ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.arc(c, c, s * 0.465, 0, Math.PI * 2);
             ctx.stroke();
 
-            ctx.lineWidth = 1.8;
+            ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+            ctx.lineWidth = 1.6;
             ctx.beginPath();
-            ctx.arc(c, c, s * 0.39, 0, Math.PI * 2);
+            ctx.arc(c, c, s * 0.442, 0, Math.PI * 2);
             ctx.stroke();
 
+            ctx.strokeStyle = 'rgba(255,255,255,0.74)';
+            ctx.lineWidth = 2.0;
             ctx.beginPath();
-            ctx.arc(c, c, s * 0.25, 0, Math.PI * 2);
+            ctx.arc(c, c, s * 0.388, 0, Math.PI * 2);
             ctx.stroke();
 
-            // 12 radial astrological tick marks & 2 inscribed hexagram triangles
-            for (let i = 0; i < 12; i++) {
-                const a = (i / 12) * Math.PI * 2;
-                const r0 = i % 3 === 0 ? s * 0.25 : s * 0.39;
-                ctx.lineWidth = i % 3 === 0 ? 2.4 : 1.5;
+            ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(c, c, s * 0.255, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // 24 fine astrological ticks + 4 cardinal filigree diamonds
+            for (let i = 0; i < 24; i++) {
+                const a = (i / 24) * Math.PI * 2;
+                const major = i % 6 === 0;
+                const med = i % 2 === 0;
+                const r0 = major ? s * 0.255 : med ? s * 0.388 : s * 0.415;
+                ctx.strokeStyle = major ? 'rgba(255,255,255,0.86)' : 'rgba(255,255,255,0.52)';
+                ctx.lineWidth = major ? 2.4 : med ? 1.5 : 1.0;
                 ctx.beginPath();
                 ctx.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
-                ctx.lineTo(c + Math.cos(a) * s * 0.46, c + Math.sin(a) * s * 0.46);
+                ctx.lineTo(c + Math.cos(a) * s * 0.465, c + Math.sin(a) * s * 0.465);
                 ctx.stroke();
+                if (major) {
+                    const dx = c + Math.cos(a) * s * 0.425;
+                    const dy = c + Math.sin(a) * s * 0.425;
+                    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+                    ctx.beginPath();
+                    ctx.arc(dx, dy, 3.8, 0, Math.PI * 2);
+                    ctx.fill();
+                }
             }
 
+            // Inscribed filigree hexagram triangles
+            ctx.strokeStyle = 'rgba(255,255,255,0.68)';
             ctx.lineWidth = 2.0;
             for (let tri = 0; tri < 2; tri++) {
                 ctx.beginPath();
                 for (let k = 0; k < 3; k++) {
                     const a = (k / 3) * Math.PI * 2 + (tri * Math.PI) / 3;
-                    const px = c + Math.cos(a) * s * 0.38;
-                    const py = c + Math.sin(a) * s * 0.38;
+                    const px = c + Math.cos(a) * s * 0.382;
+                    const py = c + Math.sin(a) * s * 0.382;
                     if (k === 0) ctx.moveTo(px, py);
                     else ctx.lineTo(px, py);
                 }
                 ctx.closePath();
                 ctx.stroke();
             }
+
+            // 12 delicate rune dots along inner band
+            ctx.fillStyle = 'rgba(255,255,255,0.72)';
+            for (let i = 0; i < 12; i++) {
+                const a = ((i + 0.5) / 12) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.arc(c + Math.cos(a) * s * 0.416, c + Math.sin(a) * s * 0.416, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
         });
 
-        // 2. Hexagonal Cracked-Ice Frost Ward Barrier Texture (Small Magic inspiration!)
-        this._texHexFrost = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
+        // 2. Crystal-Clear Center + Luminous Rim Hexagonal Frost Ward Barrier (512x512)
+        this._texHexFrost = Scene3DHelper.createCanvasTexture(512, (ctx, s) => {
+            const c = s * 0.5;
             ctx.clearRect(0, 0, s, s);
-            const grd = ctx.createRadialGradient(s * 0.5, s * 0.5, s * 0.08, s * 0.5, s * 0.5, s * 0.5);
-            grd.addColorStop(0, 'rgba(186,230,253,0.16)');
-            grd.addColorStop(0.75, 'rgba(56,189,248,0.34)');
-            grd.addColorStop(1, 'rgba(224,242,254,0.85)');
+            const grd = ctx.createRadialGradient(c, c, s * 0.08, c, c, s * 0.5);
+            grd.addColorStop(0, 'rgba(186,230,253,0.03)');
+            grd.addColorStop(0.58, 'rgba(56,189,248,0.09)');
+            grd.addColorStop(0.84, 'rgba(125,211,252,0.34)');
+            grd.addColorStop(1, 'rgba(224,242,254,0.82)');
             ctx.fillStyle = grd;
             ctx.fillRect(0, 0, s, s);
 
-            // Honeycomb hex pattern
-            ctx.strokeStyle = 'rgba(224,242,254,0.82)';
-            ctx.lineWidth = 2.2;
-            const r = 24;
+            // Rim-weighted crisp crystalline honeycomb pattern (center stays translucent & clean!)
+            const r = 34;
             const dx = r * 1.5;
             const dy = r * Math.sqrt(3);
             for (let row = -1; row < s / dy + 2; row++) {
                 for (let col = -1; col < s / dx + 2; col++) {
                     const hx = col * dx;
                     const hy = row * dy + (col % 2 === 0 ? 0 : dy * 0.5);
+                    const distNorm = Math.min(1, Math.hypot(hx - c, hy - c) / (s * 0.52));
+                    const rimA = 0.22 + distNorm * distNorm * 0.68;
+                    ctx.strokeStyle = `rgba(224,242,254,${rimA.toFixed(2)})`;
+                    ctx.lineWidth = 1.6 + distNorm * 1.4;
                     ctx.beginPath();
                     for (let k = 0; k < 6; k++) {
                         const a = (k / 6) * Math.PI * 2;
@@ -249,64 +322,130 @@ export class MageTowerVfx {
                     }
                     ctx.closePath();
                     ctx.stroke();
+                    // Subtle frosted glint on outer edge cells
+                    if (distNorm > 0.62 && (row + col) % 3 === 0) {
+                        ctx.fillStyle = `rgba(186,230,253,${(0.06 + distNorm * 0.14).toFixed(2)})`;
+                        ctx.fill();
+                    }
                 }
             }
         });
 
-        // 3. Lingering Ground Scorch & Molten Ember Cracks (Solar Meteor impact decal)
-        this._texScorch = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
+        // 3. Realistic Charred Basalt Crater & Molten Inner Ember Cracks (512x512 — no flat yellow disc!)
+        this._texScorch = Scene3DHelper.createCanvasTexture(512, (ctx, s) => {
             const c = s * 0.5;
             ctx.clearRect(0, 0, s, s);
-            const grd = ctx.createRadialGradient(c, c, s * 0.05, c, c, s * 0.48);
-            grd.addColorStop(0, 'rgba(255,215,100,0.92)');
-            grd.addColorStop(0.32, 'rgba(249,115,22,0.72)');
-            grd.addColorStop(0.68, 'rgba(67,20,7,0.48)');
-            grd.addColorStop(1, 'rgba(15,10,10,0)');
-            ctx.fillStyle = grd;
+
+            // Outer scorched soot & charred basalt crater bed
+            const soot = ctx.createRadialGradient(c, c, s * 0.04, c, c, s * 0.47);
+            soot.addColorStop(0, 'rgba(18,10,8,0.92)');
+            soot.addColorStop(0.38, 'rgba(26,15,12,0.78)');
+            soot.addColorStop(0.68, 'rgba(22,14,12,0.42)');
+            soot.addColorStop(0.88, 'rgba(12,8,8,0.14)');
+            soot.addColorStop(1, 'rgba(10,8,8,0)');
+            ctx.fillStyle = soot;
             ctx.beginPath();
-            ctx.arc(c, c, s * 0.48, 0, Math.PI * 2);
+            ctx.arc(c, c, s * 0.47, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.strokeStyle = 'rgba(254,240,138,0.88)';
-            ctx.lineWidth = 3;
-            for (let i = 0; i < 8; i++) {
-                const a = (i / 8) * Math.PI * 2 + 0.2;
+            // Subtle dark raised crater rim rubble flecks
+            let seed = 7331;
+            const rand = (): number => {
+                seed = (seed * 1664525 + 1013904223) >>> 0;
+                return seed / 4294967296;
+            };
+            for (let i = 0; i < 42; i++) {
+                const a = rand() * Math.PI * 2;
+                const d = s * (0.24 + rand() * 0.18);
+                const rx = c + Math.cos(a) * d;
+                const ry = c + Math.sin(a) * d;
+                const rr = 3 + rand() * 7;
+                ctx.fillStyle = `rgba(16,11,10,${(0.28 + rand() * 0.34).toFixed(2)})`;
                 ctx.beginPath();
-                ctx.moveTo(c + Math.cos(a) * 14, c + Math.sin(a) * 14);
-                ctx.lineTo(c + Math.cos(a + 0.14) * 58, c + Math.sin(a + 0.14) * 58);
-                ctx.lineTo(c + Math.cos(a - 0.06) * 96, c + Math.sin(a - 0.06) * 96);
+                ctx.ellipse(rx, ry, rr, rr * (0.55 + rand() * 0.4), rand() * Math.PI, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Warm subtle molten inner core glow (contained inside 34% radius)
+            const emberCore = ctx.createRadialGradient(c, c, 0, c, c, s * 0.32);
+            emberCore.addColorStop(0, 'rgba(251,146,60,0.52)');
+            emberCore.addColorStop(0.45, 'rgba(220,38,38,0.28)');
+            emberCore.addColorStop(1, 'rgba(153,27,27,0)');
+            ctx.fillStyle = emberCore;
+            ctx.beginPath();
+            ctx.arc(c, c, s * 0.32, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Organic jagged branching molten magma fissures (fading naturally well inside crater!)
+            const crackCount = 7;
+            for (let i = 0; i < crackCount; i++) {
+                const baseA = (i / crackCount) * Math.PI * 2 + (rand() - 0.5) * 0.32;
+                const segs = 5;
+                const pts: Array<[number, number]> = [[c + Math.cos(baseA) * 10, c + Math.sin(baseA) * 10]];
+                let curA = baseA;
+                for (let k = 1; k <= segs; k++) {
+                    curA += (rand() - 0.5) * 0.42;
+                    const r = 14 + (k / segs) * (s * (0.22 + rand() * 0.11));
+                    pts.push([c + Math.cos(curA) * r, c + Math.sin(curA) * r]);
+                }
+                // Warm orange outer fissure glow
+                ctx.strokeStyle = 'rgba(234,88,12,0.58)';
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = 5.5;
+                ctx.beginPath();
+                pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
                 ctx.stroke();
+
+                // Hot amber-gold thin inner magma hairline
+                ctx.strokeStyle = 'rgba(254,215,120,0.78)';
+                ctx.lineWidth = 1.9;
+                ctx.stroke();
+
+                // Secondary short fork crack
+                if (pts.length >= 4) {
+                    const [fx, fy] = pts[2];
+                    const fa = curA + (rand() > 0.5 ? 0.65 : -0.65);
+                    ctx.strokeStyle = 'rgba(234,88,12,0.44)';
+                    ctx.lineWidth = 2.4;
+                    ctx.beginPath();
+                    ctx.moveTo(fx, fy);
+                    ctx.lineTo(fx + Math.cos(fa) * 28, fy + Math.sin(fa) * 28);
+                    ctx.stroke();
+                }
             }
         });
 
-        // 4. Air-Cleave / Flame Razor Crescent Slash Arc (Small Magic signature VFX!)
-        this._texCrescent = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
+        // 4. Razor-Edged Luminous Crescent Slash Arc (512x512)
+        this._texCrescent = Scene3DHelper.createCanvasTexture(512, (ctx, s) => {
             const c = s * 0.5;
             ctx.clearRect(0, 0, s, s);
             ctx.save();
             ctx.translate(c, c);
-            // Draw tapered crescent arc from -70° to +70° facing +Y/+Z
-            const grd = ctx.createRadialGradient(0, -14, s * 0.20, 0, 0, s * 0.48);
+            const grd = ctx.createRadialGradient(0, -24, s * 0.22, 0, 0, s * 0.47);
             grd.addColorStop(0, 'rgba(255,255,255,0)');
-            grd.addColorStop(0.62, 'rgba(251,146,60,0.82)');
-            grd.addColorStop(0.86, 'rgba(254,240,138,0.98)');
+            grd.addColorStop(0.64, 'rgba(251,146,60,0.68)');
+            grd.addColorStop(0.86, 'rgba(254,240,138,0.96)');
+            grd.addColorStop(0.95, 'rgba(255,255,255,0.95)');
             grd.addColorStop(1, 'rgba(255,255,255,0)');
             ctx.fillStyle = grd;
             ctx.beginPath();
-            ctx.arc(0, 0, s * 0.46, -Math.PI * 0.42, Math.PI * 0.42, false);
-            ctx.arc(0, -24, s * 0.37, Math.PI * 0.36, -Math.PI * 0.36, true);
+            ctx.arc(0, 0, s * 0.46, -Math.PI * 0.40, Math.PI * 0.40, false);
+            ctx.arc(0, -46, s * 0.37, Math.PI * 0.35, -Math.PI * 0.35, true);
             ctx.closePath();
             ctx.fill();
             ctx.restore();
         });
 
-        // 5. Crisp Soft Radial Shockwave Ring
-        this._texSoftRing = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
+        // 5. Crisp Razor-Edged Radial Shockwave Ring (256x256 — clean luminous ring, never milky haze!)
+        this._texSoftRing = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
             const c = s * 0.5;
             ctx.clearRect(0, 0, s, s);
-            const grd = ctx.createRadialGradient(c, c, s * 0.28, c, c, s * 0.49);
+            const grd = ctx.createRadialGradient(c, c, s * 0.36, c, c, s * 0.49);
             grd.addColorStop(0, 'rgba(255,255,255,0)');
-            grd.addColorStop(0.72, 'rgba(255,255,255,0.92)');
+            grd.addColorStop(0.68, 'rgba(255,255,255,0.12)');
+            grd.addColorStop(0.84, 'rgba(255,255,255,0.92)');
+            grd.addColorStop(0.92, 'rgba(255,255,255,0.22)');
             grd.addColorStop(1, 'rgba(255,255,255,0)');
             ctx.fillStyle = grd;
             ctx.beginPath();
@@ -316,15 +455,16 @@ export class MageTowerVfx {
     }
 
     private _buildSkyDomeAndWeather(): void {
-        // R32: Stylized Inside-Out Atmospheric Sky Dome per Biome
+        // R32: Stylized Inside-Out Atmospheric Sky Dome per Biome (harmonized with earthy MT_WORLDS fog)
         const biomeSkyStops: Array<[string, string, string]> = [
-            ['#173829', '#2E694D', '#8BD4A8'], // World 1 Emerald Glade
-            ['#472512', '#9A5B25', '#FDE68A'], // World 2 Sunlit Dunes
-            ['#0F2040', '#1E4E79', '#BAE6FD'], // World 3 Frost Tundra
-            ['#140A24', '#3B1459', '#F43F5E'], // World 4 Obsidian Rift
+            ['#10221C', '#1F4238', '#4E7B6A'], // World 1 Emerald Glade
+            ['#361B12', '#7C4828', '#D9A76C'], // World 2 Sunlit Dunes
+            ['#0E1B33', '#234066', '#6D95BA'], // World 3 Frost Tundra
+            ['#0E081C', '#241442', '#522C75'], // World 4 Obsidian Rift
         ];
-        for (const [top, mid, horizon] of biomeSkyStops) {
-            const skyTex = Scene3DHelper.createCanvasTexture(128, (ctx, s) => {
+        for (let bi = 0; bi < biomeSkyStops.length; bi++) {
+            const [top, mid, horizon] = biomeSkyStops[bi];
+            const skyTex = Scene3DHelper.createCanvasTexture(256, (ctx, s) => {
                 const g = ctx.createLinearGradient(0, 0, 0, s);
                 g.addColorStop(0, top);
                 g.addColorStop(0.52, mid);
@@ -332,22 +472,41 @@ export class MageTowerVfx {
                 g.addColorStop(1, mid);
                 ctx.fillStyle = g;
                 ctx.fillRect(0, 0, s, s);
+                // World 3 Frost Tundra: Shimmering emerald-cyan Aurora Borealis curtains!
+                if (bi === 2) {
+                    const aur = ctx.createLinearGradient(0, s * 0.22, s, s * 0.56);
+                    aur.addColorStop(0, 'rgba(52,211,153,0)');
+                    aur.addColorStop(0.32, 'rgba(56,189,248,0.28)');
+                    aur.addColorStop(0.65, 'rgba(52,211,153,0.24)');
+                    aur.addColorStop(1, 'rgba(125,211,252,0)');
+                    ctx.fillStyle = aur;
+                    ctx.fillRect(0, s * 0.22, s, s * 0.38);
+                }
+                // World 4 Obsidian Rift: Ominous crimson-violet eclipse horizon glow!
+                if (bi === 3) {
+                    const ecl = ctx.createRadialGradient(s * 0.5, s * 0.72, 6, s * 0.5, s * 0.72, s * 0.36);
+                    ecl.addColorStop(0, 'rgba(244,63,94,0.34)');
+                    ecl.addColorStop(0.55, 'rgba(168,85,247,0.22)');
+                    ecl.addColorStop(1, 'rgba(14,8,28,0)');
+                    ctx.fillStyle = ecl;
+                    ctx.fillRect(0, 0, s, s);
+                }
             });
             this._skyBiomeMats.push(Scene3DHelper.makeSkyDomeMat(skyTex, '#FFFFFF'));
         }
         this._skyDome = Scene3DHelper.addSphere(this._scene, 112, this._skyBiomeMats[0], 0, 0, 0);
         this._skyDomeMr = this._skyDome.getComponent(Laya.MeshRenderer)!;
 
-        // R31: 4-Biome Floating Weather Motes (28 pooled luminous atmospheric particles)
+        // R31: 4-Biome Floating Weather Motes (28 delicate additive fireflies / embers / snow crystals)
         const weatherHexes = ['#FDE047', '#FDBA74', '#E0F2FE', '#E879F9'];
         for (const hex of weatherHexes) {
-            this._weatherMats.push(Scene3DHelper.makeUnlitMat(hex, 0.72));
+            this._weatherMats.push(this._makeAdditiveUnlit(hex, 0.42));
         }
         for (let i = 0; i < 28; i++) {
             const a = (i / 28) * Math.PI * 2 + (i % 3) * 0.3;
-            const r = 4.2 + (i % 7) * 2.1;
-            const y = 0.8 + (i % 5) * 1.15;
-            const sp = Scene3DHelper.addSphere(this._scene, 0.14 + (i % 3) * 0.04, this._weatherMats[0], Math.cos(a) * r, y, Math.sin(a) * r);
+            const r = 5.6 + (i % 7) * 1.8;
+            const y = 0.7 + (i % 5) * 0.78;
+            const sp = Scene3DHelper.addSphere(this._scene, 0.068 + (i % 3) * 0.022, this._weatherMats[0], Math.cos(a) * r, y, Math.sin(a) * r);
             this._weatherMotes.push({
                 node: sp,
                 mr: sp.getComponent(Laya.MeshRenderer)!,
@@ -383,42 +542,43 @@ export class MageTowerVfx {
         this._bossTelegraphRing = Scene3DHelper.addGroundDecal(this._scene, 5.5, 5.5, this._bossTelegraphMat, 0, 0.095, 0);
         this._bossTelegraphRing.active = false;
 
-        // R26: Staff Muzzle Cast Burst
-        this._muzzleFlash = Scene3DHelper.addSphere(this._scene, 0.55, Scene3DHelper.makeUnlitMat('#F5D0FE', 0.82), 0, 3.6, 0);
+        // R26: Staff Muzzle Cast Burst (luminous additive glow)
+        this._muzzleFlash = Scene3DHelper.addSphere(this._scene, 0.55, this._makeAdditiveUnlit('#F5D0FE', 0.88), 0, 3.6, 0);
         this._muzzleFlash.active = false;
     }
 
     private _buildPools(): void {
-        this._matTrailViolet = Scene3DHelper.makeUnlitMat('#C084FC', 0.68);
-        this._matTrailGold = Scene3DHelper.makeUnlitMat('#FDE047', 0.78);
-        this._matTrailCyan = Scene3DHelper.makeUnlitMat('#38BDF8', 0.72);
-        this._matIceShard = Scene3DHelper.makeUnlitMat('#BAE6FD', 0.88);
-        this._matCrescentFire = Scene3DHelper.makeDecalMat(this._texCrescent, '#FB923C', 0.88, true);
-        this._matStarGold = Scene3DHelper.makeUnlitMat('#FEF08A', 0.94);
-        this._matLootGold = Scene3DHelper.makeUnlitMat('#FACC15', 0.96);
-        this._matLootSoul = Scene3DHelper.makeUnlitMat('#C084FC', 0.96);
-        this._matLootGem = Scene3DHelper.makeUnlitMat('#34D399', 0.98);
+        this._matTrailViolet = this._makeAdditiveUnlit('#C084FC', 0.68);
+        this._matTrailGold = this._makeAdditiveUnlit('#FDE047', 0.78);
+        this._matTrailCyan = this._makeAdditiveUnlit('#38BDF8', 0.72);
+        this._matIceShard = this._makeAdditiveUnlit('#BAE6FD', 0.86);
+        this._matStarGold = this._makeAdditiveUnlit('#FEF08A', 0.92);
+        this._matLootGold = this._makeAdditiveUnlit('#FACC15', 0.92);
+        this._matLootSoul = this._makeAdditiveUnlit('#C084FC', 0.92);
+        this._matLootGem = this._makeAdditiveUnlit('#34D399', 0.94);
 
-        // R22: Solar Meteor Falling Sun Orb + Corona Column Pool (10)
-        const sunCoreMat = Scene3DHelper.makeUnlitMat('#FEF9C3', 0.98);
-        const sunCoronaMat = Scene3DHelper.makeUnlitMat('#F97316', 0.52);
-        const beamOuterMat = Scene3DHelper.makeUnlitMat('#FB923C', 0.36);
-        const impactMat = Scene3DHelper.makeDecalMat(this._texSoftRing, '#FDE047', 0.88, true);
+        // R22: Solar Meteor Falling Sun Orb + Additive Corona Column Pool (10, with per-slot fading mats!)
+        const sunCoreMat = Scene3DHelper.makeUnlitMat('#FFFBEB', 0.98);
+        const sunCoronaMat = this._makeAdditiveUnlit('#F97316', 0.62);
         for (let i = 0; i < 10; i++) {
             const root = new Laya.Sprite3D();
             root.active = false;
             const sunOrb = new Laya.Sprite3D();
-            Scene3DHelper.addSphere(sunOrb, 1.25, sunCoreMat, 0, 0, 0);
-            Scene3DHelper.addSphere(sunOrb, 1.95, sunCoronaMat, 0, 0, 0);
+            Scene3DHelper.addSphere(sunOrb, 1.15, sunCoreMat, 0, 0, 0);
+            Scene3DHelper.addSphere(sunOrb, 1.92, sunCoronaMat, 0, 0, 0);
             root.addChild(sunOrb);
-            const beam = Scene3DHelper.addCylinder(root, 1.35, 16, beamOuterMat, 0, 8, 0);
-            const impactRing = Scene3DHelper.addGroundDecal(root, 4.6, 4.6, impactMat, 0, 0.11, 0);
+            const beamMat = this._makeAdditiveUnlit('#FB923C', 0.44);
+            const beam = Scene3DHelper.addCylinder(root, 1.25, 16, beamMat, 0, 8, 0);
+            const impactMat = Scene3DHelper.makeDecalMat(this._texSoftRing, '#FB923C', 0.65, true);
+            const impactRing = Scene3DHelper.addGroundDecal(root, 4.4, 4.4, impactMat, 0, 0.11, 0);
             this._scene.addChild(root);
             this._meteors.push({
                 root,
                 sunOrb,
                 beam,
+                beamMat,
                 impactRing,
+                impactMat,
                 x: 0,
                 z: 0,
                 life: 0,
@@ -435,18 +595,19 @@ export class MageTowerVfx {
             this._scorches.push({ node, mat, life: 0, maxLife: 3.0, baseScale: 3.6 });
         }
 
-        // R23: Pooled 3D Tumbling Ice Shards (18)
+        // R23: Pooled 3D Tumbling Crystalline Ice Shards (18 slender icicles)
         for (let i = 0; i < 18; i++) {
-            const node = Scene3DHelper.addBox(this._scene, 0.16, 0.58, 0.16, this._matIceShard, 0, -20, 0);
+            const node = Scene3DHelper.addBox(this._scene, 0.11, 0.62, 0.11, this._matIceShard, 0, -20, 0);
             node.active = false;
             this._iceShards.push({ node, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, life: 0, maxLife: 0.55 });
         }
 
-        // R24: Air-Cleave / Flame Crescent Slash Arcs (12)
+        // R24: Air-Cleave / Flame Crescent Slash Arcs (12, with smooth per-slot alpha fade)
         for (let i = 0; i < 12; i++) {
-            const node = Scene3DHelper.addGroundDecal(this._scene, 3.2, 3.2, this._matCrescentFire, 0, 1.05, 0);
+            const mat = Scene3DHelper.makeDecalMat(this._texCrescent, '#FB923C', 0.85, true);
+            const node = Scene3DHelper.addGroundDecal(this._scene, 3.2, 3.2, mat, 0, 1.05, 0);
             node.active = false;
-            this._crescents.push({ node, angle: 0, radius: 1.8, speed: 12, life: 0, maxLife: 0.42 });
+            this._crescents.push({ node, mat, angle: 0, radius: 1.8, speed: 12, life: 0, maxLife: 0.42 });
         }
 
         // R26/R27: Pooled Comet Ribbon Trail Dots (72)
@@ -462,13 +623,13 @@ export class MageTowerVfx {
             });
         }
 
-        // R29: Crit Cross-Starburst Pool (14)
+        // R29: Crit Cross-Starburst Pool (14 razor-thin radiant star-flares)
         for (let i = 0; i < 14; i++) {
             const root = new Laya.Sprite3D();
             root.active = false;
-            Scene3DHelper.addBox(root, 1.15, 0.12, 0.12, this._matStarGold, 0, 0, 0);
-            Scene3DHelper.addBox(root, 0.12, 1.15, 0.12, this._matStarGold, 0, 0, 0);
-            Scene3DHelper.addBox(root, 0.12, 0.12, 1.15, this._matStarGold, 0, 0, 0);
+            Scene3DHelper.addBox(root, 1.18, 0.075, 0.075, this._matStarGold, 0, 0, 0);
+            Scene3DHelper.addBox(root, 0.075, 1.18, 0.075, this._matStarGold, 0, 0, 0);
+            Scene3DHelper.addBox(root, 0.075, 0.075, 1.18, this._matStarGold, 0, 0, 0);
             this._scene.addChild(root);
             this._starbursts.push({ root, life: 0, maxLife: 0.22, scale: 1 });
         }
@@ -485,6 +646,29 @@ export class MageTowerVfx {
                 peakY: 3.2,
                 life: 0,
                 maxLife: 0.56,
+            });
+        }
+
+        // Crisp 3D Projectile / Spell Impact Burst Pool (18: expanding tilted shockwave ring + hot impact flash core!)
+        for (let i = 0; i < 18; i++) {
+            const root = new Laya.Sprite3D();
+            root.active = false;
+            const ringMat = Scene3DHelper.makeDecalMat(this._texSoftRing, '#C084FC', 0.85, true);
+            const ring = Scene3DHelper.addGroundDecal(root, 1.2, 1.2, ringMat, 0, 0, 0);
+            ring.transform.localRotationEuler = new Laya.Vector3(24, 0, 0);
+            const coreMat = this._makeAdditiveUnlit('#FFFFFF', 0.85);
+            const core = Scene3DHelper.addSphere(root, 0.24, coreMat, 0, 0, 0);
+            this._scene.addChild(root);
+            this._hitImpacts.push({
+                root,
+                ring,
+                ringMat,
+                core,
+                coreMat,
+                hex: '#C084FC',
+                baseScale: 1.0,
+                life: 0,
+                maxLife: 0.20,
             });
         }
     }
@@ -586,6 +770,30 @@ export class MageTowerVfx {
         slot.root.transform.localPosition = this._tmpV1;
         this._tmpV2.setValue(Math.random() * 180, Math.random() * 180, Math.random() * 180);
         slot.root.transform.localRotationEuler = this._tmpV2;
+    }
+
+    /** Crisp zero-GC 3D projectile / elemental spell impact burst (expanding shockwave + bright flash core). */
+    public spawnHitImpact(
+        wx: number,
+        wy: number,
+        wz: number,
+        kind: 'arcane' | 'crit' | 'frost' | 'fire' = 'arcane',
+        scale = 1.0
+    ): void {
+        if (this.qualityTier === 'low' && kind === 'arcane' && Math.random() < 0.55) return;
+        const slot = this._hitImpacts[this._hitImpactCursor];
+        this._hitImpactCursor = (this._hitImpactCursor + 1) % this._hitImpacts.length;
+        slot.hex = kind === 'crit' ? '#FDE047' : kind === 'frost' ? '#38BDF8' : kind === 'fire' ? '#FB923C' : '#C084FC';
+        slot.baseScale = (kind === 'crit' ? 1.48 : kind === 'fire' ? 1.56 : kind === 'frost' ? 1.32 : 1.05) * scale;
+        slot.maxLife = kind === 'arcane' ? 0.19 : 0.24;
+        slot.life = slot.maxLife;
+        slot.root.active = true;
+        this._tmpV1.setValue(wx, wy, wz);
+        slot.root.transform.localPosition = this._tmpV1;
+        this._tmpV2.setValue(22 + (Math.random() - 0.5) * 18, Math.random() * 180, (Math.random() - 0.5) * 18);
+        slot.ring.transform.localRotationEuler = this._tmpV2;
+        slot.ringMat.albedoColor = Scene3DHelper.hexColor(slot.hex, 0.88);
+        slot.coreMat.albedoColor = Scene3DHelper.hexColor(kind === 'crit' ? '#FFFBEB' : slot.hex, 0.92);
     }
 
     public spawnLootArc(wx: number, wz: number, kind: 'gold' | 'soul' | 'gem'): void {
@@ -726,40 +934,45 @@ export class MageTowerVfx {
             }
             const t = 1 - m.life / m.maxLife; // 0 -> 1
             if (t < 0.36) {
-                // Descending blazing Miniature Sun (Small Magic!)
+                // Descending blazing Miniature Sun with tight amber-crimson telegraph reticle
                 const dropProg = t / 0.36;
                 const y = 14.5 * (1 - dropProg * dropProg) + 0.65;
                 this._tmpV1.setValue(0, y, 0);
                 m.sunOrb.transform.localPosition = this._tmpV1;
-                const orbSc = 0.72 + dropProg * 0.58;
+                const orbSc = 0.72 + dropProg * 0.56;
                 this._tmpV2.setValue(orbSc, orbSc, orbSc);
                 m.sunOrb.transform.localScale = this._tmpV2;
                 m.sunOrb.active = true;
                 m.beam.active = false;
-                const ringSc = 1.4 + dropProg * 2.4;
+                const ringSc = 1.4 + dropProg * 1.9;
                 this._tmpV1.setValue(ringSc, 1, ringSc);
                 m.impactRing.transform.localScale = this._tmpV1;
+                m.impactMat.albedoColor = Scene3DHelper.hexColor('#FB923C', 0.32 + dropProg * 0.48);
             } else {
-                // Impact corona burst + scorch ember decal
+                // Impact corona burst + smooth shockwave fade + charred basalt crater decal
                 if (!m.scorchSpawned) {
                     m.scorchSpawned = true;
-                    this.spawnScorchDecal(m.x, m.z, 4.1);
+                    this.spawnScorchDecal(m.x, m.z, 3.85);
                 }
                 const burstT = (t - 0.36) / 0.64;
-                m.sunOrb.active = burstT < 0.45;
-                const sunBurstSc = 1.3 + burstT * 2.2;
+                const fade = Math.pow(Math.max(0, 1 - burstT), 1.45);
+                m.sunOrb.active = burstT < 0.42;
+                const sunBurstSc = 1.25 + burstT * 1.95;
                 this._tmpV1.setValue(0, 0.7, 0);
                 m.sunOrb.transform.localPosition = this._tmpV1;
-                this._tmpV2.setValue(sunBurstSc, sunBurstSc * (1 - burstT * 0.5), sunBurstSc);
+                this._tmpV2.setValue(sunBurstSc, sunBurstSc * (1 - burstT * 0.52), sunBurstSc);
                 m.sunOrb.transform.localScale = this._tmpV2;
 
-                m.beam.active = true;
-                const beamW = Math.max(0.05, (1 - burstT) * 1.45);
+                m.beam.active = burstT < 0.85;
+                const beamW = Math.max(0.05, (1 - burstT) * 1.32);
                 this._tmpV1.setValue(beamW, 1, beamW);
                 m.beam.transform.localScale = this._tmpV1;
-                const ringSc = 3.8 + burstT * 3.4;
+                m.beamMat.albedoColor = Scene3DHelper.hexColor('#FB923C', 0.46 * fade);
+
+                const ringSc = 2.4 + burstT * 2.2;
                 this._tmpV2.setValue(ringSc, 1, ringSc);
                 m.impactRing.transform.localScale = this._tmpV2;
+                m.impactMat.albedoColor = Scene3DHelper.hexColor('#F97316', 0.62 * fade);
             }
         }
 
@@ -793,11 +1006,11 @@ export class MageTowerVfx {
             this._tmpV2.setValue(r.x + sh.rx * dt, r.y + sh.ry * dt, r.z);
             sh.node.transform.localRotationEuler = this._tmpV2;
             const s = Math.max(0.05, sh.life / sh.maxLife);
-            this._tmpV1.setValue(0.16 * s, 0.58 * s, 0.16 * s);
+            this._tmpV1.setValue(0.11 * s, 0.62 * s, 0.11 * s);
             sh.node.transform.localScale = this._tmpV1;
         }
 
-        // R24: Air-Cleave / Flame Crescent Slash Arcs
+        // R24: Air-Cleave / Flame Crescent Slash Arcs (with smooth alpha fadeout)
         for (let i = 0; i < this._crescents.length; i++) {
             const cr = this._crescents[i];
             if (cr.life <= 0) continue;
@@ -815,9 +1028,11 @@ export class MageTowerVfx {
             const yawDeg = (-cr.angle * 180) / Math.PI;
             this._tmpV2.setValue(0, yawDeg, 0);
             cr.node.transform.localRotationEuler = this._tmpV2;
-            const sc = (2.1 + t * 2.2) * Math.max(0.15, 1 - t * 0.55);
+            const sc = (2.1 + t * 2.2) * Math.max(0.18, 1 - t * 0.52);
             this._tmpV1.setValue(sc, 1, sc);
             cr.node.transform.localScale = this._tmpV1;
+            const fadeA = Math.sin(Math.min(1, t) * Math.PI) * (1 - t * 0.28) * 0.9;
+            cr.mat.albedoColor = Scene3DHelper.hexColor('#FB923C', Math.max(0.02, fadeA));
         }
 
         // R26/R27: Emit Comet Ribbon Trails behind Projectiles & Orbiting Orbs
@@ -867,6 +1082,27 @@ export class MageTowerVfx {
             const sc = st.scale * (t < 0.3 ? 0.5 + t * 3.0 : Math.max(0.05, 1.4 * (1 - (t - 0.3) / 0.7)));
             this._tmpV1.setValue(sc, sc, sc);
             st.root.transform.localScale = this._tmpV1;
+        }
+
+        // Crisp 3D Projectile / Spell Impact Bursts
+        for (let i = 0; i < this._hitImpacts.length; i++) {
+            const hi = this._hitImpacts[i];
+            if (hi.life <= 0) continue;
+            hi.life -= dt;
+            if (hi.life <= 0) {
+                hi.root.active = false;
+                continue;
+            }
+            const t = 1 - hi.life / hi.maxLife;
+            const easeOut = 1 - (1 - t) * (1 - t);
+            const ringSc = hi.baseScale * (0.45 + easeOut * 1.35);
+            this._tmpV1.setValue(ringSc, 1, ringSc);
+            hi.ring.transform.localScale = this._tmpV1;
+            hi.ringMat.albedoColor = Scene3DHelper.hexColor(hi.hex, Math.max(0.02, (1 - t) * (1 - t) * 0.88));
+            const coreSc = hi.baseScale * (t < 0.28 ? 0.55 + t * 2.2 : Math.max(0.02, (1 - t) * 1.15));
+            this._tmpV2.setValue(coreSc, coreSc, coreSc);
+            hi.core.transform.localScale = this._tmpV2;
+            hi.coreMat.albedoColor = Scene3DHelper.hexColor(hi.hex, Math.max(0.02, (1 - t) * 0.92));
         }
 
         // R30: Magnetized 3D Gold / Soul / Gem Parabolic Loot Arcs into Castle Keep!
