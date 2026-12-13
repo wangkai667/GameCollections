@@ -26,6 +26,7 @@ export interface WxInterstitialAd {
     show: () => Promise<void>;
     onError?: (cb: (err?: unknown) => void) => void;
     onClose?: (cb: () => void) => void;
+    offClose?: (cb: () => void) => void;
 }
 
 export interface WxBannerAd {
@@ -57,8 +58,8 @@ export interface WxAdRuntime {
         adIntervals?: number;
         style: { left: number; top: number; fixed?: boolean };
     }) => WxCustomAd;
-    getWindowInfo?: () => { windowWidth: number; windowHeight: number };
-    getSystemInfoSync?: () => { windowWidth: number; windowHeight: number };
+    getWindowInfo?: () => { windowWidth: number; windowHeight: number; safeArea?: { bottom?: number } };
+    getSystemInfoSync?: () => { windowWidth: number; windowHeight: number; safeArea?: { bottom?: number } };
 }
 
 export interface RewardAdResult {
@@ -86,6 +87,8 @@ export class UntangleAdManager {
     private _bannerVisible = false;
     private _lastInterstitialMs = 0;
     private _clearsSinceInterstitial = 0;
+    private _pendingAdWatchdog: ReturnType<typeof setTimeout> | null = null;
+    private _loadTimeoutMs: number;
 
     /** Session telemetry counters (for local debug / QA verification) */
     public stats = {
@@ -98,10 +101,16 @@ export class UntangleAdManager {
     constructor(
         cfg: UntangleAdConfig = UNTANGLE_AD_CONFIG,
         hooks: AdLifecycleHooks = {},
-        runtimeProvider?: () => WxAdRuntime | undefined
+        runtimeProvider?: () => WxAdRuntime | undefined,
+        loadTimeoutMs = 15000
     ) {
-        this._cfg = cfg;
+        // Clone config so runtime toggles (e.g. setEnabled) NEVER mutate the shared UNTANGLE_AD_CONFIG singleton!
+        this._cfg = {
+            ...cfg,
+            rewardedSlotUnitIds: { ...cfg.rewardedSlotUnitIds },
+        };
         this._hooks = hooks;
+        this._loadTimeoutMs = Math.max(50, loadTimeoutMs);
         this._runtimeProvider =
             runtimeProvider ??
             (() => {
@@ -188,9 +197,17 @@ export class UntangleAdManager {
 
         return new Promise<RewardAdResult>((resolve) => {
             let settled = false;
+            let retryingLoad = false;
+            const clearWatchdog = () => {
+                if (this._pendingAdWatchdog !== null) {
+                    clearTimeout(this._pendingAdWatchdog);
+                    this._pendingAdWatchdog = null;
+                }
+            };
             const finish = (res: RewardAdResult) => {
                 if (settled) return;
                 settled = true;
+                clearWatchdog();
                 this._busy = false;
                 try {
                     ad.offClose?.(onClose);
@@ -216,7 +233,7 @@ export class UntangleAdManager {
                 }
             };
 
-            const onError = () => {
+            const failError = () => {
                 finish({
                     granted: false,
                     status: 'error',
@@ -224,15 +241,42 @@ export class UntangleAdManager {
                 });
             };
 
+            const onError = () => {
+                // WeChat may fire onError synchronously when an uncached ad.show() rejects right before load()->show() retry!
+                if (retryingLoad) return;
+                failError();
+            };
+
+            // Network hang watchdog: only fires while loading/showing hasn't opened yet so player is never soft-locked!
+            clearWatchdog();
+            this._pendingAdWatchdog = setTimeout(() => {
+                if (!settled) failError();
+            }, this._loadTimeoutMs);
+
             ad.onClose(onClose);
             ad.onError?.(onError);
             this.stats.rewardedShown++;
 
-            ad.show().catch(() => {
-                ad.load()
-                    .then(() => ad.show())
-                    .catch(() => onError());
-            });
+            retryingLoad = true;
+            ad.show()
+                .then(() => {
+                    retryingLoad = false;
+                    clearWatchdog();
+                })
+                .catch(() => {
+                    ad.load()
+                        .then(() => {
+                            retryingLoad = false;
+                            return ad.show();
+                        })
+                        .then(() => {
+                            clearWatchdog();
+                        })
+                        .catch(() => {
+                            retryingLoad = false;
+                            failError();
+                        });
+                });
         });
     }
 
@@ -261,7 +305,27 @@ export class UntangleAdManager {
             this._clearsSinceInterstitial = 0;
             this._lastInterstitialMs = nowMs;
             this.stats.interstitialShown++;
-            this._interstitialAd.show().catch(() => {});
+            const ad = this._interstitialAd;
+            if (typeof ad.onClose === 'function') {
+                let closed = false;
+                this._busy = true;
+                const finishInterstitial = () => {
+                    if (closed) return;
+                    closed = true;
+                    this._busy = false;
+                    try {
+                        ad.offClose?.(finishInterstitial);
+                    } catch {
+                        // ignore
+                    }
+                    this._hooks.onAdDidClose?.();
+                };
+                ad.onClose(finishInterstitial);
+                this._hooks.onAdWillShow?.();
+                ad.show().catch(() => finishInterstitial());
+            } else {
+                ad.show().catch(() => {});
+            }
             return true;
         } catch {
             return false;
@@ -277,16 +341,20 @@ export class UntangleAdManager {
         try {
             if (!this._bannerAd) {
                 const win = rt.getWindowInfo?.() ?? rt.getSystemInfoSync?.() ?? { windowWidth: 375, windowHeight: 667 };
+                const bottomEdge =
+                    typeof win.safeArea?.bottom === 'number' && win.safeArea.bottom > 0
+                        ? Math.min(win.windowHeight, win.safeArea.bottom)
+                        : win.windowHeight;
                 const width = Math.min(340, Math.max(300, win.windowWidth - 24));
                 const left = Math.round((win.windowWidth - width) * 0.5);
-                const top = Math.max(0, win.windowHeight - 96);
+                const top = Math.max(0, bottomEdge - 96);
                 const b = rt.createBannerAd({
                     adUnitId: this._cfg.bannerUnitId,
                     adIntervals: 30,
                     style: { left, top, width },
                 });
                 b.onResize?.((sz) => {
-                    if (b.style) b.style.top = Math.max(0, win.windowHeight - sz.height);
+                    if (b.style) b.style.top = Math.max(0, bottomEdge - sz.height);
                 });
                 b.onError?.(() => {});
                 this._bannerAd = b;
@@ -338,6 +406,11 @@ export class UntangleAdManager {
     }
 
     public dispose(): void {
+        if (this._pendingAdWatchdog !== null) {
+            clearTimeout(this._pendingAdWatchdog);
+            this._pendingAdWatchdog = null;
+        }
+        this._busy = false;
         this.hideBanner();
         this.hideCustomAd();
         try {

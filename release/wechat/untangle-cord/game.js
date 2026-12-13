@@ -16,6 +16,7 @@ if (typeof wx !== 'undefined') {
       var query = 'from=' + (forTimeline ? 'timeline' : 'card') + (ctx.query ? '&' + ctx.query : '');
       return {
         title: title,
+        imageUrl: 'assets/share_card.jpg',
         query: query,
       };
     };
@@ -46,6 +47,15 @@ try {
   }
 } catch (_) {}
 
+// Adaptive DPR cap (<= 2x) applied BEFORE Laya.init so 3x/3.5x phones never allocate an oversized initial GPU framebuffer!
+var rawDpr = (info && info.pixelRatio) || (typeof window !== 'undefined' && window.devicePixelRatio) || 2;
+var nativeDpr = Math.min(2, Math.max(1, rawDpr));
+try {
+  if (typeof window !== 'undefined') {
+    window.devicePixelRatio = nativeDpr;
+  }
+} catch (_) {}
+
 Laya.Config.useRetinalCanvas = true;
 Laya.Config.isAntialias = true;
 Laya.Config.useWebGL2 = true;
@@ -61,20 +71,16 @@ Laya.init({
   alignH: Laya.Stage.ALIGN_CENTER,
   alignV: Laya.Stage.ALIGN_MIDDLE,
   screenMode: Laya.Stage.SCREEN_VERTICAL,
-  backgroundColor: '#EEF4F9',
+  backgroundColor: '#0B1221',
 }).then(function () {
   try {
-    var nativeDpr = (info && info.pixelRatio) || (Laya.Browser && Laya.Browser.pixelRatio) || 2;
-    if (typeof window !== 'undefined' && (!window.devicePixelRatio || window.devicePixelRatio < nativeDpr)) {
-      window.devicePixelRatio = nativeDpr;
-    }
-    if (Laya.PAL && Laya.PAL.browser && Laya.PAL.browser._pixelRatio && Laya.PAL.browser._pixelRatio < nativeDpr) {
+    if (Laya.PAL && Laya.PAL.browser && Laya.PAL.browser._pixelRatio) {
       Laya.PAL.browser._pixelRatio = nativeDpr;
       if (Laya.stage && Laya.Browser) {
         Laya.stage.setScreenSize(Laya.Browser.width, Laya.Browser.height);
       }
     }
-    var targetFontScale = Math.min(4, Math.max(2, Math.ceil(nativeDpr)));
+    var targetFontScale = Math.min(3, Math.max(2, Math.ceil(nativeDpr)));
     if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < targetFontScale) {
       Laya.TextRenderConfig.scaleFontWithCtx = false;
       Laya.TextRenderConfig.fontScale = targetFontScale;

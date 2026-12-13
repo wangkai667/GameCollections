@@ -12,5 +12,13 @@
   "compileType": "game",
   "libVersion": "latest",
   "appid": "touristappid",
-  "projectname": "untangle-earphones-cord"
+  "projectname": "untangle-earphones-cord",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "file",
+        "value": "README-WECHAT.md"
+      }
+    ]
+  }
 }

@@ -52,6 +52,12 @@ export interface SocketSlot {
     occupantEnd: RopeEndId | null;
     /** True when unlocked via the Board Extra Reserve Socket (🔓 +1 空孔) slot */
     isExtraSocket?: boolean;
+    /** Dust-Cap Locked Socket (🔐): requires `clearedCount >= unlockAfterClears` before plugs can enter! */
+    unlockAfterClears?: number;
+    /** Spring flip-open celebration timer (1 -> 0) played when a dust-cap socket pops open */
+    capPopAnim?: number;
+    /** Tactile locked rattle timer (1 -> 0) when player taps a sealed Dust-Cap socket */
+    capShake?: number;
 }
 
 export type RopeState = 'active' | 'snapping' | 'zipping' | 'cleared';
@@ -201,6 +207,8 @@ export interface PhysicsStepEvents {
         midY: number;
     }>;
     zippedRopes: Array<{ ropeId: number; color: RopeColorId; midX: number; midY: number }>;
+    /** Dust-cap sockets that just popped open as clearedCount hit their threshold! */
+    unlockedSockets: Array<{ socketId: number; x: number; y: number }>;
     won: boolean;
     outOfMoves: boolean;
 }
@@ -350,9 +358,67 @@ function getSegmentsForPositions(a: Vec2, b: Vec2, c: Vec2 | null): Array<[Vec2,
     ];
 }
 
+const Y_HUB_COLLIDE_SQ = 22 * 22;
+
+/**
+ * Full collision check between two ropes' segment lists.
+ * Also catches coincident/overlapping Y-Earphone hubs (e.g. symmetric triangles `(0,4,8)` & `(2,6,10)`
+ * on `hex_frame`/`circle_ring`), where all 6 rays meet at `t=1, u=1` and would bypass strict interior eps!
+ */
+function ropeSegmentsCollide(
+    s1: readonly [Vec2, Vec2][],
+    s2: readonly [Vec2, Vec2][]
+): Vec2 | null {
+    const len1 = s1.length;
+    const len2 = s2.length;
+    if (len1 === 3 && len2 === 3) {
+        const h1 = s1[0][1];
+        const h2 = s2[0][1];
+        const dx = h1.x - h2.x;
+        const dy = h1.y - h2.y;
+        if (dx * dx + dy * dy < Y_HUB_COLLIDE_SQ) {
+            return { x: (h1.x + h2.x) * 0.5, y: (h1.y + h2.y) * 0.5 };
+        }
+    }
+    for (let u = 0; u < len1; u++) {
+        const a0 = s1[u][0];
+        const a1 = s1[u][1];
+        for (let v = 0; v < len2; v++) {
+            const hit = segmentsCollide(a0, a1, s2[v][0], s2[v][1]);
+            if (hit) return hit;
+        }
+    }
+    return null;
+}
+
 // ============================================================================
 // Main Audio Patchbay Soft-Body Physics & BFS-Verified Puzzle Model
 // ============================================================================
+
+const CODEC_SHAPES: readonly BoardShape[] = [
+    'dual_rail',
+    'studio_grid',
+    'circle_ring',
+    'double_ring',
+    'hex_frame',
+];
+
+const CODEC_COLORS: readonly RopeColorId[] = [
+    'coral',
+    'cobalt',
+    'sun',
+    'mint',
+    'tangerine',
+    'violet',
+    'sky',
+    'berry',
+];
+
+export type CustomKnotKind = 'friend' | 'help';
+
+export type CreatorVerifyResult =
+    | { ok: true; code: string; minMoves: number; crossings: number }
+    | { ok: false; reasonZh: string };
 
 export class UntangleModel {
     public config: TangleLevelConfig = buildLevelConfig(1);
@@ -384,6 +450,12 @@ export class UntangleModel {
     public isDailyMode = false;
     public dailyDateKey: string | null = null;
 
+    /** Zero-Server Viral Mode: UGC Creator Studio ("拧结出题") & Custom Knot Play ("好友结 / 求助残局") */
+    public isCreatorMode = false;
+    public isCustomKnotMode = false;
+    public customKnotCode: string | null = null;
+    public customKnotKind: CustomKnotKind | null = null;
+
     /** Center DJ Turntable Rotary Inner Dial (🔄) state */
     public hasRotaryDial = false;
     public innerSocketStart = 0;
@@ -396,6 +468,10 @@ export class UntangleModel {
     /** Board-edge Locked Reserve Extra Socket (🔓 +1 空孔) — high-conversion IAA & coin relief slot (Lv 3+) */
     public extraSocketPos: Vec2 | null = null;
     public extraSocketUnlocked = false;
+    /** Mid-game +3 bonus moves lifeline (1x per level when low on moves!) */
+    public bonusMovesUsed = false;
+    /** True if the player used Snip Scissors on this level (caps max star rating at 2★ to preserve pure-logic 3★ prestige) */
+    public snipUsed = false;
 
     public helpersRemaining = {
         hint: HELPER_LIMITS.hint,
@@ -411,6 +487,26 @@ export class UntangleModel {
     private _dialAnimTimer = 0;
     private _dialStartOffset = 0;
     private _innerBaseAngles: number[] = [];
+    /** Reusable zero-GC scratch containers for 60Hz Verlet physics stepping */
+    private readonly _stepEvents: PhysicsStepEvents = {
+        snappedRopes: [],
+        zippedRopes: [],
+        unlockedSockets: [],
+        won: false,
+        outOfMoves: false,
+    };
+    private _pendingUnlockedSockets: Array<{ socketId: number; x: number; y: number }> = [];
+    private readonly _scratchPosA: Vec2 = { x: 0, y: 0 };
+    private readonly _scratchPosB: Vec2 = { x: 0, y: 0 };
+    private readonly _scratchPosC: Vec2 = { x: 0, y: 0 };
+    private readonly _scratchHub: Vec2 = { x: 0, y: 0 };
+    /** Zero-GC scratch buffers for 60/120Hz drag recomputeCrossings() */
+    private readonly _activeRopesScratch: RopeEntity[] = [];
+    private readonly _segsScratch: Array<Array<[Vec2, Vec2]>> = [];
+    private readonly _dragAnchorScratch: Vec2 = { x: 0, y: 0 };
+    private readonly _crossingsBufA: CrossingPoint[] = [];
+    private readonly _crossingsBufB: CrossingPoint[] = [];
+    private _crossingsFlip = false;
 
     constructor(level = 1, customSeed?: number) {
         this.loadLevel(level, customSeed);
@@ -425,11 +521,614 @@ export class UntangleModel {
         this._loadWithConfig(buildDailyKnotConfig(dateKey), ddaBonusMoves);
     }
 
-    private _loadWithConfig(cfg: TangleLevelConfig, ddaBonusMoves = 0): void {
-        this.config = cfg;
-        this.isDailyMode = Boolean(cfg.isDaily);
-        this.dailyDateKey = cfg.dailyDateKey ?? null;
-        this.hasRotaryDial = Boolean(cfg.hasRotaryDial && cfg.shape === 'double_ring');
+    // ============================================================================
+    // Zero-Server Custom Knot Codec & UGC Creator Studio ("拧结出题" / "求助残局")
+    // ============================================================================
+
+    /**
+     * Encodes the current active board state into a compact, URL-safe, 100% lossless knot code:
+     * `k1-<shapeIdx><baseSockHex><flagsHex><reachHex2>-<jacks>-<ropes>`
+     * Zero server required — works natively inside WeChat share query & Web URL `?knot=<code>`!
+     */
+    public encodeCurrentBoardAsKnot(): string {
+        if (!this.isCreatorMode) {
+            this._flushPendingClearCheckIfNeeded();
+        }
+        const shapeIdx = Math.max(0, CODEC_SHAPES.indexOf(this.config.shape));
+        let baseSockCount = 0;
+        for (let i = 0; i < this.sockets.length; i++) {
+            if (!this.sockets[i].isExtraSocket) baseSockCount++;
+        }
+        baseSockCount = Math.max(8, Math.min(14, baseSockCount));
+        const flags = (this.hasRotaryDial ? 1 : 0) | (this.extraSocketUnlocked ? 2 : 0);
+
+        let shortReach = this.config.shortMaxReach || ROPE_FEEL.SHORT_CORD_MAX_REACH;
+        for (let i = 0; i < this.ropes.length; i++) {
+            const r = this.ropes[i];
+            if (r.state === 'active' && r.maxStretch !== null) {
+                shortReach = r.maxStretch;
+                break;
+            }
+        }
+        const reachOffset = Math.max(0, Math.min(255, Math.round(shortReach - 300)));
+        const reachHex = reachOffset.toString(16).padStart(2, '0');
+        const header = `${shapeIdx.toString(16)}${baseSockCount.toString(16)}${flags.toString(16)}${reachHex}`;
+
+        let jacks = '';
+        for (let i = 0; i < this.sockets.length; i++) {
+            const tc = this.sockets[i].targetColor;
+            if (!tc) continue;
+            const cIdx = CODEC_COLORS.indexOf(tc);
+            if (cIdx >= 0) {
+                jacks += `${i.toString(16)}${cIdx.toString(16)}`;
+            }
+        }
+        if (jacks.length === 0) jacks = '_';
+
+        let ropesStr = '';
+        for (let i = 0; i < this.ropes.length; i++) {
+            const r = this.ropes[i];
+            if (r.state !== 'active') continue;
+            const cIdx = Math.max(0, CODEC_COLORS.indexOf(r.color));
+            const aHex = r.socketA.toString(16);
+            const bHex = r.socketB.toString(16);
+            const cHex = r.kind === 'y_earphone' && r.socketC !== null ? r.socketC.toString(16) : 'z';
+            const f1 =
+                (r.pinnedA ? 1 : 0) |
+                (r.pinnedB ? 2 : 0) |
+                (r.pinnedC ? 4 : 0) |
+                (r.requiresTargetJack ? 8 : 0);
+            const f2 = (r.maxStretch !== null ? 1 : 0) | (((r.ringGroupId ?? 0) & 3) << 1);
+            ropesStr += `${cIdx.toString(16)}${aHex}${bHex}${cHex}${f1.toString(16)}${f2.toString(16)}`;
+        }
+
+        let capsStr = '';
+        for (let i = 0; i < this.sockets.length; i++) {
+            const need = this.sockets[i].unlockAfterClears ?? 0;
+            const remNeed = Math.max(0, need - this.clearedCount);
+            if (remNeed > 0 && remNeed <= 9) {
+                capsStr += `${i.toString(16)}${remNeed.toString(16)}`;
+            }
+        }
+
+        return capsStr.length > 0
+            ? `k1-${header}-${jacks}-${ropesStr}-${capsStr}`
+            : `k1-${header}-${jacks}-${ropesStr}`;
+    }
+
+    /**
+     * Validates and loads a shared Custom Knot code (`friend` challenge or `help` rescue board).
+     * Returns `false` safely without mutating the current board if the code is malformed.
+     */
+    public loadCustomKnot(code: string, kind: CustomKnotKind = 'friend'): boolean {
+        if (typeof code !== 'string') return false;
+        const trimmed = code.trim();
+        const parts = trimmed.split('-');
+        if ((parts.length !== 4 && parts.length !== 5) || parts[0] !== 'k1') return false;
+
+        const [, header, jacksPart, ropesPart, capsPart] = parts;
+        if (header.length !== 5 || !/^[0-9a-f]{5}$/i.test(header)) return false;
+
+        const shapeIdx = parseInt(header[0], 16);
+        const baseSockCount = parseInt(header[1], 16);
+        const flags = parseInt(header[2], 16);
+        const reachOffset = parseInt(header.slice(3, 5), 16);
+
+        if (shapeIdx < 0 || shapeIdx >= CODEC_SHAPES.length) return false;
+        if (baseSockCount < 8 || baseSockCount > 14) return false;
+        if (flags < 0 || flags > 3) return false;
+
+        const shape = CODEC_SHAPES[shapeIdx];
+        const hasRotaryDial = (flags & 1) !== 0 && shape === 'double_ring';
+        const extraUnlocked = (flags & 2) !== 0;
+        const shortMaxReach = 300 + reachOffset;
+
+        let expectedBaseSockets = baseSockCount;
+        if (shape === 'dual_rail') expectedBaseSockets = Math.max(4, Math.floor(baseSockCount / 2)) * 2;
+        else if (shape === 'studio_grid') expectedBaseSockets = Math.max(8, Math.min(14, baseSockCount));
+        else if (shape === 'double_ring') expectedBaseSockets = Math.max(9, Math.min(14, baseSockCount));
+        else if (shape === 'hex_frame') expectedBaseSockets = Math.max(12, baseSockCount);
+        const totalSockets = expectedBaseSockets + (extraUnlocked ? 1 : 0);
+
+        // Parse and validate target jacks before touching model state
+        const parsedJacks: Array<{ socketId: number; color: RopeColorId }> = [];
+        if (jacksPart !== '_') {
+            if (jacksPart.length === 0 || jacksPart.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(jacksPart)) {
+                return false;
+            }
+            for (let i = 0; i < jacksPart.length; i += 2) {
+                const sockId = parseInt(jacksPart[i], 16);
+                const cIdx = parseInt(jacksPart[i + 1], 16);
+                if (sockId < 0 || sockId >= totalSockets || cIdx < 0 || cIdx >= CODEC_COLORS.length) {
+                    return false;
+                }
+                parsedJacks.push({ socketId: sockId, color: CODEC_COLORS[cIdx] });
+            }
+        }
+
+        // Parse and validate ropes before touching model state
+        if (ropesPart.length === 0 || ropesPart.length % 6 !== 0) return false;
+        const ropeCount = ropesPart.length / 6;
+        if (ropeCount < 1 || ropeCount > 8) return false;
+
+        const occupied = new Set<number>();
+        const parsedSim: SimRope[] = [];
+        let yCount = 0;
+        let shortCount = 0;
+        let pinnedCount = 0;
+        let maxRingGroup = 0;
+
+        for (let i = 0; i < ropeCount; i++) {
+            const blk = ropesPart.slice(i * 6, i * 6 + 6);
+            if (!/^[0-9a-f]{3}[0-9a-fz][0-9a-f]{2}$/i.test(blk)) return false;
+            const cIdx = parseInt(blk[0], 16);
+            const a = parseInt(blk[1], 16);
+            const b = parseInt(blk[2], 16);
+            const cChar = blk[3].toLowerCase();
+            const c = cChar === 'z' ? null : parseInt(cChar, 16);
+            const f1 = parseInt(blk[4], 16);
+            const f2 = parseInt(blk[5], 16);
+
+            if (cIdx < 0 || cIdx >= CODEC_COLORS.length) return false;
+            if (a < 0 || a >= totalSockets || b < 0 || b >= totalSockets || a === b) return false;
+            if (c !== null && (c < 0 || c >= totalSockets || c === a || c === b)) return false;
+            if (occupied.has(a) || occupied.has(b) || (c !== null && occupied.has(c))) return false;
+            occupied.add(a);
+            occupied.add(b);
+            if (c !== null) occupied.add(c);
+
+            const pinnedA = (f1 & 1) !== 0;
+            const pinnedB = (f1 & 2) !== 0;
+            const pinnedC = c !== null && (f1 & 4) !== 0;
+            const requiresTargetJack = (f1 & 8) !== 0;
+            const isShort = c === null && (f2 & 1) !== 0;
+            const ringRaw = (f2 >> 1) & 3;
+            const ringGroupId = ringRaw > 0 ? ringRaw : null;
+
+            if (c !== null) yCount++;
+            if (isShort) shortCount++;
+            if (pinnedA) pinnedCount++;
+            if (pinnedB) pinnedCount++;
+            if (pinnedC) pinnedCount++;
+            if (ringGroupId && ringGroupId > maxRingGroup) maxRingGroup = ringGroupId;
+
+            parsedSim.push({
+                id: i + 1,
+                kind: c !== null ? 'y_earphone' : 'standard',
+                color: CODEC_COLORS[cIdx],
+                a,
+                b,
+                c,
+                pinnedA,
+                pinnedB,
+                pinnedC,
+                requiresTargetJack,
+                maxStretch: isShort ? shortMaxReach : null,
+                ringGroupId,
+            });
+        }
+
+        // Require at least 1 empty socket unless a rotary dial is active
+        if (occupied.size >= totalSockets && !hasRotaryDial) return false;
+
+        // Parse optional 5th segment: Dust-Cap Locked Sockets `<socketHex><clearsHex>`
+        const parsedCaps: Array<{ socketId: number; clears: number }> = [];
+        if (capsPart !== undefined) {
+            if (capsPart.length === 0 || capsPart.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(capsPart)) {
+                return false;
+            }
+            const capSeen = new Set<number>();
+            for (let i = 0; i < capsPart.length; i += 2) {
+                const sId = parseInt(capsPart[i], 16);
+                const clears = parseInt(capsPart[i + 1], 16);
+                if (sId < 0 || sId >= totalSockets || clears < 1 || clears > 9 || capSeen.has(sId) || occupied.has(sId)) {
+                    return false;
+                }
+                capSeen.add(sId);
+                parsedCaps.push({ socketId: sId, clears });
+            }
+            // Must still leave at least 1 open unlocked empty socket unless a rotary dial is active
+            if (occupied.size + parsedCaps.length >= totalSockets && !hasRotaryDial) return false;
+        }
+
+        // Validate semantic invariants before mutating live board state:
+        // 1) Every target-jack rope must have at least one matching colored jack on the board
+        const jackColorSet = new Set<RopeColorId>();
+        for (let i = 0; i < parsedJacks.length; i++) jackColorSet.add(parsedJacks[i].color);
+        for (let i = 0; i < parsedSim.length; i++) {
+            if (parsedSim[i].requiresTargetJack && !jackColorSet.has(parsedSim[i].color)) {
+                return false;
+            }
+        }
+        // 2) Sanitize orphan single-rope ring groups (a brass ring must couple >= 2 ropes)
+        const ringCounts = new Map<number, number>();
+        for (let i = 0; i < parsedSim.length; i++) {
+            const rg = parsedSim[i].ringGroupId;
+            if (rg !== null) ringCounts.set(rg, (ringCounts.get(rg) ?? 0) + 1);
+        }
+        for (let i = 0; i < parsedSim.length; i++) {
+            const rg = parsedSim[i].ringGroupId;
+            if (rg !== null && (ringCounts.get(rg) ?? 0) < 2) {
+                parsedSim[i].ringGroupId = null;
+            }
+        }
+        // 3) Validate short coiled cables & Dust-Cap invariants without mutating live rotary dial state!
+        const savedInnerStart = this.innerSocketStart;
+        const savedInnerCount = this.innerSocketCount;
+        const savedInnerAngles = this._innerBaseAngles;
+        const tempSockets = this._buildBoardSockets(shape, baseSockCount);
+        this.innerSocketStart = savedInnerStart;
+        this.innerSocketCount = savedInnerCount;
+        this._innerBaseAngles = savedInnerAngles;
+
+        if (extraUnlocked) {
+            const savedSockets = this.sockets;
+            const savedDial = this.hasRotaryDial;
+            this.sockets = tempSockets;
+            this.hasRotaryDial = hasRotaryDial;
+            const extraPos = this._computeReserveSocketPos();
+            this.sockets = savedSockets;
+            this.hasRotaryDial = savedDial;
+            tempSockets.push({
+                id: tempSockets.length,
+                x: extraPos.x,
+                y: extraPos.y,
+                group: 99,
+                targetColor: null,
+                occupantRopeId: null,
+                occupantEnd: null,
+                isExtraSocket: true,
+            });
+        }
+        // Dust-Cap sockets must never sit on a rotating inner dial socket or require more clears than ropes exist!
+        for (let i = 0; i < parsedCaps.length; i++) {
+            const cap = parsedCaps[i];
+            if (cap.clears >= parsedSim.length) return false;
+            if (hasRotaryDial && tempSockets[cap.socketId]?.group === 1) return false;
+        }
+        for (let i = 0; i < parsedSim.length; i++) {
+            const sr = parsedSim[i];
+            if (sr.maxStretch !== null) {
+                const sa = tempSockets[sr.a];
+                const sb = tempSockets[sr.b];
+                if (!sa || !sb || Math.hypot(sa.x - sb.x, sa.y - sb.y) > sr.maxStretch + 6) {
+                    return false;
+                }
+            }
+        }
+
+        // Validation succeeded — commit cleanly to model!
+        this._resetBoardRuntimeState();
+        this.isDailyMode = false;
+        this.dailyDateKey = null;
+        this.isCreatorMode = false;
+        this.isCustomKnotMode = true;
+        this.customKnotCode = trimmed;
+        this.customKnotKind = kind;
+        this.hasRotaryDial = hasRotaryDial;
+
+        this.config = {
+            level: 10,
+            seed: 0,
+            tier: 1,
+            subStep: 1,
+            shape,
+            badgeZh: kind === 'help' ? '🤝 帮好友解残局' : '😈 好友亲手拧的结',
+            isBoss: false,
+            hasRotaryDial,
+            mechanicTipZh: null,
+            socketCount: expectedBaseSockets,
+            ropeCount: parsedSim.length,
+            yCableCount: yCount,
+            targetJackCount: parsedJacks.length,
+            shortCordCount: shortCount,
+            shortMaxReach,
+            ringPairCount: maxRingGroup,
+            pinnedEnds: pinnedCount,
+            scrambleMoves: 4,
+            minMoves: 1,
+            maxMoves: 10,
+            moveSlack: 3,
+            minCrossings: 1,
+        };
+
+        this.sockets = this._buildBoardSockets(shape, baseSockCount);
+        if (extraUnlocked) {
+            this.extraSocketPos = this._computeReserveSocketPos();
+            this.unlockExtraSocket();
+        }
+        for (let i = 0; i < parsedJacks.length; i++) {
+            const j = parsedJacks[i];
+            if (this.sockets[j.socketId]) {
+                this.sockets[j.socketId].targetColor = j.color;
+            }
+        }
+        for (let i = 0; i < parsedCaps.length; i++) {
+            const c = parsedCaps[i];
+            if (this.sockets[c.socketId]) {
+                this.sockets[c.socketId].unlockAfterClears = c.clears;
+            }
+        }
+
+        this.totalRopes = parsedSim.length;
+        this._materializeSimRopes(parsedSim);
+        // _finalizeLevelBudget runs exact solveCurrentBoard() once and calibrates verifiedMinMoves, parMoves & budget!
+        this._finalizeLevelBudget(Math.max(2, parsedSim.length), 1);
+        return true;
+    }
+
+    /**
+     * Enters UGC Knot Creator Studio ("亲手拧结出题"):
+     * Loads a clean 0-crossing 4-rope board where plugs can be freely dragged & braided without auto-clearing!
+     */
+    public loadCreatorCanvas(shape: BoardShape = 'studio_grid'): void {
+        const cleanShape: BoardShape =
+            shape === 'double_ring' || shape === 'dual_rail' ? shape : 'studio_grid';
+        const hasDial = cleanShape === 'double_ring';
+
+        this._resetBoardRuntimeState();
+        this.isDailyMode = false;
+        this.dailyDateKey = null;
+        this.isCreatorMode = true;
+        this.isCustomKnotMode = false;
+        this.customKnotCode = null;
+        this.customKnotKind = null;
+        this.hasRotaryDial = hasDial;
+
+        this.config = {
+            level: 10,
+            seed: 0,
+            tier: 1,
+            subStep: 1,
+            shape: cleanShape,
+            badgeZh: '拧结出题工坊',
+            isBoss: false,
+            hasRotaryDial: hasDial,
+            mechanicTipZh: null,
+            socketCount: 10,
+            ropeCount: 4,
+            yCableCount: 0,
+            targetJackCount: cleanShape === 'studio_grid' ? 2 : cleanShape === 'double_ring' ? 1 : 0,
+            shortCordCount: 0,
+            shortMaxReach: ROPE_FEEL.SHORT_CORD_MAX_REACH,
+            ringPairCount: 0,
+            pinnedEnds: 0,
+            scrambleMoves: 0,
+            minMoves: 1,
+            maxMoves: 10,
+            moveSlack: 99,
+            minCrossings: 2,
+        };
+
+        this.sockets = this._buildBoardSockets(cleanShape, 10);
+
+        let sim: SimRope[];
+        if (cleanShape === 'double_ring') {
+            // 7 outer [0..6] + 3 inner [7..9]; clean 0-crossing radial spokes + bottom chord, 2 empty outer holes (1, 6)!
+            this.sockets[0].targetColor = 'coral';
+            sim = [
+                {
+                    id: 1,
+                    kind: 'standard',
+                    color: 'coral',
+                    a: 0,
+                    b: 7,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: true,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 2,
+                    kind: 'standard',
+                    color: 'cobalt',
+                    a: 2,
+                    b: 8,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 3,
+                    kind: 'standard',
+                    color: 'sun',
+                    a: 5,
+                    b: 9,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 4,
+                    kind: 'standard',
+                    color: 'mint',
+                    a: 3,
+                    b: 4,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+            ];
+        } else if (cleanShape === 'dual_rail') {
+            // 5 top [0..4] + 5 bottom [5..9]; 4 parallel vertical cords + 2 right-edge empty sockets (4, 9)!
+            sim = [
+                {
+                    id: 1,
+                    kind: 'standard',
+                    color: 'coral',
+                    a: 0,
+                    b: 5,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 2,
+                    kind: 'standard',
+                    color: 'cobalt',
+                    a: 1,
+                    b: 6,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 3,
+                    kind: 'standard',
+                    color: 'sun',
+                    a: 2,
+                    b: 7,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 4,
+                    kind: 'standard',
+                    color: 'mint',
+                    a: 3,
+                    b: 8,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+            ];
+        } else {
+            // studio_grid [4, 2, 4] = 10 sockets: top [0..3], mid [4, 5] empty, bot [6..9]; 2 colored jacks on top!
+            this.sockets[0].targetColor = 'coral';
+            this.sockets[1].targetColor = 'cobalt';
+            sim = [
+                {
+                    id: 1,
+                    kind: 'standard',
+                    color: 'coral',
+                    a: 0,
+                    b: 6,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: true,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 2,
+                    kind: 'standard',
+                    color: 'cobalt',
+                    a: 1,
+                    b: 7,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: true,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 3,
+                    kind: 'standard',
+                    color: 'sun',
+                    a: 2,
+                    b: 8,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+                {
+                    id: 4,
+                    kind: 'standard',
+                    color: 'mint',
+                    a: 3,
+                    b: 9,
+                    c: null,
+                    pinnedA: false,
+                    pinnedB: false,
+                    pinnedC: false,
+                    requiresTargetJack: false,
+                    maxStretch: null,
+                    ringGroupId: null,
+                },
+            ];
+        }
+
+        this.totalRopes = sim.length;
+        this.moveBudget = 999;
+        this.parMoves = 3;
+        this.verifiedMinMoves = 1;
+        this.extraSocketPos = null;
+        this._materializeSimRopes(sim);
+        for (let k = 0; k < 25; k++) {
+            this.stepPhysics(1 / 60);
+        }
+        this.recomputeCrossings();
+    }
+
+    /**
+     * Runs A* solvability & entanglement verification on the creator's knot before exporting a shareable code!
+     */
+    public verifyAndExportCreatorKnot(): CreatorVerifyResult {
+        this.recomputeCrossings();
+        if (this.crossings.length < 2) {
+            return { ok: false, reasonZh: '再多拧几下！至少制造 2 处交叉才能出题' };
+        }
+        const sim = this._snapshotSimRopes();
+        if (sim.length === 0) {
+            return { ok: false, reasonZh: '盘面上还没有可解的线缆' };
+        }
+        const ev = this._evaluateSimState(sim);
+        if (ev.clearableIds.size > 0) {
+            return { ok: false, reasonZh: '还有线没缠进去，把它也交叉拧上吧！' };
+        }
+        const solved = this.solveCurrentBoard(10);
+        if (!solved) {
+            return { ok: false, reasonZh: '这个结太死啦（超过 10 步解不开），松一两下再试' };
+        }
+        return {
+            ok: true,
+            code: this.encodeCurrentBoardAsKnot(),
+            minMoves: solved.depth,
+            crossings: this.crossings.length,
+        };
+    }
+
+    private _resetBoardRuntimeState(): void {
         this.innerSocketStart = 0;
         this.innerSocketCount = 0;
         this.dialAngleOffset = 0;
@@ -454,6 +1153,8 @@ export class UntangleModel {
         this.reviveUsed = false;
         this.extraSocketPos = null;
         this.extraSocketUnlocked = false;
+        this.bonusMovesUsed = false;
+        this.snipUsed = false;
         this.hitstopTimer = 0;
         this._zCounter = 10;
         this._settleTimer = 0;
@@ -461,10 +1162,23 @@ export class UntangleModel {
         this._undoStack = [];
         this._pendingUndoRecord = null;
         this._pendingRingBrokenInfo.clear();
+        this._pendingUnlockedSockets = [];
         this.helpersRemaining = {
             hint: HELPER_LIMITS.hint,
             snip: HELPER_LIMITS.snip,
         };
+    }
+
+    private _loadWithConfig(cfg: TangleLevelConfig, ddaBonusMoves = 0): void {
+        this.config = cfg;
+        this.isDailyMode = Boolean(cfg.isDaily);
+        this.dailyDateKey = cfg.dailyDateKey ?? null;
+        this.isCreatorMode = false;
+        this.isCustomKnotMode = false;
+        this.customKnotCode = null;
+        this.customKnotKind = null;
+        this.hasRotaryDial = Boolean(cfg.hasRotaryDial && cfg.shape === 'double_ring');
+        this._resetBoardRuntimeState();
 
         this._generateLevel(Math.max(0, Math.min(ROPE_FEEL.DDA_MAX_BONUS_MOVES, Math.floor(ddaBonusMoves))));
     }
@@ -491,9 +1205,46 @@ export class UntangleModel {
     }
 
     public getStarsEarned(): 1 | 2 | 3 {
-        if (this.movesUsed <= this.parMoves) return 3;
-        if (this.movesUsed <= this.parMoves + 2) return 2;
-        return 1;
+        let stars: 1 | 2 | 3 = 1;
+        if (this.movesUsed <= this.parMoves) stars = 3;
+        else if (this.movesUsed <= this.parMoves + 2) stars = 2;
+        // Using Snip Scissors caps star rating at 2★ so pure-logic 3★ stays earned & prestigious!
+        if (this.snipUsed && stars === 3) return 2;
+        return stars;
+    }
+
+    /** True if a socket is currently sealed under a Dust-Cap awaiting `unlockAfterClears` cleared ropes */
+    public isSocketCapped(socketId: number, clearedOverride?: number): boolean {
+        const s = this.sockets[socketId];
+        if (!s || !s.unlockAfterClears || s.unlockAfterClears <= 0) return false;
+        const cleared = clearedOverride !== undefined ? clearedOverride : this.clearedCount;
+        return cleared < s.unlockAfterClears;
+    }
+
+    /** Remaining rope clears required to flip open a Dust-Cap socket (0 if already open) */
+    public getSocketCapRemaining(socketId: number): number {
+        const s = this.sockets[socketId];
+        if (!s || !s.unlockAfterClears || s.unlockAfterClears <= 0) return 0;
+        return Math.max(0, s.unlockAfterClears - this.clearedCount);
+    }
+
+    /** Checks if player tapped directly on a sealed Dust-Cap socket and triggers tactile lid rattle! */
+    public tryTapCappedSocket(
+        x: number,
+        y: number
+    ): { socketId: number; x: number; y: number; remaining: number } | null {
+        if (this.status !== 'playing' || this.snipMode) return null;
+        for (let i = 0; i < this.sockets.length; i++) {
+            const s = this.sockets[i];
+            const rem = this.getSocketCapRemaining(s.id);
+            if (rem <= 0) continue;
+            const vp = this.getSocketVisualPos(s.id);
+            if (Math.hypot(x - vp.x, y - vp.y) <= ROPE_FEEL.PLUG_PICK_RADIUS) {
+                s.capShake = 1;
+                return { socketId: s.id, x: vp.x, y: vp.y, remaining: rem };
+            }
+        }
+        return null;
     }
 
     public canUndo(): boolean {
@@ -541,8 +1292,19 @@ export class UntangleModel {
 
     /** Returns live animated visual coordinates for sockets (smoothly tracks DJ inner platter spin!) */
     public getSocketVisualPos(socketId: number): Vec2 {
+        const out: Vec2 = { x: LAYOUT.boardCenterX, y: LAYOUT.boardCenterY };
+        this._writeSocketVisualPos(socketId, out);
+        return out;
+    }
+
+    /** Zero-GC socket visual position writer used inside 60Hz Verlet loops */
+    private _writeSocketVisualPos(socketId: number, out: Vec2): void {
         const s = this.sockets[socketId];
-        if (!s) return { x: LAYOUT.boardCenterX, y: LAYOUT.boardCenterY };
+        if (!s) {
+            out.x = LAYOUT.boardCenterX;
+            out.y = LAYOUT.boardCenterY;
+            return;
+        }
         if (
             this.hasRotaryDial &&
             this.innerSocketCount > 0 &&
@@ -553,12 +1315,12 @@ export class UntangleModel {
             const idx = socketId - this.innerSocketStart;
             const baseAng = this._innerBaseAngles[idx] ?? 0;
             const ang = baseAng + this.dialAngleOffset;
-            return {
-                x: LAYOUT.boardCenterX + Math.cos(ang) * 114,
-                y: LAYOUT.boardCenterY + Math.sin(ang) * 136,
-            };
+            out.x = LAYOUT.boardCenterX + Math.cos(ang) * 114;
+            out.y = LAYOUT.boardCenterY + Math.sin(ang) * 136;
+            return;
         }
-        return { x: s.x, y: s.y };
+        out.x = s.x;
+        out.y = s.y;
     }
 
     /** Zero-GC helper populating which of the 6 musical audio stems are currently electrified live! */
@@ -637,6 +1399,8 @@ export class UntangleModel {
     /** Activates one-handed Tap-to-Select mode on a plug so the player can simply tap an empty socket next! */
     public selectPlug(ropeId: number, end: RopeEndId): boolean {
         if (this.status !== 'playing' || this.drag || this.snipMode) return false;
+        this._flushPendingClearCheckIfNeeded();
+        if (this.movesUsed >= this.moveBudget || this.getActiveRopeCount() === 0) return false;
         const rope = this.getRopeById(ropeId);
         if (!rope || rope.state !== 'active' || this._isRopeEndPinned(rope, end)) return false;
         const fromSocket = this._getRopeEndSocket(rope, end);
@@ -664,6 +1428,7 @@ export class UntangleModel {
     ):
         | { kind: 'none' }
         | { kind: 'out_of_reach'; x: number; y: number }
+        | { kind: 'capped'; x: number; y: number; remaining: number }
         | {
               kind: 'moved';
               ropeId: number;
@@ -677,6 +1442,11 @@ export class UntangleModel {
         if (!this.selectedPlug || this.status !== 'playing' || this.drag || this.snipMode) {
             return { kind: 'none' };
         }
+        this._flushPendingClearCheckIfNeeded();
+        if (this.movesUsed >= this.moveBudget || this.getActiveRopeCount() === 0) {
+            this.selectedPlug = null;
+            return { kind: 'none' };
+        }
         const sel = this.selectedPlug;
         const rope = this.getRopeById(sel.ropeId);
         if (!rope || rope.state !== 'active') {
@@ -684,20 +1454,32 @@ export class UntangleModel {
             return { kind: 'none' };
         }
 
-        // Find nearest empty socket within generous tap radius
+        // Find nearest empty socket within generous tap radius (and report tactile rattle if capped!)
         let nearest: SocketSlot | null = null;
         let bestDist: number = ROPE_FEEL.SOCKET_SNAP_RADIUS;
+        let hitCapped: { x: number; y: number; remaining: number; sock: SocketSlot } | null = null;
         for (let i = 0; i < this.sockets.length; i++) {
             const s = this.sockets[i];
             if (s.occupantRopeId !== null || s.id === sel.fromSocket) continue;
             const vp = this.getSocketVisualPos(s.id);
             const d = Math.hypot(x - vp.x, y - vp.y);
             if (d < bestDist) {
-                bestDist = d;
-                nearest = s;
+                const capRem = this.getSocketCapRemaining(s.id);
+                if (capRem > 0) {
+                    hitCapped = { x: vp.x, y: vp.y, remaining: capRem, sock: s };
+                } else {
+                    bestDist = d;
+                    nearest = s;
+                }
             }
         }
-        if (!nearest) return { kind: 'none' };
+        if (!nearest) {
+            if (hitCapped) {
+                hitCapped.sock.capShake = 1;
+                return { kind: 'capped', x: hitCapped.x, y: hitCapped.y, remaining: hitCapped.remaining };
+            }
+            return { kind: 'none' };
+        }
 
         if (sel.stretchAnchor && sel.stretchMax !== null) {
             if (Math.hypot(nearest.x - sel.stretchAnchor.x, nearest.y - sel.stretchAnchor.y) > sel.stretchMax + 1) {
@@ -711,8 +1493,8 @@ export class UntangleModel {
         this.selectedPlug = null;
         this.lastMoveWasDial = false;
         this._startPlugFlight(rope.id, sel.end, sel.fromSocket, nearest.id);
-        this._moveRopeEndInternal(rope, sel.end, nearest.id);
-        this.movesUsed++;
+        this._moveRopeEndInternal(rope, sel.end, nearest.id, false);
+        if (!this.isCreatorMode) this.movesUsed++;
         this.activeHint = null;
         this.cascadeCombo = 0;
 
@@ -728,7 +1510,6 @@ export class UntangleModel {
         this._undoStack.push(this._pendingUndoRecord);
         if (this._undoStack.length > 36) this._undoStack.shift();
 
-        this._triggerPlugDropWave(rope, sel.end);
         this.recomputeCrossings();
         const jackPoweredNow = rope.requiresTargetJack && !wasJackSat && rope.jackSatisfied;
         this._pendingClearCheck = true;
@@ -759,12 +1540,16 @@ export class UntangleModel {
         | { kind: 'picked'; ropeId: number; end: RopeEndId; fromSocket: number }
         | { kind: 'snipped'; ropeId: number; color: RopeColorId; midX: number; midY: number } {
         if (this.status !== 'playing' || this.drag) return { kind: 'none' };
+        this._flushPendingClearCheckIfNeeded();
+        if (this.getActiveRopeCount() === 0) return { kind: 'none' };
 
         if (this.snipMode) {
             const rope = this._pickRopeBodyAt(x, y, 32);
             if (!rope) return { kind: 'none' };
             return this._executeSnip(rope);
         }
+
+        if (this.movesUsed >= this.moveBudget) return { kind: 'none' };
 
         let bestRope: RopeEntity | null = null;
         let bestEnd: RopeEndId = 'A';
@@ -784,11 +1569,11 @@ export class UntangleModel {
 
             for (let k = 0; k < ends.length; k++) {
                 const item = ends[k];
-                const s = this.sockets[item.sock];
-                const d = Math.hypot(x - s.x, y - s.y);
+                const vp = this.getSocketVisualPos(item.sock);
+                const d = Math.hypot(x - vp.x, y - vp.y);
                 if (d < bestDist) {
                     if (item.pinned) {
-                        hitPinned = { x: s.x, y: s.y, rope: r, end: item.end };
+                        hitPinned = { x: vp.x, y: vp.y, rope: r, end: item.end };
                     } else {
                         bestDist = d;
                         bestRope = r;
@@ -808,6 +1593,8 @@ export class UntangleModel {
             return { kind: 'none' };
         }
 
+        this.selectedPlug = null;
+        this.plugFlight = null;
         const fromSocket = this._getRopeEndSocket(bestRope, bestEnd);
         bestRope.zOrder = ++this._zCounter;
 
@@ -872,6 +1659,8 @@ export class UntangleModel {
         }
         const prevHover = this.drag.hoverSocket;
         const prevOver = this.drag.overstretched;
+        const prevRawX = this.drag.rawX;
+        const prevRawY = this.drag.rawY;
         const prevCrossingsList = this.crossings;
         this._applyDragCoords(x, y);
         const hoverChanged = prevHover !== this.drag.hoverSocket;
@@ -902,32 +1691,36 @@ export class UntangleModel {
             }
         }
 
-        // Detect newly crossed cord underneath dragged plug & inject gentle physical rubber ripple!
+        // Detect ANY newly crossed cord (even if another crossing dissolved in the same frame!)
+        // and inject a velocity-aligned physical rubber nudge along the player's drag direction!
         let brushedNewCord = false;
-        if (this.crossings.length > prevCrossingsList.length) {
-            for (let j = 0; j < this.crossings.length; j++) {
-                const curCp = this.crossings[j];
-                let existed = false;
-                for (let i = 0; i < prevCrossingsList.length; i++) {
-                    const oldCp = prevCrossingsList[i];
-                    if (
-                        (curCp.ropeA === oldCp.ropeA && curCp.ropeB === oldCp.ropeB) ||
-                        (curCp.ropeA === oldCp.ropeB && curCp.ropeB === oldCp.ropeA)
-                    ) {
-                        existed = true;
-                        break;
-                    }
+        const dragVx = Math.max(-4.8, Math.min(4.8, (this.drag.rawX - prevRawX) * 0.28));
+        const dragVy = Math.max(-4.8, Math.min(4.8, (this.drag.rawY - prevRawY) * 0.28));
+        const hasVel = dragVx * dragVx + dragVy * dragVy > 0.08;
+        for (let j = 0; j < this.crossings.length; j++) {
+            const curCp = this.crossings[j];
+            let existed = false;
+            for (let i = 0; i < prevCrossingsList.length; i++) {
+                const oldCp = prevCrossingsList[i];
+                if (
+                    (curCp.ropeA === oldCp.ropeA && curCp.ropeB === oldCp.ropeB) ||
+                    (curCp.ropeA === oldCp.ropeB && curCp.ropeB === oldCp.ropeA)
+                ) {
+                    existed = true;
+                    break;
                 }
-                if (!existed) {
-                    brushedNewCord = true;
-                    const otherId = curCp.ropeA === this.drag.ropeId ? curCp.ropeB : curCp.ropeA;
-                    const otherRope = this.getRopeById(otherId);
-                    if (otherRope && otherRope.state === 'active') {
-                        const midIdx = Math.floor(otherRope.nodes.length * 0.5);
-                        if (otherRope.nodes[midIdx]) {
-                            otherRope.nodes[midIdx].ox -= 2.4;
-                            otherRope.nodes[midIdx].oy -= 2.4;
-                        }
+            }
+            if (!existed) {
+                brushedNewCord = true;
+                const otherId = curCp.ropeA === this.drag.ropeId ? curCp.ropeB : curCp.ropeA;
+                const otherRope = this.getRopeById(otherId);
+                if (otherRope && otherRope.state === 'active') {
+                    const midIdx = Math.floor(otherRope.nodes.length * 0.5);
+                    const nd = otherRope.nodes[midIdx];
+                    if (nd) {
+                        // In Verlet (x - ox) is velocity, so subtracting dragV pushes node in +dragV direction!
+                        nd.ox -= hasVel ? dragVx : 2.2;
+                        nd.oy -= hasVel ? dragVy : 2.2;
                     }
                 }
             }
@@ -951,7 +1744,7 @@ export class UntangleModel {
         for (let i = 0; i < this.ropes.length; i++) {
             this.ropes[i].willClearPreview = false;
         }
-        if (!this.drag || this.drag.hoverSocket === null) {
+        if (this.isCreatorMode || !this.drag || this.drag.hoverSocket === null) {
             if (this.drag) {
                 this.drag.hoverClearCount = 0;
                 this.drag.hoverRingBreak = false;
@@ -1056,6 +1849,7 @@ export class UntangleModel {
         const d = this.drag;
         const rope = this.getRopeById(d.ropeId);
         this.drag = null;
+        this.selectedPlug = null;
         for (let i = 0; i < this.ropes.length; i++) {
             this.ropes[i].willClearPreview = false;
         }
@@ -1066,7 +1860,8 @@ export class UntangleModel {
         if (
             targetSocket === null ||
             targetSocket === d.fromSocket ||
-            this.sockets[targetSocket].occupantRopeId !== null
+            this.sockets[targetSocket].occupantRopeId !== null ||
+            this.isSocketCapped(targetSocket)
         ) {
             if (d.end === 'A') rope.squashA = 1;
             else if (d.end === 'B') rope.squashB = 1;
@@ -1080,7 +1875,7 @@ export class UntangleModel {
         const prevMovesUsed = this.movesUsed;
         this.lastMoveWasDial = false;
         this._moveRopeEndInternal(rope, d.end, targetSocket);
-        this.movesUsed++;
+        if (!this.isCreatorMode) this.movesUsed++;
         this.activeHint = null;
         this.cascadeCombo = 0;
 
@@ -1116,15 +1911,18 @@ export class UntangleModel {
 
     /** Programmatic move helper for automated verification & solver playback */
     public movePlugToSocket(ropeId: number, end: RopeEndId, targetSocket: number): boolean {
+        if (this.status !== 'playing') return false;
+        this._flushPendingClearCheckIfNeeded();
+        if (this.movesUsed >= this.moveBudget) return false;
         const rope = this.getRopeById(ropeId);
-        if (!rope || rope.state !== 'active' || this.status !== 'playing') return false;
+        if (!rope || rope.state !== 'active') return false;
         if (this._isRopeEndPinned(rope, end)) return false;
         if (end === 'C' && rope.kind !== 'y_earphone') return false;
 
         const fromSocket = this._getRopeEndSocket(rope, end);
         const sFrom = this.sockets[fromSocket];
         const sTo = this.sockets[targetSocket];
-        if (!sTo || sTo.occupantRopeId !== null || targetSocket === fromSocket) return false;
+        if (!sTo || sTo.occupantRopeId !== null || targetSocket === fromSocket || this.isSocketCapped(targetSocket)) return false;
 
         if (rope.kind === 'standard' && rope.maxStretch !== null) {
             const other = this.sockets[end === 'A' ? rope.socketB : rope.socketA];
@@ -1152,6 +1950,10 @@ export class UntangleModel {
             return { kind: 'disabled' };
         }
         if (this._dialAnimTimer > 0.06) return { kind: 'disabled' };
+        this._flushPendingClearCheckIfNeeded();
+        if (this.movesUsed >= this.moveBudget || this.getActiveRopeCount() === 0) {
+            return { kind: 'disabled' };
+        }
 
         const sim = this._snapshotSimRopes();
         let hasInnerPlug = false;
@@ -1179,7 +1981,7 @@ export class UntangleModel {
         this.lastMoveWasDial = true;
         const prevMovesUsed = this.movesUsed;
         const movedEnds = this._applyInnerDialPermutation(dir);
-        this.movesUsed++;
+        if (!this.isCreatorMode) this.movesUsed++;
         this.activeHint = null;
         this.cascadeCombo = 0;
 
@@ -1290,9 +2092,11 @@ export class UntangleModel {
         if (!this.canUndo()) return false;
         const rec = this._undoStack.pop()!;
         this.selectedPlug = null;
+        this.plugFlight = null;
         this._pendingClearCheck = false;
         this._pendingUndoRecord = null;
         this._pendingRingBrokenInfo.clear();
+        this._pendingUnlockedSockets.length = 0;
         this.activeHint = null;
 
         for (const rr of rec.restoredRopes) {
@@ -1309,6 +2113,13 @@ export class UntangleModel {
             this._initVerletNodes(r);
             this.clearedCount = Math.max(0, this.clearedCount - 1);
         }
+        // Any Dust-Cap socket that just re-sealed after Undo snaps its lid cleanly shut
+        for (let s = 0; s < this.sockets.length; s++) {
+            const sk = this.sockets[s];
+            if (this.isSocketCapped(sk.id)) {
+                sk.capPopAnim = 0;
+            }
+        }
 
         if (rec.kind === 'rotate_dial') {
             const invDir: 1 | -1 = rec.dir === 1 ? -1 : 1;
@@ -1323,8 +2134,7 @@ export class UntangleModel {
             const movedRope = this.getRopeById(rec.ropeId);
             if (movedRope && movedRope.state === 'active') {
                 this._startPlugFlight(movedRope.id, rec.end, rec.toSocket, rec.fromSocket);
-                this._moveRopeEndInternal(movedRope, rec.end, rec.fromSocket);
-                this._triggerPlugDropWave(movedRope, rec.end);
+                this._moveRopeEndInternal(movedRope, rec.end, rec.fromSocket, false);
             }
         }
 
@@ -1335,6 +2145,8 @@ export class UntangleModel {
 
     public useHint(): HintSuggestion | null {
         if (this.status !== 'playing' || this.drag) return null;
+        this._flushPendingClearCheckIfNeeded();
+        if (this.status !== 'playing' || this.getActiveRopeCount() === 0) return null;
         if (this.activeHint) return this.activeHint;
         if (this.helpersRemaining.hint <= 0) return null;
 
@@ -1346,34 +2158,51 @@ export class UntangleModel {
     }
 
     /**
-     * Intelligent Multi-Step Hint: runs the A* Patchbay Solver so even Huarongdao staging moves
-     * (parking a blocking plug into a gray hole first!) are found accurately!
+     * Intelligent Multi-Step Hint: runs exact short-path BFS (up to depth 3) then Guided A*
+     * so even Huarongdao staging moves (parking a blocking plug into a gray hole first!) are found accurately!
      */
     public computeBestHintMove(): HintSuggestion | null {
         const sim = this._snapshotSimRopes();
         if (sim.length === 0) return null;
+
+        const exactShort = this._findWinWithinDepthBFS(sim, 3, 1800);
+        if (exactShort && exactShort.firstMove) {
+            return exactShort.firstMove;
+        }
 
         const solved = this._solveAStar(sim, 11, 2800);
         if (solved && solved.firstMove) {
             return solved.firstMove;
         }
 
-        // Fallback 1-step heuristic if board is deeper than A* budget
+        // Fallback 1-step heuristic if board is deeper than A* budget (with anti-oscillation reversal penalty!)
         const moves = this._enumerateSimMoves(sim);
         if (moves.length === 0) return null;
         let bestMove: HintSuggestion | null = null;
         let bestScore = -1e9;
         const baseMetrics = this._evaluateSimState(sim);
+        const lastUndo = this._undoStack.length > 0 ? this._undoStack[this._undoStack.length - 1] : null;
 
         for (let i = 0; i < moves.length; i++) {
             const mv = moves[i];
-            const next = this._applySimMoveWithCascade(sim, mv);
-            const m = this._evaluateSimState(next);
+            const { next, evalState } = this._applySimMoveWithCascadeEval(sim, mv);
             const cleared = sim.length - next.length;
-            const score =
+            const totalCrossings = evalState ? evalState.totalCrossings : 0;
+            const unsatisfiedJacks = evalState ? evalState.unsatisfiedJacks : 0;
+            let score =
                 cleared * 150 +
-                (baseMetrics.totalCrossings - m.totalCrossings) * 22 +
-                (baseMetrics.unsatisfiedJacks - m.unsatisfiedJacks) * 35;
+                (baseMetrics.totalCrossings - totalCrossings) * 22 +
+                (baseMetrics.unsatisfiedJacks - unsatisfiedJacks) * 35;
+            if (
+                lastUndo &&
+                lastUndo.kind === 'move' &&
+                mv.kind === 'move' &&
+                mv.ropeId === lastUndo.ropeId &&
+                mv.end === lastUndo.end &&
+                mv.toSocket === lastUndo.fromSocket
+            ) {
+                score -= 120;
+            }
             if (score > bestScore) {
                 bestScore = score;
                 bestMove = mv;
@@ -1388,7 +2217,9 @@ export class UntangleModel {
             this.snipMode = false;
             return true;
         }
+        if (this.movesUsed >= this.moveBudget) return false;
         if (this.helpersRemaining.snip <= 0) return false;
+        this.selectedPlug = null;
         this.snipMode = true;
         return true;
     }
@@ -1401,6 +2232,8 @@ export class UntangleModel {
         midY: number;
     } {
         this.snipMode = false;
+        this.snipUsed = true;
+        this.selectedPlug = null;
         this.helpersRemaining.snip = Math.max(0, this.helpersRemaining.snip - 1);
         this.activeHint = null;
         this._undoStack = [];
@@ -1418,14 +2251,27 @@ export class UntangleModel {
 
         const mid = this._getRopeVisualMidpoint(rope);
         this._releaseRopeSockets(rope);
+        const prevCleared = this.clearedCount;
         this._beginZipFromCurrent(rope, { x: mid.x, y: LAYOUT.boardY - 120 });
         this.clearedCount++;
+        this._checkDustCapUnlocks(prevCleared, this.clearedCount);
         this.recomputeCrossings();
 
         this._pendingClearCheck = true;
         this._settleTimer = 0.08;
 
         return { kind: 'snipped', ropeId: rope.id, color: rope.color, midX: mid.x, midY: mid.y };
+    }
+
+    public canAddBonusMoves(): boolean {
+        return this.status === 'playing' && !this.bonusMovesUsed;
+    }
+
+    public useAddBonusMoves(bonus: number = ROPE_FEEL.ADD_MOVES_BONUS): boolean {
+        if (!this.canAddBonusMoves() || bonus <= 0) return false;
+        this.bonusMovesUsed = true;
+        this.moveBudget += Math.floor(bonus);
+        return true;
     }
 
     public useRevive(): boolean {
@@ -1463,12 +2309,21 @@ export class UntangleModel {
 
     public stepPhysics(rawDt: number): PhysicsStepEvents {
         const dt = Math.min(ROPE_FEEL.MAX_DT_SEC, Math.max(0.001, rawDt));
-        const events: PhysicsStepEvents = {
-            snappedRopes: [],
-            zippedRopes: [],
-            won: false,
-            outOfMoves: false,
-        };
+        const events = this._stepEvents;
+        events.snappedRopes.length = 0;
+        events.zippedRopes.length = 0;
+        events.unlockedSockets.length = 0;
+        events.won = false;
+        events.outOfMoves = false;
+        for (let s = 0; s < this.sockets.length; s++) {
+            const sk = this.sockets[s];
+            if (sk.capPopAnim && sk.capPopAnim > 0) {
+                sk.capPopAnim = Math.max(0, sk.capPopAnim - dt / 0.36);
+            }
+            if (sk.capShake && sk.capShake > 0) {
+                sk.capShake = Math.max(0, sk.capShake - dt / 0.24);
+            }
+        }
 
         // Update smooth DJ turntable platter rotation spring & tactile knob bounce!
         if (this._dialAnimTimer > 0) {
@@ -1514,12 +2369,12 @@ export class UntangleModel {
                 if (r.kind === 'y_earphone' && r.socketC !== null) {
                     this._stepYEarphoneVerlet(r, isDragged, gravStep, damp);
                 } else {
-                    const aPos = this._getRopeEndVisualAnchor(r, 'A', isDragged);
-                    const bPos = this._getRopeEndVisualAnchor(r, 'B', isDragged);
+                    this._writeRopeEndVisualAnchor(r, 'A', isDragged, this._scratchPosA);
+                    this._writeRopeEndVisualAnchor(r, 'B', isDragged, this._scratchPosB);
                     this._stepChainVerlet(
                         r.nodes,
-                        aPos,
-                        bPos,
+                        this._scratchPosA,
+                        this._scratchPosB,
                         r.state === 'snapping',
                         isDragged,
                         r.maxStretch !== null,
@@ -1626,6 +2481,12 @@ export class UntangleModel {
                 this._checkAndTriggerCascadeClears();
             }
         }
+        if (this._pendingUnlockedSockets.length > 0) {
+            for (let u = 0; u < this._pendingUnlockedSockets.length; u++) {
+                events.unlockedSockets.push(this._pendingUnlockedSockets[u]);
+            }
+            this._pendingUnlockedSockets.length = 0;
+        }
 
         // Re-check animating state AFTER cascade clears so snapping/zipping animations always play out!
         let anyAnimatingNow = anyAnimating;
@@ -1639,12 +2500,12 @@ export class UntangleModel {
             }
         }
 
-        if (this.status === 'playing' && !this._pendingClearCheck && !anyAnimatingNow) {
+        if (!this.isCreatorMode && this.status === 'playing' && !this._pendingClearCheck && !anyAnimatingNow) {
             const activeCount = this.getActiveRopeCount();
             if (activeCount === 0) {
                 this.status = 'won';
                 events.won = true;
-            } else if (this.movesUsed >= this.moveBudget && !this.drag) {
+            } else if (this.movesUsed >= this.moveBudget && !this.drag && this._dialAnimTimer <= 0.001) {
                 this.status = 'failed';
                 events.outOfMoves = true;
             }
@@ -1732,28 +2593,34 @@ export class UntangleModel {
     }
 
     private _stepYEarphoneVerlet(r: RopeEntity, isDragged: boolean, gravStep: number, damp: number): void {
-        const aPos = this._getRopeEndVisualAnchor(r, 'A', isDragged);
-        const bPos = this._getRopeEndVisualAnchor(r, 'B', isDragged);
-        const cPos = this._getRopeEndVisualAnchor(r, 'C', isDragged);
+        this._writeRopeEndVisualAnchor(r, 'A', isDragged, this._scratchPosA);
+        this._writeRopeEndVisualAnchor(r, 'B', isDragged, this._scratchPosB);
+        this._writeRopeEndVisualAnchor(r, 'C', isDragged, this._scratchPosC);
 
-        const targetHub = computeYCentroid(aPos, bPos, cPos);
+        const targetHubX = (this._scratchPosA.x + this._scratchPosB.x + this._scratchPosC.x) / 3;
+        const targetHubY = (this._scratchPosA.y + this._scratchPosB.y + this._scratchPosC.y) / 3;
         const h = r.hub;
         const hvx = (h.x - h.ox) * damp;
         const hvy = (h.y - h.oy) * damp;
         h.ox = h.x;
         h.oy = h.y;
         const pull = r.state === 'snapping' ? 0.35 : 0.2;
-        h.x += hvx + (targetHub.x - h.x) * pull;
-        h.y += hvy + (targetHub.y - h.y) * pull + (r.state === 'snapping' ? 0 : gravStep * 0.08);
+        h.x += hvx + (targetHubX - h.x) * pull;
+        h.y += hvy + (targetHubY - h.y) * pull + (r.state === 'snapping' ? 0 : gravStep * 0.08);
 
-        const hubPos: Vec2 = { x: h.x, y: h.y };
-        this._stepChainVerlet(r.nodes, aPos, hubPos, r.state === 'snapping', isDragged, false, gravStep, damp);
-        this._stepChainVerlet(r.branchB, hubPos, bPos, r.state === 'snapping', isDragged, false, gravStep, damp);
-        this._stepChainVerlet(r.branchC, hubPos, cPos, r.state === 'snapping', isDragged, false, gravStep, damp);
+        this._scratchHub.x = h.x;
+        this._scratchHub.y = h.y;
+        this._stepChainVerlet(r.nodes, this._scratchPosA, this._scratchHub, r.state === 'snapping', isDragged, false, gravStep, damp);
+        this._stepChainVerlet(r.branchB, this._scratchHub, this._scratchPosB, r.state === 'snapping', isDragged, false, gravStep, damp);
+        this._stepChainVerlet(r.branchC, this._scratchHub, this._scratchPosC, r.state === 'snapping', isDragged, false, gravStep, damp);
     }
 
     /** Exact Domino Cascade Evaluation supporting Target Jacks (⚡), Y-Cables (🎧), and Coupled Brass Rings (💍)! */
     private _checkAndTriggerCascadeClears(): void {
+        if (this.isCreatorMode) {
+            this.recomputeCrossings();
+            return;
+        }
         let waveIdx = 0;
         const clearedInThisTurn = new Set<number>();
 
@@ -1781,6 +2648,8 @@ export class UntangleModel {
             }
 
             const toClear = remaining.filter((r) => clearIds.has(r.id));
+            const ringWaveByGroup = new Map<number, number>();
+            const ringMetaAssigned = new Set<number>();
             for (let i = 0; i < toClear.length; i++) {
                 const r = toClear[i];
                 clearedInThisTurn.add(r.id);
@@ -1793,106 +2662,122 @@ export class UntangleModel {
                         ringGroupId: r.ringGroupId,
                     });
                 }
+                let delayWave: number;
                 if (r.ringGroupId !== null && brokenGroupMeta.has(r.ringGroupId)) {
-                    this._pendingRingBrokenInfo.set(r.id, brokenGroupMeta.get(r.ringGroupId)!);
+                    if (!ringMetaAssigned.has(r.ringGroupId)) {
+                        ringMetaAssigned.add(r.ringGroupId);
+                        this._pendingRingBrokenInfo.set(r.id, brokenGroupMeta.get(r.ringGroupId)!);
+                        ringWaveByGroup.set(r.ringGroupId, waveIdx);
+                        delayWave = waveIdx++;
+                    } else {
+                        delayWave = ringWaveByGroup.get(r.ringGroupId)!;
+                    }
+                } else {
+                    delayWave = waveIdx++;
                 }
+                const prevCleared = this.clearedCount;
                 this._releaseRopeSockets(r);
                 r.state = 'snapping';
-                r.clearDelay = waveIdx * ROPE_FEEL.CASCADE_STAGGER_SEC;
+                r.clearDelay = delayWave * ROPE_FEEL.CASCADE_STAGGER_SEC;
                 r.animTimer = 0;
                 this.clearedCount++;
-                waveIdx++;
+                this._checkDustCapUnlocks(prevCleared, this.clearedCount);
             }
         }
 
         this.recomputeCrossings();
     }
 
-    /** Recomputes logical crossings, target-jack satisfaction & ring-partner waiting flags live! */
-    public recomputeCrossings(): void {
-        const active = this.ropes.filter((r) => r.state === 'active');
-        for (let i = 0; i < this.ropes.length; i++) {
-            this.ropes[i].crossingCount = 0;
-            this.ropes[i].waitingOnRingPartner = false;
-        }
-        this.crossings = [];
+    private _flushPendingClearCheckIfNeeded(): void {
+        if (!this._pendingClearCheck) return;
+        this._pendingClearCheck = false;
+        this._settleTimer = 0;
+        this._checkAndTriggerCascadeClears();
+    }
 
-        const items = active.map((r) => {
-            const isDragged = this.drag !== null && this.drag.ropeId === r.id;
-            const pA = isDragged && this.drag!.end === 'A' ? this._getActiveDragAnchor() : this.sockets[r.socketA];
-            const pB = isDragged && this.drag!.end === 'B' ? this._getActiveDragAnchor() : this.sockets[r.socketB];
+    /** Recomputes logical crossings, target-jack satisfaction & ring-partner waiting flags live (zero-GC hot drag path)! */
+    public recomputeCrossings(): void {
+        const active = this._activeRopesScratch;
+        active.length = 0;
+        for (let i = 0; i < this.ropes.length; i++) {
+            const r = this.ropes[i];
+            r.crossingCount = 0;
+            r.waitingOnRingPartner = false;
+            if (r.state === 'active') active.push(r);
+        }
+
+        // Double-buffer crossings list so updateDrag() can diff against prevCrossingsList with zero array allocation!
+        this._crossingsFlip = !this._crossingsFlip;
+        const outCrossings = this._crossingsFlip ? this._crossingsBufA : this._crossingsBufB;
+        outCrossings.length = 0;
+        this.crossings = outCrossings;
+
+        const n = active.length;
+        const segsList = this._segsScratch;
+        segsList.length = n;
+
+        const d = this.drag;
+        if (d) this._writeActiveDragAnchor(this._dragAnchorScratch);
+
+        for (let i = 0; i < n; i++) {
+            const r = active[i];
+            const isDragged = d !== null && d.ropeId === r.id;
+            const pA = isDragged && d!.end === 'A' ? this._dragAnchorScratch : this.sockets[r.socketA];
+            const pB = isDragged && d!.end === 'B' ? this._dragAnchorScratch : this.sockets[r.socketB];
             const pC =
                 r.kind === 'y_earphone' && r.socketC !== null
-                    ? isDragged && this.drag!.end === 'C'
-                        ? this._getActiveDragAnchor()
+                    ? isDragged && d!.end === 'C'
+                        ? this._dragAnchorScratch
                         : this.sockets[r.socketC]
                     : null;
 
             // Live target-jack satisfaction (counts hovered socket while dragging!)
-            const sockA = isDragged && this.drag!.end === 'A' ? this.drag!.hoverSocket : r.socketA;
-            const sockB = isDragged && this.drag!.end === 'B' ? this.drag!.hoverSocket : r.socketB;
+            const sockA = isDragged && d!.end === 'A' ? d!.hoverSocket : r.socketA;
+            const sockB = isDragged && d!.end === 'B' ? d!.hoverSocket : r.socketB;
             const sockC =
                 r.kind === 'y_earphone'
-                    ? isDragged && this.drag!.end === 'C'
-                        ? this.drag!.hoverSocket
+                    ? isDragged && d!.end === 'C'
+                        ? d!.hoverSocket
                         : r.socketC
                     : null;
             r.jackSatisfied = !r.requiresTargetJack || this._anySocketMatchesColor(r.color, sockA, sockB, sockC);
+            segsList[i] = getSegmentsForPositions(pA, pB, pC);
+        }
 
-            return { rope: r, segs: getSegmentsForPositions(pA, pB, pC) };
-        });
-
-        for (let i = 0; i < items.length; i++) {
-            for (let j = i + 1; j < items.length; j++) {
-                const it1 = items[i];
-                const it2 = items[j];
-                let hit: Vec2 | null = null;
-                for (let s1 = 0; s1 < it1.segs.length && !hit; s1++) {
-                    for (let s2 = 0; s2 < it2.segs.length && !hit; s2++) {
-                        hit = segmentsCollide(
-                            it1.segs[s1][0],
-                            it1.segs[s1][1],
-                            it2.segs[s2][0],
-                            it2.segs[s2][1]
-                        );
-                    }
-                }
+        for (let i = 0; i < n; i++) {
+            const r1 = active[i];
+            const s1 = segsList[i];
+            for (let j = i + 1; j < n; j++) {
+                const r2 = active[j];
+                const hit = ropeSegmentsCollide(s1, segsList[j]);
                 if (hit) {
-                    it1.rope.crossingCount++;
-                    it2.rope.crossingCount++;
-                    const visualHit = this._findVisualCrossingBetween(it1.rope, it2.rope) ?? hit;
-                    this.crossings.push({
+                    r1.crossingCount++;
+                    r2.crossingCount++;
+                    const visualHit = this._findVisualCrossingBetween(r1, r2) ?? hit;
+                    outCrossings.push({
                         x: visualHit.x,
                         y: visualHit.y,
-                        ropeA: it1.rope.id,
-                        ropeB: it2.rope.id,
+                        ropeA: r1.id,
+                        ropeB: r2.id,
                     });
                 }
             }
         }
 
-        // Mark ring-group ropes that are individually ready but waiting on their coupled partner!
-        const ringGroups = new Map<number, RopeEntity[]>();
-        for (const r of active) {
-            if (r.ringGroupId !== null) {
-                let g = ringGroups.get(r.ringGroupId);
-                if (!g) {
-                    g = [];
-                    ringGroups.set(r.ringGroupId, g);
+        // Mark ring-group ropes that are individually ready but waiting on their coupled partner (zero Map alloc!)
+        for (let i = 0; i < n; i++) {
+            const r = active[i];
+            const rg = r.ringGroupId;
+            if (rg === null || r.crossingCount !== 0 || !r.jackSatisfied) continue;
+            for (let j = 0; j < n; j++) {
+                if (i === j) continue;
+                const partner = active[j];
+                if (partner.ringGroupId === rg && (partner.crossingCount !== 0 || !partner.jackSatisfied)) {
+                    r.waitingOnRingPartner = true;
+                    break;
                 }
-                g.push(r);
             }
         }
-        ringGroups.forEach((group) => {
-            const allReady = group.every((r) => r.crossingCount === 0 && r.jackSatisfied);
-            if (!allReady) {
-                for (const r of group) {
-                    if (r.crossingCount === 0 && r.jackSatisfied) {
-                        r.waitingOnRingPartner = true;
-                    }
-                }
-            }
-        });
     }
 
     // ============================================================================
@@ -1934,88 +2819,62 @@ export class UntangleModel {
 
     private _evaluateSimState(ropes: readonly SimRope[]): {
         totalCrossings: number;
-        perRopeCrossings: Map<number, number>;
         unsatisfiedJacks: number;
         clearableIds: Set<number>;
     } {
-        const perRopeCrossings = new Map<number, number>();
-        const segLists: Array<Array<[Vec2, Vec2]>> = new Array(ropes.length);
+        const len = ropes.length;
+        const crossCounts = new Int32Array(len);
+        const jackReady = new Uint8Array(len);
+        const segLists: Array<Array<[Vec2, Vec2]>> = new Array(len);
         let unsatisfiedJacks = 0;
 
-        for (let i = 0; i < ropes.length; i++) {
+        for (let i = 0; i < len; i++) {
             const r = ropes[i];
-            perRopeCrossings.set(r.id, 0);
             const pA = this.sockets[r.a];
             const pB = this.sockets[r.b];
             const pC = r.kind === 'y_earphone' && r.c !== null ? this.sockets[r.c] : null;
             segLists[i] = getSegmentsForPositions(pA, pB, pC);
-            if (r.requiresTargetJack && !this._anySocketMatchesColor(r.color, r.a, r.b, r.c)) {
-                unsatisfiedJacks++;
-            }
+            const jOk = !r.requiresTargetJack || this._anySocketMatchesColor(r.color, r.a, r.b, r.c);
+            jackReady[i] = jOk ? 1 : 0;
+            if (!jOk) unsatisfiedJacks++;
         }
 
         let totalCrossings = 0;
-        for (let i = 0; i < ropes.length; i++) {
-            for (let j = i + 1; j < ropes.length; j++) {
-                let crossed = false;
-                const s1 = segLists[i];
-                const s2 = segLists[j];
-                for (let u = 0; u < s1.length && !crossed; u++) {
-                    for (let v = 0; v < s2.length && !crossed; v++) {
-                        if (segmentsCollide(s1[u][0], s1[u][1], s2[v][0], s2[v][1])) {
-                            crossed = true;
-                        }
-                    }
-                }
-                if (crossed) {
+        for (let i = 0; i < len; i++) {
+            const s1 = segLists[i];
+            for (let j = i + 1; j < len; j++) {
+                if (ropeSegmentsCollide(s1, segLists[j])) {
                     totalCrossings++;
-                    perRopeCrossings.set(ropes[i].id, (perRopeCrossings.get(ropes[i].id) ?? 0) + 1);
-                    perRopeCrossings.set(ropes[j].id, (perRopeCrossings.get(ropes[j].id) ?? 0) + 1);
+                    crossCounts[i]++;
+                    crossCounts[j]++;
                 }
             }
         }
 
-        const clearableIds = this._computeClearableFromMetrics(ropes, perRopeCrossings);
-        return { totalCrossings, perRopeCrossings, unsatisfiedJacks, clearableIds };
+        const clearableIds = new Set<number>();
+        for (let i = 0; i < len; i++) {
+            if (crossCounts[i] !== 0 || jackReady[i] === 0) continue;
+            const r = ropes[i];
+            const rg = r.ringGroupId;
+            if (rg !== null) {
+                let allRingReady = true;
+                for (let k = 0; k < len; k++) {
+                    if (ropes[k].ringGroupId === rg && (crossCounts[k] !== 0 || jackReady[k] === 0)) {
+                        allRingReady = false;
+                        break;
+                    }
+                }
+                if (allRingReady) clearableIds.add(r.id);
+            } else {
+                clearableIds.add(r.id);
+            }
+        }
+
+        return { totalCrossings, unsatisfiedJacks, clearableIds };
     }
 
     private _findClearableIds(ropes: readonly SimRope[]): Set<number> {
         return this._evaluateSimState(ropes).clearableIds;
-    }
-
-    private _computeClearableFromMetrics(ropes: readonly SimRope[], perRope: Map<number, number>): Set<number> {
-        const indReady = new Set<number>();
-        const ringGroups = new Map<number, number[]>();
-
-        for (let i = 0; i < ropes.length; i++) {
-            const r = ropes[i];
-            const xCount = perRope.get(r.id) ?? 0;
-            const jackOk = !r.requiresTargetJack || this._anySocketMatchesColor(r.color, r.a, r.b, r.c);
-            if (xCount === 0 && jackOk) indReady.add(r.id);
-            if (r.ringGroupId !== null) {
-                let g = ringGroups.get(r.ringGroupId);
-                if (!g) {
-                    g = [];
-                    ringGroups.set(r.ringGroupId, g);
-                }
-                g.push(r.id);
-            }
-        }
-
-        const clearable = new Set<number>();
-        for (let i = 0; i < ropes.length; i++) {
-            const r = ropes[i];
-            if (!indReady.has(r.id)) continue;
-            if (r.ringGroupId !== null) {
-                const members = ringGroups.get(r.ringGroupId)!;
-                if (members.every((id) => indReady.has(id))) {
-                    clearable.add(r.id);
-                }
-            } else {
-                clearable.add(r.id);
-            }
-        }
-        return clearable;
     }
 
     private _canRotateSimDial(ropes: readonly SimRope[], dir: 1 | -1): boolean {
@@ -2040,16 +2899,31 @@ export class UntangleModel {
         return hasAnyInner;
     }
 
-    private _enumerateSimMoves(ropes: readonly SimRope[]): SolverStep[] {
+    private _checkDustCapUnlocks(prevCleared: number, nextCleared: number): void {
+        for (let i = 0; i < this.sockets.length; i++) {
+            const s = this.sockets[i];
+            const need = s.unlockAfterClears ?? 0;
+            if (need > 0 && prevCleared < need && nextCleared >= need) {
+                s.capPopAnim = 1;
+                const vp = this.getSocketVisualPos(s.id);
+                this._pendingUnlockedSockets.push({ socketId: s.id, x: vp.x, y: vp.y });
+            }
+        }
+    }
+
+    private _enumerateSimMoves(ropes: readonly SimRope[], respectDustCaps = true): SolverStep[] {
         const occ = new Uint8Array(this.sockets.length);
         for (let i = 0; i < ropes.length; i++) {
             occ[ropes[i].a] = 1;
             occ[ropes[i].b] = 1;
             if (ropes[i].c !== null) occ[ropes[i].c!] = 1;
         }
+        const simCleared = Math.max(0, this.totalRopes - ropes.length);
         const empty: number[] = [];
         for (let s = 0; s < this.sockets.length; s++) {
-            if (!occ[s]) empty.push(s);
+            if (occ[s]) continue;
+            if (respectDustCaps && this.isSocketCapped(s, simCleared)) continue;
+            empty.push(s);
         }
 
         const moves: SolverStep[] = [];
@@ -2088,33 +2962,57 @@ export class UntangleModel {
         return moves;
     }
 
-    private _applySimMoveWithCascade(ropes: readonly SimRope[], mv: SolverStep): SimRope[] {
+    private _applySimMoveWithCascadeEval(
+        ropes: readonly SimRope[],
+        mv: SolverStep
+    ): {
+        next: SimRope[];
+        evalState: { totalCrossings: number; unsatisfiedJacks: number; clearableIds: Set<number> } | null;
+    } {
         let next: SimRope[];
         if (mv.kind === 'rotate_dial') {
-            next = ropes.map((r) => ({
-                ...r,
-                a: this._rotateSocketIndex(r.a, mv.dir),
-                b: this._rotateSocketIndex(r.b, mv.dir),
-                c: r.c !== null ? this._rotateSocketIndex(r.c, mv.dir) : null,
-            }));
-        } else {
-            next = ropes.map((r) => {
-                if (r.id !== mv.ropeId) return r;
-                return {
+            next = new Array(ropes.length);
+            for (let i = 0; i < ropes.length; i++) {
+                const r = ropes[i];
+                next[i] = {
                     ...r,
-                    a: mv.end === 'A' ? mv.toSocket : r.a,
-                    b: mv.end === 'B' ? mv.toSocket : r.b,
-                    c: mv.end === 'C' ? mv.toSocket : r.c,
+                    a: this._rotateSocketIndex(r.a, mv.dir),
+                    b: this._rotateSocketIndex(r.b, mv.dir),
+                    c: r.c !== null ? this._rotateSocketIndex(r.c, mv.dir) : null,
                 };
-            });
+            }
+        } else {
+            next = new Array(ropes.length);
+            for (let i = 0; i < ropes.length; i++) {
+                const r = ropes[i];
+                if (r.id !== mv.ropeId) {
+                    next[i] = r;
+                } else {
+                    next[i] = {
+                        ...r,
+                        a: mv.end === 'A' ? mv.toSocket : r.a,
+                        b: mv.end === 'B' ? mv.toSocket : r.b,
+                        c: mv.end === 'C' ? mv.toSocket : r.c,
+                    };
+                }
+            }
         }
 
+        let lastEval: { totalCrossings: number; unsatisfiedJacks: number; clearableIds: Set<number> } | null = null;
         while (next.length > 0) {
-            const clearIds = this._findClearableIds(next);
-            if (clearIds.size === 0) break;
-            next = next.filter((r) => !clearIds.has(r.id));
+            lastEval = this._evaluateSimState(next);
+            if (lastEval.clearableIds.size === 0) break;
+            const filtered: SimRope[] = [];
+            for (let i = 0; i < next.length; i++) {
+                if (!lastEval.clearableIds.has(next[i].id)) filtered.push(next[i]);
+            }
+            next = filtered;
         }
-        return next;
+        return { next, evalState: next.length > 0 ? lastEval : null };
+    }
+
+    private _applySimMoveWithCascade(ropes: readonly SimRope[], mv: SolverStep): SimRope[] {
+        return this._applySimMoveWithCascadeEval(ropes, mv).next;
     }
 
     private _encodeSimKey(ropes: readonly SimRope[]): string {
@@ -2122,7 +3020,42 @@ export class UntangleModel {
         for (let i = 0; i < ropes.length; i++) {
             const r = ropes[i];
             if (r.c !== null) {
-                s += `${r.id}:${r.a},${r.b},${r.c}|`;
+                // Canonicalize symmetric unpinned Y-earphone ends (up to 6x state-space reduction per Y-cable!)
+                if (!r.pinnedA && !r.pinnedB && !r.pinnedC) {
+                    let x = r.a;
+                    let y = r.b;
+                    let z = r.c;
+                    if (x > y) {
+                        const t = x;
+                        x = y;
+                        y = t;
+                    }
+                    if (y > z) {
+                        const t = y;
+                        y = z;
+                        z = t;
+                    }
+                    if (x > y) {
+                        const t = x;
+                        x = y;
+                        y = t;
+                    }
+                    s += `${r.id}:${x},${y},${z}|`;
+                } else if (r.pinnedA && !r.pinnedB && !r.pinnedC) {
+                    const lo = r.b < r.c ? r.b : r.c;
+                    const hi = r.b < r.c ? r.c : r.b;
+                    s += `${r.id}:A${r.a},${lo},${hi}|`;
+                } else if (r.pinnedB && !r.pinnedA && !r.pinnedC) {
+                    const lo = r.a < r.c ? r.a : r.c;
+                    const hi = r.a < r.c ? r.c : r.a;
+                    s += `${r.id}:B${r.b},${lo},${hi}|`;
+                } else if (r.pinnedC && !r.pinnedA && !r.pinnedB) {
+                    const lo = r.a < r.b ? r.a : r.b;
+                    const hi = r.a < r.b ? r.b : r.a;
+                    s += `${r.id}:C${r.c},${lo},${hi}|`;
+                } else {
+                    s += `${r.id}:${r.a},${r.b},${r.c}|`;
+                }
             } else {
                 const lo = r.a < r.b ? r.a : r.b;
                 const hi = r.a < r.b ? r.b : r.a;
@@ -2177,42 +3110,74 @@ export class UntangleModel {
     }
 
     /**
-     * Fast Guided A* Solver: finds winning paths up to 9 moves deep in < 8ms for both verification & Smart Hint!
+     * Fast Guided A* Solver with O(log N) binary min-heap & single-pass cascade evaluation:
+     * finds winning paths up to 11 moves deep in minimal time for both verification & Smart Hint!
      */
     private _solveAStar(
         start: readonly SimRope[],
         maxDepth: number,
         maxExpansions: number
-    ): { depth: number; firstMove: SolverStep; path: SolverStep[] } | null {
+    ): { depth: number; firstMove: SolverStep } | null {
         if (start.length === 0) return null;
 
         // First check ultra-fast exact 1..2 step win
         const quick = this._findWinWithinDepthBFS(start, Math.min(2, maxDepth), 450);
         if (quick) {
-            return { depth: quick.depth, firstMove: quick.firstMove, path: [quick.firstMove] };
+            return { depth: quick.depth, firstMove: quick.firstMove };
         }
 
         interface Node {
             state: SimRope[];
+            key: string;
             depth: number;
             score: number;
             firstMove: SolverStep | null;
-            path: SolverStep[];
         }
 
-        const open: Node[] = [{ state: [...start], depth: 0, score: 0, firstMove: null, path: [] }];
-        const bestDepth = new Map<string, number>([[this._encodeSimKey(start), 0]]);
+        const startKey = this._encodeSimKey(start);
+        // Binary min-heap keyed by `score` (O(log N) push/pop vs O(N) linear scan!)
+        const heap: Node[] = [{ state: [...start], key: startKey, depth: 0, score: 0, firstMove: null }];
+        const heapPush = (node: Node): void => {
+            heap.push(node);
+            let idx = heap.length - 1;
+            while (idx > 0) {
+                const parent = (idx - 1) >> 1;
+                if (heap[parent].score <= heap[idx].score) break;
+                const tmp = heap[parent];
+                heap[parent] = heap[idx];
+                heap[idx] = tmp;
+                idx = parent;
+            }
+        };
+        const heapPop = (): Node => {
+            const top = heap[0];
+            const last = heap.pop()!;
+            if (heap.length > 0) {
+                heap[0] = last;
+                let idx = 0;
+                const n = heap.length;
+                while (true) {
+                    const left = (idx << 1) + 1;
+                    const right = left + 1;
+                    let smallest = idx;
+                    if (left < n && heap[left].score < heap[smallest].score) smallest = left;
+                    if (right < n && heap[right].score < heap[smallest].score) smallest = right;
+                    if (smallest === idx) break;
+                    const tmp = heap[idx];
+                    heap[idx] = heap[smallest];
+                    heap[smallest] = tmp;
+                    idx = smallest;
+                }
+            }
+            return top;
+        };
+
+        const bestDepth = new Map<string, number>([[startKey, 0]]);
         let expansions = 0;
 
-        while (open.length > 0 && expansions < maxExpansions) {
-            // Pop lowest-score node (small bounded array -> linear min scan is ultra-fast & zero-overhead!)
-            let bestIdx = 0;
-            for (let i = 1; i < open.length; i++) {
-                if (open[i].score < open[bestIdx].score) bestIdx = i;
-            }
-            const cur = open[bestIdx];
-            open[bestIdx] = open[open.length - 1];
-            open.pop();
+        while (heap.length > 0 && expansions < maxExpansions) {
+            const cur = heapPop();
+            if (cur.depth > (bestDepth.get(cur.key) ?? Infinity)) continue;
             expansions++;
 
             if (cur.depth >= maxDepth) continue;
@@ -2220,11 +3185,11 @@ export class UntangleModel {
 
             for (let i = 0; i < moves.length; i++) {
                 const mv = moves[i];
-                const next = this._applySimMoveWithCascade(cur.state, mv);
+                const { next, evalState } = this._applySimMoveWithCascadeEval(cur.state, mv);
                 const nd = cur.depth + 1;
                 const firstMove = cur.firstMove ?? mv;
                 if (next.length === 0) {
-                    return { depth: nd, firstMove, path: [...cur.path, mv] };
+                    return { depth: nd, firstMove };
                 }
                 if (nd >= maxDepth) continue;
                 const key = this._encodeSimKey(next);
@@ -2232,14 +3197,15 @@ export class UntangleModel {
                 if (prevD !== undefined && prevD <= nd) continue;
                 bestDepth.set(key, nd);
 
-                const m = this._evaluateSimState(next);
-                const h = next.length * 7 + m.totalCrossings * 3.5 + m.unsatisfiedJacks * 6;
-                open.push({
+                const totalCrossings = evalState ? evalState.totalCrossings : 0;
+                const unsatisfiedJacks = evalState ? evalState.unsatisfiedJacks : 0;
+                const h = next.length * 7 + totalCrossings * 3.5 + unsatisfiedJacks * 6;
+                heapPush({
                     state: next,
+                    key,
                     depth: nd,
                     score: nd * 10 + h,
                     firstMove,
-                    path: [...cur.path, mv],
                 });
             }
         }
@@ -2288,34 +3254,44 @@ export class UntangleModel {
         };
     }
 
-    private _getRopeEndVisualAnchor(r: RopeEntity, end: RopeEndId, isDragged: boolean): Vec2 {
+    private _writeRopeEndVisualAnchor(r: RopeEntity, end: RopeEndId, isDragged: boolean, out: Vec2): void {
         if (isDragged && this.drag && this.drag.end === end) {
-            return this._getActiveDragAnchor();
+            this._writeActiveDragAnchor(out);
+            return;
         }
         const f = this.plugFlight;
         if (f && f.ropeId === r.id && f.end === end) {
             const p = Math.min(1, f.t / Math.max(0.01, f.dur));
             const ease = p * p * (3 - 2 * p);
             const arcY = -Math.sin(p * Math.PI) * ROPE_FEEL.PLUG_FLIGHT_ARC_PX;
-            return {
-                x: f.fromX + (f.toX - f.fromX) * ease,
-                y: f.fromY + (f.toY - f.fromY) * ease + arcY,
-            };
+            out.x = f.fromX + (f.toX - f.fromX) * ease;
+            out.y = f.fromY + (f.toY - f.fromY) * ease + arcY;
+            return;
         }
         const sockId = end === 'A' ? r.socketA : end === 'B' ? r.socketB : r.socketC!;
-        return this.getSocketVisualPos(sockId);
+        this._writeSocketVisualPos(sockId, out);
+    }
+
+    private _writeActiveDragAnchor(out: Vec2): void {
+        if (!this.drag) {
+            out.x = LAYOUT.boardCenterX;
+            out.y = LAYOUT.boardCenterY;
+            return;
+        }
+        if (this.drag.hoverSocket !== null) {
+            this._writeSocketVisualPos(this.drag.hoverSocket, out);
+            out.x = this.drag.x * 0.25 + out.x * 0.75;
+            out.y = this.drag.y * 0.25 + out.y * 0.75;
+            return;
+        }
+        out.x = this.drag.x;
+        out.y = this.drag.y;
     }
 
     private _getActiveDragAnchor(): Vec2 {
-        if (!this.drag) return { x: LAYOUT.boardCenterX, y: LAYOUT.boardCenterY };
-        if (this.drag.hoverSocket !== null) {
-            const s = this.sockets[this.drag.hoverSocket];
-            return {
-                x: this.drag.x * 0.25 + s.x * 0.75,
-                y: this.drag.y * 0.25 + s.y * 0.75,
-            };
-        }
-        return { x: this.drag.x, y: this.drag.y };
+        const out: Vec2 = { x: LAYOUT.boardCenterX, y: LAYOUT.boardCenterY };
+        this._writeActiveDragAnchor(out);
+        return out;
     }
 
     private _findSnapEmptySocket(
@@ -2329,11 +3305,12 @@ export class UntangleModel {
         let bestDist: number = ROPE_FEEL.SOCKET_SNAP_RADIUS;
         for (let i = 0; i < this.sockets.length; i++) {
             const s = this.sockets[i];
-            if (s.id === excludeSocket || s.occupantRopeId !== null) continue;
+            if (s.id === excludeSocket || s.occupantRopeId !== null || this.isSocketCapped(s.id)) continue;
             if (stretchAnchor && stretchMax !== null) {
                 if (Math.hypot(s.x - stretchAnchor.x, s.y - stretchAnchor.y) > stretchMax + 1) continue;
             }
-            const d = Math.hypot(x - s.x, y - s.y);
+            const vp = this.getSocketVisualPos(s.id);
+            const d = Math.hypot(x - vp.x, y - vp.y);
             if (d < bestDist) {
                 bestDist = d;
                 best = s.id;
@@ -2346,25 +3323,35 @@ export class UntangleModel {
         const pt: Vec2 = { x, y };
         let best: RopeEntity | null = null;
         let bestD2 = maxRadius * maxRadius;
+        const directHitSq = 18 * 18;
         for (let i = 0; i < this.ropes.length; i++) {
             const r = this.ropes[i];
             if (r.state !== 'active') continue;
+            let ropeMinD2 = Infinity;
             const chains = r.kind === 'y_earphone' ? [r.nodes, r.branchB, r.branchC] : [r.nodes];
             for (let c = 0; c < chains.length; c++) {
                 const chain = chains[c];
                 for (let k = 0; k < chain.length - 1; k++) {
                     const d2 = pointToSegmentDistSq(pt, chain[k], chain[k + 1]);
-                    if (d2 < bestD2) {
-                        bestD2 = d2;
-                        best = r;
-                    }
+                    if (d2 < ropeMinD2) ropeMinD2 = d2;
                 }
+            }
+            if (ropeMinD2 > maxRadius * maxRadius) continue;
+            // WYSIWYG Snip: when tapping directly on overlapping crossing cables, prefer the visually topmost rope!
+            if (best && ropeMinD2 <= directHitSq && bestD2 <= directHitSq) {
+                if (r.zOrder > best.zOrder) {
+                    best = r;
+                    bestD2 = ropeMinD2;
+                }
+            } else if (ropeMinD2 < bestD2) {
+                best = r;
+                bestD2 = ropeMinD2;
             }
         }
         return best;
     }
 
-    private _moveRopeEndInternal(rope: RopeEntity, end: RopeEndId, toSocket: number): void {
+    private _moveRopeEndInternal(rope: RopeEntity, end: RopeEndId, toSocket: number, applySquash = true): void {
         const oldSocket = this._getRopeEndSocket(rope, end);
         if (this.sockets[oldSocket].occupantRopeId === rope.id) {
             this.sockets[oldSocket].occupantRopeId = null;
@@ -2372,13 +3359,13 @@ export class UntangleModel {
         }
         if (end === 'A') {
             rope.socketA = toSocket;
-            rope.squashA = 1;
+            if (applySquash) rope.squashA = 1;
         } else if (end === 'B') {
             rope.socketB = toSocket;
-            rope.squashB = 1;
+            if (applySquash) rope.squashB = 1;
         } else {
             rope.socketC = toSocket;
-            rope.squashC = 1;
+            if (applySquash) rope.squashC = 1;
         }
         this.sockets[toSocket].occupantRopeId = rope.id;
         this.sockets[toSocket].occupantEnd = end;
@@ -2470,21 +3457,23 @@ export class UntangleModel {
         const minDist = ROPE_FEEL.ROPE_REPEL_DIST;
         const minD2 = minDist * minDist;
         const str = ROPE_FEEL.ROPE_REPEL_STRENGTH;
-        const active = this.ropes.filter((r) => r.state === 'active');
+        const ropes = this.ropes;
+        const rLen = ropes.length;
+        const draggedId = this.drag ? this.drag.ropeId : -1;
 
-        for (let i = 0; i < active.length; i++) {
-            const rA = active[i];
-            if (this.drag && this.drag.ropeId === rA.id) continue;
-            const cA = rA.kind === 'y_earphone' ? [rA.nodes, rA.branchB, rA.branchC] : [rA.nodes];
-            for (let j = i + 1; j < active.length; j++) {
-                const rB = active[j];
-                if (this.drag && this.drag.ropeId === rB.id) continue;
-                const cB = rB.kind === 'y_earphone' ? [rB.nodes, rB.branchB, rB.branchC] : [rB.nodes];
+        for (let i = 0; i < rLen; i++) {
+            const rA = ropes[i];
+            if (rA.state !== 'active' || rA.id === draggedId) continue;
+            const cALen = rA.kind === 'y_earphone' ? 3 : 1;
+            for (let j = i + 1; j < rLen; j++) {
+                const rB = ropes[j];
+                if (rB.state !== 'active' || rB.id === draggedId) continue;
+                const cBLen = rB.kind === 'y_earphone' ? 3 : 1;
 
-                for (let u = 0; u < cA.length; u++) {
-                    const nA = cA[u];
-                    for (let v = 0; v < cB.length; v++) {
-                        const nB = cB[v];
+                for (let u = 0; u < cALen; u++) {
+                    const nA = u === 0 ? rA.nodes : u === 1 ? rA.branchB : rA.branchC;
+                    for (let v = 0; v < cBLen; v++) {
+                        const nB = v === 0 ? rB.nodes : v === 1 ? rB.branchB : rB.branchC;
                         for (let a = 2; a < nA.length - 2; a += 2) {
                             for (let b = 2; b < nB.length - 2; b += 2) {
                                 const dx = nB[b].x - nA[a].x;
@@ -2629,6 +3618,7 @@ export class UntangleModel {
         let bestCandidate: {
             ropes: SimRope[];
             targetColors: Array<RopeColorId | null>;
+            cappedSockets: number[];
             minDepth: number;
             score: number;
         } | null = null;
@@ -2653,6 +3643,37 @@ export class UntangleModel {
                 ? Math.max(cfg.minMoves + 1, Math.round(cfg.scrambleMoves * Math.max(0.38, 1 - (retry - 9) * 0.06)))
                 : cfg.scrambleMoves;
             const scrambleCfg = effScramble === cfg.scrambleMoves ? cfg : { ...cfg, scrambleMoves: effScramble };
+
+            // Assign optional Dust-Cap Locked Sockets (🔐) onto neutral unoccupied staging sockets BEFORE scrambling!
+            for (let s = 0; s < this.sockets.length; s++) {
+                this.sockets[s].unlockAfterClears = undefined;
+                this.sockets[s].capPopAnim = 0;
+            }
+            const capCount = cfg.cappedSocketCount ?? 0;
+            const cappedSocketIds: number[] = [];
+            if (capCount > 0) {
+                const usedInBuilt = new Uint8Array(this.sockets.length);
+                for (let bi = 0; bi < built.ropes.length; bi++) {
+                    const br = built.ropes[bi];
+                    usedInBuilt[br.a] = 1;
+                    usedInBuilt[br.b] = 1;
+                    if (br.c !== null) usedInBuilt[br.c] = 1;
+                }
+                const freeNeutrals: number[] = [];
+                for (let s = 0; s < this.sockets.length; s++) {
+                    if (!usedInBuilt[s] && built.targetColors[s] === null && !this._isInnerSocket(s)) {
+                        freeNeutrals.push(s);
+                    }
+                }
+                // Keep at least 1 open unlocked empty socket so initial moves are always playable!
+                const maxCaps = Math.min(capCount, Math.max(0, freeNeutrals.length - 1));
+                for (let ci = 0; ci < maxCaps; ci++) {
+                    const pickIdx = Math.floor(rng() * freeNeutrals.length);
+                    const capSid = freeNeutrals.splice(pickIdx, 1)[0];
+                    this.sockets[capSid].unlockAfterClears = 1;
+                    cappedSocketIds.push(capSid);
+                }
+            }
 
             const scrambled = this._reverseScramble(built.ropes, scrambleCfg, rng);
             const initEval = this._evaluateSimState(scrambled);
@@ -2695,6 +3716,7 @@ export class UntangleModel {
                 bestCandidate = {
                     ropes: scrambled.map((r) => ({ ...r })),
                     targetColors: [...built.targetColors],
+                    cappedSockets: [...cappedSocketIds],
                     minDepth: solvedDepth,
                     score,
                 };
@@ -2713,10 +3735,33 @@ export class UntangleModel {
         if (bestCandidate) {
             for (let s = 0; s < this.sockets.length; s++) {
                 this.sockets[s].targetColor = bestCandidate.targetColors[s];
+                this.sockets[s].unlockAfterClears = undefined;
+                this.sockets[s].capPopAnim = 0;
+            }
+            for (let ci = 0; ci < bestCandidate.cappedSockets.length; ci++) {
+                this.sockets[bestCandidate.cappedSockets[ci]].unlockAfterClears = 1;
             }
             this._materializeSimRopes(bestCandidate.ropes);
             this._finalizeLevelBudget(bestCandidate.minDepth, ddaBonusMoves);
         } else {
+            this.config = {
+                ...this.config,
+                shape: 'studio_grid',
+                hasRotaryDial: false,
+                socketCount: 8,
+                ropeCount: 3,
+                yCableCount: 0,
+                targetJackCount: 2,
+                shortCordCount: 0,
+                ringPairCount: 0,
+                pinnedEnds: 0,
+                moveSlack: 3,
+            };
+            this.sockets = this._buildBoardSockets('studio_grid', 8);
+            this.hasRotaryDial = false;
+            this.innerSocketStart = 0;
+            this.innerSocketCount = 0;
+            this.totalRopes = 3;
             this._buildLv4HuarongdaoSwap();
             this._finalizeLevelBudget(3, ddaBonusMoves);
         }
@@ -2733,11 +3778,16 @@ export class UntangleModel {
         const finalSolved = this.solveCurrentBoard(Math.max(10, this.config.maxMoves + 2));
         const exactMin = finalSolved ? finalSolved.depth : Math.max(1, solverEstimate);
         this.verifiedMinMoves = exactMin;
-        // 3-star par = exactMin on short/medium puzzles (<=4), exactMin + 1 on deep 5+ puzzles!
-        this.parMoves = exactMin >= 5 ? exactMin + 1 : exactMin;
+        // 3-star par: exactMin on short/medium (<=4) OR tight Bosses (moveSlack <= 1), exactMin + 1 otherwise!
+        this.parMoves = exactMin >= 5 && this.config.moveSlack >= 2 ? exactMin + 1 : exactMin;
         this.moveBudget = exactMin + this.config.moveSlack + ddaBonusMoves;
         // Position the optional locked Reserve Extra Socket cleanly away from all sockets & corner buttons (Lv 3+)
-        this.extraSocketPos = this.config.level >= 3 || this.isDailyMode ? this._computeReserveSocketPos() : null;
+        if (!this.extraSocketUnlocked) {
+            this.extraSocketPos =
+                this.config.level >= 3 || this.isDailyMode || this.isCustomKnotMode
+                    ? this._computeReserveSocketPos()
+                    : null;
+        }
     }
 
     private _computeReserveSocketPos(): Vec2 {

@@ -100,8 +100,9 @@ export const ROPE_FEEL = {
     HAPTIC_THROTTLE_MS: 110,
     UNCROSS_AUDIO_THROTTLE_MS: 75,
     CORD_BRUSH_THROTTLE_MS: 95,
-    /** Extra moves granted on Revive */
+    /** Extra moves granted on Revive & mid-game +3 lifeline */
     REVIVE_BONUS_MOVES: 5,
+    ADD_MOVES_BONUS: 3,
     /** Silent DDA mercy: after 2 consecutive fails on the SAME level, add +1 grace move (max +2) */
     DDA_FAIL_THRESHOLD: 2,
     DDA_MAX_BONUS_MOVES: 2,
@@ -239,6 +240,34 @@ export const ROPE_COLOR_MAP: Record<RopeColorId, RopeColorDef> = ROPE_COLORS.red
     },
     {} as Record<RopeColorId, RopeColorDef>
 );
+
+/** Colorblind-accessible channel index (1..8) paired 1-to-1 with each RopeColorId */
+export const ROPE_COLOR_CHANNEL: Record<RopeColorId, number> = {
+    coral: 1,
+    cobalt: 2,
+    sun: 3,
+    mint: 4,
+    tangerine: 5,
+    violet: 6,
+    sky: 7,
+    berry: 8,
+};
+
+export interface SceneThemeUnlockDef {
+    readonly id: SkinThemeId;
+    readonly unlockLv: number;
+    readonly earlyCostCoins: number;
+    readonly tierTagZh: string;
+}
+
+/** Progressive Scene Theme Unlock Schedule (auto-unlocked by Big Tier OR early-unlockable with Coins!) */
+export const SCENE_THEME_UNLOCKS: readonly SceneThemeUnlockDef[] = [
+    { id: 'toy', unlockLv: 1, earlyCostCoins: 0, tierTagZh: '初始' },
+    { id: 'denim', unlockLv: 10, earlyCostCoins: 180, tierTagZh: 'T2·Lv10' },
+    { id: 'wood', unlockLv: 15, earlyCostCoins: 260, tierTagZh: 'T3·Lv15' },
+    { id: 'powerstrip', unlockLv: 20, earlyCostCoins: 340, tierTagZh: 'T4·Lv20' },
+    { id: 'djdeck', unlockLv: 25, earlyCostCoins: 420, tierTagZh: 'T5·Lv25' },
+];
 
 export const PLUG_STYLES: readonly PlugStyle[] = ['earbud', 'jack35', 'typec', 'usba'];
 
@@ -387,7 +416,8 @@ export function getNextTierPreview(currentTier: number): { nameZh: string; scene
     if (currentTier === 3) return { nameZh: 'T4 🎛四维合流', sceneZh: '桌底排插' };
     if (currentTier === 4) return { nameZh: 'T5 🔩单孔极限', sceneZh: '黑金打碟台' };
     if (currentTier === 5) return { nameZh: 'T6 🔥双环宗师', sceneZh: '黑金打碟台' };
-    return { nameZh: `T${currentTier + 1} ∞无尽宗师`, sceneZh: '黑金打碟台' };
+    if (currentTier === 6) return { nameZh: 'T7 🔐防尘盖宗师', sceneZh: '黑金打碟台' };
+    return { nameZh: `T${currentTier + 1} ∞防尘无尽`, sceneZh: '黑金打碟台' };
 }
 
 // ============================================================================
@@ -439,17 +469,19 @@ export const TIER_MILESTONES: readonly TierMilestoneDef[] = [
     { level: 15, tagZh: 'Lv 15', titleZh: 'T3 原木束线', subZh: '金属束线环双爆', accent: '#D97706' },
     { level: 20, tagZh: 'Lv 20', titleZh: 'T4 桌底排插', subZh: '四大机制合流', accent: '#EF4444' },
     { level: 25, tagZh: 'Lv 25', titleZh: 'T5 黑金打碟', subZh: '单空孔极限腾挪', accent: '#8B5CF6' },
-    { level: 30, tagZh: 'Lv 30', titleZh: 'T6 双环宗师', subZh: '金银双环无尽阶', accent: '#F59E0B' },
+    { level: 30, tagZh: 'Lv 30', titleZh: 'T6 双环宗师', subZh: '金银双环 · Lv35防尘盖', accent: '#F59E0B' },
 ];
 
-/** Commercial WeChat Traffic-Owner IAA Ad Placement Identifiers */
+/** Commercial WeChat Traffic-Owner IAA Ad Placement Identifiers (Pass-Level First!) */
 export type UntangleRewardSlot =
     | 'hint_refill'
     | 'snip_refill'
     | 'revive_moves'
+    | 'extra_socket'
+    | 'add_moves'
+    | 'skip_level'
     | 'victory_double_coins'
     | 'skin_unlock'
-    | 'extra_socket'
     | 'skin_trial'
     | 'checkin_double';
 
@@ -503,6 +535,10 @@ export const UNTANGLE_AD_CONFIG: UntangleAdConfig = {
 /** Soft-Currency Economy & IAA Refill Balance Tokens */
 export const ECONOMY_CONFIG = {
     START_COINS: 80,
+    START_HINTS: 2,
+    START_SNIPS: 1,
+    BOSS_CHEST_HINTS: 1,
+    BOSS_EVEN_CHEST_SNIPS: 1,
     COIN_BASE_WIN: 20,
     COIN_PER_STAR: 10,
     COIN_PER_COMBO: 5,
@@ -511,6 +547,7 @@ export const ECONOMY_CONFIG = {
     HINT_REFILL_COINS: 60,
     SNIP_REFILL_COINS: 80,
     EXTRA_SOCKET_COINS: 90,
+    ADD_MOVES_COINS: 60,
     HINT_REFILL_AMOUNT: 2,
     SNIP_REFILL_AMOUNT: 1,
 } as const;
@@ -618,15 +655,15 @@ export interface CheckInRewardDef {
     readonly unlockSkin?: CordSkinId;
 }
 
-/** 7-Day 100% Offline Daily Check-In Retention Ladder */
+/** 7-Day 100% Offline Daily Check-In Retention Ladder (Pass-Level Helper Supplies!) */
 export const DAILY_CHECKIN_REWARDS: readonly CheckInRewardDef[] = [
-    { day: 1, labelZh: '+60 金币', icon: '🪙', coins: 60 },
-    { day: 2, labelZh: '+80 金币', icon: '🪙', coins: 80 },
+    { day: 1, labelZh: '提示 +1', icon: '💡', coins: 40, bonusHints: 1 },
+    { day: 2, labelZh: '剪刀 +1', icon: '✂', coins: 40, bonusSnips: 1 },
     { day: 3, labelZh: '提示 +2', icon: '💡', coins: 40, bonusHints: 2 },
-    { day: 4, labelZh: '+120 金币', icon: '🪙', coins: 120 },
+    { day: 4, labelZh: '提示 +1 剪刀 +1', icon: '🎁', coins: 60, bonusHints: 1, bonusSnips: 1 },
     { day: 5, labelZh: '剪刀 +1', icon: '✂', coins: 60, bonusSnips: 1 },
-    { day: 6, labelZh: '发烧编织线', icon: '🧶', coins: 80, unlockSkin: 'braided' },
-    { day: 7, labelZh: '极光流光限定', icon: '🌈', coins: 200, unlockSkin: 'rainbow' },
+    { day: 6, labelZh: '发烧编织线', icon: '🧶', coins: 80, bonusHints: 1, unlockSkin: 'braided' },
+    { day: 7, labelZh: '极光流光限定', icon: '🌈', coins: 200, bonusHints: 2, bonusSnips: 1, unlockSkin: 'rainbow' },
 ];
 
 export interface HelperLimits {
@@ -672,6 +709,8 @@ export interface TangleLevelConfig {
     readonly ringPairCount: number;
     /** Number of bolted metal anchor ends (🔩) */
     readonly pinnedEnds: number;
+    /** Number of Dust-Cap Locked Sockets (🔐: initially capped, auto-flips open after 1 rope clears!) */
+    readonly cappedSocketCount?: number;
     /** Reverse scramble depth used during generation */
     readonly scrambleMoves: number;
     /** Guaranteed BFS-verified minimum move depth (anti-cheese floor!) */
@@ -883,7 +922,7 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
             isBoss,
             hasRotaryDial: shapes[sub] === 'double_ring',
             mechanicTipZh: null,
-            socketCount: occ + 2,
+            socketCount: shapes[sub] === 'hex_frame' ? Math.max(12, occ + 2) : occ + 2,
             ropeCount,
             yCableCount: yCount,
             targetJackCount: [1, 1, 2, 3, 3][sub],
@@ -941,7 +980,7 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
             isBoss,
             hasRotaryDial: shapes[sub] === 'double_ring',
             mechanicTipZh: null,
-            socketCount: occ + 2,
+            socketCount: shapes[sub] === 'hex_frame' ? Math.max(12, occ + 2) : occ + 2,
             ropeCount,
             yCableCount: yCount,
             targetJackCount: [1, 2, 2, 3, 4][sub],
@@ -999,7 +1038,7 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
             isBoss,
             hasRotaryDial: shapes[sub] === 'double_ring',
             mechanicTipZh: null,
-            socketCount: occ + 2,
+            socketCount: shapes[sub] === 'hex_frame' ? Math.max(12, occ + 2) : occ + 2,
             ropeCount,
             yCableCount: yCount,
             targetJackCount: [2, 2, 2, 3, 4][sub],
@@ -1080,23 +1119,45 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
         };
     }
 
-    // ── T6+ (Lv 30 .. ∞): 🔥 Endless Master Staircase (Dual Rings, 6 Ropes, T6..T∞!) ──
+    // ── T6+ (Lv 30 .. ∞): 🔥 Endless Master Staircase (Dual Rings, Dust-Cap Sockets T7+, All 5 Shapes!) ──
     const endlessIdx = tier - 6; // 0 for T6, 1 for T7, 2 for T8 ...
-    const allShapes: readonly BoardShape[] = ['studio_grid', 'double_ring', 'hex_frame', 'circle_ring'];
+    const allShapes: readonly BoardShape[] =
+        tier >= 7
+            ? ['studio_grid', 'double_ring', 'hex_frame', 'circle_ring', 'dual_rail']
+            : ['studio_grid', 'double_ring', 'hex_frame', 'circle_ring'];
     const shape = allShapes[(tier * 3 + sub) % allShapes.length];
 
+    // T7+ (Lv 35+) debuts Dust-Cap Locked Sockets (🔐: 1 socket stays capped until 1st rope clears!)
+    const cappedSocketCount = tier >= 7 ? 1 : 0;
+
     // Macro-step scaling across infinite tiers (caps safely inside touchable 13–14 socket board geometry!)
-    const useSixRopes = sub >= 2 || endlessIdx >= 2;
+    const useSixRopes = (sub >= 2 || endlessIdx >= 2) && !(cappedSocketCount > 0 && shape === 'dual_rail' && sub === 4);
     const ropeCount = useSixRopes ? 6 : 5;
-    // With 6 ropes (12 sockets) + 1 empty = 13 sockets; with 5 ropes + 1 Y (11) + 1 empty = 12 sockets!
-    const yCableCount = ropeCount === 6 ? (sub >= 4 && endlessIdx >= 1 ? 1 : 0) : sub >= 3 ? 2 : 1;
+    // With cappedSocketCount=1 we guarantee >= 2 empty sockets (1 open + 1 dust-capped) inside 14 sockets!
+    const yCableCount =
+        ropeCount === 6
+            ? cappedSocketCount > 0
+                ? 0
+                : sub >= 4 && endlessIdx >= 1
+                  ? 1
+                  : 0
+            : sub >= 3 && cappedSocketCount === 0
+              ? 2
+              : 1;
     const occ = (ropeCount - yCableCount) * 2 + yCableCount * 3;
-    const emptySockets = sub === 0 && endlessIdx === 0 ? 2 : 1;
-    const socketCount = Math.min(14, occ + emptySockets);
+    const minEmpty = cappedSocketCount > 0 ? 2 : sub === 0 && endlessIdx === 0 ? 2 : 1;
+    let socketCount = Math.min(14, occ + minEmpty);
+    if (shape === 'dual_rail' && socketCount % 2 === 1) {
+        socketCount = Math.min(14, socketCount + 1);
+    }
+    if (shape === 'hex_frame' && socketCount < 12) {
+        socketCount = 12;
+    }
 
     // Dual Coupled Brass Rings (💍×2: Gold + Platinum!) kick in from T6 sub>=2 and all of T7+!
     const ringPairCount = sub >= 2 || endlessIdx >= 1 ? 2 : 1;
-    const shortCordCount = shape === 'studio_grid' || shape === 'double_ring' ? 2 : 1;
+    const shortCordCount =
+        shape === 'dual_rail' ? 0 : shape === 'studio_grid' || shape === 'double_ring' ? 2 : 1;
     const shortMaxReach = Math.max(365, 392 - Math.min(3, endlessIdx) * 6 - sub * 4);
     const maxTargetJacks = yCableCount >= 1 && ringPairCount >= 2 ? 4 : Math.min(5, ropeCount);
     const targetJackCount = Math.min(maxTargetJacks, 3 + Math.floor((sub + Math.min(2, endlessIdx)) / 2));
@@ -1109,7 +1170,7 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
     const maxMoves = Math.min(11, minMoves + (sub <= 1 ? 2 : 3));
     // Sub 0 gets +3 margin; sub 1..3 get +2; high-tier Boss climax (T8+ sub 4) tightens to +1 or +2!
     const moveSlack = sub === 0 ? 3 : isBoss && endlessIdx >= 3 ? 1 : 2;
-    const tierTitle = tier === 6 ? '🔥双环宗师' : `∞ 无尽T${tier}`;
+    const tierTitle = tier === 6 ? '🔥双环宗师' : tier === 7 ? '🔐防尘盖宗师' : `∞ 无尽T${tier}`;
 
     return {
         level: lv,
@@ -1121,7 +1182,11 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
         isBoss,
         hasRotaryDial: shape === 'double_ring',
         mechanicTipZh:
-            tier === 6 && sub === 2 ? '💍×2 双金属束线环！金环与银环各自同步双爆' : null,
+            tier === 6 && sub === 2
+                ? '💍×2 双金属束线环！金环与银环各自同步双爆'
+                : tier === 7 && sub === 0
+                  ? '🔐 灰孔防尘盖：先解开 1 根线，防尘盖自动弹开释放空孔！'
+                  : null,
         socketCount,
         ropeCount,
         yCableCount,
@@ -1130,6 +1195,7 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
         shortMaxReach,
         ringPairCount,
         pinnedEnds,
+        cappedSocketCount,
         scrambleMoves: 12 + Math.min(4, endlessIdx) + sub * 2,
         minMoves,
         maxMoves,

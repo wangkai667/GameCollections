@@ -13,17 +13,23 @@ import {
     DAILY_CHECKIN_REWARDS,
     ECONOMY_CONFIG,
     getTodayDateKey,
+    SCENE_THEME_UNLOCKS,
     SKIN_CYCLE_ORDER,
     SkinPreference,
+    SkinThemeId,
 } from './UntangleConfig';
 
 export interface MetaSavePayload {
     bestLevel: number;
     skinPref: SkinPreference;
+    unlockedSceneThemes?: SkinThemeId[];
     cordSkin: CordSkinId;
     ownedCordSkins: CordSkinId[];
     skinAdProgress?: Partial<Record<CordSkinId, number>>;
     coins: number;
+    hintStock?: number;
+    snipStock?: number;
+    currentStreak?: number;
     sfxEnabled: boolean;
     musicEnabled: boolean;
     hapticsEnabled: boolean;
@@ -52,6 +58,7 @@ export interface VictoryCoinBreakdown {
 export class UntangleMetaStore {
     public bestLevel = 1;
     public skinPref: SkinPreference = 'auto';
+    public unlockedSceneThemes = new Set<SkinThemeId>(['toy']);
     public cordSkin: CordSkinId = 'silicone';
     public ownedCordSkins = new Set<CordSkinId>(['silicone']);
     /** Cumulative rewarded-video watch counts per locked cord skin (persisted!) */
@@ -59,6 +66,11 @@ export class UntangleMetaStore {
     /** Ephemeral 1-level free/ad trial cord skin (cleared on next level load) */
     public trialCordSkin: CordSkinId | null = null;
     public coins: number = ECONOMY_CONFIG.START_COINS;
+    /** Persistent helper inventory so Check-In, Tier Chest & Refill charges never vanish across levels */
+    public hintStock: number = ECONOMY_CONFIG.START_HINTS;
+    public snipStock: number = ECONOMY_CONFIG.START_SNIPS;
+    /** Persisted active endless win streak so relaunching WeChat never silently resets streak */
+    public currentStreak = 0;
 
     public sfxEnabled = true;
     public musicEnabled = true;
@@ -86,12 +98,23 @@ export class UntangleMetaStore {
         if (!raw) return;
         try {
             const data = JSON.parse(raw) as Partial<MetaSavePayload>;
-            if (typeof data.bestLevel === 'number' && data.bestLevel >= 1) this.bestLevel = Math.floor(data.bestLevel);
+            if (typeof data.bestLevel === 'number' && Number.isFinite(data.bestLevel) && data.bestLevel >= 1) {
+                this.bestLevel = Math.floor(data.bestLevel);
+            }
             if (data.skinPref && SKIN_CYCLE_ORDER.includes(data.skinPref)) {
                 this.skinPref = data.skinPref;
             } else if (data.skin === 'toy' || data.skin === 'wood') {
                 this.skinPref = data.skin;
             }
+            if (Array.isArray(data.unlockedSceneThemes)) {
+                for (const th of data.unlockedSceneThemes) {
+                    if (SCENE_THEME_UNLOCKS.some((u) => u.id === th)) this.unlockedSceneThemes.add(th);
+                }
+            }
+            if (this.skinPref !== 'auto') {
+                this.unlockedSceneThemes.add(this.skinPref);
+            }
+            this.syncTierSceneUnlocks();
             if (data.cordSkin && CORD_SKINS.some((s) => s.id === data.cordSkin)) {
                 this.cordSkin = data.cordSkin;
             }
@@ -105,7 +128,7 @@ export class UntangleMetaStore {
             if (data.skinAdProgress && typeof data.skinAdProgress === 'object') {
                 for (const sk of CORD_SKINS) {
                     const v = data.skinAdProgress[sk.id];
-                    if (typeof v === 'number' && v > 0 && !this.ownedCordSkins.has(sk.id)) {
+                    if (typeof v === 'number' && Number.isFinite(v) && v > 0 && !this.ownedCordSkins.has(sk.id)) {
                         this.skinAdProgress[sk.id] = Math.min(sk.adUnlockSteps, Math.floor(v));
                     }
                 }
@@ -113,6 +136,15 @@ export class UntangleMetaStore {
 
             if (typeof data.coins === 'number' && Number.isFinite(data.coins) && data.coins >= 0) {
                 this.coins = Math.floor(data.coins);
+            }
+            if (typeof data.hintStock === 'number' && Number.isFinite(data.hintStock) && data.hintStock >= 0) {
+                this.hintStock = Math.floor(data.hintStock);
+            }
+            if (typeof data.snipStock === 'number' && Number.isFinite(data.snipStock) && data.snipStock >= 0) {
+                this.snipStock = Math.floor(data.snipStock);
+            }
+            if (typeof data.currentStreak === 'number' && Number.isFinite(data.currentStreak) && data.currentStreak >= 0) {
+                this.currentStreak = Math.floor(data.currentStreak);
             }
             if (typeof data.sfxEnabled === 'boolean') this.sfxEnabled = data.sfxEnabled;
             else if (typeof data.muted === 'boolean') this.sfxEnabled = !data.muted;
@@ -123,10 +155,15 @@ export class UntangleMetaStore {
             if (typeof data.hapticsEnabled === 'boolean') this.hapticsEnabled = data.hapticsEnabled;
 
             if (typeof data.dailyDoneDate === 'string') this.dailyDoneDate = data.dailyDoneDate;
-            if (typeof data.dailyBestMoves === 'number' && data.dailyBestMoves >= 1) {
+            if (typeof data.dailyBestMoves === 'number' && Number.isFinite(data.dailyBestMoves) && data.dailyBestMoves >= 1) {
                 this.dailyBestMoves = Math.floor(data.dailyBestMoves);
             }
-            if (typeof data.checkInCount === 'number' && data.checkInCount >= 0 && data.checkInCount <= 7) {
+            if (
+                typeof data.checkInCount === 'number' &&
+                Number.isFinite(data.checkInCount) &&
+                data.checkInCount >= 0 &&
+                data.checkInCount <= 7
+            ) {
                 this.checkInCount = Math.floor(data.checkInCount);
             }
             if (typeof data.lastCheckInDate === 'string') this.lastCheckInDate = data.lastCheckInDate;
@@ -136,10 +173,18 @@ export class UntangleMetaStore {
                     if (ACHIEVEMENTS.some((a) => a.id === id)) this.unlockedBadges.add(id);
                 }
             }
-            if (typeof data.totalClears === 'number' && data.totalClears >= 0) this.totalClears = Math.floor(data.totalClears);
-            if (typeof data.total3Stars === 'number' && data.total3Stars >= 0) this.total3Stars = Math.floor(data.total3Stars);
-            if (typeof data.maxCombo === 'number' && data.maxCombo >= 1) this.maxCombo = Math.floor(data.maxCombo);
-            if (typeof data.maxStreak === 'number' && data.maxStreak >= 0) this.maxStreak = Math.floor(data.maxStreak);
+            if (typeof data.totalClears === 'number' && Number.isFinite(data.totalClears) && data.totalClears >= 0) {
+                this.totalClears = Math.floor(data.totalClears);
+            }
+            if (typeof data.total3Stars === 'number' && Number.isFinite(data.total3Stars) && data.total3Stars >= 0) {
+                this.total3Stars = Math.floor(data.total3Stars);
+            }
+            if (typeof data.maxCombo === 'number' && Number.isFinite(data.maxCombo) && data.maxCombo >= 1) {
+                this.maxCombo = Math.floor(data.maxCombo);
+            }
+            if (typeof data.maxStreak === 'number' && Number.isFinite(data.maxStreak) && data.maxStreak >= 0) {
+                this.maxStreak = Math.floor(data.maxStreak);
+            }
         } catch {
             // Ignore malformed local save
         }
@@ -149,10 +194,14 @@ export class UntangleMetaStore {
         const payload: MetaSavePayload = {
             bestLevel: this.bestLevel,
             skinPref: this.skinPref,
+            unlockedSceneThemes: Array.from(this.unlockedSceneThemes),
             cordSkin: this.cordSkin,
             ownedCordSkins: Array.from(this.ownedCordSkins),
             skinAdProgress: { ...this.skinAdProgress },
             coins: this.coins,
+            hintStock: this.hintStock,
+            snipStock: this.snipStock,
+            currentStreak: this.currentStreak,
             sfxEnabled: this.sfxEnabled,
             musicEnabled: this.musicEnabled,
             hapticsEnabled: this.hapticsEnabled,
@@ -211,20 +260,26 @@ export class UntangleMetaStore {
         return this.claimVictoryMultiplierCoins(2);
     }
 
-    /** Spend coins to refill Smart Hints, Snip Scissors, or Board Extra Reserve Socket (offline F2P path!) */
-    public spendCoinsForHelper(kind: 'hint' | 'snip' | 'extra_socket'): { ok: boolean; cost: number; granted: number } {
+    /** Spend coins to refill Smart Hints, Snip Scissors, Extra Socket, or +3 Moves (offline F2P path!) */
+    public spendCoinsForHelper(
+        kind: 'hint' | 'snip' | 'extra_socket' | 'add_moves'
+    ): { ok: boolean; cost: number; granted: number } {
         const cost =
             kind === 'hint'
                 ? ECONOMY_CONFIG.HINT_REFILL_COINS
                 : kind === 'snip'
                   ? ECONOMY_CONFIG.SNIP_REFILL_COINS
-                  : ECONOMY_CONFIG.EXTRA_SOCKET_COINS;
+                  : kind === 'add_moves'
+                    ? ECONOMY_CONFIG.ADD_MOVES_COINS
+                    : ECONOMY_CONFIG.EXTRA_SOCKET_COINS;
         const granted =
             kind === 'hint'
                 ? ECONOMY_CONFIG.HINT_REFILL_AMOUNT
                 : kind === 'snip'
                   ? ECONOMY_CONFIG.SNIP_REFILL_AMOUNT
-                  : 1;
+                  : kind === 'add_moves'
+                    ? 3
+                    : 1;
         if (this.coins < cost) return { ok: false, cost, granted: 0 };
         this.coins -= cost;
         return { ok: true, cost, granted };
@@ -308,6 +363,54 @@ export class UntangleMetaStore {
         return { status: 'bought_and_equipped', cost: def.costCoins };
     }
 
+    /** Auto-unlocks real-life tabletop themes earned by reaching Big Tiers (Lv10/15/20/25) */
+    public syncTierSceneUnlocks(): SkinThemeId[] {
+        const newlyUnlocked: SkinThemeId[] = [];
+        for (const u of SCENE_THEME_UNLOCKS) {
+            if (this.bestLevel >= u.unlockLv && !this.unlockedSceneThemes.has(u.id)) {
+                this.unlockedSceneThemes.add(u.id);
+                newlyUnlocked.push(u.id);
+            }
+        }
+        this.unlockedSceneThemes.add('toy');
+        return newlyUnlocked;
+    }
+
+    public isSceneThemeUnlocked(id: SkinThemeId): boolean {
+        const def = SCENE_THEME_UNLOCKS.find((u) => u.id === id);
+        if (!def) return false;
+        return this.unlockedSceneThemes.has(id) || this.bestLevel >= def.unlockLv;
+    }
+
+    /** Purchase (early unlock with Coins) or select an unlocked Scene Tabletop Theme */
+    public buyOrSelectSceneTheme(
+        id: SkinThemeId
+    ): { status: 'selected' | 'bought_and_selected' | 'insufficient_coins'; cost: number } {
+        const def = SCENE_THEME_UNLOCKS.find((u) => u.id === id);
+        if (!def) return { status: 'insufficient_coins', cost: 0 };
+        if (this.isSceneThemeUnlocked(id)) {
+            this.unlockedSceneThemes.add(id);
+            this.skinPref = id;
+            return { status: 'selected', cost: 0 };
+        }
+        if (this.coins < def.earlyCostCoins) {
+            return { status: 'insufficient_coins', cost: def.earlyCostCoins };
+        }
+        this.coins -= def.earlyCostCoins;
+        this.unlockedSceneThemes.add(id);
+        this.skinPref = id;
+        return { status: 'bought_and_selected', cost: def.earlyCostCoins };
+    }
+
+    /** First-clear Tier Boss Supply Chest: keeps F2P players supplied with persistent Hints & Snips! */
+    public awardBossSupplyChest(tier: number): { hints: number; snips: number } {
+        const hints = ECONOMY_CONFIG.BOSS_CHEST_HINTS;
+        const snips = tier >= 2 && tier % 2 === 0 ? ECONOMY_CONFIG.BOSS_EVEN_CHEST_SNIPS : 0;
+        this.hintStock += hints;
+        this.snipStock += snips;
+        return { hints, snips };
+    }
+
     /** Instant unlock & equip via IAA Rewarded Video or Day-6/7 Check-In reward */
     public grantAndEquipCordSkin(id: CordSkinId): void {
         this.ownedCordSkins.add(id);
@@ -316,8 +419,12 @@ export class UntangleMetaStore {
         this.trialCordSkin = null;
     }
 
-    /** Offline 7-Day Daily Check-In status */
+    /** Offline 7-Day Daily Check-In status (blocks same-day and backwards-clock-skew double claims!) */
     public canCheckInToday(todayKey: string = getTodayDateKey()): boolean {
+        if (!this.lastCheckInDate) return true;
+        if (/^\d{8}$/.test(todayKey) && /^\d{8}$/.test(this.lastCheckInDate)) {
+            return todayKey > this.lastCheckInDate;
+        }
         return this.lastCheckInDate !== todayKey;
     }
 
@@ -339,6 +446,8 @@ export class UntangleMetaStore {
         const grantedHints = (reward.bonusHints ?? 0) * mult;
         const grantedSnips = (reward.bonusSnips ?? 0) * mult;
         this.coins += grantedCoins;
+        if (grantedHints > 0) this.hintStock += grantedHints;
+        if (grantedSnips > 0) this.snipStock += grantedSnips;
         if (reward.unlockSkin) {
             this.ownedCordSkins.add(reward.unlockSkin);
             delete this.skinAdProgress[reward.unlockSkin];

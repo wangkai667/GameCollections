@@ -23,6 +23,7 @@ const tmpBundle = makeTempMjsPath('untangle_patchbay_v30');
 const tmpCfgBundle = makeTempMjsPath('untangle_cfg_v30');
 const tmpAdBundle = makeTempMjsPath('untangle_ads_v30');
 const tmpMetaBundle = makeTempMjsPath('untangle_meta_v30');
+const tmpAudioBundle = makeTempMjsPath('untangle_audio_v30');
 
 const bundleOpts = (entry, out) => ({
   entryPoints: [path.join(ROOT, entry)],
@@ -38,6 +39,7 @@ await Promise.all([
   esbuild.build(bundleOpts('projects/wc-untangle-cord/src/game/UntangleConfig.ts', tmpCfgBundle)),
   esbuild.build(bundleOpts('projects/wc-untangle-cord/src/game/UntangleAdManager.ts', tmpAdBundle)),
   esbuild.build(bundleOpts('projects/wc-untangle-cord/src/game/UntangleMetaStore.ts', tmpMetaBundle)),
+  esbuild.build(bundleOpts('projects/wc-untangle-cord/src/game/UntangleAudio.ts', tmpAudioBundle)),
 ]);
 
 const { UntangleModel, segmentIntersectStrict, segmentsCollide } = await import(pathToFileURL(tmpBundle).href);
@@ -51,10 +53,13 @@ const {
   DAILY_CHECKIN_REWARDS,
   UNTANGLE_AD_CONFIG,
   ECONOMY_CONFIG,
+  SCENE_THEME_UNLOCKS,
+  ROPE_COLOR_CHANNEL,
   getVictoryMultiplierForPos,
 } = await import(pathToFileURL(tmpCfgBundle).href);
 const { UntangleAdManager } = await import(pathToFileURL(tmpAdBundle).href);
 const { UntangleMetaStore } = await import(pathToFileURL(tmpMetaBundle).href);
+const { UntangleAudio } = await import(pathToFileURL(tmpAudioBundle).href);
 
 function playWithSolverToWin(model, maxSteps = 18) {
   let steps = 0;
@@ -222,14 +227,16 @@ try {
   for (let f = 0; f < 100; f++) lv15.stepPhysics(1 / 60);
   assert.equal(lv15.getRopeById(1).waitingOnRingPartner, true);
   assert.equal(lv15.movePlugToSocket(2, 'A', 1), true);
-  let sawRingShatterCoords = false;
+  let ringShatterEventCount = 0;
   for (let f = 0; f < 120; f++) {
     const ev = lv15.stepPhysics(1 / 60);
     for (const sn of ev.snappedRopes) {
-      if (sn.ringBroken && Number.isFinite(sn.ringX) && Number.isFinite(sn.ringY)) sawRingShatterCoords = true;
+      if (sn.ringBroken && Number.isFinite(sn.ringX) && Number.isFinite(sn.ringY)) {
+        ringShatterEventCount++;
+      }
     }
   }
-  assert.equal(sawRingShatterCoords, true);
+  assert.equal(ringShatterEventCount, 1, 'Coupled Brass Ring must fire EXACTLY 1 ringBroken shatter event per ring!');
   assert.equal(lv15.status, 'won');
 
   const lv15Snip = new UntangleModel(15);
@@ -641,14 +648,1006 @@ try {
   dblCkMeta.claimDailyCheckIn('20261211', 1);
   const dblDay3 = dblCkMeta.claimDailyCheckIn('20261212', 2);
   assert.equal(dblDay3.grantedHints, DAILY_CHECKIN_REWARDS[2].bonusHints * 2, '2× Check-In must double bonus hints!');
+  const expectedHintsAfterD3 =
+    ECONOMY_CONFIG.START_HINTS +
+    (DAILY_CHECKIN_REWARDS[0].bonusHints ?? 0) * 2 +
+    (DAILY_CHECKIN_REWARDS[1].bonusHints ?? 0) +
+    (DAILY_CHECKIN_REWARDS[2].bonusHints ?? 0) * 2;
+  assert.equal(
+    dblCkMeta.hintStock,
+    expectedHintsAfterD3,
+    'Check-In pass-level helper supplies must immediately persist in MetaStore.hintStock!'
+  );
+
+  // 12. Phase A/B/C Regression Guards: Extra-Move Exploit Block, WeChat WebAudio, Persistent Inventory & Scene Unlocks!
+  // 12a. Extra-move exploit strictly blocked once movesUsed >= moveBudget (even during settle window!)
+  const exploitModel = new UntangleModel(3);
+  exploitModel.movesUsed = exploitModel.moveBudget;
+  const r0Sock = exploitModel.sockets[exploitModel.ropes[0].socketA];
+  assert.equal(exploitModel.beginDrag(r0Sock.x, r0Sock.y).kind, 'none', 'Must block drag past moveBudget');
+  assert.equal(exploitModel.selectPlug(exploitModel.ropes[0].id, 'A'), false, 'Must block tap-select past moveBudget');
+  assert.equal(exploitModel.toggleSnipMode(), false, 'Must block arming snip past moveBudget');
+
+  const exploitDial = new UntangleModel(7);
+  exploitDial.movesUsed = exploitDial.moveBudget;
+  assert.equal(exploitDial.rotateInnerDial(1).kind, 'disabled', 'Must block DJ dial past moveBudget');
+
+  // 12b. WeChat native wx.createWebAudioContext() + 'interrupted' state recovery + master compressor wiring!
+  let wxAudioCreated = 0;
+  let wxAudioResumed = 0;
+  let wxCompressorCreated = 0;
+  const fakeParam = () => ({
+    value: 0,
+    setValueAtTime: () => {},
+    setTargetAtTime: () => {},
+    cancelScheduledValues: () => {},
+    linearRampToValueAtTime: () => {},
+    exponentialRampToValueAtTime: () => {},
+  });
+  const fakeNode = () => ({
+    connect: () => {},
+    gain: fakeParam(),
+    frequency: fakeParam(),
+    Q: fakeParam(),
+    threshold: fakeParam(),
+    knee: fakeParam(),
+    ratio: fakeParam(),
+    attack: fakeParam(),
+    release: fakeParam(),
+    start: () => {},
+    stop: () => {},
+    type: 'sine',
+    buffer: null,
+  });
+  const fakeWxCtx = {
+    state: 'suspended',
+    currentTime: 0,
+    sampleRate: 44100,
+    destination: fakeNode(),
+    resume: () => {
+      wxAudioResumed++;
+      fakeWxCtx.state = 'running';
+      return Promise.resolve();
+    },
+    suspend: () => {
+      fakeWxCtx.state = 'suspended';
+      return Promise.resolve();
+    },
+    createGain: () => fakeNode(),
+    createOscillator: () => fakeNode(),
+    createBiquadFilter: () => fakeNode(),
+    createBuffer: (_c, len) => ({ sampleRate: 44100, getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => fakeNode(),
+    createDynamicsCompressor: () => {
+      wxCompressorCreated++;
+      return fakeNode();
+    },
+  };
+  const prevWx = globalThis.wx;
+  try {
+    globalThis.wx = {
+      createWebAudioContext: () => {
+        wxAudioCreated++;
+        return fakeWxCtx;
+      },
+    };
+    const wxAudio = new UntangleAudio();
+    wxAudio.unlock();
+    assert.equal(wxAudioCreated, 1, 'UntangleAudio MUST use wx.createWebAudioContext() in WeChat Mini-Game!');
+    assert.equal(wxCompressorCreated, 1, 'UntangleAudio MUST route through master DynamicsCompressorNode!');
+    wxAudio.playPlugPick(0);
+    // Simulate iOS/WeChat audio interruption (state === 'interrupted') and verify clean recovery!
+    fakeWxCtx.state = 'interrupted';
+    wxAudio.resumeAfterAdOrForeground();
+    assert.equal(fakeWxCtx.state, 'running', 'UntangleAudio MUST recover from iOS/WeChat interrupted AudioContext state!');
+    assert.ok(wxAudioResumed >= 2);
+  } finally {
+    if (prevWx === undefined) delete globalThis.wx;
+    else globalThis.wx = prevWx;
+  }
+
+  // 12c. Persistent Helper Stock, Current Streak, Boss Supply Chest & Progressive Scene Theme Unlocks!
+  assert.equal(SCENE_THEME_UNLOCKS.length, 5);
+  assert.equal(Object.keys(ROPE_COLOR_CHANNEL).length, 8);
+  const ecoMeta = new UntangleMetaStore();
+  assert.equal(ecoMeta.isSceneThemeUnlocked('toy'), true);
+  assert.equal(ecoMeta.isSceneThemeUnlocked('denim'), false, 'Lv1 player must not have T2 denim unlocked by default');
+  assert.equal(ecoMeta.buyOrSelectSceneTheme('denim').status, 'insufficient_coins', '80 start coins cannot buy 180-coin denim');
+  ecoMeta.coins = 250;
+  assert.equal(ecoMeta.buyOrSelectSceneTheme('denim').status, 'bought_and_selected');
+  assert.equal(ecoMeta.coins, 70);
+  assert.equal(ecoMeta.skinPref, 'denim');
+  assert.equal(ecoMeta.isSceneThemeUnlocked('denim'), true);
+  ecoMeta.bestLevel = 15;
+  const newlyAutoUnlocked = ecoMeta.syncTierSceneUnlocks();
+  assert.deepEqual(newlyAutoUnlocked, ['wood'], 'Reaching Lv15 must auto-unlock wood tabletop theme!');
+  ecoMeta.currentStreak = 4;
+  const chest1 = ecoMeta.awardBossSupplyChest(1);
+  assert.deepEqual(chest1, { hints: 1, snips: 0 });
+  const chest2 = ecoMeta.awardBossSupplyChest(2);
+  assert.deepEqual(chest2, { hints: 1, snips: 1 });
+  const ecoRestored = new UntangleMetaStore();
+  ecoRestored.loadFromJson(ecoMeta.serialize());
+  assert.equal(ecoRestored.hintStock, ecoMeta.hintStock, 'hintStock must survive JSON save round-trip');
+  assert.equal(ecoRestored.snipStock, ecoMeta.snipStock, 'snipStock must survive JSON save round-trip');
+  assert.equal(ecoRestored.currentStreak, 4, 'currentStreak must survive JSON save round-trip');
+  assert.equal(ecoRestored.isSceneThemeUnlocked('denim'), true, 'Purchased scene theme must survive JSON save round-trip');
+  assert.equal(ecoRestored.isSceneThemeUnlocked('wood'), true, 'Tier-unlocked scene theme must survive JSON save round-trip');
+
+  // 12d. Interstitial ad audio pause/resume hook verification when onClose is supported
+  let interPaused = 0;
+  let interResumed = 0;
+  let interCloseCb = null;
+  const mockWxInterClose = {
+    createInterstitialAd: () => ({
+      onError: () => {},
+      onClose: (cb) => (interCloseCb = cb),
+      offClose: () => (interCloseCb = null),
+      load: () => Promise.resolve(),
+      show: () => Promise.resolve(),
+    }),
+  };
+  const interAds = new UntangleAdManager(
+    { ...liveCfg, enabled: true, interstitialEveryNLevels: 1, interstitialCooldownSec: 0 },
+    { onAdWillShow: () => interPaused++, onAdDidClose: () => interResumed++ },
+    () => mockWxInterClose
+  );
+  assert.equal(interAds.maybeShowInterstitialOnVictory(6, 500_000), true);
+  assert.equal(interPaused, 1, 'Interstitial show must invoke onAdWillShow to suspend victory audio');
+  interCloseCb?.();
+  assert.equal(interResumed, 1, 'Interstitial close must invoke onAdDidClose to resume audio');
+
+  // 12e. Pass-Level-First Lifelines: Mid-Game +3 Bonus Moves (1x/level) + `add_moves` / `skip_level` Reward Slots!
+  const addMvModel = new UntangleModel(3);
+  const origBudget = addMvModel.moveBudget;
+  assert.equal(addMvModel.canAddBonusMoves(), true);
+  assert.equal(addMvModel.useAddBonusMoves(3), true);
+  assert.equal(addMvModel.moveBudget, origBudget + 3, 'useAddBonusMoves(3) must add +3 moves');
+  assert.equal(addMvModel.canAddBonusMoves(), false, 'Cannot use mid-game +3 moves twice on same level');
+  assert.equal(addMvModel.useAddBonusMoves(3), false);
+  addMvModel.loadLevel(4);
+  assert.equal(addMvModel.canAddBonusMoves(), true, 'Mid-game +3 moves must reset cleanly on next level');
+
+  const addMoveAdRes = await offlineAds.requestRewarded('add_moves');
+  const skipLvAdRes = await offlineAds.requestRewarded('skip_level');
+  assert.equal(addMoveAdRes.granted, true);
+  assert.equal(skipLvAdRes.granted, true);
+
+  // ============================================================================
+  // 13. Differentiation Pillars: Audio DSP Coupling, Lossless Knot Codec & UGC Creator Mode!
+  // ============================================================================
+  // 13a. Real-Time Audio-Topology DSP Filter, Drag Pitch Bend, DJ Ducking & Clear Drop Climax
+  const prevWxDsp = globalThis.wx;
+  try {
+    globalThis.wx = { createWebAudioContext: () => fakeWxCtx };
+    const dspAudio = new UntangleAudio();
+    dspAudio.unlock();
+    dspAudio.setTangleRatio(1);
+    assert.ok(dspAudio.currentFilterHz <= 700, `Full tangle must muffle lowpass <=700Hz, got ${dspAudio.currentFilterHz}`);
+    dspAudio.setTangleRatio(0.5);
+    assert.ok(
+      dspAudio.currentFilterHz > 1500 && dspAudio.currentFilterHz < 6000,
+      `Half tangle should sit in mid-band, got ${dspAudio.currentFilterHz}`
+    );
+    dspAudio.setTangleRatio(0);
+    assert.equal(dspAudio.currentFilterHz, 18000, '0 tangle must restore crystal-clear 18kHz lowpass');
+
+    dspAudio.setDragBend(1);
+    assert.ok(Math.abs(dspAudio.currentBendSemitones - 2.2) < 0.01, 'Full drag bend must reach +2.2 semitones');
+    dspAudio.setTangleRatio(0.85);
+    // Exercise muffled bad-contact groove + static crackle & DJ dial ducking under mock WeChat AudioContext
+    dspAudio.stepMusicLoop(0.2, [false, false, false, false, false, false], true, false, 'toy');
+    dspAudio.stepMusicLoop(0.2, [true, true, true, false, false, false], true, true, 'djdeck');
+    dspAudio.playDialClick();
+
+    // Clear-board Drop Climax snaps filter wide open to 18kHz, resets pitch bend, and spikes all 6 EQ meters to 1.0!
+    dspAudio.playDropClimax();
+    assert.equal(dspAudio.currentFilterHz, 18000);
+    assert.equal(dspAudio.currentBendSemitones, 0);
+    assert.ok(dspAudio.eqLevels.every((lv) => lv === 1), 'playDropClimax must spike all 6 EQ bars to 1.0');
+  } finally {
+    if (prevWxDsp === undefined) delete globalThis.wx;
+    else globalThis.wx = prevWxDsp;
+  }
+
+  // 13b. Zero-Server Custom Knot Codec 100% Lossless Round-Trip across all signature mechanics!
+  const codecAuditLevels = [5, 7, 9, 10, 15];
+  for (const lv of codecAuditLevels) {
+    const src = new UntangleModel(lv);
+    if (lv === 10) src.unlockExtraSocket();
+    const code = src.encodeCurrentBoardAsKnot();
+    assert.ok(/^k1-[0-9a-f]{5}-[0-9a-f_]+-[0-9a-fz]+$/i.test(code), `Lv${lv} knot code must be compact URL-safe: ${code}`);
+
+    const dst = new UntangleModel(1);
+    assert.equal(dst.loadCustomKnot(code, lv === 15 ? 'help' : 'friend'), true, `Lv${lv} knot code must decode cleanly`);
+    assert.equal(dst.isCustomKnotMode, true);
+    assert.equal(dst.customKnotKind, lv === 15 ? 'help' : 'friend');
+    assert.equal(dst.config.shape, src.config.shape);
+    assert.equal(dst.sockets.length, src.sockets.length);
+    assert.equal(dst.hasRotaryDial, src.hasRotaryDial);
+    assert.equal(dst.extraSocketUnlocked, src.extraSocketUnlocked);
+    for (let s = 0; s < src.sockets.length; s++) {
+      assert.equal(dst.sockets[s].targetColor, src.sockets[s].targetColor, `Lv${lv} socket ${s} targetColor mismatch`);
+    }
+    const srcActive = src.ropes.filter((r) => r.state === 'active');
+    assert.equal(dst.ropes.length, srcActive.length);
+    for (let i = 0; i < srcActive.length; i++) {
+      const a = srcActive[i];
+      const b = dst.ropes[i];
+      assert.equal(b.color, a.color);
+      assert.equal(b.kind, a.kind);
+      assert.equal(b.socketA, a.socketA);
+      assert.equal(b.socketB, a.socketB);
+      assert.equal(b.socketC, a.socketC);
+      assert.equal(b.pinnedA, a.pinnedA);
+      assert.equal(b.pinnedB, a.pinnedB);
+      assert.equal(b.pinnedC, a.pinnedC);
+      assert.equal(b.requiresTargetJack, a.requiresTargetJack);
+      assert.equal(b.maxStretch, a.maxStretch);
+      assert.equal(b.ringGroupId, a.ringGroupId);
+    }
+    const solvedDecoded = dst.solveCurrentBoard(10);
+    assert.ok(solvedDecoded, `Decoded Lv${lv} custom knot MUST remain solver-solvable!`);
+  }
+
+  // Malformed knot codes must fail safely without corrupting current model state
+  const safeModel = new UntangleModel(3);
+  const safeRopeCount = safeModel.ropes.length;
+  for (const bad of ['', 'not-a-knot', 'k1-9a05a-_-001z00', 'k1-1a05a-_-000z00', 'k1-1a05a-_-001z00102z00']) {
+    assert.equal(safeModel.loadCustomKnot(bad), false, `Malformed knot code "${bad}" must be rejected`);
+  }
+  assert.equal(safeModel.ropes.length, safeRopeCount, 'Rejected knot code must not mutate active board');
+
+  // 13c. UGC Creator Mode ("亲手拧结出题") -> Twist without auto-clear -> A* Verify -> Export -> Friend Solves!
+  const creator = new UntangleModel(1);
+  creator.loadCreatorCanvas('studio_grid');
+  assert.equal(creator.isCreatorMode, true);
+  assert.equal(creator.crossings.length, 0, 'Creator studio_grid canvas must start cleanly at 0 crossings');
+  assert.equal(creator.verifyAndExportCreatorKnot().ok, false, '0-crossing creator board must not export');
+
+  // Weave all 4 ropes across each other cleanly using the 2 empty mid sockets [4, 5]
+  // Start: R1(coral,0-6), R2(cobalt,1-7), R3(sun,2-8), R4(mint,3-9), empty: 4, 5
+  assert.equal(creator.movePlugToSocket(1, 'A', 5), true); // coral: 5-6 (crosses cobalt 1-7 & sun 2-8!)
+  assert.equal(creator.movePlugToSocket(4, 'A', 4), true); // mint: 4-9 (crosses cobalt 1-7 & sun 2-8!)
+  assert.equal(creator.movePlugToSocket(2, 'A', 3), true); // cobalt: 3-7 (crosses sun 2-8 & mint 4-9!)
+  assert.equal(creator.movePlugToSocket(3, 'A', 0), true); // sun: 0-8 (steals coral target jack 0!)
+  for (let f = 0; f < 60; f++) creator.stepPhysics(1 / 60);
+  assert.equal(creator.getActiveRopeCount(), 4, 'Creator mode MUST NEVER auto-clear ropes while weaving!');
+  assert.equal(creator.status, 'playing');
+
+  const exported = creator.verifyAndExportCreatorKnot();
+  assert.equal(exported.ok, true, `Tangled creator knot should verify & export cleanly: ${JSON.stringify(exported)}`);
+  assert.ok(exported.minMoves >= 1 && exported.crossings >= 2);
+
+  // Friend opens the exported code and solves it to victory!
+  const friendModel = new UntangleModel(1);
+  assert.equal(friendModel.loadCustomKnot(exported.code, 'friend'), true);
+  assert.equal(friendModel.isCustomKnotMode, true);
+  assert.equal(friendModel.isCreatorMode, false);
+  for (let step = 0; step < 12 && friendModel.status === 'playing'; step++) {
+    const mv = friendModel.computeBestHintMove();
+    assert.ok(mv, `Friend custom knot must always have a valid solver move at step ${step}`);
+    if (mv.kind === 'rotate_dial') friendModel.rotateInnerDial(mv.dir);
+    else assert.equal(friendModel.movePlugToSocket(mv.ropeId, mv.end, mv.toSocket), true);
+    for (let f = 0; f < 90 && friendModel.status === 'playing'; f++) friendModel.stepPhysics(1 / 60);
+  }
+  assert.equal(friendModel.status, 'won', 'Friend MUST be able to solve player-created knot cleanly to victory!');
+
+  // Also test double_ring Creator Canvas with live DJ Rotary Dial twist!
+  creator.loadCreatorCanvas('double_ring');
+  assert.equal(creator.hasRotaryDial, true);
+  assert.equal(creator.crossings.length, 0, 'Creator double_ring canvas must start cleanly at 0 crossings');
+  assert.equal(creator.rotateInnerDial(1).kind, 'rotated', 'Creator double_ring must allow live DJ platter twisting!');
+  for (let f = 0; f < 60; f++) creator.stepPhysics(1 / 60);
+  assert.equal(creator.getActiveRopeCount(), 4, 'Creator double_ring must not auto-clear after dial twist');
+  assert.equal(creator.movesUsed, 0, 'Creator studio edits must never burn movesUsed toward lockout!');
+
+  // ============================================================================
+  // 14. P0/P1 Bug-Fix Regression Guards (Y-Hub, Hint Flush, Ad Retry Race, Hi-Hat DSP, Share Card)
+  // ============================================================================
+  // 14a. Coincident Y-Earphone Hub Blind Spot: symmetric Twin-Y (0,4,8) & (2,6,10) on hex_frame(12) MUST collide!
+  const yHubModel = new UntangleModel(1);
+  // Header: shape=4 (hex_frame), baseSock=c (12), flags=0, reach=5a (390) -> k1-4c05a-_-<2 Y-ropes>
+  const yHubCode = 'k1-4c05a-_-004800126a00';
+  assert.equal(yHubModel.loadCustomKnot(yHubCode, 'friend'), true, 'Coincident Twin-Y test knot must load');
+  assert.equal(
+    yHubModel.crossings.length,
+    1,
+    `Coincident Y-Earphone hubs (0,4,8) & (2,6,10) MUST report 1 crossing (got ${yHubModel.crossings.length})!`
+  );
+
+  // 14b. Custom Knot semantic guard: requiresTargetJack rope with no matching jack on board must be rejected
+  const badJackModel = new UntangleModel(1);
+  assert.equal(
+    badJackModel.loadCustomKnot('k1-1805a-_-001z80', 'friend'),
+    false,
+    'Custom knot with requiresTargetJack=1 and zero matching jacks must be rejected!'
+  );
+
+  // 14c. useHint() during settle window after winning move must flush clears & NEVER waste a hint charge!
+  const hintFlushModel = new UntangleModel(1);
+  const hintsBeforeWin = hintFlushModel.helpersRemaining.hint;
+  assert.equal(hintFlushModel.movePlugToSocket(3, 'B', 4), true);
+  assert.equal(hintFlushModel.useHint(), null, 'useHint() during winning settle window must return null');
+  assert.equal(
+    hintFlushModel.helpersRemaining.hint,
+    hintsBeforeWin,
+    'useHint() during winning settle window must NOT deduct hint charge!'
+  );
+
+  // 14d. UntangleAdManager real-world WeChat race: uncached initial show() fires onError + rejects -> load() -> show() succeeds!
+  let raceShowAttempt = 0;
+  let raceCloseCb = null;
+  let raceErrCb = null;
+  const mockWxRace = {
+    createRewardedVideoAd: () => ({
+      onClose: (cb) => (raceCloseCb = cb),
+      offClose: () => (raceCloseCb = null),
+      onError: (cb) => (raceErrCb = cb),
+      offError: () => (raceErrCb = null),
+      load: () => Promise.resolve(),
+      show: () => {
+        raceShowAttempt++;
+        if (raceShowAttempt === 1) {
+          // Simulate WeChat firing onError synchronously right as uncached show() rejects
+          raceErrCb?.({ errCode: 1004 });
+          return Promise.reject(new Error('not_loaded_yet'));
+        }
+        queueMicrotask(() => raceCloseCb?.({ isEnded: true }));
+        return Promise.resolve();
+      },
+    }),
+  };
+  const raceAds = new UntangleAdManager({ ...liveCfg, enabled: true }, {}, () => mockWxRace);
+  const raceRes = await raceAds.requestRewarded('revive_moves');
+  assert.equal(raceShowAttempt, 2, 'Uncached rewarded ad must retry load()->show() once');
+  assert.equal(raceRes.granted, true, 'Rewarded retry after initial onError must still grant on full watch!');
+  assert.equal(raceRes.status, 'rewarded');
+  assert.equal(raceAds.isBusy, false);
+
+  // 14e. Interstitial sets isBusy=true until onClose fires
+  let busyInterCloseCb = null;
+  const busyInterAds = new UntangleAdManager(
+    { ...liveCfg, enabled: true, interstitialEveryNLevels: 1, interstitialCooldownSec: 0 },
+    {},
+    () => ({
+      createInterstitialAd: () => ({
+        onError: () => {},
+        onClose: (cb) => (busyInterCloseCb = cb),
+        offClose: () => (busyInterCloseCb = null),
+        show: () => Promise.resolve(),
+      }),
+    })
+  );
+  assert.equal(busyInterAds.maybeShowInterstitialOnVictory(6, 900_000), true);
+  assert.equal(busyInterAds.isBusy, true, 'Active interstitial must mark AdManager isBusy=true');
+  busyInterCloseCb?.();
+  assert.equal(busyInterAds.isBusy, false, 'Closing interstitial must release isBusy=false');
+
+  // 14f. UntangleAudio DSP dirty-check, smooth setTargetAtTime & Stem 3 Hi-Hat routing through _musicBus + dispose()
+  let filterSetTargetCalls = 0;
+  let hiHatConnectedToMusicBus = false;
+  let audioClosed = false;
+  let busNodeRef = null;
+  const makeDspParam = (trackTarget = false) => ({
+    value: 0,
+    setValueAtTime: () => {},
+    setTargetAtTime: () => {
+      if (trackTarget) filterSetTargetCalls++;
+    },
+    cancelScheduledValues: () => {},
+    linearRampToValueAtTime: () => {},
+    exponentialRampToValueAtTime: () => {},
+  });
+  const makeDspNode = (kind) => {
+    const node = {
+      _kind: kind,
+      connect: (dest) => {
+        if (kind === 'gain' && dest === busNodeRef) hiHatConnectedToMusicBus = true;
+      },
+      disconnect: () => {},
+      gain: makeDspParam(false),
+      frequency: makeDspParam(kind === 'filter'),
+      Q: makeDspParam(false),
+      threshold: makeDspParam(false),
+      knee: makeDspParam(false),
+      ratio: makeDspParam(false),
+      attack: makeDspParam(false),
+      release: makeDspParam(false),
+      start: () => {},
+      stop: () => {},
+      onended: null,
+      type: 'sine',
+      buffer: null,
+    };
+    return node;
+  };
+  let gainIndex = 0;
+  const fakeDspCtx = {
+    state: 'running',
+    currentTime: 0,
+    sampleRate: 44100,
+    destination: makeDspNode('dest'),
+    resume: () => Promise.resolve(),
+    suspend: () => Promise.resolve(),
+    close: () => {
+      audioClosed = true;
+      return Promise.resolve();
+    },
+    createGain: () => {
+      const n = makeDspNode('gain');
+      gainIndex++;
+      // Gain #1 = masterGain, Gain #2 = _musicBus
+      if (gainIndex === 2) busNodeRef = n;
+      return n;
+    },
+    createOscillator: () => makeDspNode('osc'),
+    createBiquadFilter: () => makeDspNode('filter'),
+    createBuffer: (_c, len) => ({ sampleRate: 44100, getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => makeDspNode('src'),
+    createDynamicsCompressor: () => makeDspNode('comp'),
+  };
+  const prevWx14 = globalThis.wx;
+  try {
+    globalThis.wx = { createWebAudioContext: () => fakeDspCtx };
+    const a14 = new UntangleAudio();
+    a14.unlock();
+    // Advance 3 16th-note steps to trigger Stem 3 Hi-Hat on step=2
+    for (let st = 0; st < 3; st++) {
+      a14.stepMusicLoop(0.14, [false, false, false, true, false, false], true, false, 'toy');
+    }
+    assert.equal(hiHatConnectedToMusicBus, true, 'Stem 3 Hi-Hat MUST route through _musicBus/_musicFilter!');
+    const beforeCalls = filterSetTargetCalls;
+    a14.setTangleRatio(0.6);
+    a14.setTangleRatio(0.6); // Identical value must be dirty-checked out!
+    a14.setTangleRatio(0.601); // Below 0.004 delta must be dirty-checked out!
+    assert.equal(filterSetTargetCalls, beforeCalls + 1, 'setTangleRatio must smooth via setTargetAtTime & skip duplicate writes!');
+    a14.dispose();
+    assert.equal(audioClosed, true, 'UntangleAudio.dispose() must cleanly close AudioContext');
+  } finally {
+    if (prevWx14 === undefined) delete globalThis.wx;
+    else globalThis.wx = prevWx14;
+  }
+
+  // 14g. Real Share Cover Card Asset Exists for WeChat Share Payload
+  const coverPath = path.join(ROOT, 'assets', 'portal', 'cover-untangle.jpg');
+  assert.equal(fs.existsSync(coverPath), true, 'WeChat share card source assets/portal/cover-untangle.jpg must exist!');
+  assert.ok(fs.statSync(coverPath).size > 10_000, 'Share card JPEG must be a valid non-empty image (>10 KB)');
+
+  // ============================================================================
+  // 15. Round-2 Polish Guards: Dust-Cap Sockets (T7+), High-Tier Dual-Rail, Snip 2★ Cap & Lookahead Audio!
+  // ============================================================================
+  // 15a. Lv 35 (T7·1): Dust-Cap Locked Socket debut, block-before-clear, pop-open event, Undo re-cap & 5-part codec!
+  const lv35 = new UntangleModel(35);
+  const capSock = lv35.sockets.find((s) => (s.unlockAfterClears ?? 0) > 0);
+  assert.ok(capSock, 'Lv 35 (T7·1) MUST feature a Dust-Cap Locked Socket!');
+  assert.equal(lv35.isSocketCapped(capSock.id), true, 'Dust-Cap socket must start sealed');
+  assert.equal(lv35.getSocketCapRemaining(capSock.id), 1);
+  // Attempting to plug into a sealed Dust-Cap socket must be rejected
+  const anyMovable = lv35.ropes.find((r) => !r.pinnedA);
+  assert.ok(anyMovable);
+  assert.equal(
+    lv35.movePlugToSocket(anyMovable.id, 'A', capSock.id),
+    false,
+    'Plugging into a sealed Dust-Cap socket before clearing MUST be blocked!'
+  );
+  // 5-part lossless codec round-trip preserving Dust-Cap socket
+  const lv35Code = lv35.encodeCurrentBoardAsKnot();
+  assert.equal(lv35Code.split('-').length, 5, `Dust-Cap board must encode as 5-part k1 code: ${lv35Code}`);
+  const lv35Decoded = new UntangleModel(1);
+  assert.equal(lv35Decoded.loadCustomKnot(lv35Code, 'friend'), true, '5-part Dust-Cap k1 code must decode cleanly');
+  assert.equal(
+    lv35Decoded.sockets[capSock.id].unlockAfterClears,
+    capSock.unlockAfterClears,
+    'Decoded Dust-Cap socket must preserve unlockAfterClears!'
+  );
+  // Play Lv 35 to victory via solver and confirm unlockedSockets event fires as soon as 1st rope clears!
+  let sawDustCapUnlockEv = false;
+  let lv35Steps = 0;
+  while (lv35.status === 'playing' && lv35Steps < 18) {
+    const mv = lv35.computeBestHintMove();
+    assert.ok(mv, `Lv35 step ${lv35Steps + 1}: solver returned null`);
+    if (mv.kind === 'rotate_dial') assert.equal(lv35.rotateInnerDial(mv.dir).kind, 'rotated');
+    else assert.equal(lv35.movePlugToSocket(mv.ropeId, mv.end, mv.toSocket), true);
+    lv35Steps++;
+    for (let f = 0; f < 130; f++) {
+      const ev = lv35.stepPhysics(1 / 60);
+      if (ev.unlockedSockets.some((u) => u.socketId === capSock.id)) sawDustCapUnlockEv = true;
+      if (lv35.status !== 'playing') break;
+    }
+  }
+  assert.equal(lv35.status, 'won', 'Lv 35 Dust-Cap puzzle must solve cleanly to victory');
+  assert.equal(sawDustCapUnlockEv, true, 'Clearing 1st rope on Lv 35 must fire unlockedSockets physics event!');
+  assert.equal(lv35.isSocketCapped(capSock.id), false, 'Dust-Cap socket must remain unlocked after clearing');
+
+  // High-tier dual_rail return check (Lv 40 T8·1)
+  const lv40 = new UntangleModel(40);
+  assert.equal(lv40.config.shape, 'dual_rail', 'T7+ rotation must bring dual_rail back into high-tier play (Lv 40)!');
+
+  // 15b. Snip Star Cap (max 2★ when snip used) & T9+ Boss Par Calibration
+  const snipStarModel = new UntangleModel(1);
+  assert.equal(snipStarModel.toggleSnipMode(), true);
+  const topCrossingRope = snipStarModel.ropes.reduce((best, r) => (r.crossingCount > best.crossingCount ? r : best));
+  const rMid = topCrossingRope.nodes[Math.floor(topCrossingRope.nodes.length / 2)];
+  assert.equal(snipStarModel.beginDrag(rMid.x, rMid.y).kind, 'snipped');
+  for (let f = 0; f < 140 && snipStarModel.status === 'playing'; f++) snipStarModel.stepPhysics(1 / 60);
+  assert.equal(snipStarModel.status, 'won');
+  assert.equal(snipStarModel.getStarsEarned(), 2, 'Using Snip Scissors must cap max stars at 2★!');
+
+  const lv999Boss = new UntangleModel(999);
+  assert.equal(lv999Boss.config.moveSlack, 1);
+  assert.equal(
+    lv999Boss.parMoves,
+    lv999Boss.verifiedMinMoves,
+    'Tight Master Boss (moveSlack=1) must require exact verifiedMinMoves for 3★!'
+  );
+  assert.ok(lv999Boss.parMoves < lv999Boss.moveBudget, 'Master Boss must differentiate 3★ parMoves from 2★ moveBudget!');
+
+  // 15c. Lookahead Audio Scheduler & playDustCapPop() verification under advancing hardware AudioContext clock
+  let lookaheadStarts = [];
+  const fakeAdvCtx = {
+    state: 'running',
+    currentTime: 0.0,
+    sampleRate: 44100,
+    destination: fakeNode(),
+    resume: () => Promise.resolve(),
+    suspend: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+    createGain: () => fakeNode(),
+    createOscillator: () => ({
+      ...fakeNode(),
+      start: (st) => lookaheadStarts.push(st),
+    }),
+    createBiquadFilter: () => fakeNode(),
+    createBuffer: (_c, len) => ({ sampleRate: 44100, getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => fakeNode(),
+    createDynamicsCompressor: () => fakeNode(),
+  };
+  const prevWx15 = globalThis.wx;
+  try {
+    globalThis.wx = { createWebAudioContext: () => fakeAdvCtx };
+    const advAudio = new UntangleAudio();
+    advAudio.unlock();
+    advAudio.playDustCapPop();
+    const beforeLoop = lookaheadStarts.length;
+    assert.ok(beforeLoop >= 3, 'playDustCapPop() must synthesize latch + chime oscillators');
+    for (let f = 0; f < 25; f++) {
+      fakeAdvCtx.currentTime += 1 / 60;
+      advAudio.stepMusicLoop(1 / 60, [true, true, true, true, false, false], true, false, 'djdeck');
+    }
+    assert.ok(
+      lookaheadStarts.length > beforeLoop,
+      'Lookahead hardware clock scheduler must schedule synth notes smoothly!'
+    );
+    advAudio.dispose();
+  } finally {
+    if (prevWx15 === undefined) delete globalThis.wx;
+    else globalThis.wx = prevWx15;
+  }
+
+  // ============================================================================
+  // 16. Round-3 Final Polish Guards: Dust-Cap Tap Rattle & Zero-GC Drag Diffing!
+  // ============================================================================
+  // 16a. Direct tap & tap-selected tap on Dust-Cap Locked Socket rattle capShake + decay cleanly
+  const capTapModel = new UntangleModel(35);
+  const sealedSock = capTapModel.sockets.find((s) => (s.unlockAfterClears ?? 0) > 0);
+  assert.ok(sealedSock, 'Lv 35 must have a Dust-Cap socket for tap rattle guard');
+  const sealedPos = capTapModel.getSocketVisualPos(sealedSock.id);
+  const directHit = capTapModel.tryTapCappedSocket(sealedPos.x, sealedPos.y);
+  assert.ok(directHit, 'Direct tap on Dust-Cap socket must return rattle payload');
+  assert.equal(directHit.socketId, sealedSock.id);
+  assert.equal(directHit.remaining, 1);
+  assert.equal(sealedSock.capShake, 1, 'Direct tap on Dust-Cap must trigger capShake = 1');
+  for (let f = 0; f < 30; f++) capTapModel.stepPhysics(1 / 60);
+  assert.equal(sealedSock.capShake, 0, 'capShake must cleanly decay back to 0 within 0.5s');
+
+  const movableForCap = capTapModel.ropes.find((r) => !r.pinnedA);
+  assert.ok(movableForCap);
+  assert.equal(capTapModel.selectPlug(movableForCap.id, 'A'), true);
+  const tapSelCap = capTapModel.tryTapEmptySocketForSelected(sealedPos.x, sealedPos.y);
+  assert.equal(tapSelCap.kind, 'capped', 'Tap-selecting a plug onto a sealed Dust-Cap must return kind="capped"');
+  assert.equal(tapSelCap.remaining, 1);
+  assert.equal(sealedSock.capShake, 1, 'Tap-selecting onto a sealed Dust-Cap must trigger capShake = 1');
+
+  // 16b. Double-buffered zero-GC recomputeCrossings preserves prevCrossingsList diffing during drag
+  const dragDiffModel = new UntangleModel(1);
+  const dragStartCrossings = dragDiffModel.crossings.length;
+  assert.ok(dragStartCrossings >= 2, 'Lv 1 must start with >= 2 crossings');
+  const dragRope = dragDiffModel.getRopeById(3);
+  assert.ok(dragRope);
+  const sFrom = dragDiffModel.getSocketPos(dragRope.socketB);
+  const sTo = dragDiffModel.getSocketPos(4);
+  const pickEv = dragDiffModel.beginDrag(sFrom.x, sFrom.y);
+  assert.equal(pickEv.kind, 'picked');
+  let totalDissolved = 0;
+  let totalBrushed = 0;
+  for (let step = 1; step <= 12; step++) {
+    const t = step / 12;
+    const upd = dragDiffModel.updateDrag(sFrom.x + (sTo.x - sFrom.x) * t, sFrom.y + (sTo.y - sFrom.y) * t);
+    totalDissolved += upd.dissolvedCrossings.length;
+    if (upd.brushedNewCord) totalBrushed++;
+  }
+  assert.ok(
+    totalDissolved >= dragStartCrossings,
+    `Double-buffered drag recomputeCrossings must detect dissolved crossings (got ${totalDissolved}, expected >= ${dragStartCrossings})`
+  );
+  const endEv = dragDiffModel.endDrag();
+  assert.equal(endEv.kind, 'moved', 'Dragging Lv 1 plug to empty socket 4 must snap cleanly');
+  assert.equal(endEv.crossingsAfter, 0, 'Lv 1 crossing count after moving plug 3B -> 4 must reach 0');
+  // Also drag back across an occupied rope on Lv 2 to assert brushedNewCord triggers accurately
+  const brushModel = new UntangleModel(2);
+  const brushRope = brushModel.ropes.find((r) => !r.pinnedA);
+  assert.ok(brushRope);
+  const bsFrom = brushModel.getSocketPos(brushRope.socketA);
+  assert.equal(brushModel.beginDrag(bsFrom.x, bsFrom.y).kind, 'picked');
+  const cx = 375;
+  const cy = 635;
+  for (let ang = 0; ang <= 12; ang++) {
+    const a = (ang / 12) * Math.PI * 2;
+    const upd = brushModel.updateDrag(cx + Math.cos(a) * 230, cy + Math.sin(a) * 230);
+    if (upd.brushedNewCord) totalBrushed++;
+  }
+  assert.ok(totalBrushed >= 1, 'Double-buffered drag recomputeCrossings must still emit brushedNewCord impulses!');
+
+  // ============================================================================
+  // 17. Round-4 Polish Guards: Undo Dust-Cap Sync, 100% Audio Disconnect & Save Clock-Skew!
+  // ============================================================================
+  // 17a. Undo immediately after clearing 1st rope on Lv 35 re-caps Dust-Cap & clears pending unlock events
+  const undoCapModel = new UntangleModel(35);
+  const undoCapSock = undoCapModel.sockets.find((s) => (s.unlockAfterClears ?? 0) > 0);
+  assert.ok(undoCapSock, 'Lv 35 must have a Dust-Cap socket for Undo re-cap guard');
+  let clearedFirst = false;
+  for (let step = 0; step < 12 && !clearedFirst && undoCapModel.status === 'playing'; step++) {
+    const mv = undoCapModel.computeBestHintMove();
+    assert.ok(mv);
+    if (mv.kind === 'rotate_dial') undoCapModel.rotateInnerDial(mv.dir);
+    else undoCapModel.movePlugToSocket(mv.ropeId, mv.end, mv.toSocket);
+    // Advance just enough to trigger the 0.14s settle check & unlock without finishing the whole level
+    for (let f = 0; f < 16; f++) {
+      undoCapModel.stepPhysics(1 / 60);
+      if (undoCapModel.clearedCount >= 1) {
+        clearedFirst = true;
+        break;
+      }
+    }
+  }
+  assert.equal(clearedFirst, true, 'Solver must clear at least 1 rope on Lv 35');
+  assert.equal(undoCapModel.isSocketCapped(undoCapSock.id), false, 'Dust-Cap must open on 1st clear');
+  assert.equal(undoCapModel.useUndo(), true, 'Undo must succeed after 1st clear');
+  assert.equal(undoCapModel.isSocketCapped(undoCapSock.id), true, 'Undo must re-seal Dust-Cap socket!');
+  assert.equal(undoCapSock.capPopAnim, 0, 'Undo re-sealed Dust-Cap must reset capPopAnim to 0!');
+  const postUndoEv = undoCapModel.stepPhysics(1 / 60);
+  assert.equal(postUndoEv.unlockedSockets.length, 0, 'Undo must never emit stale queued unlockedSockets events!');
+
+  // 17b. 100% WebAudio Oscillator onended disconnect verification across ALL 14 SFX + 5-Theme Musical Key Signatures!
+  const createdOscs = [];
+  let oscDisconnects = 0;
+  let gainDisconnects = 0;
+  let lastChordFreqs = [];
+  const makeLeakParam = (recordFreq = false) => ({
+    value: 0,
+    setValueAtTime: (val) => {
+      if (recordFreq) lastChordFreqs.push(val);
+    },
+    setTargetAtTime: () => {},
+    cancelScheduledValues: () => {},
+    linearRampToValueAtTime: () => {},
+    exponentialRampToValueAtTime: () => {},
+  });
+  const makeLeakCtx = () => ({
+    state: 'running',
+    currentTime: 0.1,
+    sampleRate: 44100,
+    destination: { connect: () => {}, disconnect: () => {} },
+    resume: () => Promise.resolve(),
+    suspend: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+    createGain: () => ({
+      connect: () => {},
+      disconnect: () => {
+        gainDisconnects++;
+      },
+      gain: makeLeakParam(false),
+    }),
+    createOscillator: () => {
+      const osc = {
+        type: 'sine',
+        frequency: makeLeakParam(true),
+        connect: () => {},
+        disconnect: () => {
+          oscDisconnects++;
+        },
+        start: () => {},
+        stop: () => {},
+        onended: null,
+      };
+      createdOscs.push(osc);
+      return osc;
+    },
+    createBiquadFilter: () => ({
+      type: 'lowpass',
+      frequency: makeLeakParam(false),
+      Q: makeLeakParam(false),
+      connect: () => {},
+      disconnect: () => {},
+    }),
+    createBuffer: (_c, len) => ({ sampleRate: 44100, getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => ({
+      buffer: null,
+      connect: () => {},
+      disconnect: () => {},
+      start: () => {},
+      stop: () => {},
+      onended: null,
+    }),
+    createDynamicsCompressor: () => ({
+      threshold: makeLeakParam(false),
+      knee: makeLeakParam(false),
+      ratio: makeLeakParam(false),
+      attack: makeLeakParam(false),
+      release: makeLeakParam(false),
+      connect: () => {},
+      disconnect: () => {},
+    }),
+  });
+  const prevWx17 = globalThis.wx;
+  try {
+    globalThis.wx = { createWebAudioContext: () => makeLeakCtx() };
+    const leakAudio = new UntangleAudio();
+    leakAudio.unlock();
+    leakAudio.playPlugPick(2);
+    leakAudio.playSocketHover(0);
+    leakAudio.playSocketHover(2, true);
+    leakAudio.playCrossingPop(3);
+    leakAudio.playUndoWhoosh();
+    leakAudio.playPlugSnap(true, 1);
+    leakAudio.playPinnedClink();
+    leakAudio.playJackPowered();
+    leakAudio.playStretchLimit();
+    leakAudio.playRingBreak();
+    leakAudio.playRopeTwangClear(3, true);
+    leakAudio.playSnip();
+    leakAudio.playUiClick(1.1);
+    leakAudio.playDialClick();
+    leakAudio.playFail();
+    leakAudio.playVictory(3);
+
+    assert.ok(createdOscs.length >= 30, `Expected >=30 SFX oscillators exercised, got ${createdOscs.length}`);
+    for (let i = 0; i < createdOscs.length; i++) {
+      assert.equal(
+        typeof createdOscs[i].onended,
+        'function',
+        `Oscillator #${i} MUST attach onended auto-disconnect handler to prevent iOS/WeChat audio graph leaks!`
+      );
+      createdOscs[i].onended();
+    }
+    assert.equal(oscDisconnects, createdOscs.length, 'Every single SFX oscillator must cleanly disconnect onended!');
+    assert.equal(gainDisconnects, createdOscs.length, 'Every paired SFX GainNode must cleanly disconnect onended!');
+
+    // Verify per-theme harmonic key signatures produce distinct musical pitches (djdeck > toy > wood)
+    const sampleThemeBass = (themeId) => {
+      const ta = new UntangleAudio();
+      ta.unlock();
+      lastChordFreqs = [];
+      ta.stepMusicLoop(0.14, [false, true, false, false, false, false], true, false, themeId);
+      ta.dispose();
+      return lastChordFreqs[0];
+    };
+    const woodHz = sampleThemeBass('wood');
+    const toyHz = sampleThemeBass('toy');
+    const djHz = sampleThemeBass('djdeck');
+    assert.ok(
+      woodHz > 0 && toyHz > woodHz && djHz > toyHz,
+      `Theme key signatures must give distinct studio pitches (wood=${woodHz}, toy=${toyHz}, djdeck=${djHz})!`
+    );
+    leakAudio.dispose();
+  } finally {
+    if (prevWx17 === undefined) delete globalThis.wx;
+    else globalThis.wx = prevWx17;
+  }
+
+  // 17c. UntangleMetaStore malformed bounds guard & backwards clock-skew Check-In protection
+  const skewMeta = new UntangleMetaStore();
+  skewMeta.loadFromJson(
+    JSON.stringify({
+      bestLevel: -10,
+      checkInCount: 99,
+      dailyBestMoves: 0,
+      totalClears: -5,
+      maxCombo: 0,
+      skinAdProgress: { neon: -4 },
+    })
+  );
+  assert.equal(skewMeta.bestLevel, 1, 'Negative bestLevel must fall back cleanly to 1');
+  assert.equal(skewMeta.checkInCount, 0, 'Out-of-range checkInCount must fall back cleanly to 0');
+  assert.equal(skewMeta.dailyBestMoves, null, 'Zero dailyBestMoves must be rejected');
+  assert.equal(skewMeta.totalClears, 0, 'Negative totalClears must be rejected');
+  assert.equal(skewMeta.maxCombo, 1, 'Zero maxCombo must be rejected');
+  assert.equal(skewMeta.getSkinAdProgress('neon'), 0, 'Negative skinAdProgress must be rejected');
+
+  assert.ok(skewMeta.claimDailyCheckIn('20261215'));
+  assert.equal(skewMeta.canCheckInToday('20261215'), false, 'Same-day re-claim must be blocked');
+  assert.equal(skewMeta.canCheckInToday('20261214'), false, 'Backwards clock skew (past date) must be blocked!');
+  assert.equal(skewMeta.claimDailyCheckIn('20261214'), null, 'Backwards clock skew claim must return null!');
+  assert.equal(skewMeta.canCheckInToday('20261216'), true, 'Next calendar day must unlock check-in cleanly');
+
+  // ============================================================================
+  // 18. Round-5 Polish Guards: Ad Watchdog & Immutability, Rotary Knot Isolation & WYSIWYG Snip!
+  // ============================================================================
+  // 18a. AdManager config immutability, network hang watchdog & iOS safeArea.bottom banner positioning
+  const immCfg = { ...liveCfg, enabled: true, bannerEnabled: true, bannerUnitId: 'adunit-banner-test' };
+  let watchdogClosed = 0;
+  let capturedBannerTop = -1;
+  const mockWxHang = {
+    getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, safeArea: { bottom: 810 } }),
+    createRewardedVideoAd: () => ({
+      onClose: () => {},
+      offClose: () => {},
+      onError: () => {},
+      offError: () => {},
+      load: () => new Promise(() => {}), // Simulates silently hung 4G WeChat load!
+      show: () => new Promise(() => {}),
+    }),
+    createBannerAd: (opts) => {
+      capturedBannerTop = opts.style.top;
+      return {
+        style: opts.style,
+        show: () => Promise.resolve(),
+        hide: () => {},
+        destroy: () => {},
+        onResize: (cb) => {
+          cb({ width: 320, height: 100 });
+          capturedBannerTop = opts.style.top;
+        },
+        onError: () => {},
+      };
+    },
+  };
+  const hangAds = new UntangleAdManager(
+    immCfg,
+    { onAdDidClose: () => watchdogClosed++ },
+    () => mockWxHang,
+    60
+  );
+  hangAds.showBanner();
+  assert.equal(capturedBannerTop, 710, 'Banner onResize must sit above iOS safeArea.bottom (810 - 100 = 710)!');
+  const hangRes = await hangAds.requestRewarded('hint_refill');
+  assert.equal(hangRes.granted, false, 'Hung ad watchdog must gracefully abort');
+  assert.equal(hangRes.status, 'error');
+  assert.equal(hangAds.isBusy, false, 'Hung ad watchdog must clear isBusy so player is never soft-locked!');
+  assert.equal(watchdogClosed, 1, 'Hung ad watchdog must call onAdDidClose to resume audio!');
+  hangAds.setEnabled(false);
+  assert.equal(immCfg.enabled, true, 'AdManager.setEnabled(false) must NEVER mutate the caller config object!');
+  hangAds.dispose();
+
+  // 18b. Custom knot rejects Dust-Cap on rotary inner socket / impossible clears & never corrupts active double_ring!
+  const rotGuardModel = new UntangleModel(7);
+  const origInnerStart = rotGuardModel.innerSocketStart;
+  const origInnerCount = rotGuardModel.innerSocketCount;
+  assert.equal(rotGuardModel.hasRotaryDial, true);
+  assert.ok(origInnerCount >= 3);
+  // 1) Reject Dust-Cap placed on inner rotary dial socket (socket 8 on 12-socket double_ring has group=1!)
+  // Header: shape=3 (double_ring), baseSock=c (12), flags=1 (rotary), reach=5a -> k1-3c15a-_-<2 ropes>-81
+  assert.equal(
+    rotGuardModel.loadCustomKnot('k1-3c15a-_-003z00114z00-81', 'friend'),
+    false,
+    'Custom knot placing a Dust-Cap on a rotating inner dial socket MUST be rejected!'
+  );
+  // 2) Reject impossible Dust-Cap requiring clears >= ropeCount (2 ropes, clears=2)
+  assert.equal(
+    rotGuardModel.loadCustomKnot('k1-1805a-_-005z00116z00-22', 'friend'),
+    false,
+    'Custom knot with Dust-Cap clears >= ropeCount MUST be rejected!'
+  );
+  // 3) Reject overstretched short-cord knot on a DIFFERENT-sized double_ring (10 sockets -> inner=3 vs Lv7 inner=4)
+  //    and verify active Lv 7 double_ring rotary state (innerSocketStart/innerSocketCount) was NOT mutated!
+  assert.equal(
+    rotGuardModel.loadCustomKnot('k1-3a100-_-004z01115z00', 'friend'),
+    false,
+    'Overstretched short-cord custom knot must be rejected'
+  );
+  assert.equal(
+    rotGuardModel.innerSocketStart,
+    origInnerStart,
+    'Rejected custom knot MUST NOT mutate active board innerSocketStart!'
+  );
+  assert.equal(
+    rotGuardModel.innerSocketCount,
+    origInnerCount,
+    'Rejected custom knot MUST NOT mutate active board innerSocketCount!'
+  );
+
+  // 18c. WYSIWYG Snip Mode: tapping directly on an overlapping 2-rope crossing snips the topmost (higher zOrder) rope!
+  const snipZModel = new UntangleModel(1);
+  for (let f = 0; f < 30; f++) snipZModel.stepPhysics(1 / 60);
+  assert.ok(snipZModel.crossings.length >= 1);
+  const firstCross = snipZModel.crossings[0];
+  const rA = snipZModel.getRopeById(firstCross.ropeA);
+  const rB = snipZModel.getRopeById(firstCross.ropeB);
+  assert.ok(rA && rB);
+  // Explicitly lift rA above rB (higher zOrder) and verify tapping the crossing snips rA!
+  rA.zOrder = 999;
+  rB.zOrder = 1;
+  assert.equal(snipZModel.toggleSnipMode(), true);
+  const snipHit = snipZModel.beginDrag(firstCross.x, firstCross.y);
+  assert.equal(snipHit.kind, 'snipped');
+  assert.equal(
+    snipHit.ropeId,
+    rA.id,
+    `Snip at 2-rope crossing must snip topmost visible rope (expected id=${rA.id}, got ${snipHit.ropeId})!`
+  );
+
+  // ============================================================================
+  // 19. Round-6 Polish Guards: Custom Knot Exact Optimal Moves & Week-2 Check-In Rollover!
+  // ============================================================================
+  // 19a. Custom Knot loadCustomKnot computes exact solver verifiedMinMoves & fair budget (never bogus fallback 10!)
+  const customExactModel = new UntangleModel(1);
+  assert.equal(customExactModel.loadCustomKnot(exported.code, 'friend'), true);
+  assert.equal(
+    customExactModel.verifiedMinMoves,
+    exported.minMoves,
+    `Custom knot verifiedMinMoves (${customExactModel.verifiedMinMoves}) must match creator AI minMoves (${exported.minMoves})!`
+  );
+  assert.equal(
+    customExactModel.moveBudget,
+    exported.minMoves + 4,
+    'Custom knot moveBudget must equal exactMin + 4 (3 slack + 1 friend grace)'
+  );
+
+  // 19b. Check-In Week-2 Day-8 Rollover Cycle: completing Days 1..7 then claiming Day 8 wraps cleanly to Day 1!
+  const week2Meta = new UntangleMetaStore();
+  for (let d = 1; d <= 7; d++) {
+    const dk = `2026120${d}`;
+    const res = week2Meta.claimDailyCheckIn(dk, 1);
+    assert.ok(res && res.day === d, `Day ${d} check-in must succeed`);
+  }
+  assert.equal(week2Meta.checkInCount, 7);
+  assert.equal(week2Meta.canCheckInToday('20261207'), false, 'Day 7 already claimed today');
+  assert.equal(week2Meta.canCheckInToday('20261208'), true, 'Day 8 must unlock Week 2 cleanly');
+  assert.equal(week2Meta.getNextCheckInDayIndex(), 0, 'Day 8 next index must wrap cleanly to Day 1 (index 0)');
+  const day8Res = week2Meta.claimDailyCheckIn('20261208', 1);
+  assert.ok(day8Res && day8Res.day === 1, 'Day 8 check-in must grant Week-2 Day 1 reward cleanly');
+  assert.equal(week2Meta.checkInCount, 1, 'Week-2 Day 1 claim must reset checkInCount to 1');
+
+  // ============================================================================
+  // 20. Round-7 Polish Guards: Creator Studio Undo & WeChat Cold-Boot DPR Integrity!
+  // ============================================================================
+  // 20a. Creator Studio supports 1-tap Undo for both plug drags & DJ dial twists while keeping movesUsed === 0!
+  const creatorUndo = new UntangleModel(1);
+  creatorUndo.loadCreatorCanvas('double_ring');
+  assert.equal(creatorUndo.canUndo(), false, 'Fresh creator canvas starts with empty undo stack');
+  assert.equal(creatorUndo.rotateInnerDial(1).kind, 'rotated');
+  assert.equal(creatorUndo.canUndo(), true, 'Creator dial twist must push undo record');
+  assert.equal(creatorUndo.movesUsed, 0);
+  // Also drag an outer plug into an empty outer socket (1)
+  const cRope = creatorUndo.getRopeById(1);
+  assert.ok(cRope);
+  const origA = cRope.socketA;
+  assert.equal(creatorUndo.movePlugToSocket(1, 'A', 1), true);
+  assert.equal(creatorUndo.movesUsed, 0);
+  assert.equal(creatorUndo.useUndo(), true, 'First creator undo must revert plug drag');
+  assert.equal(cRope.socketA, origA, 'Plug A must return cleanly to original socket after creator undo');
+  assert.equal(creatorUndo.useUndo(), true, 'Second creator undo must revert DJ dial twist');
+  assert.equal(creatorUndo.crossings.length, 0, 'Undoing all creator edits must restore clean 0-crossing canvas');
+  assert.equal(creatorUndo.canUndo(), false);
+
+  // 20b. WeChat packager cold-boot guard: DPR cap runs BEFORE Laya.init & dark #0B1221 backdrop avoids bright flash
+  const pkgScriptSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'package-wechat-untangle.mjs'), 'utf8');
+  const dprIdx = pkgScriptSrc.indexOf('window.devicePixelRatio = nativeDpr;');
+  const initIdx = pkgScriptSrc.indexOf('Laya.init({');
+  assert.ok(dprIdx > 0 && initIdx > 0 && dprIdx < initIdx, 'WeChat game.js MUST cap devicePixelRatio BEFORE Laya.init!');
+  assert.ok(
+    pkgScriptSrc.includes("backgroundColor: '#0B1221'"),
+    'WeChat game.js MUST boot with #0B1221 dark studio background to eliminate white cold-boot flash!'
+  );
 
   console.log(`[test-untangle-cord] 65-Level Infinite Staircase Audit (max load ${maxLoadMs.toFixed(1)}ms):`);
   for (const line of sampleReport) console.log('  ' + line);
   console.log(
-    '[test-untangle-cord] PASS ALL: 65+ Levels, Lv9 Twin-Y Boss, 10 Daily Knots, WeChat IAA Ad Engine & Meta Economy!'
+    '[test-untangle-cord] PASS ALL: 65+ Levels, Lv9 Twin-Y Boss, 10 Daily Knots, Audio DSP, Lossless Knot Codec, UGC Creator Mode & Meta Economy!'
   );
 } finally {
-  for (const f of [tmpBundle, tmpCfgBundle, tmpAdBundle, tmpMetaBundle]) {
+  for (const f of [tmpBundle, tmpCfgBundle, tmpAdBundle, tmpMetaBundle, tmpAudioBundle]) {
     if (fs.existsSync(f)) fs.unlinkSync(f);
   }
 }

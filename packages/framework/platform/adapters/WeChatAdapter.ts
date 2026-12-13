@@ -89,6 +89,7 @@ export class WeChatAdapter implements IPlatformAdapter {
         }
         return new Promise<boolean>((resolve) => {
             let settled = false;
+            let retryingLoad = false;
             const finish = (rewarded: boolean) => {
                 if (settled) return;
                 settled = true;
@@ -105,15 +106,27 @@ export class WeChatAdapter implements IPlatformAdapter {
                 finish(res ? Boolean(res.isEnded) : false);
             };
             const onError = () => {
+                if (retryingLoad) return;
                 finish(false);
             };
             ad!.onClose(onClose);
             ad!.onError?.(onError);
-            ad!.show().catch(() => {
-                ad!.load()
-                    .then(() => ad!.show())
-                    .catch(() => finish(false));
-            });
+            retryingLoad = true;
+            ad!.show()
+                .then(() => {
+                    retryingLoad = false;
+                })
+                .catch(() => {
+                    ad!.load()
+                        .then(() => {
+                            retryingLoad = false;
+                            return ad!.show();
+                        })
+                        .catch(() => {
+                            retryingLoad = false;
+                            finish(false);
+                        });
+                });
         });
     }
 
