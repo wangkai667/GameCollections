@@ -38,8 +38,21 @@ export const WECHAT_GAMES = [
     bg: '#EEF4F9',
     accent: '#10B981',
     cardBg: '#16241F',
-    previewImg: 'R1_果冻分裂跑道2048_JellyRun2048.jpg',
+    previewImg: 'cover-untangle.jpg',
     coverImg: 'cover-untangle.jpg',
+  },
+  {
+    id: 'wc-chain-tidy',
+    tier: '竖屏物理连锁收纳 · 狂热割草',
+    title: '一抽带一串：连锁收杂物 (Chain Tidy)',
+    tag: '排插连线 × 晾衣绳摇摆 × 蹄形磁铁滚雪球 × 狂热吸尘割草 × 透视/震散道具',
+    desc: '打破找三同机械点击！在暖木书桌杂物堆中精准抓取排插、晾衣绳与蹄形磁铁三大连锁关键件，一拉整串 60ms 错峰飞入分类筐并触发雪崩推挤；蓄满 100% 自动开启 5 秒狂热吸尘模式，单手横扫自动分类割草清屏！',
+    controls: '单指拖拽杂物/关键件入顶部分类筐 · 狂热时按住横扫吸尘 · 快捷键 1透视 / 2吸尘 / 3震散 / P暂停',
+    bg: '#24150C',
+    accent: '#F59E0B',
+    cardBg: '#2A1A10',
+    previewImg: 'cover-chain-tidy.jpg',
+    coverImg: 'cover-chain-tidy.jpg',
   },
 ];
 
@@ -129,7 +142,7 @@ export async function buildWechat8() {
   fs.rmSync(WECHAT_DIST, { recursive: true, force: true });
   fs.mkdirSync(WECHAT_DIST, { recursive: true });
 
-  // Copy all 8 vertical concept thumbnails
+  // Copy all vertical concept thumbnails & portal covers used by hub cards
   const conceptsSrc = path.join(ROOT, 'docs', 'concepts', 'wechat');
   const conceptsDst = path.join(WECHAT_DIST, 'concepts');
   fs.mkdirSync(conceptsDst, { recursive: true });
@@ -139,6 +152,12 @@ export async function buildWechat8() {
       if (fs.statSync(full).isFile()) {
         fs.copyFileSync(full, path.join(conceptsDst, f));
       }
+    }
+  }
+  for (const cov of ['cover-untangle.jpg', 'cover-chain-tidy.jpg']) {
+    const covSrc = path.join(ROOT, 'assets', 'portal', cov);
+    if (fs.existsSync(covSrc)) {
+      fs.copyFileSync(covSrc, path.join(conceptsDst, cov));
     }
   }
 
