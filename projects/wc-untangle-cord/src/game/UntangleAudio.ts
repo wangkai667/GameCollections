@@ -7,7 +7,7 @@
  *   Rhodes Chords, Hi-Hat Groove, Pluck Arp, Sparkle Lead) that electrifies live as jacks power on & ropes clear,
  *   driving real-time zero-GC EQ spectrum levels!
  */
-import { ROPE_FEEL, SkinThemeId } from './UntangleConfig';
+import { CordSkinId, getStreakBpm, getStreakFlameTier, SkinThemeId } from './UntangleConfig';
 
 const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 const COLOR_PICK_RATIOS = [1.0, 1.06, 1.125, 1.189, 1.26, 1.335, 1.414, 1.5];
@@ -435,15 +435,15 @@ export class UntangleAudio {
         };
     }
 
-    /** Crisp upward suction *plop* + 3.5mm gold-pin slide transient, gently pitch-mapped by cord color! */
-    public playPlugPick(colorIndex = 0): void {
+    /** Crisp upward suction *plop* + material-tuned tactile transient, pitch-mapped by cord color & equipped cord skin! */
+    public playPlugPick(colorIndex = 0, cordSkin: CordSkinId = 'silicone'): void {
         const ctx = this._ensureCtx();
         if (!ctx) return;
         const t = ctx.currentTime;
         const ratio = COLOR_PICK_RATIOS[((colorIndex % COLOR_PICK_RATIOS.length) + COLOR_PICK_RATIOS.length) % COLOR_PICK_RATIOS.length];
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'sine';
+        osc.type = cordSkin === 'metallic' ? 'triangle' : 'sine';
         osc.frequency.setValueAtTime(225 * ratio, t);
         osc.frequency.exponentialRampToValueAtTime(560 * ratio, t + 0.082);
         gain.gain.setValueAtTime(0.001, t);
@@ -455,8 +455,25 @@ export class UntangleAudio {
         osc.start(t);
         osc.stop(t + 0.115);
 
-        // Crisp 14ms metallic 3.5mm TRS plug slide foley
-        this._playFilteredNoise(ctx, t, 0.018, 2200 * ratio, 4200, 2.8, 0.055, 'bandpass');
+        // Material-specific ASMR pick signature
+        if (cordSkin === 'braided') {
+            this._playFilteredNoise(ctx, t, 0.028, 2800 * ratio, 4900, 3.4, 0.068, 'bandpass');
+        } else if (cordSkin === 'pearl') {
+            this._playSoftTone(ctx, t + 0.008, 'sine', 1760 * ratio, 1790 * ratio, 0.068, 0.055);
+            this._playSoftTone(ctx, t + 0.032, 'sine', 2349 * ratio, 2349 * ratio, 0.048, 0.055);
+        } else if (cordSkin === 'metallic') {
+            this._playSoftTone(ctx, t, 'triangle', 1120 * ratio, 1080 * ratio, 0.062, 0.075);
+            this._playSoftTone(ctx, t + 0.006, 'sine', 1584 * ratio, 1540 * ratio, 0.045, 0.07);
+            this._playFilteredNoise(ctx, t, 0.02, 3400, 5600, 3.6, 0.052, 'bandpass');
+        } else if (cordSkin === 'neon') {
+            this._playSoftTone(ctx, t + 0.006, 'sine', 960 * ratio, 1860 * ratio, 0.068, 0.075);
+            this._playFilteredNoise(ctx, t, 0.018, 3200, 6000, 3.0, 0.044, 'highpass');
+        } else if (cordSkin === 'rainbow') {
+            this._playSoftTone(ctx, t + 0.006, 'sine', 1318.5 * ratio, 1318.5 * ratio, 0.058, 0.085);
+            this._playSoftTone(ctx, t + 0.026, 'sine', 1975.5 * ratio, 1975.5 * ratio, 0.045, 0.095);
+        } else {
+            this._playFilteredNoise(ctx, t, 0.018, 2200 * ratio, 4200, 2.8, 0.055, 'bandpass');
+        }
     }
 
     /** Delicate magnetic *tick* on neutral socket, or lush harmonic chord bloom when hovering a clearing drop! */
@@ -519,13 +536,27 @@ export class UntangleAudio {
         this._playFilteredNoise(ctx, t, 0.016, 2600 * mult, 4800, 3.2, 0.042, 'highpass');
     }
 
-    /** Soft silicone-on-silicone rubbery *thwip* when sweeping a dragged cord across another cable! */
-    public playCordBrush(): void {
+    /** Material-authentic ASMR cord brush when sweeping a dragged cable across another cord! */
+    public playCordBrush(cordSkin: CordSkinId = 'silicone'): void {
         const ctx = this._ensureCtx();
         if (!ctx) return;
         const t = ctx.currentTime;
-        this._playFilteredNoise(ctx, t, 0.022, 1100, 1750, 2.6, 0.032, 'bandpass');
-        this._playSoftTone(ctx, t, 'sine', 310, 240, 0.036, 0.032);
+        if (cordSkin === 'braided') {
+            this._playFilteredNoise(ctx, t, 0.03, 2100, 3600, 3.2, 0.045, 'bandpass');
+        } else if (cordSkin === 'pearl') {
+            this._playSoftTone(ctx, t, 'sine', 2093, 2093, 0.048, 0.036);
+            this._playSoftTone(ctx, t + 0.022, 'sine', 2637, 2637, 0.038, 0.036);
+        } else if (cordSkin === 'metallic') {
+            this._playFilteredNoise(ctx, t, 0.024, 3200, 4800, 4.4, 0.042, 'bandpass');
+            this._playSoftTone(ctx, t, 'triangle', 1240, 1480, 0.032, 0.034);
+        } else if (cordSkin === 'neon') {
+            this._playSoftTone(ctx, t, 'sine', 1480, 1920, 0.036, 0.042);
+        } else if (cordSkin === 'rainbow') {
+            this._playSoftTone(ctx, t, 'sine', 1760, 2349, 0.04, 0.055);
+        } else {
+            this._playFilteredNoise(ctx, t, 0.022, 1100, 1750, 2.6, 0.032, 'bandpass');
+            this._playSoftTone(ctx, t, 'sine', 310, 240, 0.036, 0.032);
+        }
     }
 
     /** Sparkling crystalline trophy fanfare when unlocking a new Master Sticker Achievement (🏅)! */
@@ -574,8 +605,8 @@ export class UntangleAudio {
         this._playFilteredNoise(ctx, t, 0.045, 2200, 720, 2.2, 0.036, 'bandpass');
     }
 
-    /** Deep tactile mechanical *THOCK* + crisp 3.5mm jack latch click when plugging into a socket */
-    public playPlugSnap(reducedCrossings: boolean, colorIndex = 0): void {
+    /** Deep tactile mechanical *THOCK* + crisp 3.5mm jack latch + material-tuned overtone when plugging into a socket */
+    public playPlugSnap(reducedCrossings: boolean, colorIndex = 0, cordSkin: CordSkinId = 'silicone'): void {
         const ctx = this._ensureCtx();
         if (!ctx) return;
         const t = ctx.currentTime;
@@ -585,7 +616,7 @@ export class UntangleAudio {
         const body = ctx.createOscillator();
         const bg = ctx.createGain();
         body.type = 'triangle';
-        body.frequency.setValueAtTime(255, t);
+        body.frequency.setValueAtTime(cordSkin === 'metallic' ? 290 : 255, t);
         body.frequency.exponentialRampToValueAtTime(86, t + 0.09);
         bg.gain.setValueAtTime(0.24, t);
         bg.gain.exponentialRampToValueAtTime(0.001, t + 0.115);
@@ -611,8 +642,18 @@ export class UntangleAudio {
         click.start(t + 0.008);
         click.stop(t + 0.092);
 
-        // Tactile micro-snap latch noise
+        // Tactile micro-snap latch noise + material acoustic tail
         this._playFilteredNoise(ctx, t, 0.016, 1900, 3400, 2.4, 0.06, 'bandpass');
+        if (cordSkin === 'pearl') {
+            this._playSoftTone(ctx, t + 0.015, 'sine', 1975 * ratio, 1975 * ratio, 0.055, 0.065);
+        } else if (cordSkin === 'metallic') {
+            this._playSoftTone(ctx, t + 0.01, 'triangle', 1420 * ratio, 980, 0.065, 0.07);
+        } else if (cordSkin === 'neon') {
+            this._playSoftTone(ctx, t + 0.01, 'sine', 1320 * ratio, 1760 * ratio, 0.055, 0.085);
+        } else if (cordSkin === 'rainbow') {
+            this._playSoftTone(ctx, t + 0.012, 'sine', 1568 * ratio, 1568 * ratio, 0.055, 0.11);
+            this._playSoftTone(ctx, t + 0.032, 'sine', 2093 * ratio, 2093 * ratio, 0.042, 0.11);
+        }
     }
 
     /** Solid metallic *clink* when touching a bolted metal anchor (🔩) */
@@ -699,26 +740,31 @@ export class UntangleAudio {
         }
     }
 
-    /** Signature elastic rope *TWANG + Silicone Whip + Zip-Pop* climbing pentatonic scale on cascading clears! */
-    public playRopeTwangClear(combo: number, isYEarphone = false): void {
+    /** Signature elastic rope *TWANG + Material Whip + Zip-Pop* climbing pentatonic scale with streak shimmer! */
+    public playRopeTwangClear(
+        combo: number,
+        isYEarphone = false,
+        cordSkin: CordSkinId = 'silicone',
+        winStreak = 0
+    ): void {
         const ctx = this._ensureCtx();
         if (!ctx) return;
         const t = ctx.currentTime;
         const noteHz = PENTATONIC_HZ[Math.min(PENTATONIC_HZ.length - 1, Math.max(0, combo - 1))];
 
-        // 1. Warm tactile sub-punch + crisp silicone whip transient
+        // 1. Warm tactile sub-punch + crisp whip transient
         this._playSoftTone(ctx, t, 'sine', 142, 54, 0.13, 0.11);
         this._playFilteredNoise(ctx, t, 0.026, 1800, 4400, 2.2, 0.07, 'bandpass');
 
         // 2. Elastic string twang sweep
         const twang = ctx.createOscillator();
         const tg = ctx.createGain();
-        twang.type = 'triangle';
+        twang.type = cordSkin === 'neon' ? 'sawtooth' : 'triangle';
         twang.frequency.setValueAtTime(noteHz * 0.5, t);
         twang.frequency.exponentialRampToValueAtTime(noteHz, t + 0.065);
         twang.frequency.exponentialRampToValueAtTime(noteHz * 1.48, t + 0.24);
         tg.gain.setValueAtTime(0.001, t);
-        tg.gain.linearRampToValueAtTime(0.21, t + 0.014);
+        tg.gain.linearRampToValueAtTime(cordSkin === 'neon' ? 0.13 : 0.21, t + 0.014);
         tg.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
         twang.connect(tg);
         tg.connect(this._getMasterOut(ctx));
@@ -740,6 +786,24 @@ export class UntangleAudio {
         bell.start(t + 0.036);
         bell.stop(t + 0.36);
 
+        // 3b. Signature material acoustic flourish on clear!
+        if (cordSkin === 'pearl') {
+            this._playSoftTone(ctx, t + 0.02, 'sine', noteHz * 2.5, noteHz * 2.5, 0.065, 0.11);
+            this._playSoftTone(ctx, t + 0.055, 'sine', noteHz * 3.0, noteHz * 3.0, 0.058, 0.12);
+            this._playSoftTone(ctx, t + 0.09, 'sine', noteHz * 3.75, noteHz * 3.75, 0.048, 0.13);
+        } else if (cordSkin === 'metallic') {
+            this._playSoftTone(ctx, t + 0.012, 'triangle', noteHz * 1.414, noteHz * 1.4, 0.072, 0.18);
+            this._playSoftTone(ctx, t + 0.025, 'sine', noteHz * 2.76, noteHz * 2.74, 0.045, 0.2);
+        } else if (cordSkin === 'neon') {
+            this._playSoftTone(ctx, t + 0.015, 'sine', noteHz * 1.5, noteHz * 3.0, 0.075, 0.16);
+        } else if (cordSkin === 'rainbow') {
+            this._playSoftTone(ctx, t + 0.025, 'sine', noteHz * 1.25, noteHz * 1.25, 0.062, 0.26);
+            this._playSoftTone(ctx, t + 0.055, 'sine', noteHz * 1.875, noteHz * 1.875, 0.055, 0.28);
+            this._playSoftTone(ctx, t + 0.09, 'sine', noteHz * 2.25, noteHz * 2.25, 0.05, 0.32);
+        } else if (cordSkin === 'braided') {
+            this._playFilteredNoise(ctx, t + 0.01, 0.055, 2200, 5200, 2.8, 0.065, 'bandpass');
+        }
+
         // 4. L/R twin-earbud shimmer for 3-end Y-Earphones!
         if (isYEarphone) {
             this._playSoftTone(ctx, t + 0.028, 'sine', noteHz * 1.5, noteHz * 1.5, 0.11, 0.26);
@@ -752,6 +816,21 @@ export class UntangleAudio {
         }
         if (combo >= 3) {
             this._playSoftTone(ctx, t + 0.085, 'sine', noteHz * 3.0, noteHz * 3.0, 0.075, 0.36);
+            this._playSoftTone(ctx, t + 0.01, 'sine', 98, 44, 0.14, 0.24);
+        }
+
+        // 6. Hot Win-Streak Flame crown overtone!
+        const streakTier = getStreakFlameTier(winStreak);
+        if (streakTier >= 2) {
+            this._playSoftTone(
+                ctx,
+                t + 0.075,
+                'sine',
+                noteHz * (streakTier >= 3 ? 4.0 : 2.5),
+                noteHz * (streakTier >= 3 ? 4.0 : 2.5),
+                0.048,
+                0.24
+            );
         }
     }
 
@@ -916,18 +995,62 @@ export class UntangleAudio {
         }
     }
 
+    /** Subtle warm double-tap sub-bass tension heartbeat on the very last move (zero harsh alarm beeps!) */
+    public playTensionHeartbeat(): void {
+        const ctx = this._ensureCtx();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        this._playSoftTone(ctx, t, 'sine', 68, 46, 0.095, 0.11);
+        this._playSoftTone(ctx, t + 0.16, 'sine', 60, 42, 0.068, 0.12);
+    }
+
+    /** Warm flame-ignition swoosh + ascending chord when Win Streak steps into a higher Flame Tier! */
+    public playStreakIgnite(tier: 1 | 2 | 3): void {
+        const ctx = this._ensureCtx();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        this._playFilteredNoise(ctx, t, 0.082, 420, 2600 + tier * 700, 2.2, 0.075, 'bandpass');
+        const notes =
+            tier >= 3
+                ? [587.33, 880.0, 1174.66, 1760.0]
+                : tier === 2
+                  ? [523.25, 783.99, 1046.5]
+                  : [440.0, 659.25, 880.0];
+        for (let i = 0; i < notes.length; i++) {
+            this._playSoftTone(
+                ctx,
+                t + i * 0.042,
+                i === notes.length - 1 ? 'sine' : 'triangle',
+                notes[i],
+                notes[i] * 1.01,
+                0.11,
+                0.26
+            );
+        }
+    }
+
+    /** Crisp tactile arcade pointer tick as the Victory 2×/3×/5× Multiplier Gauge crosses into a new zone! */
+    public playMultiplierTick(mult: 2 | 3 | 5): void {
+        const ctx = this._ensureCtx();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        const hz = mult === 5 ? 1480 : mult === 3 ? 1120 : 840;
+        this._playSoftTone(ctx, t, mult === 5 ? 'sine' : 'triangle', hz, hz * 1.12, mult === 5 ? 0.072 : 0.046, 0.042);
+    }
+
     /**
-     * Precision 112 BPM 16-step live multi-track synthesizer (zero external assets!).
+     * Precision 112~120 BPM 16-step live multi-track synthesizer (zero external assets!).
      * Uses hardware `AudioContext.currentTime` 35ms lookahead scheduling on live browsers/WeChat for
      * sub-millisecond jitter-free groove timing (even at 30fps!), with deterministic `dt` fallback when
-     * muted/visual-only or under static headless test clocks.
+     * muted/visual-only or under static headless test clocks. Escalates subtly with active Win Streak!
      */
     public stepMusicLoop(
         dt: number,
         activeStemMask: readonly boolean[],
         isPlaying: boolean,
         highEnergy = false,
-        sceneTheme: SkinThemeId = 'toy'
+        sceneTheme: SkinThemeId = 'toy',
+        winStreak = 0
     ): void {
         const decay = dt * 3.5;
         for (let i = 0; i < this.eqLevels.length; i++) {
@@ -940,7 +1063,7 @@ export class UntangleAudio {
             return;
         }
 
-        const stepSec = 60 / ROPE_FEEL.SYNTH_BPM / 4;
+        const stepSec = 60 / getStreakBpm(winStreak) / 4;
         const canEmitAudio =
             !this._musicMuted && !this._adSuspended && this._primed && this._ctx !== null && this._ctx.state === 'running';
         const ctx = canEmitAudio ? this._ctx! : null;
@@ -960,7 +1083,7 @@ export class UntangleAudio {
                 const schedT = Math.max(now, this._nextStepTime);
                 this._nextStepTime += stepSec;
                 emitted++;
-                this._triggerMusicStep(ctx, schedT, activeStemMask, highEnergy, sceneTheme);
+                this._triggerMusicStep(ctx, schedT, activeStemMask, highEnergy, sceneTheme, winStreak);
             }
             return;
         }
@@ -970,7 +1093,7 @@ export class UntangleAudio {
         if (this._beatAccum < stepSec) return;
         this._beatAccum -= stepSec;
         if (this._beatAccum > stepSec) this._beatAccum = 0;
-        this._triggerMusicStep(ctx, ctx ? ctx.currentTime : 0, activeStemMask, highEnergy, sceneTheme);
+        this._triggerMusicStep(ctx, ctx ? ctx.currentTime : 0, activeStemMask, highEnergy, sceneTheme, winStreak);
     }
 
     private _triggerMusicStep(
@@ -978,10 +1101,12 @@ export class UntangleAudio {
         t: number,
         activeStemMask: readonly boolean[],
         highEnergy: boolean,
-        sceneTheme: SkinThemeId
+        sceneTheme: SkinThemeId,
+        winStreak = 0
     ): void {
         const step = this._stepIdx;
         this._stepIdx = (this._stepIdx + 1) & 15;
+        const streakTier = getStreakFlameTier(winStreak);
 
         let activeCount = 0;
         for (let i = 0; i < activeStemMask.length; i++) {
@@ -1000,7 +1125,7 @@ export class UntangleAudio {
         }
         if (
             activeStemMask[3] &&
-            (step === 2 || step === 6 || step === 10 || step === 14 || step === 15 || (highEnergy && step % 4 === 0))
+            (step === 2 || step === 6 || step === 10 || step === 14 || step === 15 || ((highEnergy || streakTier >= 1) && step % 4 === 0))
         ) {
             this.eqLevels[3] = 0.76;
         }
@@ -1029,6 +1154,9 @@ export class UntangleAudio {
             if (step === 0 || step === 8) {
                 this._playSoftTone(ctx, t, 'sine', isClub ? 105 : 96, 50, 0.045, 0.14, musicOut);
             }
+            if (streakTier >= 1 && (step === 4 || step === 12)) {
+                this._playFilteredNoise(ctx, t, 0.018, 5200, 7400, 2.2, 0.016, 'highpass', musicOut);
+            }
             const chord0 = CHORD_STEP_HZ[step];
             if (chord0) {
                 this._playSoftTone(ctx, t, 'triangle', chord0[0] * bend, chord0[0] * bend, 0.024, 0.34, musicOut);
@@ -1037,13 +1165,16 @@ export class UntangleAudio {
             return;
         }
 
-        // Stem 0: Cozy Lo-Fi Kick + Wooden Rim (punchier on DJ Deck!)
+        // Stem 0: Cozy Lo-Fi Kick + Wooden Rim (punchier on DJ Deck & Fever Streak!)
         if (activeStemMask[0]) {
             if (step === 0 || step === 6 || step === 8 || step === 14) {
-                this._playSoftTone(ctx, t, 'sine', isClub ? 132 : 120, 42, isClub ? 0.105 : 0.09, 0.13, musicOut);
+                this._playSoftTone(ctx, t, 'sine', isClub || streakTier >= 2 ? 134 : 120, 42, isClub ? 0.105 : 0.09, 0.13, musicOut);
             }
             if (step === 4 || step === 12) {
                 this._playSoftTone(ctx, t, 'triangle', 760, 390, 0.042, 0.045, musicOut);
+                if (streakTier >= 3 && step === 12) {
+                    this._playFilteredNoise(ctx, t + 0.008, 0.04, 1500, 3400, 1.8, 0.04, 'bandpass', musicOut);
+                }
             }
         }
         // Stem 1: Warm Sub Bass (bends subtly with live cord tension!)
@@ -1053,7 +1184,7 @@ export class UntangleAudio {
                 this._playSoftTone(ctx, t, isClub ? 'sawtooth' : 'triangle', hz * bend, hz * bend * 0.995, isClub ? 0.036 : 0.06, 0.24, musicOut);
             }
         }
-        // Stem 2: Rhodes Electric Piano Chords (extra warm on Wood/Denim)
+        // Stem 2: Rhodes Electric Piano Chords (extra warm on Wood/Denim + airy upper sparkle on Streak 4+)
         if (activeStemMask[2]) {
             const chord = CHORD_STEP_HZ[step];
             if (chord) {
@@ -1061,22 +1192,27 @@ export class UntangleAudio {
                     const chz = chord[c] * bend;
                     this._playSoftTone(ctx, t, 'sine', chz, chz, isWarm ? 0.031 : 0.026, 0.42, musicOut);
                 }
+                if (streakTier >= 2) {
+                    const topHz = chord[chord.length - 1] * bend * 2;
+                    this._playSoftTone(ctx, t + 0.04, 'sine', topHz, topHz, 0.014, 0.32, musicOut);
+                }
             }
         }
         // Stem 3: Crisp Silky Filtered-Noise Hi-Hat Groove (routed through _musicBus so tangle lowpass & DJ ducking apply!)
         if (
             activeStemMask[3] &&
-            (step === 2 || step === 6 || step === 10 || step === 14 || step === 15 || (highEnergy && step % 4 === 0))
+            (step === 2 || step === 6 || step === 10 || step === 14 || step === 15 || ((highEnergy || streakTier >= 1) && step % 4 === 0))
         ) {
-            this._playFilteredNoise(ctx, t, 0.024, isClub ? 7200 : 6500, 8400, 2.0, isClub ? 0.034 : 0.028, 'highpass', musicOut);
+            this._playFilteredNoise(ctx, t, 0.024, isClub ? 7200 : 6500, 8400, 2.0, isClub || streakTier >= 2 ? 0.034 : 0.028, 'highpass', musicOut);
         }
-        // Stem 4: Plucky Synth Marimba Arp + gentle 130ms studio echo tap!
+        // Stem 4: Plucky Synth Marimba Arp + gentle 130ms studio echo tap (harmonic fifth lift on Streak 4+!)
         if (activeStemMask[4]) {
             const hz = ARP_STEP_HZ[step];
             if (hz !== undefined) {
                 const ahz = hz * bend;
+                const echoHz = streakTier >= 2 ? ahz * 1.5 : ahz;
                 this._playSoftTone(ctx, t, 'sine', ahz, ahz * 1.004, 0.042, 0.16, musicOut);
-                this._playSoftTone(ctx, t + 0.13, 'sine', ahz, ahz, 0.013, 0.14, musicOut);
+                this._playSoftTone(ctx, t + 0.13, 'sine', echoHz, echoHz, 0.014, 0.15, musicOut);
             }
         }
         // Stem 5: Sparkling Bell Lead + airy studio echo tap!

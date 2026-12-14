@@ -3792,25 +3792,32 @@ export class UntangleModel {
 
     private _computeReserveSocketPos(): Vec2 {
         const candidates: Vec2[] = [
-            { x: 646, y: 362 }, // Top-right architectural corner (ideal on double_ring / circle_ring / hex_frame!)
-            { x: 104, y: 362 }, // Top-left architectural corner
-            { x: 658, y: 648 }, // Mid-right apron (ideal on dual_rail / studio_grid!)
-            { x: 92, y: 648 },  // Mid-left apron
+            { x: 648, y: 330 }, // Top-right architectural corner (clears top tutorial strip & -30° target jack badges!)
+            { x: 102, y: 330 }, // Top-left architectural corner
+            { x: 658, y: 637 }, // Mid-right apron (ideal on dual_rail / studio_grid!)
+            { x: 92, y: 637 },  // Mid-left apron
         ];
         if (!this.hasRotaryDial) {
-            candidates.push({ x: 646, y: 952 }); // Bottom-right when DJ button isn't occupying it
+            candidates.push({ x: 648, y: 952 }); // Bottom-right when DJ button isn't occupying it
         }
         let best = candidates[0];
-        let bestMinDist = -1;
+        let bestScore = -1e9;
         for (let i = 0; i < candidates.length; i++) {
             const c = candidates[i];
             let minD = 9999;
+            let badgePenalty = 0;
             for (let s = 0; s < this.sockets.length; s++) {
-                const d = Math.hypot(c.x - this.sockets[s].x, c.y - this.sockets[s].y);
+                const sock = this.sockets[s];
+                const d = Math.hypot(c.x - sock.x, c.y - sock.y);
                 if (d < minD) minD = d;
+                // Avoid placing the reserve socket's bottom pill directly above a Target Audio Jack's top ⚡ badge
+                if (sock.targetColor !== null && sock.y > c.y && sock.y - c.y < 145 && Math.abs(sock.x - c.x) < 95) {
+                    badgePenalty += 45;
+                }
             }
-            if (minD > bestMinDist) {
-                bestMinDist = minD;
+            const score = minD - badgePenalty;
+            if (score > bestScore) {
+                bestScore = score;
                 best = c;
             }
         }

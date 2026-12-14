@@ -15,6 +15,7 @@ import {
     DESIGN_H,
     DESIGN_W,
     ECONOMY_CONFIG,
+    getStreakFlameTier,
     getTodayDateKey,
     LAYOUT,
     resolveEffectiveSkin,
@@ -144,6 +145,8 @@ export class UntangleGameEntry extends BaseGameEntry {
     private _lastHapticMs = 0;
     private _lastUncrossAudioMs = 0;
     private _lastCordBrushMs = 0;
+    private _lastDragSparkMs = 0;
+    private _heartbeatAccum = 0;
     private _todayKey: string = getTodayDateKey();
 
     /** Pre-allocated zero-GC scratch arrays for live 6-stem multi-track synth & EQ bars */
@@ -533,8 +536,26 @@ export class UntangleGameEntry extends BaseGameEntry {
                 this._stemMask,
                 inActivePlay,
                 activeRopes > 0 && activeRopes <= 2,
-                effectiveSkin
+                effectiveSkin,
+                this._model.isDailyMode || this._model.isCreatorMode ? 0 : this._winStreak
             );
+
+            // Subtle warm double-tap sub-bass tension heartbeat on final move (zero harsh alarm!)
+            if (
+                inActivePlay &&
+                !this._model.isCreatorMode &&
+                this._model.getRemainingMoves() === 1 &&
+                this._model.crossings.length > 0 &&
+                !this._model.drag
+            ) {
+                this._heartbeatAccum += frameDt;
+                if (this._heartbeatAccum >= ROPE_FEEL.TENSION_HEARTBEAT_SEC) {
+                    this._heartbeatAccum -= ROPE_FEEL.TENSION_HEARTBEAT_SEC;
+                    this._audio.playTensionHeartbeat();
+                }
+            } else {
+                this._heartbeatAccum = 0;
+            }
 
             // Update pooled particles, socket ripples, brass ring shards, combo banner & bubbles (zero GC)
             for (let i = 0; i < this._particles.length; i++) {
@@ -601,7 +622,12 @@ export class UntangleGameEntry extends BaseGameEntry {
                     this._unlockBadge('ring_breaker');
                 }
             } else {
-                this._audio.playRopeTwangClear(sn.combo, sn.kind === 'y_earphone');
+                this._audio.playRopeTwangClear(
+                    sn.combo,
+                    sn.kind === 'y_earphone',
+                    this._meta.getEffectiveCordSkin(),
+                    this._model.isDailyMode || this._model.isCreatorMode ? 0 : this._winStreak
+                );
                 this._vibrateThrottled(sn.combo >= 2 ? 'medium' : 'light');
                 if (sn.combo >= 3) this._triggerShake(3.2);
             }
@@ -610,8 +636,19 @@ export class UntangleGameEntry extends BaseGameEntry {
             }
             if (sn.combo >= 3) this._unlockBadge('combo_3');
             if (sn.combo >= 2 && this._model.lastMoveWasDial) this._unlockBadge('dial_wizard');
+            const activeSkin = this._meta.getEffectiveCordSkin();
             const col = ROPE_COLOR_MAP[sn.color].base;
-            this._spawnBurst(sn.midX, sn.midY, col, sn.combo >= 2 ? 18 : 14, true);
+            this._spawnBurst(sn.midX, sn.midY, col, sn.combo >= 2 ? 16 : 12, true);
+            if (activeSkin === 'rainbow') {
+                this._spawnBurst(sn.midX, sn.midY, '#FDE047', 6, true);
+                this._spawnBurst(sn.midX, sn.midY, '#67E8F9', 6, true);
+            } else if (activeSkin === 'neon') {
+                this._spawnBurst(sn.midX, sn.midY, '#22D3EE', 8, true);
+            } else if (activeSkin === 'pearl') {
+                this._spawnBurst(sn.midX, sn.midY, '#F5D0FE', 8, false);
+            } else if (activeSkin === 'metallic') {
+                this._spawnBurst(sn.midX, sn.midY, '#E2E8F0', 8, true);
+            }
             if (sn.combo >= 2) {
                 // Elevate to sleek top Combo Banner & clear older local pills so board stays ultra-clean!
                 for (let bi = 0; bi < this._floatBubbles.length; bi++) this._floatBubbles[bi].active = false;
@@ -761,6 +798,8 @@ export class UntangleGameEntry extends BaseGameEntry {
                 dailyBestMoves: dailyDoneToday ? this._meta.dailyBestMoves : null,
                 drawerTab: this._drawerTab,
                 unlockedBadges: this._meta.unlockedBadges,
+                claimedBadges: this._meta.claimedBadges,
+                unclaimedBadgeCount: this._meta.getUnclaimedBadgeCount(),
                 careerStats: this._careerStatsScratch,
                 badgeToast: this._badgeToast,
                 comboBanner: this._comboBanner,
@@ -819,6 +858,9 @@ export class UntangleGameEntry extends BaseGameEntry {
             c.dailyDoneToday = dailyDoneToday;
             c.dailyBestMoves = dailyDoneToday ? this._meta.dailyBestMoves : null;
             c.drawerTab = this._drawerTab;
+            c.unlockedBadges = this._meta.unlockedBadges;
+            c.claimedBadges = this._meta.claimedBadges;
+            c.unclaimedBadgeCount = this._meta.getUnclaimedBadgeCount();
             c.safeTopOffset = this._safeTopOffset;
             c.capsuleSafeRight = this._capsuleSafeRight;
             c.overscanX = overscanX;
@@ -888,7 +930,7 @@ export class UntangleGameEntry extends BaseGameEntry {
                     this._spawnBurst(dst.x, dst.y, '#FACC15', 14, true);
                     this._spawnBubble(dst.x, Math.max(280, dst.y - 44), '⚡🎵 声道通电 · +1 音轨激活!', '#FEF08A', '#0F172A');
                 } else {
-                    this._audio.playPlugSnap(improved, cIdx);
+                    this._audio.playPlugSnap(improved, cIdx, this._meta.getEffectiveCordSkin());
                     this._vibrateThrottled('light');
                     this._spawnRipple(dst.x, dst.y, improved ? '#10B981' : '#94A3B8');
                     this._spawnBurst(dst.x, dst.y, improved ? '#10B981' : '#94A3B8', improved ? 10 : 6, false);
@@ -932,7 +974,7 @@ export class UntangleGameEntry extends BaseGameEntry {
         const pick = this._model.beginDrag(pt.x, pt.y);
         if (pick.kind === 'picked') {
             const r = this._model.getRopeById(pick.ropeId);
-            this._audio.playPlugPick(r ? this._colorIndexOf(r.color) : 0);
+            this._audio.playPlugPick(r ? this._colorIndexOf(r.color) : 0, this._meta.getEffectiveCordSkin());
             this._vibrateThrottled('light');
         } else if (pick.kind === 'pinned') {
             this._audio.playPinnedClink();
@@ -988,12 +1030,31 @@ export class UntangleGameEntry extends BaseGameEntry {
                 this._audio.playCrossingPop(this._dragUncrossStreak++);
             }
         }
-        // Soft rubbery silicone-on-silicone brush when sweeping across another active cable
+        // Material-authentic ASMR cord brush when sweeping across another active cable
         if (upd.brushedNewCord) {
             const now = Date.now();
             if (now - this._lastCordBrushMs >= ROPE_FEEL.CORD_BRUSH_THROTTLE_MS) {
                 this._lastCordBrushMs = now;
-                this._audio.playCordBrush();
+                this._audio.playCordBrush(this._meta.getEffectiveCordSkin());
+            }
+        }
+        // Subtle zero-GC premium cord drag trail sparkle (neon / rainbow / pearl / metallic / braided)
+        const dragSkin = this._meta.getEffectiveCordSkin();
+        if (dragSkin !== 'silicone') {
+            const nowMs = Date.now();
+            if (nowMs - this._lastDragSparkMs >= ROPE_FEEL.DRAG_MATERIAL_SPARK_MS) {
+                this._lastDragSparkMs = nowMs;
+                const sparkCol =
+                    dragSkin === 'rainbow'
+                        ? ['#FDE047', '#67E8F9', '#F0ABFC'][Math.floor(this._time * 8) % 3]
+                        : dragSkin === 'neon'
+                          ? '#67E8F9'
+                          : dragSkin === 'pearl'
+                            ? '#F5D0FE'
+                            : dragSkin === 'metallic'
+                              ? '#E2E8F0'
+                              : '#FEF08A';
+                this._spawnBurst(pt.x, pt.y - 16, sparkCol, 2, dragSkin === 'rainbow' || dragSkin === 'neon');
             }
         }
         // Subtle coiled-spring tension foley ticks as a Short Coiled Cable stretches taut (72%..100%)
@@ -1059,7 +1120,7 @@ export class UntangleGameEntry extends BaseGameEntry {
                 this._model.selectPlug(dSnap.ropeId, dSnap.end);
                 this._spawnRipple(this._dragStartPt.x, this._dragStartPt.y, '#34D399');
             } else {
-                this._audio.playPlugSnap(false, 0);
+                this._audio.playPlugSnap(false, 0, this._meta.getEffectiveCordSkin());
             }
             return;
         }
@@ -1077,7 +1138,7 @@ export class UntangleGameEntry extends BaseGameEntry {
                 this._spawnBurst(dst.x, dst.y, '#FACC15', 14, true);
                 this._spawnBubble(dst.x, Math.max(280, dst.y - 44), '⚡🎵 声道通电 · +1 音轨激活!', '#FEF08A', '#0F172A');
             } else {
-                this._audio.playPlugSnap(improved, cIdx);
+                this._audio.playPlugSnap(improved, cIdx, this._meta.getEffectiveCordSkin());
                 this._vibrateThrottled('light');
                 this._spawnRipple(dst.x, dst.y, improved ? '#10B981' : '#94A3B8');
                 this._spawnBurst(dst.x, dst.y, improved ? '#10B981' : '#94A3B8', improved ? 10 : 6, false);
@@ -1103,7 +1164,7 @@ export class UntangleGameEntry extends BaseGameEntry {
                     );
                 } else {
                     this._spawnRipple(src.x, src.y, '#94A3B8');
-                    this._audio.playPlugSnap(false, 0);
+                    this._audio.playPlugSnap(false, 0, this._meta.getEffectiveCordSkin());
                 }
             }
         }
@@ -1325,6 +1386,40 @@ export class UntangleGameEntry extends BaseGameEntry {
             this._drawerTab = 'none';
             if (!this._showTitle && this._model.status === 'playing') this._ads.hideBanner();
             this._audio.playUiClick(0.95);
+            return;
+        }
+
+        // Achievement Gold Coin Bounty Claim (Single Medallion & 1-Click Claim-All!)
+        if (id === 'btn_claim_all_badges') {
+            const res = this._meta.claimAllBadgeRewards();
+            if (res.count > 0) {
+                this._saveState();
+                this._audio.playCoinClink(4);
+                this._audio.playCheckInClaim();
+                this._vibrateThrottled('heavy');
+                this._spawnBurst(375, 440, '#FACC15', 24, true);
+                this._spawnBurst(240, 480, '#10B981', 12, true);
+                this._spawnBurst(510, 480, '#F59E0B', 12, true);
+                this._spawnBubble(
+                    375,
+                    310,
+                    `🎉 领取 ${res.count} 枚勋章赏金 +${res.totalCoins} 金币！`,
+                    '#FEF08A',
+                    '#0F172A'
+                );
+            }
+            return;
+        }
+        if (id.startsWith('btn_claim_badge_')) {
+            const badgeId = id.slice('btn_claim_badge_'.length) as AchievementId;
+            const coins = this._meta.claimBadgeReward(badgeId);
+            if (coins > 0) {
+                this._saveState();
+                this._audio.playCoinClink(3);
+                this._vibrateThrottled('medium');
+                this._spawnBurst(375, 520, '#FACC15', 18, true);
+                this._spawnBubble(375, 310, `🎉 领取勋章赏金 +${coins} 金币！`, '#FEF08A', '#0F172A');
+            }
             return;
         }
 
@@ -2090,6 +2185,7 @@ export class UntangleGameEntry extends BaseGameEntry {
         this._victoryRevealSec = 0;
         this._starsPoppedCount = 0;
         this._victoryCoinClinked = false;
+        this._heartbeatAccum = 0;
         this._comboBanner.active = false;
         this._levelPop = 0;
         this._simAccum = 0;
@@ -2137,7 +2233,12 @@ export class UntangleGameEntry extends BaseGameEntry {
             }
             this._unlockBadge('daily_master');
         } else {
+            const prevStreakTier = getStreakFlameTier(this._winStreak);
             this._winStreak++;
+            const nextStreakTier = getStreakFlameTier(this._winStreak);
+            if (nextStreakTier > prevStreakTier) {
+                this._audio.playStreakIgnite(nextStreakTier as 1 | 2 | 3);
+            }
             this._meta.currentStreak = this._winStreak;
             if (this._winStreak > this._meta.maxStreak) {
                 this._meta.maxStreak = this._winStreak;
@@ -2495,12 +2596,26 @@ export class UntangleGameEntry extends BaseGameEntry {
             this._ads.setEnabled(true);
             this._model.loadLevel(7);
             this._idleSec = 20;
+        } else if (mode === 'streak_t1') {
+            this._meta.skinPref = 'toy';
+            this._winStreak = 3;
+            this._model.loadLevel(7);
+        } else if (mode === 'streak_t2') {
+            this._meta.skinPref = 'denim';
+            this._winStreak = 5;
+            this._model.loadLevel(10);
+        } else if (mode === 'streak_t3') {
+            this._meta.skinPref = 'djdeck';
+            this._winStreak = 8;
+            this._meta.grantAndEquipCordSkin('rainbow');
+            this._model.loadLevel(26);
         } else if (mode.startsWith('skin_')) {
             const sid = mode.slice('skin_'.length) as CordSkinId;
             if (CORD_SKINS.some((s) => s.id === sid)) {
                 this._meta.grantAndEquipCordSkin(sid);
             }
             this._meta.skinPref = sid === 'neon' || sid === 'rainbow' ? 'djdeck' : 'toy';
+            this._winStreak = sid === 'neon' ? 5 : sid === 'rainbow' ? 8 : 0;
             this._model.loadLevel(9);
         } else if (mode === 'rotary') {
             this._meta.skinPref = 'toy';
@@ -2552,6 +2667,7 @@ export class UntangleGameEntry extends BaseGameEntry {
         } else if (mode === 'drawer_badges') {
             this._meta.bestLevel = 16;
             this._meta.unlockedBadges = new Set<AchievementId>(['first_clear', 'combo_3', 'dial_wizard', 'tier_denim']);
+            this._meta.claimedBadges = new Set<AchievementId>(['first_clear']);
             this._meta.totalClears = 15;
             this._meta.total3Stars = 11;
             this._meta.maxCombo = 3;
@@ -2560,6 +2676,7 @@ export class UntangleGameEntry extends BaseGameEntry {
             this._titleAlpha = 1;
             this._drawerTab = 'badges';
         } else if (mode === 'drawer_tiers') {
+            this._model.loadLevel(15);
             this._meta.bestLevel = 20;
             this._showTitle = true;
             this._titleAlpha = 1;

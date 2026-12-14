@@ -38,6 +38,7 @@ export interface MetaSavePayload {
     checkInCount: number;
     lastCheckInDate: string | null;
     unlockedBadges: AchievementId[];
+    claimedBadges?: AchievementId[];
     totalClears: number;
     total3Stars: number;
     maxCombo: number;
@@ -84,6 +85,7 @@ export class UntangleMetaStore {
     public lastCheckInDate: string | null = null;
 
     public unlockedBadges = new Set<AchievementId>();
+    public claimedBadges = new Set<AchievementId>();
     public totalClears = 0;
     public total3Stars = 0;
     public maxCombo = 1;
@@ -173,6 +175,11 @@ export class UntangleMetaStore {
                     if (ACHIEVEMENTS.some((a) => a.id === id)) this.unlockedBadges.add(id);
                 }
             }
+            if (Array.isArray(data.claimedBadges)) {
+                for (const id of data.claimedBadges) {
+                    if (ACHIEVEMENTS.some((a) => a.id === id)) this.claimedBadges.add(id);
+                }
+            }
             if (typeof data.totalClears === 'number' && Number.isFinite(data.totalClears) && data.totalClears >= 0) {
                 this.totalClears = Math.floor(data.totalClears);
             }
@@ -210,6 +217,7 @@ export class UntangleMetaStore {
             checkInCount: this.checkInCount,
             lastCheckInDate: this.lastCheckInDate,
             unlockedBadges: Array.from(this.unlockedBadges),
+            claimedBadges: Array.from(this.claimedBadges),
             totalClears: this.totalClears,
             total3Stars: this.total3Stars,
             maxCombo: this.maxCombo,
@@ -461,5 +469,38 @@ export class UntangleMetaStore {
             grantedSnips,
             multiplier: mult,
         };
+    }
+
+    /** Count of unlocked achievements whose Gold Coin bounty has not yet been claimed */
+    public getUnclaimedBadgeCount(): number {
+        let count = 0;
+        for (const a of ACHIEVEMENTS) {
+            if (this.unlockedBadges.has(a.id) && !this.claimedBadges.has(a.id)) count++;
+        }
+        return count;
+    }
+
+    /** Claims the one-time Gold Coin bounty for an unlocked achievement (returns 0 if locked or already claimed) */
+    public claimBadgeReward(id: AchievementId): number {
+        if (!this.unlockedBadges.has(id) || this.claimedBadges.has(id)) return 0;
+        const def = ACHIEVEMENTS.find((a) => a.id === id);
+        if (!def || def.rewardCoins <= 0) return 0;
+        this.claimedBadges.add(id);
+        this.coins += def.rewardCoins;
+        return def.rewardCoins;
+    }
+
+    /** 1-Click claim all available unlocked achievement Gold Coin bounties in the Hall of Honor */
+    public claimAllBadgeRewards(): { count: number; totalCoins: number } {
+        let count = 0;
+        let totalCoins = 0;
+        for (const a of ACHIEVEMENTS) {
+            const c = this.claimBadgeReward(a.id);
+            if (c > 0) {
+                count++;
+                totalCoins += c;
+            }
+        }
+        return { count, totalCoins };
     }
 }

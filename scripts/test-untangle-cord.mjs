@@ -55,6 +55,9 @@ const {
   ECONOMY_CONFIG,
   SCENE_THEME_UNLOCKS,
   ROPE_COLOR_CHANNEL,
+  STREAK_ATMOSPHERE,
+  getStreakFlameTier,
+  getStreakBpm,
   getVictoryMultiplierForPos,
 } = await import(pathToFileURL(tmpCfgBundle).href);
 const { UntangleAdManager } = await import(pathToFileURL(tmpAdBundle).href);
@@ -1640,6 +1643,125 @@ try {
     pkgScriptSrc.includes("backgroundColor: '#0B1221'"),
     'WeChat game.js MUST boot with #0B1221 dark studio background to eliminate white cold-boot flash!'
   );
+
+  // ============================================================================
+  // 21. Achievement Coin Bounties, Tier Scene Previews & 3-Tier Win-Streak Atmosphere!
+  // ============================================================================
+  let totalBountyPool = 0;
+  for (const a of ACHIEVEMENTS) {
+    assert.ok(a.rewardCoins > 0, `Achievement ${a.id} must have positive rewardCoins`);
+    totalBountyPool += a.rewardCoins;
+  }
+  assert.equal(totalBountyPool, 680, 'Total 8-achievement coin bounty pool must equal 680 coins');
+  for (const m of TIER_MILESTONES) {
+    assert.ok(THEME_PALETTES[m.sceneId], `Tier milestone ${m.tagZh} must reference a valid THEME_PALETTES sceneId`);
+  }
+
+  const bountyMeta = new UntangleMetaStore();
+  const baseBountyCoins = bountyMeta.coins;
+  assert.equal(bountyMeta.getUnclaimedBadgeCount(), 0);
+  assert.equal(bountyMeta.claimBadgeReward('first_clear'), 0, 'Cannot claim locked badge');
+  bountyMeta.unlockedBadges.add('first_clear');
+  bountyMeta.unlockedBadges.add('combo_3');
+  bountyMeta.unlockedBadges.add('dial_wizard');
+  assert.equal(bountyMeta.getUnclaimedBadgeCount(), 3);
+  const firstReward = ACHIEVEMENTS.find((a) => a.id === 'first_clear').rewardCoins;
+  assert.equal(bountyMeta.claimBadgeReward('first_clear'), firstReward);
+  assert.equal(bountyMeta.claimBadgeReward('first_clear'), 0, 'Duplicate badge bounty claim MUST return 0');
+  assert.equal(bountyMeta.getUnclaimedBadgeCount(), 2);
+
+  const bountyRestored = new UntangleMetaStore();
+  bountyRestored.loadFromJson(bountyMeta.serialize());
+  assert.equal(bountyRestored.claimedBadges.has('first_clear'), true);
+  assert.equal(bountyRestored.getUnclaimedBadgeCount(), 2);
+  const claimAllRes = bountyRestored.claimAllBadgeRewards();
+  assert.equal(claimAllRes.count, 2);
+  const expectedRest =
+    ACHIEVEMENTS.find((a) => a.id === 'combo_3').rewardCoins +
+    ACHIEVEMENTS.find((a) => a.id === 'dial_wizard').rewardCoins;
+  assert.equal(claimAllRes.totalCoins, expectedRest);
+  assert.equal(bountyRestored.getUnclaimedBadgeCount(), 0);
+  assert.equal(bountyRestored.coins, baseBountyCoins + firstReward + expectedRest);
+
+  assert.equal(getStreakFlameTier(0), 0);
+  assert.equal(getStreakFlameTier(1), 0);
+  assert.equal(getStreakFlameTier(2), 1);
+  assert.equal(getStreakFlameTier(3), 1);
+  assert.equal(getStreakFlameTier(4), 2);
+  assert.equal(getStreakFlameTier(6), 2);
+  assert.equal(getStreakFlameTier(7), 3);
+  assert.equal(getStreakBpm(0), STREAK_ATMOSPHERE.BPM_BASE);
+  assert.equal(getStreakBpm(4), STREAK_ATMOSPHERE.BPM_TIER2);
+  assert.equal(getStreakBpm(7), STREAK_ATMOSPHERE.BPM_TIER3);
+
+  // Verify 6-material ASMR SFX + Streak/Tension audio methods cleanly auto-disconnect all oscillators!
+  const prevWx21 = globalThis.wx;
+  const matOscs = [];
+  let matDisc = 0;
+  try {
+    const mkParam = () => ({
+      value: 0,
+      setValueAtTime: () => {},
+      setTargetAtTime: () => {},
+      cancelScheduledValues: () => {},
+      linearRampToValueAtTime: () => {},
+      exponentialRampToValueAtTime: () => {},
+    });
+    const mkCtx = () => ({
+      state: 'running',
+      currentTime: 0.2,
+      sampleRate: 44100,
+      destination: { connect: () => {}, disconnect: () => {} },
+      resume: () => Promise.resolve(),
+      suspend: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+      createGain: () => ({ connect: () => {}, disconnect: () => {}, gain: mkParam() }),
+      createOscillator: () => {
+        const o = {
+          type: 'sine',
+          frequency: mkParam(),
+          connect: () => {},
+          disconnect: () => { matDisc++; },
+          start: () => {},
+          stop: () => {},
+          onended: null,
+        };
+        matOscs.push(o);
+        return o;
+      },
+      createBiquadFilter: () => ({ type: 'bandpass', frequency: mkParam(), Q: mkParam(), connect: () => {}, disconnect: () => {} }),
+      createBuffer: (_c, len) => ({ sampleRate: 44100, getChannelData: () => new Float32Array(len) }),
+      createBufferSource: () => ({ buffer: null, connect: () => {}, disconnect: () => {}, start: () => {}, stop: () => {}, onended: null }),
+      createDynamicsCompressor: () => ({
+        threshold: mkParam(), knee: mkParam(), ratio: mkParam(), attack: mkParam(), release: mkParam(),
+        connect: () => {}, disconnect: () => {},
+      }),
+    });
+    globalThis.wx = { createWebAudioContext: () => mkCtx() };
+    const matAudio = new UntangleAudio();
+    matAudio.unlock();
+    for (const sk of CORD_SKINS) {
+      matAudio.playPlugPick(1, sk.id);
+      matAudio.playCordBrush(sk.id);
+      matAudio.playPlugSnap(true, 1, sk.id);
+      matAudio.playRopeTwangClear(3, false, sk.id, 7);
+    }
+    matAudio.playTensionHeartbeat();
+    matAudio.playStreakIgnite(1);
+    matAudio.playStreakIgnite(2);
+    matAudio.playStreakIgnite(3);
+    matAudio.playMultiplierTick(5);
+    assert.ok(matOscs.length >= 40, 'Material + streak SFX must synthesize oscillator voices');
+    for (const o of matOscs) {
+      assert.equal(typeof o.onended, 'function', 'Every material/streak oscillator MUST register onended disconnect!');
+      o.onended();
+    }
+    assert.equal(matDisc, matOscs.length, '100% of material/streak oscillators must cleanly disconnect!');
+    matAudio.dispose();
+  } finally {
+    if (prevWx21 === undefined) delete globalThis.wx;
+    else globalThis.wx = prevWx21;
+  }
 
   console.log(`[test-untangle-cord] 65-Level Infinite Staircase Audit (max load ${maxLoadMs.toFixed(1)}ms):`);
   for (const line of sampleReport) console.log('  ' + line);

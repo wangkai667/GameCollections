@@ -100,6 +100,8 @@ export const ROPE_FEEL = {
     HAPTIC_THROTTLE_MS: 110,
     UNCROSS_AUDIO_THROTTLE_MS: 75,
     CORD_BRUSH_THROTTLE_MS: 95,
+    DRAG_MATERIAL_SPARK_MS: 68,
+    TENSION_HEARTBEAT_SEC: 1.25,
     /** Extra moves granted on Revive & mid-game +3 lifeline */
     REVIVE_BONUS_MOVES: 5,
     ADD_MOVES_BONUS: 3,
@@ -440,17 +442,19 @@ export interface AchievementDef {
     readonly titleZh: string;
     readonly descZh: string;
     readonly color: string;
+    /** Claimable offline Gold Coin bounty earned in the Hall of Honor (total pool: 680 coins!) */
+    readonly rewardCoins: number;
 }
 
 export const ACHIEVEMENTS: readonly AchievementDef[] = [
-    { id: 'first_clear', icon: '✨', titleZh: '初露锋芒', descZh: '丝滑解开第 1 关', color: '#10B981' },
-    { id: 'combo_3', icon: '🔥', titleZh: '多米诺大师', descZh: '单步连环弹走 ×3', color: '#F97316' },
-    { id: 'dial_wizard', icon: '🔄', titleZh: '搓盘魔术师', descZh: '旋盘单次弹走 2+ 线', color: '#2563EB' },
-    { id: 'ring_breaker', icon: '💍', titleZh: '破环专家', descZh: '触发束线环同步双爆', color: '#F59E0B' },
-    { id: 'streak_5', icon: '⚡', titleZh: '五连胜手感', descZh: '连续 5 关一次通关', color: '#8B5CF6' },
-    { id: 'star_collector', icon: '⭐', titleZh: '三星收藏家', descZh: '累计获得 5 次三星', color: '#EAB308' },
-    { id: 'tier_denim', icon: '👖', titleZh: '裤兜奇兵', descZh: '解锁 T2 牛仔裤兜', color: '#0284C7' },
-    { id: 'daily_master', icon: '📅', titleZh: '每日宗师', descZh: '通关任意今日一结', color: '#EC4899' },
+    { id: 'first_clear', icon: '✨', titleZh: '初露锋芒', descZh: '丝滑解开第 1 关', color: '#10B981', rewardCoins: 40 },
+    { id: 'combo_3', icon: '🔥', titleZh: '多米诺大师', descZh: '单步连环弹走 ×3', color: '#F97316', rewardCoins: 60 },
+    { id: 'dial_wizard', icon: '🔄', titleZh: '搓盘魔术师', descZh: '旋盘单次弹走 2+ 线', color: '#2563EB', rewardCoins: 60 },
+    { id: 'ring_breaker', icon: '💍', titleZh: '破环专家', descZh: '触发束线环同步双爆', color: '#F59E0B', rewardCoins: 80 },
+    { id: 'streak_5', icon: '⚡', titleZh: '五连胜手感', descZh: '连续 5 关一次通关', color: '#8B5CF6', rewardCoins: 100 },
+    { id: 'star_collector', icon: '⭐', titleZh: '三星收藏家', descZh: '累计获得 5 次三星', color: '#EAB308', rewardCoins: 100 },
+    { id: 'tier_denim', icon: '👖', titleZh: '裤兜奇兵', descZh: '解锁 T2 牛仔裤兜', color: '#0284C7', rewardCoins: 120 },
+    { id: 'daily_master', icon: '📅', titleZh: '每日宗师', descZh: '通关任意今日一结', color: '#EC4899', rewardCoins: 120 },
 ];
 
 export interface TierMilestoneDef {
@@ -459,17 +463,19 @@ export interface TierMilestoneDef {
     readonly titleZh: string;
     readonly subZh: string;
     readonly accent: string;
+    /** Matching real-life tabletop material preview shown on Tier Quick-Jump cards */
+    readonly sceneId: SkinThemeId;
 }
 
 export const TIER_MILESTONES: readonly TierMilestoneDef[] = [
-    { level: 1, tagZh: 'Lv 1', titleZh: '新手启程', subZh: '软绳连爆 · 陶瓷板', accent: '#10B981' },
-    { level: 5, tagZh: 'Lv 5', titleZh: 'T1 三叉耳机', subZh: 'Y型三端联动', accent: '#3B82F6' },
-    { level: 7, tagZh: 'Lv 7', titleZh: 'T1 DJ 旋盘', subZh: '中央旋钮转内盘', accent: '#2563EB' },
-    { level: 10, tagZh: 'Lv 10', titleZh: 'T2 牛仔裤兜', subZh: '弹簧短卷线接力', accent: '#0284C7' },
-    { level: 15, tagZh: 'Lv 15', titleZh: 'T3 原木束线', subZh: '金属束线环双爆', accent: '#D97706' },
-    { level: 20, tagZh: 'Lv 20', titleZh: 'T4 桌底排插', subZh: '四大机制合流', accent: '#EF4444' },
-    { level: 25, tagZh: 'Lv 25', titleZh: 'T5 黑金打碟', subZh: '单空孔极限腾挪', accent: '#8B5CF6' },
-    { level: 30, tagZh: 'Lv 30', titleZh: 'T6 双环宗师', subZh: '金银双环 · Lv35防尘盖', accent: '#F59E0B' },
+    { level: 1, tagZh: 'Lv 1', titleZh: '新手启程', subZh: '软绳连爆 · 陶瓷板', accent: '#10B981', sceneId: 'toy' },
+    { level: 5, tagZh: 'Lv 5', titleZh: 'T1 三叉耳机', subZh: 'Y型三端联动', accent: '#3B82F6', sceneId: 'toy' },
+    { level: 7, tagZh: 'Lv 7', titleZh: 'T1 DJ 旋盘', subZh: '中央旋钮转内盘', accent: '#2563EB', sceneId: 'toy' },
+    { level: 10, tagZh: 'Lv 10', titleZh: 'T2 牛仔裤兜', subZh: '弹簧短卷线接力', accent: '#0284C7', sceneId: 'denim' },
+    { level: 15, tagZh: 'Lv 15', titleZh: 'T3 原木束线', subZh: '金属束线环双爆', accent: '#D97706', sceneId: 'wood' },
+    { level: 20, tagZh: 'Lv 20', titleZh: 'T4 桌底排插', subZh: '四大机制合流', accent: '#EF4444', sceneId: 'powerstrip' },
+    { level: 25, tagZh: 'Lv 25', titleZh: 'T5 黑金打碟', subZh: '单空孔极限腾挪', accent: '#8B5CF6', sceneId: 'djdeck' },
+    { level: 30, tagZh: 'Lv 30', titleZh: 'T6 双环宗师', subZh: '金银双环 · Lv35防尘盖', accent: '#F59E0B', sceneId: 'djdeck' },
 ];
 
 /** Commercial WeChat Traffic-Owner IAA Ad Placement Identifiers (Pass-Level First!) */
@@ -1202,6 +1208,33 @@ export function buildLevelConfig(level: number, customSeed?: number): TangleLeve
         moveSlack,
         minCrossings: Math.min(9, 5 + sub),
     };
+}
+
+export type StreakFlameTier = 0 | 1 | 2 | 3;
+
+/** Progressive 3-Tier In-Game Win-Streak Flame Atmosphere & Musical Escalation Tokens */
+export const STREAK_ATMOSPHERE = {
+    TIER1_MIN: 2, // Warm Amber Flame (2..3 streak)
+    TIER2_MIN: 4, // Blazing Coral-Gold Flame + Side-Rail Embers (4..6 streak)
+    TIER3_MIN: 7, // Mythic Cyan-Gold Plasma Flame + Full Fever Groove (7+ streak)
+    BPM_BASE: 112,
+    BPM_TIER2: 116,
+    BPM_TIER3: 120,
+    SIDE_EMBER_COUNT: 10,
+} as const;
+
+export function getStreakFlameTier(winStreak: number): StreakFlameTier {
+    if (winStreak >= STREAK_ATMOSPHERE.TIER3_MIN) return 3;
+    if (winStreak >= STREAK_ATMOSPHERE.TIER2_MIN) return 2;
+    if (winStreak >= STREAK_ATMOSPHERE.TIER1_MIN) return 1;
+    return 0;
+}
+
+export function getStreakBpm(winStreak: number): number {
+    const tier = getStreakFlameTier(winStreak);
+    if (tier >= 3) return STREAK_ATMOSPHERE.BPM_TIER3;
+    if (tier >= 2) return STREAK_ATMOSPHERE.BPM_TIER2;
+    return STREAK_ATMOSPHERE.BPM_BASE;
 }
 
 // ============================================================================

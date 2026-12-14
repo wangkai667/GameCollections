@@ -18,6 +18,7 @@ import {
     DESIGN_W,
     ECONOMY_CONFIG,
     getNextTierPreview,
+    getStreakFlameTier,
     LAYOUT,
     PlugStyle,
     RarityTier,
@@ -29,6 +30,8 @@ import {
     SKIN_PREF_LABELS,
     SkinPreference,
     SkinThemeId,
+    STREAK_ATMOSPHERE,
+    StreakFlameTier,
     THEME_PALETTES,
     ThemePalette,
     TIER_MILESTONES,
@@ -164,6 +167,8 @@ export interface RenderContextState {
     /** Offline Master Badges, Cord Workshop & Tier Jump Drawer */
     drawerTab: DrawerTab;
     unlockedBadges: ReadonlySet<AchievementId>;
+    claimedBadges: ReadonlySet<AchievementId>;
+    unclaimedBadgeCount: number;
     careerStats: Readonly<CareerStatsSnapshot>;
     badgeToast: Readonly<BadgeToastState>;
     comboBanner: Readonly<ComboBannerState>;
@@ -534,6 +539,76 @@ function drawKnotCreatorIcon(g: Laya.Graphics, cx: number, cy: number, s = 1): v
     g.drawCircle(cx, cy, 3.8 * s, '#FFFFFF', '#0F172A', 1.4 * s);
 }
 
+/** Pure-Vector Zero-GC Gold Medallion Ribbon Icon (for Achievement Unlock Toast!) */
+function drawMedalIcon(g: Laya.Graphics, cx: number, cy: number, s = 1): void {
+    const rL = allocPolyBuf(8);
+    rL[0] = -8 * s; rL[1] = -12 * s;
+    rL[2] = -2 * s; rL[3] = -12 * s;
+    rL[4] = 0; rL[5] = 2 * s;
+    rL[6] = -6 * s; rL[7] = 2 * s;
+    g.drawPoly(cx, cy - 2 * s, rL, '#EF4444', '#0F172A', 1.4 * s);
+
+    const rR = allocPolyBuf(8);
+    rR[0] = 8 * s; rR[1] = -12 * s;
+    rR[2] = 2 * s; rR[3] = -12 * s;
+    rR[4] = 0; rR[5] = 2 * s;
+    rR[6] = 6 * s; rR[7] = 2 * s;
+    g.drawPoly(cx, cy - 2 * s, rR, '#DC2626', '#0F172A', 1.4 * s);
+
+    g.drawCircle(cx, cy + 4.5 * s, 9.5 * s, '#F59E0B', '#0F172A', 1.8 * s);
+    g.drawCircle(cx, cy + 4.5 * s, 6.4 * s, '#FDE047');
+    drawStarPolygon(g, cx, cy + 4.5 * s, 4.5 * s, '#D97706');
+}
+
+/** Pure-Vector Zero-GC Live Animated 3-Tier Win-Streak Flame Emblem (Amber -> Coral-Gold -> Mythic Cyan-Gold Plasma!) */
+function drawStreakFlameIcon(
+    g: Laya.Graphics,
+    cx: number,
+    cy: number,
+    s = 1,
+    time = 0,
+    tier: StreakFlameTier = 1
+): void {
+    const sway = Math.sin(time * 9.5) * 1.8 * s;
+    const flick = 1 + 0.08 * Math.sin(time * 13);
+    const outerCol = tier >= 3 ? '#0EA5E9' : tier === 2 ? '#EF4444' : '#F59E0B';
+    const midCol = tier >= 3 ? '#38BDF8' : tier === 2 ? '#F97316' : '#FBBF24';
+    const coreCol = tier >= 3 ? '#FFFFFF' : '#FEF08A';
+    const tipY = -12.5 * s * flick;
+
+    const pOut = allocPolyBuf(18);
+    pOut[0] = sway; pOut[1] = tipY;
+    pOut[2] = 7.4 * s; pOut[3] = -2.4 * s;
+    pOut[4] = 8.2 * s; pOut[5] = 4.2 * s;
+    pOut[6] = 3.8 * s; pOut[7] = 9.2 * s;
+    pOut[8] = 0; pOut[9] = 10.2 * s;
+    pOut[10] = -4.2 * s; pOut[11] = 9.2 * s;
+    pOut[12] = -8.2 * s; pOut[13] = 4.2 * s;
+    pOut[14] = -7.0 * s; pOut[15] = -2.0 * s;
+    pOut[16] = -3.0 * s; pOut[17] = -5.5 * s;
+    g.drawPoly(cx, cy, pOut, outerCol, '#0F172A', 1.5 * s);
+
+    const pMid = allocPolyBuf(12);
+    pMid[0] = sway * 0.65; pMid[1] = -7.8 * s * flick;
+    pMid[2] = 4.8 * s; pMid[3] = 0;
+    pMid[4] = 4.5 * s; pMid[5] = 5.8 * s;
+    pMid[6] = 0; pMid[7] = 7.6 * s;
+    pMid[8] = -4.5 * s; pMid[9] = 5.8 * s;
+    pMid[10] = -4.8 * s; pMid[11] = 0;
+    g.drawPoly(cx, cy + 1.2 * s, pMid, midCol);
+
+    const pCore = allocPolyBuf(8);
+    pCore[0] = sway * 0.35; pCore[1] = -3.5 * s;
+    pCore[2] = 2.7 * s; pCore[3] = 2.2 * s;
+    pCore[4] = 0; pCore[5] = 5.4 * s;
+    pCore[6] = -2.7 * s; pCore[7] = 2.2 * s;
+    g.drawPoly(cx, cy + 2.8 * s, pCore, coreCol);
+
+    if (tier >= 3) {
+        g.drawCircle(cx + sway * 1.1, cy + tipY - 3.5 * s, 2.1 * s, '#FDE047');
+    }
+}
+
 /** Commercial 5-Tier Rarity Visual Tokens (per game-ui-craft standard!) */
 const RARITY_STYLES: Record<
     RarityTier,
@@ -618,41 +693,75 @@ function drawCordSwatchCase(
     const yMid = swY + swH * 0.5;
     const sx0 = swX + 24;
     const sx1 = swX + swW - 24;
+    const span = sx1 - sx0;
     if (skinId === 'neon') {
+        const pulse = 0.36 + 0.14 * Math.sin(time * 6);
         g.save();
-        g.alpha(0.4);
+        g.alpha(pulse);
         g.drawLine(sx0, yMid, sx1, yMid, '#22D3EE', 24);
         g.restore();
         g.drawLine(sx0, yMid, sx1, yMid, '#0E7490', 15);
         g.drawLine(sx0, yMid, sx1, yMid, '#A5F3FC', 7.5);
         g.drawLine(sx0, yMid, sx1, yMid, '#FFFFFF', 2.8);
+        for (let c = 0; c < 2; c++) {
+            const u = (time * 0.65 + c * 0.5) % 1;
+            const ex = sx0 + u * span;
+            g.save();
+            g.alpha(0.55);
+            g.drawCircle(ex, yMid, 9.5, '#67E8F9');
+            g.restore();
+            g.drawCircle(ex, yMid, 4.8, '#FFFFFF');
+        }
     } else if (skinId === 'pearl') {
         g.drawLine(sx0, yMid, sx1, yMid, '#86198F', 11);
+        const spotU = (time * 0.55) % 1;
         for (let k = 0; k <= 8; k++) {
-            const px = sx0 + (k / 8) * (sx1 - sx0);
-            g.drawCircle(px, yMid, 8.8, '#D946EF', '#0F172A', 1.8);
-            g.drawCircle(px - 2.6, yMid - 2.6, 2.3, '#FFFFFF');
+            const frac = k / 8;
+            const px = sx0 + frac * span;
+            if (k > 0) {
+                const mx = sx0 + ((k - 0.5) / 8) * span;
+                g.drawLine(mx, yMid - 5.5, mx, yMid + 5.5, '#FDE047', 2.2);
+            }
+            const spot = Math.max(0, 1 - Math.abs(frac - spotU) * 4.5);
+            g.drawCircle(px, yMid, 8.8 + spot * 1.1, '#D946EF', '#0F172A', 1.8);
+            g.drawCircle(px, yMid - 1, 6.0, spot > 0.35 ? '#F5D0FE' : '#E879F9');
+            g.drawCircle(px - 2.6, yMid - 2.6, 2.3 + spot * 1.2, '#FFFFFF');
         }
     } else if (skinId === 'metallic') {
         g.drawLine(sx0, yMid, sx1, yMid, '#475569', 16);
+        const glintX = sx0 + ((time * 0.52) % 1) * span;
         for (let px = sx0 + 6; px < sx1 - 6; px += 10) {
-            g.drawLine(px, yMid - 6.5, px, yMid + 6.5, '#E2E8F0', 2.2);
+            const nearGlint = Math.abs(px - glintX) < 18;
+            g.drawLine(px, yMid - 6.5, px, yMid + 6.5, nearGlint ? '#FFFFFF' : '#E2E8F0', nearGlint ? 3.2 : 2.2);
         }
         g.drawLine(sx0, yMid - 3.8, sx1, yMid - 3.8, '#FFFFFF', 3.2);
     } else if (skinId === 'braided') {
         g.drawLine(sx0, yMid, sx1, yMid, '#059669', 16);
+        const sheenX = sx0 + ((time * 0.42) % 1) * span;
         for (let px = sx0 + 8; px < sx1 - 8; px += 14) {
-            g.drawLine(px - 4, yMid - 5.5, px + 4, yMid + 5.5, '#FEF08A', 2.2);
+            const hot = Math.abs(px - sheenX) < 22;
+            g.drawLine(px - 4, yMid - 5.5, px + 4, yMid + 5.5, hot ? '#FEF9C3' : '#FEF08A', hot ? 2.8 : 2.2);
             g.drawLine(px - 4, yMid + 5.5, px + 4, yMid - 5.5, '#A7F3D0', 2.0);
         }
     } else if (skinId === 'rainbow') {
-        g.drawLine(sx0, yMid, sx1, yMid, '#1E293B', 16);
+        const segs = 12;
         const shift = Math.floor(time * 5);
-        for (let k = 0; k < 10; k++) {
-            const px = sx0 + (k / 9) * (sx1 - sx0);
-            g.drawCircle(px, yMid, 6.8, SWATCH_RAINBOW_PRISM[(k + shift) % SWATCH_RAINBOW_PRISM.length]);
+        for (let k = 0; k < segs; k++) {
+            const x0 = sx0 + (k / segs) * span;
+            const x1 = sx0 + ((k + 1) / segs) * span;
+            g.drawLine(x0, yMid, x1, yMid, SWATCH_RAINBOW_PRISM[(k + shift) % SWATCH_RAINBOW_PRISM.length], 15);
         }
-        g.drawLine(sx0, yMid - 3, sx1, yMid - 3, '#FFFFFF', 2.4);
+        g.drawLine(sx0, yMid - 3.5, sx1, yMid - 3.5, '#FFFFFF', 2.8);
+        for (let s = 0; s < 2; s++) {
+            const u = (time * 0.48 + s * 0.5) % 1;
+            const dx = sx0 + u * span;
+            const dPts = allocPolyBuf(8);
+            dPts[0] = 0; dPts[1] = -5.5;
+            dPts[2] = 4; dPts[3] = 0;
+            dPts[4] = 0; dPts[5] = 5.5;
+            dPts[6] = -4; dPts[7] = 0;
+            g.drawPoly(dx, yMid - 1, dPts, '#FFFFFF', '#FDE047', 1.2);
+        }
     } else {
         g.drawLine(sx0, yMid, sx1, yMid, '#EF4444', 16);
         g.drawLine(sx0, yMid - 3.2, sx1, yMid - 3.2, '#FCA5A5', 4.2);
@@ -798,12 +907,10 @@ export class UntangleRenderer {
     constructor(container: Laya.Sprite) {
         this._bgSprite = new Laya.Sprite();
         this._bgSprite.size(DESIGN_W, DESIGN_H);
-        this._bgSprite.cacheAs = 'bitmap';
         this._boardStaticSprite = new Laya.Sprite();
         this._boardStaticSprite.size(DESIGN_W, DESIGN_H);
         this._boardStaticSprite.pivot(LAYOUT.boardCenterX, LAYOUT.boardCenterY);
         this._boardStaticSprite.pos(LAYOUT.boardCenterX, LAYOUT.boardCenterY);
-        this._boardStaticSprite.cacheAs = 'bitmap';
         this._boardSprite = new Laya.Sprite();
         this._boardSprite.pivot(LAYOUT.boardCenterX, LAYOUT.boardCenterY);
         this._boardSprite.pos(LAYOUT.boardCenterX, LAYOUT.boardCenterY);
@@ -972,7 +1079,7 @@ export class UntangleRenderer {
             this._drawCheckInModal(ug, ctx, theme);
         } else if (ctx.drawerTab !== 'none') {
             ctx.hitRects.length = 0;
-            this._drawStudioDrawer(ug, ctx, theme);
+            this._drawStudioDrawer(ug, model, ctx, theme);
         } else if (!ctx.showTitle && model.status !== 'playing' && ctx.modalAlpha > 0.01) {
             ctx.hitRects.length = 0;
             this._drawResultModal(ug, model, ctx, theme);
@@ -1322,6 +1429,54 @@ export class UntangleRenderer {
             g.alpha(pulse);
             drawRoundedRect(g, x + 4, y + 4, w - 8, h - 8, 42, undefined, '#F59E0B', 6);
             g.restore();
+        } else if (
+            !model.isDailyMode &&
+            !model.isCreatorMode &&
+            !ctx.showTitle &&
+            ctx.winStreak >= STREAK_ATMOSPHERE.TIER1_MIN
+        ) {
+            // Progressive 3-Tier In-Game Win-Streak Flame Atmosphere (non-intrusive outer rail rim & rising embers!)
+            const sTier = getStreakFlameTier(ctx.winStreak);
+            const breathe = 0.5 + 0.5 * Math.sin(ctx.time * (sTier >= 3 ? 6.5 : 4.5));
+            const outerAuraCol = sTier >= 3 ? '#38BDF8' : sTier === 2 ? '#F97316' : '#F59E0B';
+            const innerRimCol = sTier >= 3 ? '#FDE047' : sTier === 2 ? '#FACC15' : '#FEF08A';
+            const auraAlpha = (sTier >= 3 ? 0.24 : sTier === 2 ? 0.2 : 0.14) + breathe * 0.12;
+            g.save();
+            g.alpha(auraAlpha);
+            drawRoundedRect(g, x - 3, y - 3, w + 6, h + 6, 47, undefined, outerAuraCol, sTier >= 2 ? 9 : 6);
+            g.alpha(0.36 + breathe * 0.24);
+            drawRoundedRect(g, x + 2, y + 2, w - 4, h - 4, 42, undefined, innerRimCol, sTier >= 3 ? 3.2 : 2.4);
+            g.restore();
+
+            if (sTier >= 2) {
+                const count = STREAK_ATMOSPHERE.SIDE_EMBER_COUNT;
+                for (let i = 0; i < count; i++) {
+                    const speed = 0.24 + (i % 3) * 0.08 + (sTier >= 3 ? 0.06 : 0);
+                    const u = (ctx.time * speed + i * 0.173) % 1;
+                    const fade = Math.sin(u * Math.PI);
+                    const ey = y + h - 46 - u * (h - 92);
+                    const baseRailX = i % 2 === 0 ? x + 10 : x + w - 10;
+                    const ex = baseRailX + Math.sin(ctx.time * 4.2 + i * 2.1) * 4.2;
+                    const er = (2.4 + (i % 3) * 0.9) * (0.65 + fade * 0.55);
+                    const eCol =
+                        sTier >= 3
+                            ? i % 3 === 0
+                                ? '#67E8F9'
+                                : i % 3 === 1
+                                  ? '#FDE047'
+                                  : '#FFFFFF'
+                            : i % 3 === 0
+                              ? '#FDE047'
+                              : i % 3 === 1
+                                ? '#FB923C'
+                                : '#F87171';
+                    g.save();
+                    g.alpha(fade * (sTier >= 3 ? 0.82 : 0.72));
+                    g.drawCircle(ex, ey, er + 2.2, outerAuraCol);
+                    g.drawCircle(ex, ey, er, eCol);
+                    g.restore();
+                }
+            }
         }
     }
 
@@ -1999,7 +2154,7 @@ export class UntangleRenderer {
         for (let i = 0; i < this._visibleRopes.length; i++) {
             const rope = this._visibleRopes[i];
             if (rope.state === 'zipping') {
-                this._drawZippingRope(g, rope, theme);
+                this._drawZippingRope(g, rope, theme, ctx.cordSkin);
             } else if (rope.kind === 'y_earphone') {
                 this._drawYEarphoneRope(g, rope, model, ctx, theme);
             } else {
@@ -2314,12 +2469,13 @@ export class UntangleRenderer {
         this._strokeTube(g, flat, n, shDx, shDy, outW + lift * 3 + (theme.isDark ? 2 : 0), '#020617', isCoiled ? 3 : 2);
         g.restore();
 
-        // Neon Optical Cord outer luminescent aura!
-        if (cordSkin === 'neon' && !isSnapping && !overstretched) {
-            const neonPulse = 0.2 + 0.1 * Math.sin(time * 5 + rope.id);
+        // Neon Optical Cord & Rainbow Aurora outer luminescent bloom!
+        if ((cordSkin === 'neon' || cordSkin === 'rainbow') && !isSnapping && !overstretched) {
+            const bloomPulse = (cordSkin === 'neon' ? 0.24 : 0.16) + 0.11 * Math.sin(time * 5.2 + rope.id);
+            const bloomCol = cordSkin === 'rainbow' ? '#FDE047' : cDef.capTop;
             g.save();
-            g.alpha(neonPulse);
-            this._strokeTube(g, flat, n, 0, 0, outW + 10, cDef.capTop, isCoiled ? 3 : 2);
+            g.alpha(bloomPulse);
+            this._strokeTube(g, flat, n, 0, 0, outW + (cordSkin === 'neon' ? 12 : 8), bloomCol, isCoiled ? 3 : 2);
             g.restore();
         }
 
@@ -2372,9 +2528,10 @@ export class UntangleRenderer {
             const kStep = isCoiled ? 2 : 1;
             const ribScale = isCoiled ? 0.72 : 1.0;
             if (cordSkin === 'braided') {
-                // Hi-Fi Nylon Chevron Braided Weave + Subtle Gold Thread Flecks (now shines on coiled cords too!)
+                // Hi-Fi Nylon Chevron Braided Weave + Sweeping Warm Gold-Thread Acoustic Sheen (works on coiled too!)
+                const sheenWave = ((time * 5.5 + rope.id * 2.1) % (n + 5)) - 2.5;
                 g.save();
-                g.alpha(0.52);
+                g.alpha(0.62);
                 for (let k = 1; k < n - 1; k += kStep) {
                     const x0 = flat[(k - 1) * 2];
                     const y0 = flat[(k - 1) * 2 + 1];
@@ -2389,25 +2546,41 @@ export class UntangleRenderer {
                     const ny = (dx / len) * 6.8 * ribScale;
                     const cx = flat[k * 2];
                     const cy = flat[k * 2 + 1];
-                    g.drawLine(cx - nx - tx, cy - ny - ty, cx + nx + tx, cy + ny + ty, k % 2 === 0 ? cDef.highlight : '#FEF08A', 2.2 * ribScale);
+                    const hot = Math.abs(k - sheenWave) < 2.2;
+                    g.drawLine(
+                        cx - nx - tx,
+                        cy - ny - ty,
+                        cx + nx + tx,
+                        cy + ny + ty,
+                        hot ? '#FEF9C3' : k % 2 === 0 ? cDef.highlight : '#FEF08A',
+                        (hot ? 3.0 : 2.2) * ribScale
+                    );
                     g.drawLine(cx - nx + tx, cy - ny + ty, cx + nx - tx, cy + ny - ty, cDef.shade, 2.0 * ribScale);
                 }
                 g.restore();
             } else if (cordSkin === 'pearl') {
-                // Glossy Candy Pearl Beads along Verlet Spine!
+                // Glossy Candy Pearl Beads + Champagne-Gold Micro-Clasps + Studio Spotlight Ripple!
                 const stride = Math.max(1, Math.floor(n / (isCoiled ? 13 : 11)));
                 const pr = isCoiled ? 7.8 : 10.5;
+                const spotK = ((time * 7.2 + rope.id * 3.0) % (n + 4)) - 2;
                 for (let k = 1; k < n - 1; k += stride) {
                     const bx = flat[k * 2];
                     const by = flat[k * 2 + 1];
-                    g.drawCircle(bx, by, pr, cDef.base, ink, isCoiled ? 1.8 : 2.2);
-                    g.drawCircle(bx, by - 1, pr * 0.72, cDef.capTop);
-                    g.drawCircle(bx - pr * 0.3, by - pr * 0.34, pr * 0.27, '#FFFFFF');
+                    if (!isCoiled && k + stride < n - 1) {
+                        const mx = (bx + flat[(k + stride) * 2]) * 0.5;
+                        const my = (by + flat[(k + stride) * 2 + 1]) * 0.5;
+                        g.drawCircle(mx, my, 3.6, '#FDE047', '#92400E', 1.2);
+                    }
+                    const spot = Math.max(0, 1 - Math.abs(k - spotK) * 0.36);
+                    g.drawCircle(bx, by, pr + spot * 1.0, cDef.base, ink, isCoiled ? 1.8 : 2.2);
+                    g.drawCircle(bx, by - 1, pr * 0.72, spot > 0.45 ? cDef.highlight : cDef.capTop);
+                    g.drawCircle(bx - pr * 0.3, by - pr * 0.34, pr * 0.27 + spot * 1.3, '#FFFFFF');
                 }
             } else if (cordSkin === 'metallic') {
-                // Brushed Industrial Titanium Corrugated Hose Ribs!
+                // Brushed Industrial Titanium Corrugated Hose Ribs + Sweeping Chrome Specular Band!
+                const glintK = ((time * 8.2 + rope.id * 2.7) % (n + 6)) - 3;
                 g.save();
-                g.alpha(0.65);
+                g.alpha(0.78);
                 for (let k = 1; k < n - 1; k += kStep) {
                     const x0 = flat[(k - 1) * 2];
                     const y0 = flat[(k - 1) * 2 + 1];
@@ -2416,27 +2589,62 @@ export class UntangleRenderer {
                     const dx = x1 - x0;
                     const dy = y1 - y0;
                     const len = Math.hypot(dx, dy) || 1;
-                    const nx = (-dy / len) * 7.5 * ribScale;
-                    const ny = (dx / len) * 7.5 * ribScale;
+                    const nx = (-dy / len) * 7.6 * ribScale;
+                    const ny = (dx / len) * 7.6 * ribScale;
                     const cx = flat[k * 2];
                     const cy = flat[k * 2 + 1];
-                    g.drawLine(cx - nx, cy - ny, cx + nx, cy + ny, k % 2 === 0 ? '#E2E8F0' : '#1E293B', 2.4 * ribScale);
+                    const isGlint = Math.abs(k - glintK) < 1.8;
+                    g.drawLine(
+                        cx - nx,
+                        cy - ny,
+                        cx + nx,
+                        cy + ny,
+                        isGlint ? '#FFFFFF' : k % 2 === 0 ? '#E2E8F0' : '#1E293B',
+                        (isGlint ? 3.8 : 2.4) * ribScale
+                    );
                 }
                 g.restore();
             } else if (cordSkin === 'rainbow') {
-                // Dynamic Iridescent Aurora Shimmer Dots gliding along the cord!
-                const shift = Math.floor(time * 6);
-                g.save();
-                g.alpha(0.85);
-                for (let k = 1; k < n - 1; k += kStep) {
-                    const col = RAINBOW_PRISM[(k + shift) % RAINBOW_PRISM.length];
-                    g.drawCircle(flat[k * 2] - 1, flat[k * 2 + 1] - 2.5, isCoiled ? 3.3 : 4.4, col);
+                // Continuous Flowing Prismatic Aurora Glaze + Gliding 4-Point Holographic Starlight Diamonds!
+                const shift = Math.floor(time * 6.5);
+                const rW = isCoiled ? 8.2 : 11.5;
+                for (let k = 0; k < n - 1; k += kStep) {
+                    const kNext = Math.min(n - 1, k + kStep);
+                    const col = SWATCH_RAINBOW_PRISM[(k + shift) % SWATCH_RAINBOW_PRISM.length];
+                    g.drawLine(flat[k * 2], flat[k * 2 + 1] - 0.5, flat[kNext * 2], flat[kNext * 2 + 1] - 0.5, col, rW);
                 }
-                g.restore();
+                if (!isCoiled) {
+                    for (let s = 0; s < 2; s++) {
+                        const fIdx = (((time * 0.55 + s * 0.5 + rope.id * 0.19) % 1) * (n - 2)) + 0.5;
+                        const idx0 = Math.max(0, Math.min(n - 2, Math.floor(fIdx)));
+                        const frac = fIdx - idx0;
+                        const sx = flat[idx0 * 2] + (flat[(idx0 + 1) * 2] - flat[idx0 * 2]) * frac;
+                        const sy = flat[idx0 * 2 + 1] + (flat[(idx0 + 1) * 2 + 1] - flat[idx0 * 2 + 1]) * frac - 2;
+                        const dPts = allocPolyBuf(8);
+                        dPts[0] = 0; dPts[1] = -7.5;
+                        dPts[2] = 5.2; dPts[3] = 0;
+                        dPts[4] = 0; dPts[5] = 7.5;
+                        dPts[6] = -5.2; dPts[7] = 0;
+                        g.drawPoly(sx, sy, dPts, '#FFFFFF', '#FDE047', 1.4);
+                    }
+                }
             } else if (cordSkin === 'neon') {
-                // Glowing Luminous Fiber Core!
-                this._strokeTube(g, flat, n, 0, -0.5, isCoiled ? 6.2 : 8.5, cDef.highlight, isCoiled ? 2 : 1);
+                // Glowing Luminous Fiber Core + Twin Traveling Electric Plasma Comet Pulses!
+                this._strokeTube(g, flat, n, 0, -0.5, isCoiled ? 6.4 : 8.8, cDef.highlight, isCoiled ? 2 : 1);
                 this._strokeTube(g, flat, n, 0, -0.5, isCoiled ? 2.6 : 3.6, '#FFFFFF', isCoiled ? 3 : 2);
+                const pulseSpd = rope.lift > 0.2 ? 1.15 : 0.68;
+                for (let p = 0; p < 2; p++) {
+                    const fIdx = (((time * pulseSpd + p * 0.5 + rope.id * 0.23) % 1) * (n - 2)) + 0.5;
+                    const idx0 = Math.max(0, Math.min(n - 2, Math.floor(fIdx)));
+                    const frac = fIdx - idx0;
+                    const px = flat[idx0 * 2] + (flat[(idx0 + 1) * 2] - flat[idx0 * 2]) * frac;
+                    const py = flat[idx0 * 2 + 1] + (flat[(idx0 + 1) * 2 + 1] - flat[idx0 * 2 + 1]) * frac - 0.5;
+                    g.save();
+                    g.alpha(0.55);
+                    g.drawCircle(px, py, isCoiled ? 8.2 : 10.5, cDef.capTop);
+                    g.restore();
+                    g.drawCircle(px, py, isCoiled ? 4.2 : 5.4, '#FFFFFF');
+                }
             } else if (!isCoiled) {
                 // Classic Liquid Silicone Braided Ribs
                 g.save();
@@ -2693,7 +2901,7 @@ export class UntangleRenderer {
         }
     }
 
-    /** Slingshot zip-off branch helper (zero per-frame closure!) */
+    /** Slingshot zip-off branch helper (zero per-frame closure, material-matched trail!) */
     private _drawZipBranch(
         g: Laya.Graphics,
         rope: RopeEntity,
@@ -2704,9 +2912,20 @@ export class UntangleRenderer {
         p: number,
         eased: number,
         alpha: number,
-        theme: ThemePalette
+        theme: ThemePalette,
+        cordSkin: CordSkinId = 'silicone'
     ): void {
         const cDef = ROPE_COLOR_MAP[rope.color];
+        const trailCol =
+            cordSkin === 'rainbow'
+                ? '#FDE047'
+                : cordSkin === 'neon'
+                  ? '#67E8F9'
+                  : cordSkin === 'metallic'
+                    ? '#E2E8F0'
+                    : cordSkin === 'pearl'
+                      ? '#F0ABFC'
+                      : cDef.highlight;
         const trailP = Math.max(0, p - 0.14);
         const trailEased = trailP * trailP * (3 - 2 * trailP);
         if (p > 0.08) {
@@ -2715,8 +2934,8 @@ export class UntangleRenderer {
             const tbx = toX + (rope.zipTarget.x - toX) * Math.min(1, trailEased * 1.16);
             const tby = toY + (rope.zipTarget.y - toY) * Math.min(1, trailEased * 1.16);
             g.save();
-            g.alpha(0.34 * alpha);
-            g.drawLine(tax, tay, tbx, tby, cDef.highlight, ROPE_FEEL.ROPE_BODY_W * (1 - p * 0.45));
+            g.alpha((cordSkin === 'neon' || cordSkin === 'rainbow' ? 0.52 : 0.34) * alpha);
+            g.drawLine(tax, tay, tbx, tby, trailCol, ROPE_FEEL.ROPE_BODY_W * (1 - p * 0.45));
             g.restore();
         }
 
@@ -2740,7 +2959,12 @@ export class UntangleRenderer {
     }
 
     /** Slingshot zip-off animation supporting both 2-end cords and 3-end Y-Earphones! */
-    private _drawZippingRope(g: Laya.Graphics, rope: RopeEntity, theme: ThemePalette): void {
+    private _drawZippingRope(
+        g: Laya.Graphics,
+        rope: RopeEntity,
+        theme: ThemePalette,
+        cordSkin: CordSkinId = 'silicone'
+    ): void {
         const p = Math.min(1, rope.animTimer / ROPE_FEEL.CLEAR_ZIP_SEC);
         const eased = p * p * (3 - 2 * p);
         const alpha = Math.max(0, 1 - Math.max(0, (p - 0.55) / 0.45));
@@ -2749,11 +2973,11 @@ export class UntangleRenderer {
         g.save();
         g.alpha(alpha);
         if (rope.kind === 'y_earphone' && rope.zipStartHub && rope.zipStartC) {
-            this._drawZipBranch(g, rope, rope.zipStartA.x, rope.zipStartA.y, rope.zipStartHub.x, rope.zipStartHub.y, p, eased, alpha, theme);
-            this._drawZipBranch(g, rope, rope.zipStartHub.x, rope.zipStartHub.y, rope.zipStartB.x, rope.zipStartB.y, p, eased, alpha, theme);
-            this._drawZipBranch(g, rope, rope.zipStartHub.x, rope.zipStartHub.y, rope.zipStartC.x, rope.zipStartC.y, p, eased, alpha, theme);
+            this._drawZipBranch(g, rope, rope.zipStartA.x, rope.zipStartA.y, rope.zipStartHub.x, rope.zipStartHub.y, p, eased, alpha, theme, cordSkin);
+            this._drawZipBranch(g, rope, rope.zipStartHub.x, rope.zipStartHub.y, rope.zipStartB.x, rope.zipStartB.y, p, eased, alpha, theme, cordSkin);
+            this._drawZipBranch(g, rope, rope.zipStartHub.x, rope.zipStartHub.y, rope.zipStartC.x, rope.zipStartC.y, p, eased, alpha, theme, cordSkin);
         } else {
-            this._drawZipBranch(g, rope, rope.zipStartA.x, rope.zipStartA.y, rope.zipStartB.x, rope.zipStartB.y, p, eased, alpha, theme);
+            this._drawZipBranch(g, rope, rope.zipStartA.x, rope.zipStartA.y, rope.zipStartB.x, rope.zipStartB.y, p, eased, alpha, theme, cordSkin);
         }
         g.restore();
     }
@@ -3345,7 +3569,8 @@ export class UntangleRenderer {
             g.drawCircle(mx + 12, midY, 3.8, allClear ? '#22C55E' : tangle > 0.5 ? '#F43F5E' : '#F59E0B');
         }
 
-        // 2. Right Concise Status Pill (single scannable cue, zero clutter!)
+        // 2. Right Concise Status Pill + Live Animated Win-Streak Flame Pill tucked cleanly in open center channel!
+        let rightEdgeX = DESIGN_W - 42;
         if (model.isCreatorMode) {
             let allTangled = cross >= 2;
             if (allTangled) {
@@ -3360,6 +3585,7 @@ export class UntangleRenderer {
             const chipText = allTangled ? `✓ 已拧 ${cross} 处 · 可出题` : `已拧 ${cross} 处交叉`;
             const chipW = allTangled ? 198 : 138;
             const chipX = DESIGN_W - 42 - chipW;
+            rightEdgeX = chipX;
             drawRoundedRect(
                 g,
                 chipX,
@@ -3388,17 +3614,34 @@ export class UntangleRenderer {
                       : '✓ 信号满格';
             const chipW = 122;
             const chipX = DESIGN_W - 42 - chipW;
+            rightEdgeX = chipX;
             drawRoundedRect(g, chipX, my + 3, chipW, 30, 15, '#ECFDF5', '#10B981', 1.6);
             drawCenteredText(g, okText, chipX + chipW * 0.5, my + 10, 'bold 14px PingFang SC', '#047857');
         } else {
             const chipText = onlyNeedsJack ? `⚡ ${unsatJacks} 根待插同色孔` : `${cross} 处交叉`;
             const chipW = onlyNeedsJack ? 186 : 112;
             const chipX = DESIGN_W - 42 - chipW;
+            rightEdgeX = chipX;
             const chipBg = onlyNeedsJack ? '#FEF3C7' : isDark ? '#1E293B' : '#FFFFFF';
             const chipBd = onlyNeedsJack ? '#F59E0B' : isDark ? '#334155' : '#CBD5E1';
             const chipFg = onlyNeedsJack ? '#B45309' : isDark ? '#CBD5E1' : '#475569';
             drawRoundedRect(g, chipX, my + 3, chipW, 30, 15, chipBg, chipBd, 1.4);
             drawCenteredText(g, chipText, chipX + chipW * 0.5, my + 10, 'bold 14px PingFang SC', chipFg);
+        }
+
+        // Live 3-Tier Animated Win-Streak Flame Pill sitting cleanly between the Diegetic Monitor & Right Status Chip!
+        const streakTier = !model.isDailyMode && !model.isCreatorMode ? getStreakFlameTier(ctx.winStreak) : 0;
+        if (streakTier > 0) {
+            const spW = 78;
+            const spH = 30;
+            const spX = Math.max(mx + mw + 10, rightEdgeX - spW - 10);
+            const spY = my + 3;
+            const spBg = streakTier >= 3 ? '#0F172A' : streakTier === 2 ? '#1C1917' : '#FEF3C7';
+            const spBd = streakTier >= 3 ? '#38BDF8' : streakTier === 2 ? '#F97316' : '#F59E0B';
+            const spFg = streakTier >= 3 ? '#E0F2FE' : streakTier === 2 ? '#FDE047' : '#B45309';
+            drawRoundedRect(g, spX, spY, spW, spH, 15, spBg, spBd, 1.8);
+            drawStreakFlameIcon(g, spX + 17, spY + 15, 0.82, ctx.time, streakTier);
+            drawCenteredText(g, `${ctx.winStreak}连`, spX + 49, spY + 7, 'bold 14px PingFang SC', spFg);
         }
     }
 
@@ -3753,20 +3996,25 @@ export class UntangleRenderer {
             g.fillText(`${ctx.coins}`, 84, topY + 13 + coinOff, 'bold 19px PingFang SC', '#FEF08A', 'left');
             ctx.hitRects.push({ id: 'btn_open_workshop_coin', x: 32, y: topY - 6, w: coinW + 10, h: coinH + 12 });
 
-            // Direct Home Shortcut to Master Badges Collection (`★ N/8`)
+            // Direct Home Shortcut to Master Badges Collection (`★ N/8` + pulsing bounty dot when rewards ready!)
             const bdgX = 186;
             const bdgW = 100;
             const bdgOff = ctx.pressId === 'btn_open_badges_top' ? 2 : 0;
-            drawRoundedRect(g, bdgX, topY + bdgOff, bdgW, coinH, 23, '#1E293B', '#334155', 1.5);
+            const hasBounty = ctx.unclaimedBadgeCount > 0;
+            drawRoundedRect(g, bdgX, topY + bdgOff, bdgW, coinH, 23, '#1E293B', hasBounty ? '#F59E0B' : '#334155', hasBounty ? 2.0 : 1.5);
             drawStarPolygon(g, bdgX + 24, topY + 23 + bdgOff, 10.5, '#F59E0B', '#FEF08A', 1.4);
             g.fillText(
                 `${ctx.unlockedBadges.size}/${ACHIEVEMENTS.length}`,
                 bdgX + 42,
                 topY + 13 + bdgOff,
                 'bold 18px PingFang SC',
-                '#E2E8F0',
+                hasBounty ? '#FEF08A' : '#E2E8F0',
                 'left'
             );
+            if (hasBounty) {
+                const dotPulse = 0.75 + 0.25 * Math.sin(ctx.time * 6.5);
+                g.drawCircle(bdgX + bdgW - 8, topY + 7 + bdgOff, 6.5 * dotPulse, '#EF4444', '#FEF08A', 1.8);
+            }
             ctx.hitRects.push({ id: 'btn_open_badges_top', x: bdgX - 4, y: topY - 6, w: bdgW + 8, h: coinH + 12 });
 
             const setCx = Math.min(512, ctx.capsuleSafeRight) - 24;
@@ -3910,14 +4158,14 @@ export class UntangleRenderer {
     }
 
     /** Clean Commercial 3-Tab Studio Drawer: 🎨 Cord Workshop | 🏅 Master Badges | 🎯 Big-Tier Milestones */
-    private _drawStudioDrawer(g: Laya.Graphics, ctx: RenderContextState, theme: ThemePalette): void {
+    private _drawStudioDrawer(g: Laya.Graphics, model: UntangleModel, ctx: RenderContextState, theme: ThemePalette): void {
         const ink = theme.ink;
         drawFullscreenScrim(g, ctx, 0.56, '#0F172A');
 
         const cw = 636;
-        const ch = ctx.drawerTab === 'workshop' ? 916 : 810;
+        const ch = ctx.drawerTab === 'workshop' ? 916 : ctx.drawerTab === 'badges' && ctx.unclaimedBadgeCount > 0 ? 842 : 810;
         const cx = (DESIGN_W - cw) * 0.5;
-        const cy = ctx.drawerTab === 'workshop' ? 196 : 240;
+        const cy = ctx.drawerTab === 'workshop' ? 196 : ctx.drawerTab === 'badges' && ctx.unclaimedBadgeCount > 0 ? 224 : 240;
 
         // Native mobile tap-outside-card to dismiss drawer!
         ctx.hitRects.push({ id: 'btn_scrim_close', x: ctx.overscanX, y: ctx.overscanY, w: ctx.overscanW, h: ctx.overscanH });
@@ -3947,6 +4195,9 @@ export class UntangleRenderer {
                 drawRoundedRect(g, tx, tabY, tabW, tabH, 24, '#F8FAFC', '#CBD5E1', 1.8);
             }
             drawCenteredText(g, tb.label, tx + tabW * 0.5, tabY + 14, 'bold 18px PingFang SC', active ? '#FFFFFF' : '#475569');
+            if (tb.key === 'badges' && ctx.unclaimedBadgeCount > 0) {
+                g.drawCircle(tx + tabW - 14, tabY + 10, 6.5, '#EF4444', '#FEF08A', 1.8);
+            }
             ctx.hitRects.push({ id: tb.id, x: tx, y: tabY, w: tabW, h: tabH });
         }
 
@@ -4179,8 +4430,8 @@ export class UntangleRenderer {
         }
 
         if (ctx.drawerTab === 'badges') {
-            // Career Summary 4-Stat Strip
-            const stY = cy + 96;
+            // Career Summary 4-Stat Strip with top color rails
+            const stY = cy + 92;
             const stW = 136;
             const stH = 74;
             const stats = [
@@ -4191,48 +4442,123 @@ export class UntangleRenderer {
             ];
             for (let i = 0; i < stats.length; i++) {
                 const sx = cx + 26 + i * (stW + 13);
-                drawRoundedRect(g, sx, stY, stW, stH, 18, '#F8FAFC', '#CBD5E1', 2);
-                drawCenteredText(g, stats[i].val, sx + stW * 0.5, stY + 13, 'bold 26px PingFang SC', stats[i].col);
-                drawCenteredText(g, stats[i].label, sx + stW * 0.5, stY + 46, 'bold 14px PingFang SC', '#64748B');
+                drawRoundedRect(g, sx, stY + 3, stW, stH, 18, '#CBD5E1');
+                drawRoundedRect(g, sx, stY, stW, stH, 18, '#FFFFFF', '#CBD5E1', 2);
+                drawRoundedRect(g, sx + 22, stY + 2, stW - 44, 4, 2, stats[i].col);
+                drawCenteredText(g, stats[i].val, sx + stW * 0.5, stY + 14, 'bold 26px PingFang SC', stats[i].col);
+                drawCenteredText(g, stats[i].label, sx + stW * 0.5, stY + 47, 'bold 14px PingFang SC', '#64748B');
             }
 
-            // 2x4 Master Sticker Badge Grid
+            // Optional 1-Click Claim-All Bounty Bar when >= 1 unlocked badge has unclaimed coins!
+            let gridStartY = cy + 186;
+            if (ctx.unclaimedBadgeCount > 0) {
+                let claimableTotal = 0;
+                for (let i = 0; i < ACHIEVEMENTS.length; i++) {
+                    const a = ACHIEVEMENTS[i];
+                    if (ctx.unlockedBadges.has(a.id) && !ctx.claimedBadges.has(a.id)) claimableTotal += a.rewardCoins;
+                }
+                const barY = cy + 180;
+                const pOff = ctx.pressId === 'btn_claim_all_badges' ? 2 : 0;
+                drawCommercialCTA(g, cx + 26, barY, cw - 52, 46, 23, '#F59E0B', '#B45309', ink, pOff, ctx.time, true);
+                drawGoldCoinIcon(g, cx + 162, barY + 23 + pOff, 11);
+                drawShadowText(
+                    g,
+                    `一键领取 ${ctx.unclaimedBadgeCount} 枚勋章赏金 (+${claimableTotal} 金币)`,
+                    DESIGN_W * 0.5 + 16,
+                    barY + 12 + pOff,
+                    'bold 18px PingFang SC',
+                    '#FFFFFF',
+                    '#78350F',
+                    0.45,
+                    1.5
+                );
+                ctx.hitRects.push({ id: 'btn_claim_all_badges', x: cx + 26, y: barY, w: cw - 52, h: 52 });
+                gridStartY = cy + 242;
+            }
+
+            // 2x4 Commercial Sculpted Medallion Achievement Grid (with live Gold Coin Bounty Claim!)
             const cardW = 282;
-            const cardH = 118;
-            const startY = cy + 194;
+            const cardH = ctx.unclaimedBadgeCount > 0 ? 124 : 136;
+            const gapY = ctx.unclaimedBadgeCount > 0 ? 14 : 16;
             for (let i = 0; i < ACHIEVEMENTS.length; i++) {
                 const a = ACHIEVEMENTS[i];
                 const col = i % 2;
                 const row = Math.floor(i / 2);
                 const bx = cx + 26 + col * (cardW + 20);
-                const by = startY + row * (cardH + 16);
+                const by = gridStartY + row * (cardH + gapY);
                 const unlocked = ctx.unlockedBadges.has(a.id);
+                const claimed = ctx.claimedBadges.has(a.id);
+                const canClaim = unlocked && !claimed;
+                const hitId = `btn_claim_badge_${a.id}`;
+                const pOff = ctx.pressId === hitId ? 3 : 0;
 
                 drawRoundedRect(
                     g,
                     bx,
-                    by,
+                    by + 5,
                     cardW,
                     cardH,
                     22,
-                    unlocked ? '#FFFDF5' : '#F1F5F9',
-                    unlocked ? a.color : '#CBD5E1',
-                    unlocked ? 2.8 : 2.0
+                    canClaim ? '#B45309' : unlocked ? '#CBD5E1' : '#E2E8F0',
+                    canClaim ? ink : '#CBD5E1',
+                    canClaim ? 2.4 : 1.8
                 );
-                g.drawCircle(bx + 44, by + 59, 28, unlocked ? a.color : '#CBD5E1', ink, unlocked ? 2.4 : 1.6);
-                drawCenteredText(g, unlocked ? a.icon : '🔒', bx + 44, by + 46, 'bold 24px PingFang SC', '#FFFFFF');
+                drawRoundedRect(
+                    g,
+                    bx,
+                    by + pOff,
+                    cardW,
+                    cardH,
+                    22,
+                    canClaim ? '#FFFDF2' : unlocked ? '#FFFFFF' : '#F1F5F9',
+                    canClaim ? '#F59E0B' : unlocked ? a.color : '#CBD5E1',
+                    canClaim ? 3.2 : unlocked ? 2.6 : 2.0
+                );
+                if (canClaim) {
+                    drawAlpha(g, 0.5, () =>
+                        drawRoundedRect(g, bx + 4, by + cardH * 0.54 + pOff, cardW - 8, cardH * 0.46 - 4, 18, '#FEF3C7')
+                    );
+                }
 
-                g.fillText(a.titleZh, bx + 84, by + 32, 'bold 20px PingFang SC', unlocked ? ink : '#64748B', 'left');
-                g.fillText(a.descZh, bx + 84, by + 64, 'bold 15px PingFang SC', unlocked ? '#475569' : '#94A3B8', 'left');
+                // Double-ringed Studio Medallion Well
+                const mcX = bx + 44;
+                const mcY = by + cardH * 0.5 + pOff;
+                g.drawCircle(mcX, mcY + 2, 29, unlocked ? '#0F172A' : '#CBD5E1');
+                g.drawCircle(mcX, mcY, 28, unlocked ? a.color : '#CBD5E1', ink, unlocked ? 2.4 : 1.6);
+                g.drawCircle(mcX, mcY, 22, undefined, '#FFFFFF', 1.4);
                 if (unlocked) {
-                    drawRoundedRect(g, bx + cardW - 50, by + 12, 38, 22, 11, '#10B981');
-                    drawCenteredText(g, '✓', bx + cardW - 31, by + 15, 'bold 14px PingFang SC', '#FFFFFF');
+                    drawCenteredText(g, a.icon, mcX, mcY - 13, 'bold 23px PingFang SC', '#FFFFFF');
+                } else {
+                    drawPadlockIcon(g, mcX, mcY + 1, 1.35, '#64748B');
+                }
+
+                g.fillText(a.titleZh, bx + 84, by + 20 + pOff, 'bold 19px PingFang SC', unlocked ? ink : '#64748B', 'left');
+                g.fillText(a.descZh, bx + 84, by + 48 + pOff, 'bold 14px PingFang SC', unlocked ? '#475569' : '#94A3B8', 'left');
+
+                const bY = by + cardH - 38 + pOff;
+                if (canClaim) {
+                    drawRoundedRect(g, bx + 84, bY, 180, 28, 14, '#F59E0B', ink, 2);
+                    drawGoldCoinIcon(g, bx + 112, bY + 14, 8.5);
+                    drawCenteredText(g, `点击领取 +${a.rewardCoins}`, bx + 188, bY + 6, 'bold 14px PingFang SC', '#FFFFFF');
+                    ctx.hitRects.push({ id: hitId, x: bx, y: by, w: cardW, h: cardH + 6 });
+                } else if (claimed) {
+                    drawCheckBadgeIcon(g, bx + cardW - 26, by + 24 + pOff, 13);
+                    drawRoundedRect(g, bx + 84, bY, 130, 26, 13, '#ECFDF5', '#10B981', 1.5);
+                    drawCenteredText(g, `已领 +${a.rewardCoins} 币`, bx + 149, bY + 5, 'bold 13px PingFang SC', '#047857');
+                } else {
+                    drawRoundedRect(g, bx + 84, bY, 128, 26, 13, '#E2E8F0', '#CBD5E1', 1.4);
+                    drawGoldCoinIcon(g, bx + 101, bY + 13, 7.5);
+                    drawCenteredText(g, `赏金 +${a.rewardCoins}`, bx + 154, bY + 5, 'bold 13px PingFang SC', '#64748B');
                 }
             }
             return;
         }
 
-        // Tab 3: Big-Tier Milestone Quick-Jump Grid + 1-Tap Return to Exact Frontier Level!
+        // Tab 3: Big-Tier Real-Life Scene Milestone Quick-Jump Grid + 1-Tap Return to Exact Frontier Level!
+        let currentMilestoneIdx = 0;
+        for (let i = 0; i < TIER_MILESTONES.length; i++) {
+            if (model.config.level >= TIER_MILESTONES[i].level) currentMilestoneIdx = i;
+        }
         if (ctx.bestLevel > 1) {
             const bestHitId = `btn_jump_lv_${ctx.bestLevel}`;
             const bOff = ctx.pressId === bestHitId ? 2 : 0;
@@ -4263,15 +4589,17 @@ export class UntangleRenderer {
         }
 
         const cardW = 282;
-        const cardH = 132;
+        const cardH = 136;
         const startY = cy + 148;
         for (let i = 0; i < TIER_MILESTONES.length; i++) {
             const m = TIER_MILESTONES[i];
             const col = i % 2;
             const row = Math.floor(i / 2);
             const bx = cx + 26 + col * (cardW + 20);
-            const by = startY + row * (cardH + 18);
+            const by = startY + row * (cardH + 16);
             const unlocked = m.level <= ctx.bestLevel;
+            const isCurrent = unlocked && i === currentMilestoneIdx;
+            const scTheme = THEME_PALETTES[m.sceneId];
             const hitId = `btn_jump_lv_${m.level}`;
             const pOff = ctx.pressId === hitId ? 3 : 0;
 
@@ -4281,8 +4609,8 @@ export class UntangleRenderer {
                 by + 5,
                 cardW,
                 cardH,
-                24,
-                unlocked ? '#CBD5E1' : '#E2E8F0',
+                22,
+                isCurrent ? '#047857' : unlocked ? '#CBD5E1' : '#E2E8F0',
                 unlocked ? ink : '#CBD5E1',
                 2.4
             );
@@ -4292,32 +4620,42 @@ export class UntangleRenderer {
                 by + pOff,
                 cardW,
                 cardH,
-                24,
-                unlocked ? '#FFFFFF' : '#F1F5F9',
-                unlocked ? m.accent : '#CBD5E1',
-                unlocked ? 2.8 : 2.0
+                22,
+                isCurrent ? '#ECFDF5' : unlocked ? '#FFFFFF' : '#F1F5F9',
+                isCurrent ? '#10B981' : unlocked ? m.accent : '#CBD5E1',
+                isCurrent ? 3.2 : unlocked ? 2.6 : 2.0
             );
-            drawRoundedRect(g, bx + 16, by + 16 + pOff, 76, 30, 15, unlocked ? m.accent : '#94A3B8');
-            drawCenteredText(g, m.tagZh, bx + 54, by + 22 + pOff, 'bold 16px PingFang SC', '#FFFFFF');
-
+            // Miniature Real-Life Tabletop Scene Material Preview Strip along Card Top!
+            drawRoundedRect(g, bx + 14, by + 12 + pOff, cardW - 28, 36, 12, scTheme.bgTop, scTheme.boardLip, 1.8);
+            drawRoundedRect(g, bx + 20, by + 17 + pOff, 68, 26, 13, unlocked ? m.accent : '#64748B', ink, 1.6);
+            drawCenteredText(g, m.tagZh, bx + 54, by + 23 + pOff, 'bold 14px PingFang SC', '#FFFFFF');
             g.fillText(
-                m.titleZh,
-                bx + 104,
-                by + 20 + pOff,
-                'bold 20px PingFang SC',
-                unlocked ? ink : '#94A3B8',
+                scTheme.nameZh,
+                bx + 98,
+                by + 22 + pOff,
+                'bold 14px PingFang SC',
+                scTheme.isDark ? '#F8FAFC' : '#1E293B',
                 'left'
             );
+            if (isCurrent) {
+                drawRoundedRect(g, bx + cardW - 72, by + 19 + pOff, 50, 22, 11, '#10B981');
+                drawCenteredText(g, '当前', bx + cardW - 47, by + 23 + pOff, 'bold 12px PingFang SC', '#FFFFFF');
+            } else if (!unlocked) {
+                drawPadlockIcon(g, bx + cardW - 34, by + 30 + pOff, 0.95, '#94A3B8');
+            }
+
+            g.fillText(m.titleZh, bx + 18, by + 58 + pOff, 'bold 20px PingFang SC', unlocked ? ink : '#94A3B8', 'left');
             g.fillText(
-                unlocked ? m.subZh : `🔒 通第 ${m.level - 1} 关解锁`,
+                unlocked ? m.subZh : `通关第 ${m.level - 1} 关解锁`,
                 bx + 18,
-                by + 68 + pOff,
-                'bold 16px PingFang SC',
+                by + 88 + pOff,
+                'bold 14px PingFang SC',
                 unlocked ? '#475569' : '#94A3B8',
                 'left'
             );
             if (unlocked) {
-                drawCenteredText(g, '▶ 点击直达', bx + cardW - 58, by + 96 + pOff, 'bold 14px PingFang SC', m.accent);
+                drawRoundedRect(g, bx + cardW - 98, by + 94 + pOff, 82, 28, 14, m.accent, ink, 1.8);
+                drawCenteredText(g, '▶ 直达', bx + cardW - 57, by + 100 + pOff, 'bold 14px PingFang SC', '#FFFFFF');
                 ctx.hitRects.push({ id: hitId, x: bx, y: by, w: cardW, h: cardH + 6 });
             }
         }
@@ -4539,24 +4877,30 @@ export class UntangleRenderer {
         }
     }
 
-    /** Crisp Non-Blocking Top Achievement Unlock Toast */
+    /** Crisp Non-Blocking Top Achievement Unlock Toast (pure-vector medal + bounty cue!) */
     private _drawBadgeToast(g: Laya.Graphics, ctx: RenderContextState, _theme: ThemePalette): void {
         const bt = ctx.badgeToast;
         if (!bt.active) return;
         const p = Math.min(1, bt.t / Math.max(0.01, bt.dur));
         const inEase = p < 0.16 ? easeOutBack(p / 0.16) : 1;
         const alpha = p < 0.8 ? 1 : Math.max(0, 1 - (p - 0.8) / 0.2);
-        const bw = 380;
+        const bw = 486;
         const bh = 46;
         const bx = (DESIGN_W - bw) * 0.5;
         const by = LAYOUT.statusStripY + Math.min(20, Math.round(ctx.safeTopOffset * 0.72)) + (1 - inEase) * -16;
 
         drawAlpha(g, alpha, () => {
             drawAlpha(g, 0.16, () => drawRoundedRect(g, bx, by + 6, bw, bh, 23, '#020617'));
-            drawRoundedRect(g, bx, by, bw, bh, 23, '#FFFFFF', '#F59E0B', 1.8);
-            g.drawCircle(bx + 26, by + 23, 14, bt.color);
-            drawCenteredText(g, bt.icon, bx + 26, by + 16, 'bold 14px PingFang SC', '#FFFFFF');
-            drawCenteredText(g, `解锁成就 · ${bt.titleZh}`, DESIGN_W * 0.5 + 10, by + 13, 'bold 17px PingFang SC', '#0F172A');
+            drawRoundedRect(g, bx, by, bw, bh, 23, '#FFFBEB', '#F59E0B', 2.0);
+            drawMedalIcon(g, bx + 34, by + 23, 0.92);
+            drawCenteredText(
+                g,
+                `成就解锁 · ${bt.titleZh}（勋章馆可领赏金）`,
+                DESIGN_W * 0.5 + 14,
+                by + 13,
+                'bold 16.5px PingFang SC',
+                '#0F172A'
+            );
         });
     }
 
@@ -4618,8 +4962,13 @@ export class UntangleRenderer {
                 drawCenteredText(g, titleText, 0, y + 32, 'bold 26px PingFang SC', '#0F172A');
 
                 if (!isDaily && !isCustom && ctx.winStreak >= 2) {
-                    drawRoundedRect(g, x + cw - 92, y + 26, 70, 28, 14, '#FEF3C7', '#FDE68A', 1.4);
-                    drawCenteredText(g, `🔥 ${ctx.winStreak}`, x + cw - 57, y + 32, 'bold 14px PingFang SC', '#B45309');
+                    const stTier = getStreakFlameTier(ctx.winStreak);
+                    const spBg = stTier >= 3 ? '#0F172A' : stTier === 2 ? '#1C1917' : '#FEF3C7';
+                    const spBd = stTier >= 3 ? '#38BDF8' : stTier === 2 ? '#F97316' : '#FDE68A';
+                    const spFg = stTier >= 3 ? '#E0F2FE' : stTier === 2 ? '#FDE047' : '#B45309';
+                    drawRoundedRect(g, x + cw - 98, y + 25, 76, 30, 15, spBg, spBd, 1.6);
+                    drawStreakFlameIcon(g, x + cw - 81, y + 40, 0.8, ctx.time, stTier);
+                    drawCenteredText(g, `${ctx.winStreak}连`, x + cw - 48, y + 32, 'bold 14px PingFang SC', spFg);
                 }
 
                 // Zone 2: Hero 3-Star Centerpiece
