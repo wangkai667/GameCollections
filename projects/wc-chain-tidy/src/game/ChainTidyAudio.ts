@@ -131,12 +131,12 @@ export class ChainTidyAudio {
         return { ctx: this._ctx, out: this._master };
     }
 
-    /** Per-frame Cozy Lo-Fi Kalimba & Soft Rhodes BGM Sequencer (energizes cleanly in Fever Mode!). */
-    public stepBgm(dt: number, isPlaying: boolean, feverActive: boolean): void {
+    /** Per-frame Cozy Lo-Fi Kalimba & Soft Rhodes BGM Sequencer (energizes in Fever & tightens slightly in Danger!). */
+    public stepBgm(dt: number, isPlaying: boolean, feverActive: boolean, dangerMode = false): void {
         if (!this._bgmEnabled || this._muted || this._adPaused || !this._ctx || !this._bgmBus) return;
         if (this._ctx.state === 'suspended') return;
 
-        const stepInterval = feverActive ? 0.21 : isPlaying ? 0.34 : 0.44;
+        const stepInterval = feverActive ? 0.21 : isPlaying && dangerMode ? 0.26 : isPlaying ? 0.34 : 0.44;
         this._bgmStepTimer -= dt;
         if (this._bgmStepTimer > 0) return;
         this._bgmStepTimer = stepInterval;

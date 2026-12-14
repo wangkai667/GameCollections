@@ -46,7 +46,7 @@ import {
     ROOM_THEMES,
     RoomAmbientMood,
 } from './ChainTidyMeta';
-import { BinState, ChainTidyModel, FrostSeal, TapeSeal, TidyItem } from './ChainTidyModel';
+import { ChainTidyModel, FrostSeal, OrderBox, TapeSeal, TidyItem } from './ChainTidyModel';
 
 export type TidyOverlayModal = 'none' | 'codex' | 'room' | 'quests';
 export type RoomShopTab = 'themes' | 'companions' | 'loadout';
@@ -243,98 +243,53 @@ export class ChainTidyRenderer {
         this._drawAmbientAtmosphere(g, themeSpec.ambientMood, time);
         this._drawDeskCompanion(g, model.profile.equippedCompanion, time, model.companionHappyTimer, model.companionEmote);
 
-        // 3. Top 3 Tightly-Packed Classification Bins (with live target beacon while dragging!)
-        const draggedNow = model.phase === 'play' && !model.isFeverActive() ? model.getItemById(model.draggingItemId) : undefined;
-        for (let i = 0; i < model.bins.length; i++) {
-            const b = model.bins[i];
-            const isGuideTarget = Boolean(draggedNow && draggedNow.category === b.category);
-            const isRushOrder = model.phase === 'play' && model.rushOrderActive && model.rushOrderCat === b.category;
-            this._drawCategoryBin(g, b, time, isGuideTarget, isRushOrder);
-        }
+        // 3. Top 2 Rotating Active Order Boxes + Right Upcoming Queue Preview Card
+        this._drawTopOrderBoxes(g, model, time);
 
-        // 4. Magnetic Field Capture Ring while dragging Horseshoe Magnet (boosted +35% on Magnet Overdrive!)
-        const dragged = model.getItemById(model.draggingItemId);
-        if (dragged && dragged.type === 'magnet' && model.phase === 'play' && !model.isFeverActive()) {
-            const overMult = model.blueprint.eventKind === 'magnet_overdrive' ? 1.35 : 1.0;
-            const ringRad = TIDY_RULES.magnetAttractRadius * overMult;
-            const pulse = 0.20 + Math.sin(time * 9) * 0.07;
-            VfxDraw.withAlpha(g, pulse, () => {
-                g.drawCircle(dragged.x, dragged.y, ringRad, '#FEF08A', '#FACC15', 3);
-            });
-            VfxDraw.withAlpha(g, 0.65, () => {
-                g.drawCircle(
-                    dragged.x,
-                    dragged.y,
-                    ringRad * (0.62 + ((time * 0.9) % 0.38)),
-                    undefined,
-                    '#FEF08A',
-                    2
-                );
-            });
-        }
-
-        // 5. Chain Cables & Hemp Clothesline Twine (beneath items)
+        // 4. Chain Cables & Hemp Clothesline Twine (beneath items)
         this._drawChainsBack(g, model, time);
 
-        // 6. All Desk Items sorted strictly by Z-index
+        // 5. All Desk Items sorted strictly by Z-index (dimmed if occluded, zero ring/halo VFX)
         this._sortedItemsScratch.length = 0;
         for (let i = 0; i < model.items.length; i++) {
             this._sortedItemsScratch.push(model.items[i]);
         }
         this._sortedItemsScratch.sort((a, b) => a.z - b.z);
 
-        const highlightMetal = dragged?.type === 'magnet' && !model.isFeverActive();
-        const finalSprint = model.phase === 'play' && model.items.length > 0 && model.items.length <= 5;
         for (let i = 0; i < this._sortedItemsScratch.length; i++) {
             const it = this._sortedItemsScratch[i];
-            const isDragged = it.id === model.draggingItemId;
-            const isHovered = !isDragged && it.id === model.hoveredItemId && model.draggingItemId === null && model.phase === 'play';
-            const isIdleHint = !isDragged && it.id === model.idleHintItemId && model.phase === 'play' && !model.isFeverActive();
-            this._drawItem(g, it, isDragged, model.xrayTimerSec > 0, highlightMetal, time, isHovered, finalSprint, isIdleHint);
+            const isHovered = !it.occluded && it.id === model.hoveredItemId && model.phase === 'play' && !model.isFeverActive();
+            this._drawItem(g, it, false, model.xrayTimerSec > 0, time, isHovered, !model.isFeverActive() && it.occluded);
         }
 
-        // 7. Clothespins on top of hanging socks
+        // 6. Clothespins on top of hanging socks
         this._drawClotheslinePins(g, model);
 
-        // 7b. Dedicated Top Tactile Overlays Pass (Masking Tape, Frost Crystals, Tray cues & X-Ray Tags!)
+        // 6b. Dedicated Top Tactile Overlays Pass (Masking Tape, Frost Crystals, Tray cues & X-Ray Tags!)
         this._drawItemOverlaysPass(g, model, time);
 
-        // 7c. Golden Lucky Piggy Event Patrol (cruising playfully across desk!)
+        // 6c. Golden Lucky Piggy Event Patrol (cruising playfully across desk!)
         if (model.goldenPiggy.active && !model.goldenPiggy.caught && model.phase === 'play') {
             this._drawGoldenPiggy(g, model, time);
         }
 
-        // 8. Parabolic Flying Items zooming into Top Bins
+        // 6d. Bottom 6-Slot Hold Bar (暂存槽 — drawn beneath flying items so arcs glide cleanly in/out!)
+        this._drawHoldBar(g, model, time);
+
+        // 7. Parabolic Flying Items zooming into Top Boxes or Hold Bar
         for (let i = 0; i < model.flyingItems.length; i++) {
             const f = model.flyingItems[i];
-            this._drawItem(g, f.item, true, false, false, time);
+            this._drawItem(g, f.item, f.popTriggered, false, time, false, false);
         }
 
-        // 9. Flying Curling Tape Rip VFX
+        // 8. Flying Curling Tape Rip VFX
         this._drawTapeRips(g, input.tapeRips);
 
-        // 10. Live Dragging Chain Haul Counter Pill right above player's dragged anchor!
-        if (dragged && model.phase === 'play' && !model.isFeverActive()) {
-            const haul = model.getActiveDragChainSize();
-            if (haul >= 2) {
-                const bx = Math.max(70, Math.min(DESIGN_W - 70, dragged.x));
-                const by = Math.max(LAYOUT.binsY + 18, dragged.y - dragged.radius - 42);
-                const pulseSc = 1 + Math.sin(time * 14) * 0.05;
-                g.save();
-                g.translate(bx, by);
-                g.scale(pulseSc, pulseSc);
-                drawRoundedBox(g, -54, -15, 108, 30, 15, '#92400E', '#FEF08A', 2.4);
-                VfxDraw.drawText(g, `一抽 ×${haul}!`, 0, -10, 'bold 16.5px', '#FEF08A', INK, 1.8, 'center');
-                g.restore();
-            }
-        }
-
-        // 11. Level 1 Animated Onboarding Hand-Coach (vanishes cleanly once player drags first anchor!)
+        // 9. Level 1 Tap Onboarding Prompt (clean pill + arrow, zero ring/halo VFX!)
         if (
             model.phase === 'play' &&
             model.level === 1 &&
             !model.profile.tutorialDone &&
-            model.draggingItemId === null &&
             !model.isFeverActive()
         ) {
             this._drawTutorialHandGuide(g, model, time);
@@ -496,108 +451,84 @@ export class ChainTidyRenderer {
     }
 
     private _drawTutorialHandGuide(g: Laya.Graphics, model: ChainTidyModel, time: number): void {
-        const anchor = model.items.find((it) => it.isAnchor && !model.getTapeForItem(it.id));
+        const anchor =
+            model.items.find(
+                (it) =>
+                    it.isAnchor &&
+                    !it.occluded &&
+                    !model.getTapeForItem(it.id) &&
+                    model.findActiveBoxSlotForCategory(it.category) >= 0
+            ) ?? model.items.find((it) => it.isAnchor && !it.occluded && !model.getTapeForItem(it.id));
         if (!anchor) return;
-        const bin = model.getBin(anchor.category);
-        const phase = (time * 0.78) % 1;
-        const ease = phase < 0.72 ? 1 - Math.pow(1 - phase / 0.72, 2.4) : 1;
-        const hx = anchor.x + (bin.centerX - anchor.x) * ease;
-        const hy = anchor.y + (bin.centerY - anchor.y) * ease;
-        const alpha = phase < 0.72 ? 0.92 : Math.max(0, 1 - (phase - 0.72) / 0.28);
+        const bob = Math.sin(time * 6.5) * 5;
+        const pillW = 220;
+        const pillH = 30;
+        const px = Math.max(LAYOUT.deskLeft + pillW * 0.5 + 8, Math.min(LAYOUT.deskRight - pillW * 0.5 - 8, anchor.x));
+        const py = Math.max(LAYOUT.deskTop + 12, anchor.y - anchor.radius - 46 + bob);
 
-        VfxDraw.withAlpha(g, alpha * 0.65, () => {
-            // Dashed guide dots from anchor up to matching bin
-            const steps = 8;
-            for (let i = 1; i < steps; i++) {
-                const u = i / steps;
-                const px = anchor.x + (bin.centerX - anchor.x) * u;
-                const py = anchor.y + (bin.centerY - anchor.y) * u;
-                g.drawCircle(px, py, 4.5, '#FEF08A', INK, 1.5);
-            }
-        });
-
-        VfxDraw.withAlpha(g, alpha, () => {
-            g.drawCircle(hx, hy, 22, 'rgba(254,240,138,0.45)', '#FEF08A', 3);
-            g.drawCircle(hx, hy, 10, '#FFFFFF', INK, 2.2);
-            if (phase < 0.5) {
-                drawRoundedBox(g, anchor.x - 76, anchor.y + anchor.radius + 10, 152, 28, 14, 'rgba(43,27,18,0.90)', '#FACC15', 2);
-                VfxDraw.drawText(g, '拉住关键件拖入筐!', anchor.x, anchor.y + anchor.radius + 16, 'bold 13.5px', '#FEF08A', 'transparent', 0, 'center');
-            }
-        });
+        drawRoundedBox(g, px - pillW * 0.5, py, pillW, pillH, 15, 'rgba(43,27,18,0.92)', '#FACC15', 2.2);
+        VfxDraw.drawText(g, '点关键件，整串直飞箱子!', px, py + 7, 'bold 13.5px', '#FEF08A', 'transparent', 0, 'center');
+        const arrowX = Math.max(px - pillW * 0.35, Math.min(px + pillW * 0.35, anchor.x));
+        g.drawPoly(arrowX, py + pillH + 1, [-7, 0, 7, 0, 0, 10], '#FACC15', INK, 1.6);
     }
 
-    private _drawCategoryBin(
+    /** Top 2 Active Rotating Order Boxes + Right Upcoming Queue Preview Card (v8.0 Strategic Core). */
+    private _drawTopOrderBoxes(g: Laya.Graphics, model: ChainTidyModel, time: number): void {
+        for (let s = 0; s < 2; s++) {
+            const slotIdx = s as 0 | 1;
+            const rect = model.getActiveBoxRect(slotIdx);
+            const box = model.activeBoxes[slotIdx];
+            if (box) {
+                this._drawActiveOrderBox(g, box, rect, time, model.phase === 'play' && model.rushOrderActive);
+            } else {
+                // Completed slot tidy shelf state
+                VfxDraw.withAlpha(g, 0.32, () => {
+                    drawRoundedBox(g, rect.x + 2, rect.y + 4, rect.w - 4, rect.h - 6, 20, '#24140A', '#8D6949', 2);
+                });
+                drawRoundedBox(g, rect.centerX - 58, rect.centerY - 16, 116, 32, 16, '#15803D', '#FEF08A', 2);
+                VfxDraw.drawText(g, '✓ 已全装箱', rect.centerX, rect.centerY - 8, 'bold 14.5px', '#FEF08A', 'transparent', 0, 'center');
+            }
+        }
+        this._drawUpcomingQueueCard(g, model);
+    }
+
+    private _drawActiveOrderBox(
         g: Laya.Graphics,
-        bin: BinState,
+        box: OrderBox,
+        rect: { x: number; y: number; w: number; h: number; centerX: number; centerY: number },
         time: number,
-        isGuideTarget = false,
-        isRushOrder = false
+        rushActive: boolean
     ): void {
-        const spec = CATEGORY_MAP[bin.category];
-        const sc = 1 + bin.bounce * 0.16;
-        const tilt = bin.hoverState === 'valid' ? Math.sin(time * 12) * 0.035 : 0;
-        const shakeX = bin.wrongFlash > 0 ? Math.sin(time * 55) * 7 * (bin.wrongFlash / 0.55) : 0;
+        const spec = CATEGORY_MAP[box.category];
+        const slideEase = 1 - Math.pow(1 - Math.max(0, Math.min(1, box.slideInAnim)), 3);
+        const sc = (0.86 + 0.14 * slideEase) * (1 + box.bounce * 0.16);
+        const slideOffsetY = (1 - slideEase) * -18;
 
         g.save();
-        g.translate(bin.centerX + shakeX, bin.centerY);
-        g.rotate(tilt);
+        g.translate(rect.centerX, rect.centerY + slideOffsetY);
         g.scale(sc, sc);
-        const lx = -bin.w * 0.5;
-        const ly = -bin.h * 0.5;
+        const lx = -rect.w * 0.5;
+        const ly = -rect.h * 0.5;
+        const done = box.landedCount >= box.capacity;
 
-        const rem = Math.max(0, bin.totalCount - bin.collectedCount);
-        const done = rem === 0 && bin.totalCount > 0;
-        const fillRatio = bin.totalCount > 0 ? Math.min(1, bin.collectedCount / bin.totalCount) : 0;
-
-        // Subtle recessed shelf tray pad behind bin
-        VfxDraw.withAlpha(g, 0.24, () => {
-            drawRoundedBox(g, lx + 2, ly + 4, bin.w - 4, bin.h - 4, 20, '#24140A');
+        // Recessed shelf tray pad behind active box
+        VfxDraw.withAlpha(g, 0.26, () => {
+            drawRoundedBox(g, lx + 2, ly + 4, rect.w - 4, rect.h - 4, 20, '#24140A');
         });
 
-        // Hover / Wrong / Drag-Guide / Completed glowing cradle aura
-        if (bin.hoverState === 'valid') {
-            const p = 0.58 + Math.sin(time * 12) * 0.25;
-            VfxDraw.withAlpha(g, p, () => {
-                drawRoundedBox(g, lx - 6, ly - 5, bin.w + 12, bin.h + 10, 24, '#4ADE80', '#FEF08A', 2.5);
-            });
-        } else if (bin.hoverState === 'invalid' || bin.wrongFlash > 0) {
-            VfxDraw.withAlpha(g, 0.72, () => {
-                drawRoundedBox(g, lx - 6, ly - 5, bin.w + 12, bin.h + 10, 24, '#EF4444');
-            });
-        } else if (isGuideTarget) {
-            const p = 0.28 + Math.sin(time * 9) * 0.14;
-            VfxDraw.withAlpha(g, p, () => {
-                drawRoundedBox(g, lx - 5, ly - 4, bin.w + 10, bin.h + 8, 22, '#FEF08A', spec.primaryHex, 2.5);
-            });
-        } else if (done) {
-            const gp = 0.34 + Math.sin(time * 5) * 0.12;
-            VfxDraw.withAlpha(g, gp, () => {
-                drawRoundedBox(g, lx - 4, ly - 4, bin.w + 8, bin.h + 8, 22, '#FACC15');
-            });
-        } else if (isRushOrder) {
-            const rp = 0.30 + Math.sin(time * 7.5) * 0.14;
-            VfxDraw.withAlpha(g, rp, () => {
-                drawRoundedBox(g, lx - 5, ly - 5, bin.w + 10, bin.h + 10, 23, '#F59E0B', '#FEF08A', 2.6);
-            });
-        }
-
-        const binTex = this._art.getBinTexture(bin.category);
+        const binTex = this._art.getBinTexture(box.category);
         if (binTex) {
-            // Soft drop shadow beneath sculpted 2.5D organizer basket
             const sh = this._art.getSoftShadowTexture();
-            if (sh) g.drawTexture(sh, -92, -38, 184, 100);
+            if (sh) g.drawTexture(sh, -98, -38, 196, 102);
+            g.drawTexture(binTex, -104, -78, 208, 134);
 
-            // Studio AI 2.5D Organizer Tray / Woven Basket / Wooden Caddy!
-            g.drawTexture(binTex, -96, -78, 192, 134);
-
-            // Live Peek-Stack Preview of Recently Collected Mini-Items nestled inside basket cavity!
-            // (Drawn directly in bin local space with zero nested save/restore for Laya 3.4 matrix safety!)
-            const rec = bin.recentItems;
+            // Live peek-stack preview inside basket cavity
+            const rec = box.recentItems;
             const peekSlots: readonly [number, number][] = [
-                [-30, -34],
-                [18, -36],
+                [-34, -34],
+                [22, -36],
                 [-6, -26],
-                [28, -24],
+                [32, -24],
             ];
             for (let i = 0; i < rec.length; i++) {
                 const itTex = this._art.getItemTexture(rec[i].type, rec[i].colorPrimary);
@@ -606,27 +537,44 @@ export class ChainTidyRenderer {
                 g.drawTexture(itTex, px - 22, py - 22, 44, 44);
             }
 
-            // Crisp Bottom Label & Live Progress Strip tucked cleanly at base of basket
-            const barY = ly + bin.h - 33;
-            const barBg = done ? '#15803D' : 'rgba(38,22,12,0.90)';
-            const barStroke = done ? '#FEF08A' : bin.hoverState === 'valid' ? '#4ADE80' : spec.primaryHex;
-            drawRoundedBox(g, lx + 4, barY, bin.w - 8, 32, 15, barBg, barStroke, 2.3);
+            // Crisp Bottom Label + Segmented Slot Pips Strip
+            const barY = ly + rect.h - 36;
+            const barBg = done ? '#15803D' : 'rgba(38,22,12,0.92)';
+            const barStroke = done ? '#FEF08A' : spec.primaryHex;
+            drawRoundedBox(g, lx + 4, barY, rect.w - 8, 34, 15, barBg, barStroke, 2.4);
 
-            // Thin glowing progress track along bottom of strip
-            if (fillRatio > 0.01 && !done) {
-                const pw = Math.max(12, (bin.w - 28) * fillRatio);
-                drawRoundedBox(g, lx + 14, barY + 25, pw, 4, 2, spec.accentHex);
+            VfxDraw.drawText(g, `${spec.shortZh}箱`, lx + 46, barY + 4, 'bold 17.5px', '#FFFFFF', INK, 2, 'center');
+
+            // Segmented fill pips showing exact slots filled vs remaining!
+            const cap = Math.max(1, box.capacity);
+            const pipAreaX = lx + 86;
+            const pipAreaW = rect.w - 148;
+            const pipGap = 4;
+            const pipW = Math.max(8, (pipAreaW - pipGap * (cap - 1)) / cap);
+            for (let p = 0; p < cap; p++) {
+                const filled = p < box.landedCount;
+                const px = pipAreaX + p * (pipW + pipGap);
+                drawRoundedBox(
+                    g,
+                    px,
+                    barY + 11,
+                    pipW,
+                    12,
+                    5,
+                    filled ? spec.accentHex : 'rgba(255,248,235,0.16)',
+                    filled ? '#FFFBEB' : spec.primaryHex,
+                    1.2
+                );
             }
 
-            VfxDraw.drawText(g, spec.shortZh, -42, barY + 5, 'bold 18px', '#FFFFFF', INK, 2, 'center');
-
-            const badgeText = done ? '✓ 清空' : `${bin.collectedCount}/${bin.totalCount}`;
+            // Right numeric count badge
+            const badgeText = done ? '✓满' : `${box.landedCount}/${box.capacity}`;
             drawRoundedBox(
                 g,
-                6,
-                barY + 4,
-                84,
-                22,
+                lx + rect.w - 58,
+                barY + 5,
+                48,
+                24,
                 11,
                 done ? '#FACC15' : 'rgba(255,248,235,0.16)',
                 done ? INK : spec.accentHex,
@@ -635,39 +583,140 @@ export class ChainTidyRenderer {
             VfxDraw.drawText(
                 g,
                 badgeText,
-                48,
-                barY + 7,
-                'bold 13.5px',
+                lx + rect.w - 34,
+                barY + 9,
+                'bold 13px',
                 done ? INK : '#FFFBEB',
                 'transparent',
                 0,
                 'center'
             );
         } else {
-            // Instant procedural fallback during initial 30ms texture stream
-            const rimColor =
-                bin.hoverState === 'valid'
-                    ? '#22C55E'
-                    : bin.hoverState === 'invalid' || bin.wrongFlash > 0
-                      ? '#EF4444'
-                      : spec.primaryHex;
-            drawRoundedBox(g, lx, ly, bin.w, bin.h, 18, rimColor, INK, 3.5);
-            drawRoundedBox(g, lx + 9, ly + 10, bin.w - 18, bin.h - 46, 13, spec.lightHex, spec.darkHex, 2);
-            this._drawCategoryIcon(g, bin.category, 0, ly + 47, 24, spec.darkHex, spec.primaryHex);
-            VfxDraw.drawText(g, spec.shortZh, -24, ly + bin.h - 30, 'bold 21px', '#FFFFFF', INK, 2.2, 'center');
-            const badgeText = done ? '✓ 清空' : `${bin.collectedCount}/${bin.totalCount}`;
-            drawRoundedBox(g, 18, ly + bin.h - 32, 76, 24, 12, done ? '#16A34A' : 'rgba(28,16,10,0.74)', '#FFF8EB', 1.4);
-            VfxDraw.drawText(g, badgeText, 56, ly + bin.h - 27, 'bold 13.5px', done ? '#FEF08A' : '#FFFFFF', 'transparent', 0, 'center');
+            drawRoundedBox(g, lx, ly, rect.w, rect.h, 18, spec.primaryHex, INK, 3.5);
+            drawRoundedBox(g, lx + 9, ly + 10, rect.w - 18, rect.h - 46, 13, spec.lightHex, spec.darkHex, 2);
+            this._drawCategoryIcon(g, box.category, 0, ly + 47, 24, spec.darkHex, spec.primaryHex);
+            VfxDraw.drawText(g, `${spec.shortZh}箱 ${box.landedCount}/${box.capacity}`, 0, ly + rect.h - 29, 'bold 18px', '#FFFFFF', INK, 2, 'center');
         }
 
-        // Priority Rush Order Floating Crown Badge (Hard/Elite/Daily: clear first for +5s!)
-        if (isRushOrder && !done) {
+        // Priority Rush Order Crown Badge
+        if (box.isRushOrder && rushActive && !done) {
             const bob = Math.sin(time * 7.5) * 2.5;
-            drawRoundedBox(g, -54, ly - 14 + bob, 108, 24, 12, '#DC2626', '#FEF08A', 2.2);
-            VfxDraw.drawText(g, '急单 +5s!', 0, ly - 10 + bob, 'bold 12.5px', '#FEF08A', INK, 1.5, 'center');
+            drawRoundedBox(g, -54, ly - 12 + bob, 108, 24, 12, '#DC2626', '#FEF08A', 2.2);
+            VfxDraw.drawText(g, '急单 +5s!', 0, ly - 8 + bob, 'bold 12.5px', '#FEF08A', INK, 1.5, 'center');
         }
 
         g.restore();
+    }
+
+    /** Right-Side Upcoming Box Preview & Remaining Queue Counter Card. */
+    private _drawUpcomingQueueCard(g: Laya.Graphics, model: ChainTidyModel): void {
+        const rect = model.getQueueBoxRect();
+        const nextBox = model.getNextQueuedBox();
+        const qCount = model.boxQueue.length;
+
+        drawRoundedBox(g, rect.x, rect.y + 4, rect.w, rect.h - 4, 20, 'rgba(24,14,8,0.45)');
+        const borderCol = nextBox ? CATEGORY_MAP[nextBox.category].primaryHex : '#34D399';
+        drawRoundedBox(g, rect.x, rect.y + 2, rect.w, rect.h - 6, 18, 'rgba(42,25,15,0.92)', borderCol, 2.4);
+
+        // Top mini header strip
+        VfxDraw.drawText(g, '下一箱', rect.x + 14, rect.y + 11, 'bold 13px', '#E7C89C', 'transparent', 0, 'left');
+        const qPillBg = qCount > 0 ? '#5C3B24' : '#065F46';
+        drawRoundedBox(g, rect.x + rect.w - 72, rect.y + 8, 62, 22, 11, qPillBg, qCount > 0 ? '#D4A373' : '#34D399', 1.4);
+        VfxDraw.drawText(g, qCount > 0 ? `余 ${qCount} 箱` : '已清空', rect.x + rect.w - 41, rect.y + 12, 'bold 11.5px', '#FEF3C7', 'transparent', 0, 'center');
+
+        if (nextBox) {
+            const spec = CATEGORY_MAP[nextBox.category];
+            const binTex = this._art.getBinTexture(nextBox.category);
+            if (binTex) {
+                g.drawTexture(binTex, rect.centerX - 50, rect.y + 30, 100, 70);
+            } else {
+                this._drawCategoryIcon(g, nextBox.category, rect.centerX, rect.y + 64, 20, spec.darkHex, spec.primaryHex);
+            }
+            drawRoundedBox(g, rect.x + 12, rect.y + rect.h - 34, rect.w - 24, 24, 12, spec.darkHex, spec.accentHex, 1.6);
+            VfxDraw.drawText(g, `${spec.shortZh}箱 · ${nextBox.capacity}件`, rect.centerX, rect.y + rect.h - 29, 'bold 12.5px', '#FFFFFF', 'transparent', 0, 'center');
+        } else {
+            VfxDraw.drawText(g, '✓', rect.centerX, rect.y + 44, 'bold 34px', '#34D399', INK, 2, 'center');
+            VfxDraw.drawText(g, '最后收尾!', rect.centerX, rect.y + rect.h - 34, 'bold 14px', '#A7F3D0', 'transparent', 0, 'center');
+        }
+    }
+
+    /** Bottom 6-Slot Hold Bar (暂存槽) — creates crisp slot tension without any circular ring/halo VFX! */
+    private _drawHoldBar(g: Laya.Graphics, model: ChainTidyModel, time: number): void {
+        const barX = LAYOUT.holdBarPadX;
+        const barY = LAYOUT.holdBarY;
+        const barW = DESIGN_W - LAYOUT.holdBarPadX * 2;
+        const barH = LAYOUT.holdBarH;
+        const count = model.holdSlots.length;
+        const max = model.holdMaxSlots;
+        const isFull = count >= max;
+        const isDanger = !model.isFeverActive() && count >= max - 1;
+        const isCaution = !model.isFeverActive() && count === max - 2;
+
+        const dangerBlink = isDanger && Math.sin(time * 12) > 0;
+        const frameBg = isDanger ? '#3F1414' : '#2A190F';
+        const frameBorder = isDanger
+            ? dangerBlink
+                ? '#FCA5A5'
+                : '#EF4444'
+            : isCaution
+              ? '#F59E0B'
+              : '#B48354';
+
+        drawRoundedBox(g, barX, barY + 3, barW, barH, 20, 'rgba(18,10,5,0.45)');
+        drawRoundedBox(g, barX, barY, barW, barH, 20, frameBg, frameBorder, isDanger ? 3.4 : 2.4);
+
+        for (let i = 0; i < max; i++) {
+            const sRect = model.getHoldSlotRect(i);
+            const slot = model.holdSlots[i];
+            const isLastEmptyDanger = isDanger && !isFull && i === max - 1;
+
+            if (slot && slot.arrived) {
+                const spec = CATEGORY_MAP[slot.category];
+                const popSc = 1 + slot.popAnim * 0.35;
+                drawRoundedBox(g, sRect.x, sRect.y, sRect.w, sRect.h, 14, '#3E2719', spec.primaryHex, 2.2);
+                // Bottom category color indicator strip inside slot
+                drawRoundedBox(g, sRect.x + 10, sRect.y + sRect.h - 9, sRect.w - 20, 5, 2.5, spec.accentHex);
+
+                const tex = this._art.getItemTexture(slot.item.type, slot.item.colorPrimary);
+                if (tex) {
+                    const sz = 58 * popSc;
+                    g.drawTexture(tex, sRect.centerX - sz * 0.5, sRect.centerY - sz * 0.5 - 3, sz, sz);
+                } else {
+                    drawRoundedBox(g, sRect.centerX - 18, sRect.centerY - 18, 36, 36, 10, slot.item.colorPrimary, INK, 2);
+                }
+            } else {
+                drawRoundedBox(
+                    g,
+                    sRect.x,
+                    sRect.y,
+                    sRect.w,
+                    sRect.h,
+                    14,
+                    isLastEmptyDanger ? '#4C1616' : '#1C1009',
+                    isLastEmptyDanger ? '#EF4444' : '#5E3E26',
+                    isLastEmptyDanger ? 2.2 : 1.6
+                );
+                if (isLastEmptyDanger) {
+                    VfxDraw.drawText(g, '危', sRect.centerX, sRect.centerY - 10, 'bold 18px', '#FCA5A5', 'transparent', 0, 'center');
+                }
+            }
+        }
+
+        // Top compact status pill perched neatly on the Hold Bar rim
+        const pillText = model.isFeverActive()
+            ? '狂热清槽免占格!'
+            : isFull
+              ? '暂存槽已满!'
+              : isDanger
+                ? '仅剩 1 格! 小心爆槽!'
+                : `暂存槽 ${count}/${max} · 满格失败`;
+        const pillW = isDanger || isFull ? 196 : 188;
+        const pillX = (DESIGN_W - pillW) * 0.5;
+        const pillY = barY - 13;
+        const pillBg = model.isFeverActive() ? '#92400E' : isDanger ? '#DC2626' : '#3B2517';
+        const pillBorder = model.isFeverActive() ? '#FEF08A' : isDanger ? '#FEF08A' : '#C89B6E';
+        drawRoundedBox(g, pillX, pillY, pillW, 22, 11, pillBg, pillBorder, 1.8);
+        VfxDraw.drawText(g, pillText, DESIGN_W * 0.5, pillY + 3.5, 'bold 11.5px', isDanger ? '#FFFFFF' : '#FEF3C7', 'transparent', 0, 'center');
     }
 
     private _drawCategoryIcon(
@@ -797,61 +846,31 @@ export class ChainTidyRenderer {
         item: TidyItem,
         isLifted: boolean,
         xrayActive: boolean,
-        highlightMetal: boolean,
         time: number,
         isHovered = false,
-        finalSprint = false,
-        isIdleHint = false
+        isOccluded = false
     ): void {
         const isTray = item.type === 'wooden_tray';
         const drawW = isTray ? item.radius * 3.15 : item.radius * 2.48;
         const drawH = isTray ? item.radius * 2.45 : item.radius * 2.48;
         const liftOff = isLifted ? 20 : isHovered ? 9 : 5;
+        const shakeX = item.blockedShake > 0 ? Math.sin(time * 78) * 6.5 * (item.blockedShake / 0.28) : 0;
 
-        // Magnetic anticipation tremble offset!
-        const trembleX = item.magnetTremble > 0 ? Math.sin(time * 58 + item.id) * 4.5 * item.magnetTremble : 0;
-        const trembleY = item.magnetTremble > 0 ? Math.cos(time * 51 + item.id) * 3.5 * item.magnetTremble : 0;
-        const ix = item.x + trembleX;
-        const iy = item.y + trembleY;
+        const ix = item.x + shakeX;
+        const iy = item.y;
 
-        // 1. Soft Feathered Contact Drop-Shadow (premultiplied alpha! Wider & offset when lifted!)
+        // 1. Soft Feathered Contact Drop-Shadow (flatter when buried underneath!)
         const shadowTex = this._art.getSoftShadowTexture();
         const shW = drawW * item.scale * (isLifted ? 1.12 : isHovered ? 1.0 : 0.94);
         const shH = drawH * item.scale * (isLifted ? 1.02 : isHovered ? 0.92 : 0.86);
         if (shadowTex) {
-            VfxDraw.withAlpha(g, isLifted ? 0.78 : 1.0, () => {
+            VfxDraw.withAlpha(g, isOccluded ? 0.42 : isLifted ? 0.78 : 1.0, () => {
                 g.drawTexture(shadowTex, ix + liftOff * 0.48 - shW * 0.5, iy + liftOff * 0.92 - shH * 0.46, shW, shH);
             });
         }
 
-        // 1b. Desktop Hover Crisp Warm Halo, Final-5-Items Radar Pulse, OR 4.5s Anti-Stuck Idle Hint Ring!
-        if (finalSprint && !isLifted) {
-            const rp = 0.42 + Math.sin(time * 9 + item.id) * 0.25;
-            const rRad = item.radius * (1.28 + Math.sin(time * 7 + item.id) * 0.14);
-            VfxDraw.withAlpha(g, rp, () => {
-                g.drawCircle(ix, iy, rRad, 'rgba(254,240,138,0.22)', '#FEF08A', 3.2);
-            });
-        } else if (isIdleHint && !isLifted) {
-            const hp = 0.45 + Math.sin(time * 7.2) * 0.28;
-            const hRad = item.radius * (1.24 + Math.sin(time * 6.5) * 0.14);
-            VfxDraw.withAlpha(g, hp, () => {
-                g.drawCircle(ix, iy, hRad, 'rgba(56,189,248,0.18)', '#38BDF8', 3.4);
-                g.drawCircle(ix, iy, hRad + 7, undefined, '#FEF08A', 2.0);
-            });
-        } else if (isHovered) {
-            VfxDraw.withAlpha(g, 0.34, () => {
-                g.drawCircle(ix, iy, item.radius * 1.14, '#FFFBEB', '#FEF08A', 2.4);
-            });
-        }
-
-        // 2. X-Ray Golden Pulse Halo OR Delicate Warm Golden Corner Twinkles on Chain Anchors
-        if (xrayActive && item.isAnchor) {
-            const p = 0.55 + Math.sin(time * 9.5 + item.id) * 0.35;
-            const ringR = item.radius * (1.35 + Math.sin(time * 7 + item.id) * 0.14);
-            VfxDraw.withAlpha(g, p * 0.42, () => g.drawCircle(ix, iy, ringR + 10, '#FACC15'));
-            g.drawCircle(ix, iy, ringR, undefined, '#FEF08A', 4.5);
-            g.drawCircle(ix, iy, ringR - 7, undefined, '#F59E0B', 2.4);
-        } else if (item.isAnchor && !isTray && !isLifted) {
+        // 2. Delicate Warm Golden Corner Twinkle Star on Unblocked Chain Anchors (zero circular rings/halos!)
+        if (item.isAnchor && !isTray && !isLifted && !isOccluded) {
             const tw = 0.55 + 0.45 * Math.sin(time * 5.2 + item.id * 1.7);
             const sr = 6.5 + tw * 3.5;
             const sx = ix + item.radius * 0.78;
@@ -861,42 +880,37 @@ export class ChainTidyRenderer {
             });
         }
 
-        // 3. Loose Metal Magnetic Shimmer Hint while dragging Horseshoe Magnet!
-        if (highlightMetal && item.isMetal && item.chainId === null) {
-            const mPulse = 0.30 + item.magnetTremble * 0.45 + Math.sin(time * 12 + item.id) * 0.18;
-            VfxDraw.withAlpha(g, Math.min(0.95, mPulse), () => {
-                g.drawCircle(ix, iy, item.radius * 1.24, '#FEF08A', '#FACC15', 2.8);
-            });
-        }
-
-        // 4. Studio AI Cutout Sprite Texture!
+        // 3. Studio AI Cutout Sprite Texture (visibly dimmed when occluded underneath higher clutter!)
         const tex = this._art.getItemTexture(item.type, item.colorPrimary);
-        const popScale = item.scale * (1 + item.popFlash * 0.30) * (isHovered ? 1.06 : 1.0);
-        g.save();
-        g.translate(ix, iy);
-        g.rotate(item.rot);
-        g.scale(popScale, popScale);
-        if (tex) {
-            g.drawTexture(tex, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
-        } else {
-            g.drawCircle(0, 0, item.radius, item.colorPrimary, INK, 3);
-        }
-        g.restore();
+        const xrayPulse = xrayActive && item.isAnchor ? 1 + Math.sin(time * 9 + item.id) * 0.06 : 1.0;
+        const popScale = item.scale * (1 + item.popFlash * 0.30) * (isHovered ? 1.06 : 1.0) * xrayPulse;
+        const itemAlpha = isOccluded ? 0.54 : 1.0;
+        VfxDraw.withAlpha(g, itemAlpha, () => {
+            g.save();
+            g.translate(ix, iy);
+            g.rotate(item.rot);
+            g.scale(popScale, popScale);
+            if (tex) {
+                g.drawTexture(tex, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+            } else {
+                g.drawCircle(0, 0, item.radius, item.colorPrimary, INK, 3);
+            }
+            g.restore();
+        });
     }
 
-    /** Renders Masking Tape Seals, Wooden Tray pull prompts & X-Ray tags cleanly ABOVE all desk clutter! */
+    /** Renders Masking Tape Seals, Wooden Tray tap prompts, Idle Hint tags & X-Ray tags cleanly ABOVE all desk clutter! */
     private _drawItemOverlaysPass(g: Laya.Graphics, model: ChainTidyModel, time: number): void {
         const xrayActive = model.xrayTimerSec > 0;
         for (let i = 0; i < this._sortedItemsScratch.length; i++) {
             const item = this._sortedItemsScratch[i];
-            const isLifted = item.id === model.draggingItemId;
 
-            if (item.type === 'wooden_tray' && item.chainId !== null && !isLifted) {
+            if (item.type === 'wooden_tray' && item.chainId !== null) {
                 const ch = model.getChainById(item.chainId);
                 if (ch && !ch.trayDumped && ch.childIds.length > 0) {
                     const wob = Math.sin(time * 5.2) * 3.5;
                     drawRoundedBox(g, item.x - 56, item.y + item.radius * 0.88 + wob, 112, 24, 12, 'rgba(120,53,15,0.95)', '#FDE68A', 2);
-                    VfxDraw.drawText(g, '◀ 猛抽托盘 ▶', item.x, item.y + item.radius * 0.88 + 4 + wob, 'bold 12.5px', '#FEF3C7', 'transparent', 0, 'center');
+                    VfxDraw.drawText(g, '点击抽走托盘', item.x, item.y + item.radius * 0.88 + 4 + wob, 'bold 12.5px', '#FEF3C7', 'transparent', 0, 'center');
                 }
             }
 
@@ -911,7 +925,7 @@ export class ChainTidyRenderer {
             }
 
             // Twin-Bell Alarm Clock Event Spotlight Tag (+8s Bonus Time!)
-            if (item.type === 'alarm_clock' && !isLifted) {
+            if (item.type === 'alarm_clock') {
                 const bob = Math.sin(time * 7.5 + item.id) * 3.5;
                 const ty = item.y - item.radius - 24 + bob;
                 drawRoundedBox(g, item.x - 42, ty, 84, 22, 11, '#9F1239', '#FEF08A', 2);
@@ -921,7 +935,7 @@ export class ChainTidyRenderer {
             if (xrayActive && item.isAnchor) {
                 const bob = Math.sin(time * 8 + item.id) * 4;
                 const tagY = item.y - item.radius - 30 + bob;
-                const lbl =
+                const baseLbl =
                     item.type === 'magnet'
                         ? '磁吸关键件'
                         : item.type === 'power_strip'
@@ -931,8 +945,20 @@ export class ChainTidyRenderer {
                             : item.type === 'ribbon_bundle'
                               ? '丝带礼束'
                               : '整串关键件';
-                drawRoundedBox(g, item.x - 52, tagY, 104, 24, 12, '#78350F', '#FEF08A', 2);
-                VfxDraw.drawText(g, lbl, item.x, tagY + 4, 'bold 13px', '#FEF08A', 'transparent', 0, 'center');
+                const lbl = item.occluded ? `${baseLbl}·压住` : baseLbl;
+                const tw = item.occluded ? 132 : 104;
+                drawRoundedBox(g, item.x - tw * 0.5, tagY, tw, 24, 12, item.occluded ? '#451A03' : '#78350F', '#FEF08A', 2);
+                VfxDraw.drawText(g, lbl, item.x, tagY + 4, 'bold 12.5px', '#FEF08A', 'transparent', 0, 'center');
+            } else if (
+                item.id === model.idleHintItemId &&
+                model.phase === 'play' &&
+                !model.isFeverActive() &&
+                !(model.level === 1 && !model.profile.tutorialDone)
+            ) {
+                const bob = Math.sin(time * 7.2) * 4;
+                const tagY = Math.max(LAYOUT.deskTop + 6, item.y - item.radius - 30 + bob);
+                drawRoundedBox(g, item.x - 36, tagY, 72, 22, 11, '#0C4A6E', '#7DD3FC', 2);
+                VfxDraw.drawText(g, '点这里!', item.x, tagY + 3.5, 'bold 12px', '#E0F2FE', 'transparent', 0, 'center');
             }
         }
     }
@@ -956,18 +982,14 @@ export class ChainTidyRenderer {
             }
         });
         drawRoundedBox(g, x - 44, y + radius * 0.62, 88, 22, 11, 'rgba(12,74,110,0.92)', '#7DD3FC', 1.8);
-        VfxDraw.drawText(g, frost.hp < frost.maxHp ? '再点碎冰!' : '划开冰块', x, y + radius * 0.62 + 4, 'bold 12px', '#E0F2FE', 'transparent', 0, 'center');
+        VfxDraw.drawText(g, frost.hp < frost.maxHp ? '再点碎冰!' : '点击破冰', x, y + radius * 0.62 + 4, 'bold 12px', '#E0F2FE', 'transparent', 0, 'center');
     }
 
     private _drawGoldenPiggy(g: Laya.Graphics, model: ChainTidyModel, time: number): void {
         const p = model.goldenPiggy;
         const hop = Math.abs(Math.sin(time * 9)) * 7;
         const tilt = Math.sin(time * 9) * 0.10;
-        const pulse = 0.25 + Math.sin(time * 8) * 0.12;
 
-        VfxDraw.withAlpha(g, pulse, () => {
-            g.drawCircle(p.x, p.y, p.radius + 14, '#FACC15');
-        });
         const sh = this._art.getSoftShadowTexture();
         if (sh) g.drawTexture(sh, p.x - 46, p.y - 26, 92, 68);
 
@@ -1049,11 +1071,11 @@ export class ChainTidyRenderer {
         }
         const lbl = seal.isCross
             ? seal.hp >= 3
-                ? '双划重胶带'
-                : '再划撕开!'
+                ? '连点重胶带'
+                : '再点撕开!'
             : seal.hp < seal.maxHp
-              ? '再滑撕开!'
-              : '滑开胶带';
+              ? '再点撕开!'
+              : '点撕胶带';
         VfxDraw.drawText(g, lbl, 0, -9, 'bold 13.5px', seal.isCross ? '#991B1B' : '#78350F', '#FFFBEB', 1.8, 'center');
         g.restore();
     }
@@ -1091,28 +1113,6 @@ export class ChainTidyRenderer {
         const nx = model.pointerX;
         const ny = model.pointerY;
         const activePull = model.pointerDown;
-        const rPull = TIDY_RULES.vacuumSuctionRadius;
-        const rCore = TIDY_RULES.vacuumCollectRadius;
-
-        VfxDraw.withAlpha(g, activePull ? 0.22 : 0.12, () => {
-            g.drawCircle(nx, ny, rPull, '#FEF08A', '#FACC15', 3);
-        });
-
-        const spin = time * (activePull ? 8.5 : 3.2);
-        for (let i = 0; i < 6; i++) {
-            const a = spin + (i / 6) * Math.PI * 2;
-            const r0 = rPull * (activePull ? 0.94 : 0.80);
-            const r1 = rCore * 0.65;
-            const x0 = nx + Math.cos(a) * r0;
-            const y0 = ny + Math.sin(a) * r0;
-            const xm = nx + Math.cos(a + 0.45) * ((r0 + r1) * 0.5);
-            const ym = ny + Math.sin(a + 0.45) * ((r0 + r1) * 0.5);
-            const x1 = nx + Math.cos(a + 0.9) * r1;
-            const y1 = ny + Math.sin(a + 0.9) * r1;
-            VfxDraw.withAlpha(g, activePull ? 0.72 : 0.35, () => {
-                g.drawCurves(0, 0, [x0, y0, xm, ym, x1, y1], i % 2 === 0 ? '#FEF08A' : '#38BDF8', activePull ? 4 : 2.5);
-            });
-        }
 
         const vacTex = this._art.getExtraTexture('vacuum_nozzle');
         if (vacTex) {
@@ -1122,14 +1122,13 @@ export class ChainTidyRenderer {
             g.drawTexture(vacTex, -46, -46, 92, 92);
             g.restore();
         } else {
-            g.drawCircle(nx, ny, 28, '#1E293B', '#FACC15', 4);
-            g.drawCircle(nx, ny, 16, '#38BDF8', '#FEF08A', 2.5);
-            g.drawCircle(nx, ny, 6, '#FFFFFF');
+            drawRoundedBox(g, nx - 22, ny - 22, 44, 44, 12, '#1E293B', '#FACC15', 3);
+            drawRoundedBox(g, nx - 10, ny - 10, 20, 20, 6, '#38BDF8', '#FEF08A', 2);
         }
 
         if (!activePull) {
-            drawRoundedBox(g, nx - 86, ny - 64, 172, 30, 15, 'rgba(43,27,18,0.9)', '#FACC15', 2);
-            VfxDraw.drawText(g, '按住屏幕横扫吸尘!', nx, ny - 57, 'bold 14.5px', '#FEF08A', 'transparent', 0, 'center');
+            drawRoundedBox(g, nx - 92, ny - 64, 184, 30, 15, 'rgba(43,27,18,0.9)', '#FACC15', 2);
+            VfxDraw.drawText(g, '点击或滑动，狂热吸尘!', nx, ny - 57, 'bold 14.5px', '#FEF08A', 'transparent', 0, 'center');
         }
     }
 
@@ -1345,8 +1344,8 @@ export class ChainTidyRenderer {
         g.drawCircle(feverX + 24, row2Y + feverH * 0.5, 5, '#F59E0B');
 
         const feverLabel = isFever
-            ? `狂热吸尘割草中！按住横扫 (${model.feverTimerSec.toFixed(1)}s)`
-            : `狂热吸尘槽 ${Math.round(model.fever)}% · 拉连锁极速蓄满`;
+            ? `狂热吸尘中！点击/滑动极速清空 (${model.feverTimerSec.toFixed(1)}s)`
+            : `狂热吸尘槽 ${Math.round(model.fever)}% · 点关键件极速蓄满`;
         VfxDraw.drawText(
             g,
             feverLabel,
@@ -1511,7 +1510,7 @@ export class ChainTidyRenderer {
         drawRoundedBox(g, DESIGN_W * 0.5 - 244, cy - 30 + bob, 488, 68, 34, '#F59E0B', INK, 4);
         VfxDraw.drawText(g, '一抽带一串 · 连锁收杂物', DESIGN_W * 0.5, cy - 14 + bob, 'bold 31px', '#FFFFFF', INK, 3.2, 'center');
 
-        VfxDraw.drawText(g, '五大连锁关键件 × 趣味事件 × 8大治愈小窝', DESIGN_W * 0.5, cy + 56, 'bold 16.5px', '#92400E', 'transparent', 0, 'center');
+        VfxDraw.drawText(g, '顶部轮换箱 × 6格暂存槽 × 一抽清槽超解压', DESIGN_W * 0.5, cy + 56, 'bold 16.5px', '#92400E', 'transparent', 0, 'center');
 
         // 4 AI-Illustrated Chain Anchor Showcase Cards (2×2 clean cozy grid!)
         const features: Array<{
@@ -1521,10 +1520,10 @@ export class ChainTidyRenderer {
             bg: string;
             border: string;
         }> = [
-            { type: 'power_strip', title: '排插连线', desc: '一拉带走整串数据线', bg: '#EFF6FF', border: '#3B82F6' },
-            { type: 'clothesline', title: '晾衣绳轴', desc: '摇摆袜子整串清空', bg: '#FFF1F2', border: '#F43F5E' },
-            { type: 'magnet', title: '蹄形磁铁', desc: '边拖边吸金属滚雪球', bg: '#FFFBEB', border: '#F59E0B' },
-            { type: 'wooden_tray', title: '抽底木托盘', desc: '猛抽底座杂物雪崩散', bg: '#ECFDF5', border: '#10B981' },
+            { type: 'power_strip', title: '排插连线', desc: '一点飞走整串数据线', bg: '#EFF6FF', border: '#3B82F6' },
+            { type: 'clothesline', title: '晾衣绳轴', desc: '点击整串袜子飞入筐', bg: '#FFF1F2', border: '#F43F5E' },
+            { type: 'magnet', title: '蹄形磁铁', desc: '一点吸附周边金属飞入', bg: '#FFFBEB', border: '#F59E0B' },
+            { type: 'wooden_tray', title: '抽底木托盘', desc: '点击抽走底座杂物散开', bg: '#ECFDF5', border: '#10B981' },
         ];
         const fw = 286;
         const fh = 114;
@@ -2278,6 +2277,7 @@ export class ChainTidyRenderer {
 
     private _drawClutchReviveModal(g: Laya.Graphics, input: TidyRenderInput): void {
         const { model, registerHit } = input;
+        const isHoldFull = model.failReason === 'hold_full';
         VfxDraw.withAlpha(g, 0.64, () => g.drawRect(0, 0, DESIGN_W, DESIGN_H, '#160D08'));
         const mw = 570;
         const mh = 430;
@@ -2287,18 +2287,41 @@ export class ChainTidyRenderer {
         drawRoundedBox(g, mx, my + 10, mw, mh, 30, 'rgba(0,0,0,0.5)');
         drawRoundedBox(g, mx, my, mw, mh, 30, '#FFF8EB', '#F59E0B', 5);
 
-        drawRoundedBox(g, DESIGN_W * 0.5 - 190, my - 26, 380, 56, 28, '#EF4444', INK, 3.5);
-        VfxDraw.drawText(g, `只差最后 ${model.getRemainingCount()} 件！`, DESIGN_W * 0.5, my - 12, 'bold 26px', '#FFFFFF', INK, 2.6, 'center');
+        drawRoundedBox(g, DESIGN_W * 0.5 - 205, my - 26, 410, 56, 28, '#EF4444', INK, 3.5);
+        const topTitle = isHoldFull ? '暂存槽满啦！差一点翻盘！' : `只差最后 ${model.getRemainingCount()} 件！`;
+        VfxDraw.drawText(g, topTitle, DESIGN_W * 0.5, my - 12, 'bold 25px', '#FFFFFF', INK, 2.6, 'center');
 
         drawRoundedBox(g, mx + 36, my + 56, mw - 72, 134, 20, '#FEF3C7', '#F59E0B', 2.5);
-        VfxDraw.drawText(g, '压哨救援大礼包', DESIGN_W * 0.5, my + 74, 'bold 22px', '#92400E', 'transparent', 0, 'center');
-        VfxDraw.drawText(g, '+ 15 秒倒计时  &  立刻赠送 4.5s 狂热吸尘！', DESIGN_W * 0.5, my + 112, 'bold 18px', '#B45309', 'transparent', 0, 'center');
-        VfxDraw.drawText(g, '一滑清屏，稳拿三星通关！', DESIGN_W * 0.5, my + 148, 'bold 15px', '#78350F', 'transparent', 0, 'center');
+        VfxDraw.drawText(g, isHoldFull ? '一键清槽救援礼包' : '压哨救援大礼包', DESIGN_W * 0.5, my + 74, 'bold 22px', '#92400E', 'transparent', 0, 'center');
+        VfxDraw.drawText(
+            g,
+            isHoldFull ? '清空全部暂存槽  &  立刻赠送 4.5s 狂热吸尘！' : '+ 15 秒倒计时  &  立刻赠送 4.5s 狂热吸尘！',
+            DESIGN_W * 0.5,
+            my + 112,
+            'bold 17.5px',
+            '#B45309',
+            'transparent',
+            0,
+            'center'
+        );
+        VfxDraw.drawText(g, '绝境清槽，稳拿三星通关！', DESIGN_W * 0.5, my + 148, 'bold 15px', '#78350F', 'transparent', 0, 'center');
 
         const bw = 446;
         const bx = (DESIGN_W - bw) * 0.5;
         registerHit('btn_revive_ad', bx, my + 216, bw, 80, input.onWatchReviveAd);
-        this._drawJuicyButton(g, bx, my + 216, bw, 80, '加时15秒 + 狂热吸尘', '#F59E0B', '#B45309', input.pressedId === 'btn_revive_ad', 23, true);
+        this._drawJuicyButton(
+            g,
+            bx,
+            my + 216,
+            bw,
+            80,
+            isHoldFull ? '清空暂存槽 + 狂热吸尘' : '加时15秒 + 狂热吸尘',
+            '#F59E0B',
+            '#B45309',
+            input.pressedId === 'btn_revive_ad',
+            22.5,
+            true
+        );
 
         registerHit('btn_revive_decline', bx + 44, my + 320, bw - 88, 60, input.onDeclineRevive);
         this._drawJuicyButton(g, bx + 44, my + 320, bw - 88, 60, '放弃并重新挑战', '#94A3B8', '#475569', input.pressedId === 'btn_revive_decline', 18);
@@ -2322,9 +2345,6 @@ export class ChainTidyRenderer {
         const starY = my + 96;
         const rosetteTex = this._art.getExtraTexture('trophy_rosette');
         if (rosetteTex && model.lastStars === 3) {
-            const glow = 0.14 + Math.sin(input.time * 4) * 0.05;
-            VfxDraw.withAlpha(g, glow, () => g.drawCircle(DESIGN_W * 0.5, starY - 4, 74, '#FDE68A'));
-            VfxDraw.withAlpha(g, glow * 1.4, () => g.drawCircle(DESIGN_W * 0.5, starY - 4, 54, '#FEF08A'));
             const pop = Math.min(1, victoryRevealSec * 3.5);
             const rsz = 132 * (0.7 + 0.3 * pop);
             g.drawTexture(rosetteTex, DESIGN_W * 0.5 - rsz * 0.5, starY - rsz * 0.5 - 2, rsz, rsz);
@@ -2497,8 +2517,9 @@ export class ChainTidyRenderer {
         drawRoundedBox(g, mx, my + 10, mw, mh, 30, 'rgba(0,0,0,0.48)');
         drawRoundedBox(g, mx, my, mw, mh, 30, '#FFF8EB', '#EF4444', 5);
 
-        drawRoundedBox(g, DESIGN_W * 0.5 - 160, my - 26, 320, 56, 28, '#EF4444', INK, 3.5);
-        VfxDraw.drawText(g, '时间到！就差一点！', DESIGN_W * 0.5, my - 12, 'bold 25px', '#FFFFFF', INK, 2.6, 'center');
+        drawRoundedBox(g, DESIGN_W * 0.5 - 170, my - 26, 340, 56, 28, '#EF4444', INK, 3.5);
+        const failTitle = model.failReason === 'hold_full' ? '暂存槽已满！就差一点！' : '时间到！就差一点！';
+        VfxDraw.drawText(g, failTitle, DESIGN_W * 0.5, my - 12, 'bold 24px', '#FFFFFF', INK, 2.6, 'center');
 
         // Crisp Visual Progress Bar showing how close the player got!
         const pct = Math.round(model.getCompletionRatio() * 100);

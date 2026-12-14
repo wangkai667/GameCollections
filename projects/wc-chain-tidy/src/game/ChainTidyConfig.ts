@@ -102,8 +102,8 @@ export const PROP_CATALOG: Record<PropKind, PropCatalogSpec> = {
     scatter: {
         id: 'scatter',
         labelZh: '震散',
-        shortSubZh: '破障+置顶',
-        descZh: '瞬间震碎胶带霜冻|全部关键件置顶',
+        shortSubZh: '破障+翻顶',
+        descZh: '瞬间震碎胶带霜冻|解除压盖关键件置顶',
         accentHex: '#F43F5E',
         defaultCount: 2,
     },
@@ -118,8 +118,8 @@ export const PROP_CATALOG: Record<PropKind, PropCatalogSpec> = {
     sort_storm: {
         id: 'sort_storm',
         labelZh: '风暴',
-        shortSubZh: '彩虹清8件',
-        descZh: '召唤彩虹分类风暴|自动吸入最多 8 件',
+        shortSubZh: '清槽+收8件',
+        descZh: '立刻清空暂存槽杂物|并自动收纳最多 8 件',
         accentHex: '#A855F7',
         defaultCount: 1,
     },
@@ -179,7 +179,7 @@ export const LEVEL_EVENT_MAP: Record<LevelEventKind, LevelEventSpec> = {
         id: 'frost_chill',
         nameZh: '冬日霜冻寒潮',
         badgeZh: '霜冻事件',
-        bannerSubZh: '划开或震散冰封杂物得 +90 破冰奖!',
+        bannerSubZh: '点击或震散冰封杂物得 +90 破冰奖!',
         accentHex: '#7DD3FC',
         bgHex: '#0C4A6E',
     },
@@ -262,7 +262,7 @@ export const ITEM_CATALOG: Record<TidyItemType, ItemCatalogEntry> = {
         type: 'power_strip',
         category: 'tech',
         nameZh: '插线板',
-        codexDescZh: '一拉拽起整串数据线与充电头',
+        codexDescZh: '点击一键带走整串数据线与充电头',
         radiusLogical: 32,
         isAnchor: true,
         isMetal: false,
@@ -286,7 +286,7 @@ export const ITEM_CATALOG: Record<TidyItemType, ItemCatalogEntry> = {
         type: 'magnet',
         category: 'daily',
         nameZh: '蹄形磁铁',
-        codexDescZh: '边拖边吸附金属件滚雪球',
+        codexDescZh: '点击吸起周边金属件整串飞入筐',
         radiusLogical: 29,
         isAnchor: true,
         isMetal: false,
@@ -298,7 +298,7 @@ export const ITEM_CATALOG: Record<TidyItemType, ItemCatalogEntry> = {
         type: 'wooden_tray',
         category: 'daily',
         nameZh: '抽底木托盘',
-        codexDescZh: '猛抽底座让上方杂物瀑布滑散',
+        codexDescZh: '点击抽走底座让上方杂物瀑布滑散',
         radiusLogical: 38,
         isAnchor: true,
         isMetal: false,
@@ -310,7 +310,7 @@ export const ITEM_CATALOG: Record<TidyItemType, ItemCatalogEntry> = {
         type: 'ribbon_bundle',
         category: 'clothing',
         nameZh: '丝带礼束',
-        codexDescZh: '一拽绸带结整束打包带走衣物',
+        codexDescZh: '点击绸带结整束打包飞入衣物筐',
         radiusLogical: 30,
         isAnchor: true,
         isMetal: false,
@@ -714,9 +714,15 @@ export const TIDY_RULES = {
     feverAutoDurationSec: 5.0,
     feverPropDurationSec: 4.5,
 
-    // Category Bin Completion Bonus (v3.0 Mini-Climax Reward!)
+    // Rotating Order Boxes + 6-Slot Hold Bar + Spatial Occlusion (v8.0 Strategic Tension Core!)
+    holdBarCapacity: 6,
+    holdFlyDurationSec: 0.24,
+    occlusionOverlapRatio: 0.46,
+    boxTargetCapacity: 5,
+
+    // Category Bin / Order Box Completion Bonus (Mini-Climax Reward!)
     binClearBonusScore: 150,
-    binClearFeverGain: 10,
+    binClearFeverGain: 12,
 
     // Win-Streak Coin Bonus (v3.0 Retention Loop)
     streakCoinStep: 5,
@@ -752,20 +758,25 @@ export const TIDY_RULES = {
     urgentThresholdSec: 10,
 } as const;
 
-/** 9:16 Virtual Canvas Layout Partition (GDD §5.1). */
+/** 9:16 Virtual Canvas Layout Partition (v8.0 Rotating Boxes + Desk + 6-Slot Hold Bar + Prop Dock). */
 export const LAYOUT = {
     hudTop: 0,
     hudHeight: 156,
     playTop: 156,
     playBottom: 1112,
-    binsY: 168,
-    binsHeight: 136,
+    binsY: 164,
+    binsHeight: 138,
     binsPadX: 16,
     binsGap: 12,
-    deskTop: 314,
-    deskBottom: 1106,
+    activeBoxW: 246,
+    queueBoxW: 172,
+    deskTop: 310,
+    deskBottom: 1002,
     deskLeft: 18,
     deskRight: DESIGN_W - 18,
+    holdBarY: 1008,
+    holdBarH: 98,
+    holdBarPadX: 16,
     dockTop: 1114,
     dockHeight: 166,
 } as const;
@@ -879,10 +890,10 @@ export interface BoardFormationSpec {
 
 export const BOARD_FORMATION_MAP: Record<BoardFormation, BoardFormationSpec> = {
     classic_spread: { id: 'classic_spread', nameZh: '经典散落桌面', shortNameZh: '经典散落', tipZh: '关键件清晰分布，顺手一抽清串' },
-    layered_mountain: { id: 'layered_mountain', nameZh: '层叠杂物山', shortNameZh: '层叠山阵', tipZh: '中心堆叠厚实，猛抽托盘或震散开山!' },
-    twin_islands: { id: 'twin_islands', nameZh: '双岛对峙阵', shortNameZh: '双岛对峙', tipZh: '左右两大杂物岛，用磁铁横穿中路滚雪球!' },
-    ring_fortress: { id: 'ring_fortress', nameZh: '环形包围阵', shortNameZh: '环形包围', tipZh: '先破外围胶带/冰块，再收核心连串!' },
-    diagonal_cascade: { id: 'diagonal_cascade', nameZh: '斜瀑桌面流', shortNameZh: '斜瀑桌面', tipZh: '沿对角线连续拉串，极速攒满狂热吸尘!' },
+    layered_mountain: { id: 'layered_mountain', nameZh: '层叠杂物山', shortNameZh: '层叠山阵', tipZh: '中心堆叠厚实，点抽托盘或震散开山!' },
+    twin_islands: { id: 'twin_islands', nameZh: '双岛对峙阵', shortNameZh: '双岛对峙', tipZh: '左右两大杂物岛，点击磁铁吸附中路金属!' },
+    ring_fortress: { id: 'ring_fortress', nameZh: '环形包围阵', shortNameZh: '环形包围', tipZh: '先破外围胶带/冰块，再点核心连串!' },
+    diagonal_cascade: { id: 'diagonal_cascade', nameZh: '斜瀑桌面流', shortNameZh: '斜瀑桌面', tipZh: '沿对角线连续点串，极速攒满狂热吸尘!' },
     fiesta_mosaic: { id: 'fiesta_mosaic', nameZh: '狂欢大拼盘', shortNameZh: '狂欢拼盘', tipZh: '开局高狂热 + 财神猪巡游，痛快割草!' },
 };
 
@@ -1260,7 +1271,7 @@ export function getLevelIntroInfo(
     if (level === 1) {
         return {
             title: '第 1 关 · 一抽带一串',
-            subtitle: '拖拽排插 / 晾衣绳 / 磁铁整串清空!',
+            subtitle: '对照顶部箱子点击关键件，非当前品类会进暂存槽!',
             accent: '#34D399',
             tag: '新手爽关',
         };
@@ -1268,7 +1279,7 @@ export function getLevelIntroInfo(
     if (level === 3) {
         return {
             title: '第 3 关 · 抽底木托盘解锁',
-            subtitle: '捏住木托盘把手猛抽，上方杂物雪崩散开!',
+            subtitle: '点击木托盘抽走底座，上方杂物雪崩散开!',
             accent: '#10B981',
             tag: formSpec.nameZh,
         };
@@ -1284,7 +1295,7 @@ export function getLevelIntroInfo(
     if (level === 9) {
         return {
             title: '第 9 关 · 十字重胶带精英战',
-            subtitle: '双击或连划撕开 X 型重封胶带 · 急单奖 +5s · 1.4×金币!',
+            subtitle: '连点撕开 X 型重封胶带 · 急单奖 +5s · 1.4×金币!',
             accent: '#F43F5E',
             tag: '精英 1.4×',
         };

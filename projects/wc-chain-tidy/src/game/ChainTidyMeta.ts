@@ -232,7 +232,7 @@ export const DESK_COMPANIONS: readonly DeskCompanionItem[] = [
     {
         id: 'desk_shiba',
         nameZh: '打盹暖橘柴犬',
-        perkZh: '拉连锁狂热充能效率 +20%',
+        perkZh: '点连锁狂热充能效率 +20%',
         costCoins: 480,
         bonusCoinsPct: 0,
         bonusTimeSec: 0,
@@ -329,7 +329,7 @@ export interface DailyQuestItem {
 }
 
 const DAILY_QUEST_TEMPLATES: readonly Omit<DailyQuestItem, 'progress' | 'claimed'>[] = [
-    { id: 'q_chains', kind: 'chains_pulled', titleZh: '单局或累计拉动 4 次连锁关键件', target: 4, rewardCoins: 80 },
+    { id: 'q_chains', kind: 'chains_pulled', titleZh: '单局或累计点击 4 次连锁关键件', target: 4, rewardCoins: 80 },
     { id: 'q_fever', kind: 'fever_triggers', titleZh: '触发 2 次狂热吸尘割草', target: 2, rewardCoins: 90 },
     { id: 'q_bins', kind: 'bins_cleared', titleZh: '达成 3 次分类收纳筐清空', target: 3, rewardCoins: 85 },
     { id: 'q_obs', kind: 'obstacles_broken', titleZh: '撕开胶带或震碎霜冻共 2 次', target: 2, rewardCoins: 90 },

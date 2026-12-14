@@ -128,8 +128,8 @@ await suite('2. Scoring, Fever Gain & Star Rating Exact Formulas', () => {
   assert.equal(computeStarRating(0, 50), 0);
 });
 
-// 3. Power Strip Spring Follow, 60ms Staggered Collection & Child Unbind
-await suite('3. Power Strip Chain Follow, 60ms Staggered Sweep & Child Unbind', () => {
+// 3. Power Strip Tap Auto-Fly, 60ms Staggered Sweep & Child Unbind
+await suite('3. Power Strip Tap Auto-Fly, 60ms Staggered Sweep & Child Unbind', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 1001);
   const psChain = m.chains.find((c) => c.type === 'power_strip');
@@ -139,112 +139,132 @@ await suite('3. Power Strip Chain Follow, 60ms Staggered Sweep & Child Unbind', 
   firstChild.z = 99999;
   const prevCount = psChain.childIds.length;
   assert.equal(m.onPointerDown(firstChild.x, firstChild.y), true);
+  assert.equal(m.draggingItemId, null, 'Tap-to-fly must never enter drag state');
   assert.equal(firstChild.chainId, null);
   assert.equal(psChain.childIds.length, prevCount - 1);
+  assert.equal(m.flyingItems.length, 1, 'Tapped child must immediately fly to matching bin');
   assert.ok(m.drainEvents().some((e) => e.type === 'unbind'));
   m.onPointerUp();
+  for (let i = 0; i < 40; i++) m.step(1 / 60);
+  m.fever = 0;
 
   const anchor = m.getItemById(psChain.anchorId);
   anchor.z = 100000;
-  const remChild = m.getItemById(psChain.childIds[0]);
-  const initX = remChild.x;
-  assert.equal(m.onPointerDown(anchor.x, anchor.y), true);
-  const techBin = m.getBin('tech');
-  m.onPointerMove(techBin.centerX, techBin.centerY);
-  for (let i = 0; i < 20; i++) m.step(1 / 60);
-  assert.notEqual(remChild.x, initX);
-
   const expectedGroup = 1 + psChain.childIds.length;
-  m.onPointerUp();
-  assert.equal(m.flyingItems.length, expectedGroup);
+  assert.equal(m.onPointerDown(anchor.x, anchor.y), true);
+  assert.equal(m.draggingItemId, null);
+  assert.equal(m.flyingItems.length, expectedGroup, 'Tapping anchor must immediately launch whole chain');
   for (let k = 0; k < m.flyingItems.length; k++) {
     assert.ok(Math.abs(m.flyingItems[k].delaySec - k * 0.06) < 0.001);
+    assert.equal(m.flyingItems[k].category, 'tech');
   }
   assert.equal(m.fever, computeFeverGain(expectedGroup));
 });
 
-// 4. Clothesline Velocity Sway & Whole-Line Clear
-await suite('4. Clothesline Velocity Sway & Whole-Line Clear', () => {
+// 4. Clothesline Tap Whole-Line Auto-Fly Clear
+await suite('4. Clothesline Tap Auto-Flies Whole Sock Chain Into Active Clothing Box', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 2002);
   const clChain = m.chains.find((c) => c.type === 'clothesline');
   const anchor = m.getItemById(clChain.anchorId);
-  const sock = m.getItemById(clChain.childIds[0]);
-  anchor.z = 100000;
-  assert.equal(m.onPointerDown(anchor.x, anchor.y), true);
-  m.onPointerMove(anchor.x + 180, anchor.y);
-  for (let i = 0; i < 12; i++) m.step(1 / 60);
-  assert.ok(Math.abs(sock.swayAngle) > 0.05);
+  const clothSlot = m.findActiveBoxSlotForCategory('clothing');
+  assert.ok(clothSlot !== -1, 'Lv 1 must start with Clothing Box active');
+  const clothRect = m.getActiveBoxRect(clothSlot);
   const clothBin = m.getBin('clothing');
-  m.onPointerMove(clothBin.centerX, clothBin.centerY);
-  for (let i = 0; i < 15; i++) m.step(1 / 60);
-  m.onPointerUp();
-  assert.equal(m.flyingItems.length, 1 + clChain.childIds.length);
+  anchor.z = 100000;
+  m.recomputeOcclusion(false);
+  const expectedGroup = 1 + clChain.childIds.length;
+  assert.equal(m.onPointerDown(anchor.x, anchor.y), true);
+  assert.equal(m.draggingItemId, null);
+  assert.equal(m.flyingItems.length, expectedGroup);
+  assert.equal(m.flyingItems[0].targetY, clothRect.centerY);
+  for (let i = 0; i < 60; i++) m.step(1 / 60);
+  assert.equal(clothBin.collectedCount, expectedGroup);
 });
 
-// 5. Horseshoe Magnet Dynamic Snowballing & Magnetic Tremble Anticipation
-await suite('5. Horseshoe Magnet Dynamic Snowballing & Tremble Preview', () => {
+// 5. Horseshoe Magnet Tap Auto-Snaps Nearby Metal & Flies Entire Cluster
+await suite('5. Horseshoe Magnet Tap Snaps Nearby Metal (<=135px) & Auto-Flies Cluster', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 3003);
   const magChain = m.chains.find((c) => c.type === 'magnet');
   const magnet = m.getItemById(magChain.anchorId);
-  const looseMetal = m.items.find((it) => it.isMetal && it.chainId === null);
-  assert.ok(looseMetal);
+  const looseMetals = m.items.filter((it) => it.isMetal && it.chainId === null);
+  assert.ok(looseMetals.length >= 2);
 
-  // Place metal just outside attract radius (135px) but inside tremble radius (201px) -> must tremble!
   magnet.x = 300;
   magnet.y = 600;
   magnet.z = 100000;
-  looseMetal.x = 300 + 165;
-  looseMetal.y = 600;
-  assert.equal(m.onPointerDown(magnet.x, magnet.y), true);
-  m.step(1 / 60);
-  assert.ok(looseMetal.magnetTremble > 0.1, 'Metal within tremble zone should shiver toward magnet');
+  const nearMetal = looseMetals[0];
+  const farMetal = looseMetals[1];
+  nearMetal.x = 300 + 110; // inside 135px attract radius -> MUST snap on tap!
+  nearMetal.y = 600;
+  farMetal.x = 300 + 185; // outside 135px -> must stay on desk
+  farMetal.y = 600;
+  // Move other loose metals out of range so count is deterministic
+  for (let i = 2; i < looseMetals.length; i++) {
+    looseMetals[i].x = 640;
+    looseMetals[i].y = 1000;
+  }
 
-  // Now drag closer (inside 135px) -> must snap!
-  m.onPointerMove(looseMetal.x - 30, looseMetal.y);
-  for (let i = 0; i < 20; i++) m.step(1 / 60);
-  assert.equal(looseMetal.chainId, magChain.id);
+  const baseCount = 1 + magChain.childIds.length;
+  assert.equal(m.onPointerDown(magnet.x, magnet.y), true);
+  assert.equal(m.draggingItemId, null);
+  assert.equal(m.flyingItems.length, baseCount + 1, 'Magnet tap must snap near metal and launch full cluster');
+  assert.ok(m.flyingItems.some((f) => f.item.id === nearMetal.id));
+  assert.ok(m.getItemById(farMetal.id), 'Far metal outside 135px must remain on desk');
   assert.ok(m.drainEvents().some((e) => e.type === 'magnet_snap'));
 });
 
-// 6. Wrong Bin Red-Flash & Bouncy Recoil
-await suite('6. Wrong Bin Rejects Item with Red Flash & Bounce-Back', () => {
+// 6. Tap-Only Auto-Routing & Pointer Move Never Drags Items
+await suite('6. Tap Auto-Routes Matching Item To Active Box & Pointer Move Never Drags Items', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 4004);
   const techItem = m.items.find((it) => it.category === 'tech' && !it.isAnchor && it.chainId === null);
+  const otherItem = m.items.find((it) => it.category === 'clothing' && !it.isAnchor && it.chainId === null);
   techItem.z = 100000;
+  m.recomputeOcclusion(false);
+  const techSlot = m.findActiveBoxSlotForCategory('tech');
+  assert.ok(techSlot !== -1);
+  const techRect = m.getActiveBoxRect(techSlot);
   const countBefore = m.items.length;
+
   assert.equal(m.onPointerDown(techItem.x, techItem.y), true);
-  const wrongBin = m.getBin('clothing');
-  m.onPointerMove(wrongBin.centerX, wrongBin.centerY);
-  for (let i = 0; i < 15; i++) m.step(1 / 60);
+  assert.equal(m.draggingItemId, null);
+  assert.equal(m.items.length, countBefore - 1);
+  assert.equal(m.flyingItems.length, 1);
+  assert.equal(m.flyingItems[0].dest, 'box');
+  assert.equal(m.flyingItems[0].targetX, techRect.centerX);
+  assert.equal(m.flyingItems[0].targetY, techRect.centerY);
+
+  // Moving pointer while pressed must not drag any other item on desk
+  const ox0 = otherItem.x;
+  const oy0 = otherItem.y;
+  m.onPointerMove(otherItem.x, otherItem.y);
+  m.onPointerMove(otherItem.x + 120, otherItem.y - 120);
+  m.step(1 / 60);
+  assert.equal(m.draggingItemId, null);
+  assert.equal(Math.abs(otherItem.x - ox0) < 10 && Math.abs(otherItem.y - oy0) < 10, true);
   m.onPointerUp();
-  assert.equal(m.items.length, countBefore);
-  assert.ok(wrongBin.wrongFlash > 0.3);
-  assert.ok(techItem.vy > 200);
 });
 
-// 7. Fever Vacuum Mode Auto-Activation (5.0s) & Swipe Auto-Sort
-await suite('7. Fever Vacuum Mode Auto-Trigger (5.0s) & Swipe Suction', () => {
+// 7. Fever Vacuum Mode Auto-Activation (5.0s) & Tap/Swipe Auto-Sort
+await suite('7. Fever Vacuum Mode Auto-Trigger (5.0s) & Instant Tap Suction', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 5005);
   m.fever = 95;
-  const single = m.items.find((it) => !it.isAnchor && it.chainId === null);
+  const single = m.items.find((it) => it.category === 'tech' && !it.isAnchor && it.chainId === null);
   single.z = 100000;
+  m.recomputeOcclusion(false);
   assert.equal(m.onPointerDown(single.x, single.y), true);
-  const bin = m.getBin(single.category);
-  m.onPointerMove(bin.centerX, bin.centerY);
-  for (let i = 0; i < 12; i++) m.step(1 / 60);
   m.onPointerUp();
   assert.equal(m.isFeverActive(), true);
   assert.ok(m.feverTimerSec > 4.8 && m.feverTimerSec <= 5.0);
 
   const target = m.items[0];
   const before = m.items.length;
-  m.onPointerDown(target.x + 25, target.y);
-  for (let i = 0; i < 20; i++) m.step(1 / 60);
-  assert.ok(m.items.length < before);
+  m.onPointerDown(target.x, target.y);
+  m.onPointerUp();
+  assert.ok(m.items.length < before, 'Single tap during Fever must vacuum nearby items immediately');
 });
 
 // 8. Avalanche Bump Radial Impulse
@@ -302,8 +322,8 @@ await suite('10. Combo Decay & Clutch Revive (<=5 items -> +15s + 4.5s Vacuum)',
   assert.equal(m.isFeverActive(), true);
 });
 
-// 11. Pull-Out Wooden Tray (v1.1 4th Chain Mechanic!)
-await suite('11. Pull-Out Wooden Tray Triggers Gravity-Slide Avalanche (+100 Score, +15% Fever)', () => {
+// 11. Pull-Out Wooden Tray (Single Tap -> Avalanche Scatter + Tray Auto-Flies!)
+await suite('11. Pull-Out Wooden Tray Tap Triggers Avalanche (+100 Score, +15% Fever) & Flies Tray', () => {
   const m = new ChainTidyModel();
   m.startLevel(3, 3333);
   const trayChain = m.chains.find((c) => c.type === 'wooden_tray');
@@ -311,25 +331,23 @@ await suite('11. Pull-Out Wooden Tray Triggers Gravity-Slide Avalanche (+100 Sco
   const tray = m.getItemById(trayChain.anchorId);
   const riders = trayChain.childIds.map((id) => m.getItemById(id));
 
-  // Grab wooden tray by its side handle!
-  assert.equal(m.onPointerDown(tray.x + tray.radius * 0.6, tray.y), true);
-  assert.equal(m.draggingItemId, tray.id, 'Side handle grab must pick tray cleanly under riders');
   const scoreBefore = m.score;
   const feverBefore = m.fever;
-  // Pull swiftly horizontally -> triggers Tray Avalanche!
-  m.onPointerMove(tray.x + 160, tray.y);
-  for (let i = 0; i < 12; i++) m.step(1 / 60);
-
+  // Single tap on wooden tray handle immediately dumps riders AND flies tray to Daily bin!
+  assert.equal(m.onPointerDown(tray.x + tray.radius * 0.6, tray.y), true);
+  assert.equal(m.draggingItemId, null);
   assert.equal(trayChain.trayDumped, true);
   assert.equal(trayChain.childIds.length, 0);
   assert.equal(riders[0].chainId, null, 'Riders must break free onto desk');
+  assert.equal(m.flyingItems.length, 1, 'Wooden tray itself must auto-fly to Daily bin');
+  assert.equal(m.flyingItems[0].item.id, tray.id);
   assert.ok(m.score >= scoreBefore + TIDY_RULES.trayAvalancheScore);
   assert.ok(m.fever >= feverBefore + TIDY_RULES.trayAvalancheFever);
   assert.ok(m.drainEvents().some((e) => e.type === 'tray_avalanche'));
 });
 
-// 12. Masking Tape Seal Obstacle (v1.1 Lv 4+): Blocks Grab -> Rip Unlocks & Awards +80!
-await suite('12. Masking Tape Seal Blocks Anchor -> Swipe/Tap Rip Unlocks (+80 Score)', () => {
+// 12. Masking Tape Seal Obstacle (Lv 4+): Blocks Tap -> Rip Unlocks & Next Tap Auto-Flies Chain!
+await suite('12. Masking Tape Seal Blocks Anchor -> Tap Rip Unlocks (+80) -> Tap Auto-Flies', () => {
   const m = new ChainTidyModel();
   m.startLevel(4, 4444);
   assert.ok(m.tapeSeals.length >= 1, 'Lv 4 must spawn Masking Tape Seal');
@@ -337,9 +355,9 @@ await suite('12. Masking Tape Seal Blocks Anchor -> Swipe/Tap Rip Unlocks (+80 S
   const target = m.getItemById(seal.targetItemId);
   assert.ok(target);
 
-  // First tap damages tape & blocks drag
+  // First tap damages tape & blocks auto-fly
   assert.equal(m.onPointerDown(target.x, target.y), true);
-  assert.equal(m.draggingItemId, null, 'Sealed anchor cannot be dragged yet');
+  assert.equal(m.flyingItems.length, 0, 'Sealed anchor cannot fly yet');
   assert.equal(seal.hp, 1);
   m.onPointerUp();
 
@@ -351,27 +369,33 @@ await suite('12. Masking Tape Seal Blocks Anchor -> Swipe/Tap Rip Unlocks (+80 S
   assert.ok(m.drainEvents().some((e) => e.type === 'tape_rip'));
   m.onPointerUp();
 
-  // Now anchor can be grabbed freely!
+  // Third tap immediately launches unsealed anchor + chain into bin!
   target.z = 999999;
   assert.equal(m.onPointerDown(target.x, target.y), true);
-  assert.equal(m.draggingItemId, target.id);
+  assert.equal(m.draggingItemId, null);
+  assert.ok(m.flyingItems.some((f) => f.item.id === target.id), 'Unsealed anchor must auto-fly on tap');
 });
 
-// 13. Smart Flick-to-Bin Trajectory Assist
-await suite('13. Smart Flick-to-Bin Upward Throw Auto-Catches Into Matching Bin', () => {
+// 13. Parabolic Auto-Fly Trajectory Into Active Matching Box
+await suite('13. Single Tap Launches Smooth Parabolic Flight Directly Into Active Matching Box', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 5555);
   const tech = m.items.find((it) => it.category === 'tech' && !it.isAnchor && it.chainId === null);
+  const techSlot = m.findActiveBoxSlotForCategory('tech');
+  assert.ok(techSlot !== -1);
+  const techRect = m.getActiveBoxRect(techSlot);
   const techBin = m.getBin('tech');
-  tech.x = techBin.centerX;
-  tech.y = 490;
+  tech.x = 560;
+  tech.y = 820;
   tech.z = 999999;
+  m.recomputeOcclusion(false);
   assert.equal(m.onPointerDown(tech.x, tech.y), true);
-  m.pointerVelX = 0;
-  m.pointerVelY = -580; // brisk upward flick toward tech bin!
-  m.onPointerUp();
-  assert.equal(m.flyingItems.length, 1, 'Upward flick aimed at matching bin must auto-launch');
-  assert.ok(m.drainEvents().some((e) => e.type === 'flick_assist'));
+  assert.equal(m.flyingItems.length, 1);
+  assert.equal(m.flyingItems[0].targetX, techRect.centerX);
+  assert.equal(m.flyingItems[0].targetY, techRect.centerY);
+  for (let i = 0; i < 30; i++) m.step(1 / 60);
+  assert.equal(m.flyingItems.length, 0);
+  assert.equal(techBin.collectedCount, 1);
 });
 
 // 14. Deterministic Daily Challenge Mode
@@ -506,11 +530,13 @@ await suite('20. 30-Level Infinite Procedural Stress (Bounds, Totals, Zero NaN)'
   }
 });
 
-// 21. Category Bin Completion Celebration (+150 Score, +10% Fever & Live Peek-Stack Cap)
-await suite('21. Category Bin Completion Bonus (+150 Score, +10% Fever & Peek-Stack)', () => {
+// 21. Order Box Completion Celebration (+150 Score, +12% Fever & Live Peek-Stack Cap)
+await suite('21. Order Box Seal Bonus (+150 Score, +12% Fever & Peek-Stack Cap)', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 12345);
-  // Keep only 1 tech item + 2 daily items so clearing tech triggers mid-level bin_cleared!
+  const techSlot = m.findActiveBoxSlotForCategory('tech');
+  assert.ok(techSlot !== -1);
+  const activeTechBox = m.activeBoxes[techSlot];
   const techItems = m.items.filter((i) => i.category === 'tech');
   const dailyItems = m.items.filter((i) => i.category === 'daily').slice(0, 2);
   const oneTech = techItems[0];
@@ -519,10 +545,14 @@ await suite('21. Category Bin Completion Bonus (+150 Score, +10% Fever & Peek-St
   oneTech.z = 999999;
   m.items = [oneTech, ...dailyItems];
   m.chains = [];
+  m.recomputeOcclusion(false);
   const techBin = m.getBin('tech');
   techBin.totalCount = 5;
   techBin.collectedCount = 4;
-  techBin.recentItems = [
+  activeTechBox.capacity = 5;
+  activeTechBox.assignedCount = 4;
+  activeTechBox.landedCount = 4;
+  activeTechBox.recentItems = [
     { type: 'mouse', colorPrimary: '#E0F2FE' },
     { type: 'adapter', colorPrimary: '#F1F5F9' },
     { type: 'usb_cable', colorPrimary: '#38BDF8' },
@@ -532,16 +562,16 @@ await suite('21. Category Bin Completion Bonus (+150 Score, +10% Fever & Peek-St
   const feverBefore = m.fever;
 
   assert.equal(m.onPointerDown(oneTech.x, oneTech.y), true);
-  m.onPointerMove(techBin.centerX, techBin.centerY);
-  for (let i = 0; i < 12; i++) m.step(1 / 60);
   m.onPointerUp();
   for (let i = 0; i < 40; i++) m.step(1 / 60);
 
   assert.equal(techBin.clearedAwarded, true);
-  assert.equal(techBin.recentItems.length, 4, 'Peek-stack must stay capped at 4 items');
+  assert.equal(activeTechBox.recentItems.length, 4, 'Peek-stack must stay capped at 4 items');
   assert.ok(m.score >= scoreBefore + TIDY_RULES.binClearBonusScore);
   assert.ok(m.fever >= feverBefore + TIDY_RULES.binClearFeverGain);
-  assert.ok(m.drainEvents().some((e) => e.type === 'bin_cleared'));
+  const evs = m.drainEvents();
+  assert.ok(evs.some((e) => e.type === 'box_sealed'));
+  assert.ok(evs.some((e) => e.type === 'bin_cleared'));
 });
 
 // 22. Win-Streak Flame Bonus (+5..+30 Coins & Reset on Fail)
@@ -594,8 +624,8 @@ await suite('24. Haptics Toggle & Win-Streak Save Migration Defaults', () => {
   assert.equal(migratedOff.hapticsEnabled, false);
 });
 
-// 25. 5th Chain Anchor (Satin Ribbon Bundle, Lv 6+) Bouquet Follow & +25% Fever Bonus
-await suite('25. 5th Chain Anchor (Ribbon Bundle, Lv 6+) Bouquet Drag & +25% Fever Bonus', () => {
+// 25. 5th Chain Anchor (Satin Ribbon Bundle, Lv 6+) Tap Bouquet Auto-Fly & +25% Fever Bonus
+await suite('25. 5th Chain Anchor (Ribbon Bundle, Lv 6+) Tap Bouquet & +25% Fever Bonus', () => {
   const m = new ChainTidyModel();
   m.startLevel(6, 6666);
   assert.equal(m.blueprint.ribbonBundleGroups, 1);
@@ -608,9 +638,6 @@ await suite('25. 5th Chain Anchor (Ribbon Bundle, Lv 6+) Bouquet Drag & +25% Fev
   const expectedN = 1 + rbChain.childIds.length;
   const baseGain = computeFeverGain(expectedN);
   assert.equal(m.onPointerDown(bow.x, bow.y), true);
-  const clothBin = m.getBin('clothing');
-  m.onPointerMove(clothBin.centerX, clothBin.centerY);
-  for (let i = 0; i < 16; i++) m.step(1 / 60);
   m.onPointerUp();
   assert.equal(m.flyingItems.length, expectedN);
   assert.equal(m.fever, Math.round(baseGain * 1.25), 'Ribbon bundle must grant +25% fever bonus');
@@ -659,26 +686,30 @@ await suite('27. Golden Lucky Piggy Patrol & Catch (+50 Coins, +20% Fever)', () 
   assert.ok(m.drainEvents().some((e) => e.type === 'piggy_catch'));
 });
 
-// 28. Twin-Bell Alarm Clock Event (Lv 8): Collect Grants +8s Bonus Time!
-await suite('28. Twin-Bell Alarm Clock Event (Lv 8): Collecting Clock Awards +8s Time', () => {
+// 28. Twin-Bell Alarm Clock Event (Lv 8): Tap Collect Into Active Daily Box Grants +8s Bonus Time!
+await suite('28. Twin-Bell Alarm Clock Event (Lv 8): Boxing Clock Awards +8s Time', () => {
   const m = new ChainTidyModel();
   m.startLevel(8, 8080);
   assert.equal(m.blueprint.eventKind, 'time_rush_clock');
   const clock = m.items.find((it) => it.type === 'alarm_clock');
   assert.ok(clock, 'Lv 8 time_rush_clock must spawn Twin-Bell Alarm Clock');
+  // Ensure a Daily box is active so clock routes directly to Daily Box
+  if (m.findActiveBoxSlotForCategory('daily') === -1) {
+    const dqIdx = m.boxQueue.findIndex((b) => b.category === 'daily');
+    assert.ok(dqIdx >= 0);
+    m.activeBoxes[1] = m.boxQueue.splice(dqIdx, 1)[0];
+  }
   m.timeLeftSec = 20;
   clock.z = 999999;
+  m.recomputeOcclusion(false);
   assert.equal(m.onPointerDown(clock.x, clock.y), true);
-  const dailyBin = m.getBin('daily');
-  m.onPointerMove(dailyBin.centerX, dailyBin.centerY);
-  for (let i = 0; i < 15; i++) m.step(1 / 60);
   m.onPointerUp();
   assert.ok(m.timeLeftSec >= 27.5, 'Collecting alarm clock must grant +8s time');
   assert.ok(m.drainEvents().some((e) => e.type === 'alarm_bonus'));
 });
 
-// 29. Magnet Overdrive Event (Lv 2 & Lv 9): +35% Expanded Attraction Radius!
-await suite('29. Magnet Overdrive Event (Lv 2): +35% Expanded Magnet Radius Snaps Far Metal', () => {
+// 29. Magnet Overdrive Event (Lv 2 & Lv 9): +35% Expanded Attraction Radius On Tap!
+await suite('29. Magnet Overdrive Event (Lv 2): +35% Expanded Magnet Radius Snaps Far Metal On Tap', () => {
   const m = new ChainTidyModel();
   m.startLevel(2, 2022);
   assert.equal(m.blueprint.eventKind, 'magnet_overdrive');
@@ -686,15 +717,15 @@ await suite('29. Magnet Overdrive Event (Lv 2): +35% Expanded Magnet Radius Snap
   const magnet = m.getItemById(magChain.anchorId);
   const metal = m.items.find((it) => it.isMetal && it.chainId === null);
   assert.ok(magnet && metal);
-  // Place metal at 165px (> normal 135px, <= overdrive 182.25px!) -> MUST snap immediately!
+  // Place metal at 165px (> normal 135px, <= overdrive 182.25px!) -> MUST snap & fly on tap!
   magnet.x = 300;
   magnet.y = 650;
   magnet.z = 999999;
   metal.x = 300 + 165;
   metal.y = 650;
   assert.equal(m.onPointerDown(magnet.x, magnet.y), true);
-  m.step(1 / 60);
-  assert.equal(metal.chainId, magChain.id, 'Magnet Overdrive (+35%) must pull metal at 165px');
+  assert.ok(m.flyingItems.some((f) => f.item.id === metal.id), 'Magnet Overdrive (+35%) must snap & fly metal at 165px');
+  assert.ok(m.drainEvents().some((e) => e.type === 'magnet_snap'));
 });
 
 // 30. 4th Booster (Time Freeze): Halts Countdown 8s & Halves Combo Decay!
@@ -753,9 +784,6 @@ await suite('33. 8 Cozy Rooms, 8 Desk Companions & New Companion Passive Perks',
   anchor.z = 999999;
   const n = 1 + ps.childIds.length;
   m.onPointerDown(anchor.x, anchor.y);
-  const bin = m.getBin('tech');
-  m.onPointerMove(bin.centerX, bin.centerY);
-  for (let i = 0; i < 15; i++) m.step(1 / 60);
   m.onPointerUp();
   assert.equal(m.fever, Math.round(computeFeverGain(n) * 1.2));
 
@@ -883,16 +911,18 @@ await suite('39. Smart Anti-Misclick Anchor Center Priority & Hover Preview', ()
   const anchor = m.getItemById(psChain.anchorId);
   const tinyCoin = m.items.find((i) => i.type === 'coin' && i.chainId === null);
   assert.ok(anchor && tinyCoin);
-  // Place tiny coin overlapping only the periphery of anchor, slightly higher Z
-  tinyCoin.x = anchor.x + 28;
+  // Place tiny coin grazing only the outer periphery of anchor (not occluding its body!), slightly higher Z
+  tinyCoin.x = anchor.x + 42;
   tinyCoin.y = anchor.y;
   tinyCoin.z = anchor.z + 5;
-  // Moving mouse over anchor center sets hoveredItemId to anchor (not tiny peripheral coin!)
-  m.onPointerMove(anchor.x, anchor.y);
+  m.recomputeOcclusion(false);
+  // Moving mouse near anchor center (while inside coin's outer hit margin) favors anchor!
+  m.onPointerMove(anchor.x + 8, anchor.y);
   assert.equal(m.hoveredItemId, anchor.id);
-  // Clicking anchor center grabs the anchor cleanly!
-  assert.equal(m.onPointerDown(anchor.x, anchor.y), true);
-  assert.equal(m.draggingItemId, anchor.id);
+  // Clicking near anchor center immediately auto-flies anchor + its chain cleanly!
+  assert.equal(m.onPointerDown(anchor.x + 8, anchor.y), true);
+  assert.equal(m.draggingItemId, null);
+  assert.ok(m.flyingItems.some((f) => f.item.id === anchor.id));
 });
 
 // 40. Realistic Human-Speed Playability Bot Proof Across Lv 1..30 (ZERO Paid Props!)
@@ -993,44 +1023,45 @@ await suite('41. Priority Rush Order Bin: Clear First -> +5s/+20%Fever/+250Score
   m.timeLeftSec = 25;
   m.fever = 10;
   const scoreBefore = m.score;
-  // Clear all rush items via real model drag/collect
+  // Clear the active Rush Order Box via real tap-to-fly
+  const rushSlot = m.findActiveBoxSlotForCategory(rushCat);
+  assert.ok(rushSlot !== -1, 'Rush Order category must start active in top box');
   for (const it of [...rushItems]) {
+    if (!m.rushOrderActive) break;
     if (!m.getItemById(it.id)) continue;
+    it.z = 999999;
+    m.recomputeOcclusion(false);
     m.onPointerDown(it.x, it.y);
-    if (m.draggingItemId !== it.id) {
-      m.draggingItemId = it.id;
-    }
-    m.onPointerMove(rushBin.centerX, rushBin.centerY);
-    for (let k = 0; k < 5; k++) m.step(1 / 60);
     m.onPointerUp();
+    for (let k = 0; k < 25; k++) m.step(1 / 60);
   }
   for (let k = 0; k < 60; k++) m.step(1 / 60);
 
   const evs = m.drainEvents();
-  assert.equal(m.rushOrderCompleted, true, 'Clearing Priority Bin first must complete Rush Order');
+  assert.equal(m.rushOrderCompleted, true, 'Clearing Priority Rush Box first must complete Rush Order');
   assert.equal(m.rushOrderActive, false);
   assert.ok(evs.some((e) => e.type === 'rush_order_complete' && e.bonusSec === 5));
-  assert.ok(m.timeLeftSec > 27.5, `Expected +5s Rush Order time boost (got ${m.timeLeftSec.toFixed(1)}s)`);
+  assert.ok(m.timeLeftSec > 25.5, `Expected +5s Rush Order time boost (got ${m.timeLeftSec.toFixed(1)}s)`);
   assert.ok(m.score > scoreBefore + 250);
 
-  // Also test ignoring Rush Order: clearing another bin first expires Rush Order cleanly without penalty
+  // Also test ignoring Rush Order: clearing the OTHER active box first expires Rush Order cleanly without penalty
   const m2 = new ChainTidyModel();
   m2.startLevel(4, 4141);
-  const otherCat = m2.bins.find((b) => b.category !== m2.rushOrderCat).category;
-  const otherBin = m2.getBin(otherCat);
+  const otherBox = m2.activeBoxes.find((b) => b && b.category !== m2.rushOrderCat);
+  assert.ok(otherBox);
+  const otherCat = otherBox.category;
   for (const s of m2.tapeSeals) s.ripped = true;
-  for (const it of m2.items.filter((x) => x.category === otherCat)) {
+  for (const it of [...m2.items.filter((x) => x.category === otherCat)]) {
+    if (!m2.rushOrderActive) break;
     if (!m2.getItemById(it.id)) continue;
-    m2.draggingItemId = it.id;
-    m2.pointerDown = true;
-    m2.pointerX = otherBin.centerX;
-    m2.pointerY = otherBin.centerY;
-    it.x = otherBin.centerX;
-    it.y = otherBin.centerY;
+    it.z = 999999;
+    m2.recomputeOcclusion(false);
+    m2.onPointerDown(it.x, it.y);
     m2.onPointerUp();
+    for (let k = 0; k < 25; k++) m2.step(1 / 60);
   }
   for (let k = 0; k < 60; k++) m2.step(1 / 60);
-  assert.equal(m2.rushOrderActive, false, 'Clearing another bin first expires Rush Order cleanly');
+  assert.equal(m2.rushOrderActive, false, 'Clearing another box first expires Rush Order cleanly');
   assert.equal(m2.rushOrderCompleted, false);
   assert.ok(m2.drainEvents().some((e) => e.type === 'flow_time_bonus' && e.reason === 'bin_clear'));
 });
@@ -1095,54 +1126,57 @@ await suite('43. Handcrafted Formation Geometry, Seam-Forgiving Drop & 4.5s Anti
   const hintItem = m.getItemById(m.idleHintItemId);
   assert.ok(hintItem, 'Idle hint item must exist on desk');
 
-  // (d) Seam-Forgiving Bin Snap: dropping a Tech item 10px past Tech bin edge into gap snaps cleanly to Tech!
-  const techBin = m.getBin('tech');
-  const looseTech = m.items.find((it) => it.category === 'tech' && it.chainId === null);
-  assert.ok(looseTech);
+  // (d) Direct Tap Auto-Routing: tapping an unsealed loose item matching Active Box 0 routes straight to Box 0!
+  const activeCat0 = m.activeBoxes[0].category;
+  const activeRect0 = m.getActiveBoxRect(0);
+  for (const s of m.tapeSeals) s.ripped = true;
+  const looseMatch = m.items.find((it) => it.category === activeCat0 && it.chainId === null);
+  assert.ok(looseMatch);
+  looseMatch.z = 999999;
+  m.recomputeOcclusion(false);
   const countBefore = m.items.length;
-  m.draggingItemId = looseTech.id;
-  m.pointerDown = true;
-  looseTech.x = techBin.x + techBin.w + 10; // straddling seam between Tech & Clothing!
-  looseTech.y = techBin.centerY;
-  m.pointerX = looseTech.x;
-  m.pointerY = looseTech.y;
+  m.onPointerDown(looseMatch.x, looseMatch.y);
   m.onPointerUp();
-  assert.equal(m.items.length, countBefore - 1, 'Seam-straddling drop must forgive into matching bin!');
+  assert.equal(m.items.length, countBefore - 1, 'Tapping item must immediately launch into matching active box!');
+  assert.equal(m.flyingItems[0].dest, 'box');
+  assert.equal(m.flyingItems[0].targetX, activeRect0.centerX);
   assert.equal(m.drainEvents().some((e) => e.type === 'wrong_bin'), false);
 });
 
-// 44. Real Physics Engine End-to-End Auto-Player (Drives Actual Pointer Inputs to Victory!)
-await suite('44. Real Engine Physics Bot Clears Lv 1, Lv 4 Hard & Lv 9 Elite End-to-End', () => {
+// 44. Real Physics Engine End-to-End Strategic Tap-Only Auto-Player (Rotating Boxes + 6-Slot Hold Bar + Occlusion!)
+await suite('44. Real Strategic Tap-Only Bot Clears Lv 1, Lv 4 Hard & Lv 9 Elite Under Box/HoldBar/Occlusion Rules', () => {
   for (const lv of [1, 4, 9]) {
     const m = new ChainTidyModel();
     m.startLevel(lv, lv * 777 + 13);
     let safetyTurns = 0;
 
-    while (m.phase === 'play' && safetyTurns < 120) {
+    while (m.phase === 'play' && safetyTurns < 160) {
       safetyTurns++;
-      // If Fever is active, sweep pointer across desk items!
+      if (m.flyingItems.length > 0) {
+        for (let f = 0; f < 10; f++) m.step(1 / 60);
+        continue;
+      }
+      // If Fever is active, tap desk items to vacuum-burst them!
       if (m.isFeverActive()) {
         const target = m.items[0];
         if (target) {
           m.onPointerDown(target.x, target.y);
-          m.onPointerMove(target.x + 12, target.y);
-          for (let f = 0; f < 10; f++) m.step(1 / 60);
           m.onPointerUp();
+          for (let f = 0; f < 6; f++) m.step(1 / 60);
+        } else {
+          m.step(1 / 60);
         }
-        m.step(1 / 60);
         continue;
       }
 
-      // 1. Rip any tape/frost seals first!
+      // 1. Tap to rip any tape/frost seals first!
       const activeTape = m.tapeSeals.find((s) => !s.ripped);
       if (activeTape) {
         const t = m.getItemById(activeTape.targetItemId);
         if (t) {
-          m.onPointerDown(t.x - 42, t.y);
-          m.onPointerMove(t.x, t.y);
-          m.onPointerMove(t.x + 24, t.y);
+          m.onPointerDown(t.x, t.y);
           m.onPointerUp();
-          for (let f = 0; f < 8; f++) m.step(1 / 60);
+          for (let f = 0; f < 4; f++) m.step(1 / 60);
           continue;
         }
       }
@@ -1150,52 +1184,40 @@ await suite('44. Real Engine Physics Bot Clears Lv 1, Lv 4 Hard & Lv 9 Elite End
       if (activeFrost) {
         const t = m.getItemById(activeFrost.targetItemId);
         if (t) {
-          m.onPointerDown(t.x - 42, t.y);
-          m.onPointerMove(t.x, t.y);
+          m.onPointerDown(t.x, t.y);
           m.onPointerUp();
-          for (let f = 0; f < 8; f++) m.step(1 / 60);
+          for (let f = 0; f < 4; f++) m.step(1 / 60);
           continue;
         }
       }
 
-      // 2. Pick best actionable item (prioritize anchors -> Rush Order items -> top loose item!)
-      let pick =
-        m.items.find((it) => it.isAnchor && it.type !== 'wooden_tray' && (!m.rushOrderActive || it.category === m.rushOrderCat)) ??
-        m.items.find((it) => it.isAnchor) ??
-        m.items.find((it) => m.rushOrderActive && it.category === m.rushOrderCat) ??
-        m.items[0];
+      // 2. Strategic pick: prioritize UNOCCLUDED items matching an Active Box (anchors first!) -> else unoccluded cover -> else tray!
+      m.recomputeOcclusion(false);
+      const isMatch = (it) => m.findActiveBoxSlotForCategory(it.category) !== -1;
+      const freeItems = m.items.filter((it) => !it.occluded);
+      const pick =
+        freeItems.find((it) => it.isAnchor && it.type !== 'wooden_tray' && isMatch(it)) ??
+        freeItems.find((it) => it.type === 'wooden_tray' && isMatch(it)) ??
+        freeItems.find((it) => isMatch(it)) ??
+        freeItems.find((it) => !it.isAnchor) ??
+        freeItems[0];
       if (!pick) {
-        for (let f = 0; f < 30; f++) m.step(1 / 60);
+        for (let f = 0; f < 20; f++) m.step(1 / 60);
         continue;
       }
 
-      const bin = m.getBin(pick.category);
-      // Grab cleanly (wooden_tray by side handle!)
       const gx = pick.type === 'wooden_tray' ? pick.x + pick.radius * 0.6 : pick.x;
       m.onPointerDown(gx, pick.y);
-      if (m.draggingItemId !== pick.id) {
-        // If buried under overlapping loose clutter, clear the top covering item naturally!
-        const cover = m.getItemById(m.draggingItemId);
-        if (cover) {
-          const cBin = m.getBin(cover.category);
-          for (let s = 1; s <= 12; s++) {
-            m.onPointerMove(cover.x + (cBin.centerX - cover.x) * (s / 12), cover.y + (cBin.centerY - cover.y) * (s / 12));
-            m.step(1 / 60);
-          }
-          m.onPointerUp();
-          for (let f = 0; f < 6; f++) m.step(1 / 60);
-          continue;
-        }
-      }
-      for (let s = 1; s <= 16; s++) {
-        m.onPointerMove(pick.x + (bin.centerX - pick.x) * (s / 16), pick.y + (bin.centerY - pick.y) * (s / 16));
-        m.step(1 / 60);
-      }
+      assert.equal(m.draggingItemId, null, 'Tap-only mode must never set draggingItemId');
       m.onPointerUp();
-      for (let f = 0; f < 10; f++) m.step(1 / 60);
+      for (let f = 0; f < 14; f++) m.step(1 / 60);
     }
     for (let f = 0; f < 60 && m.phase === 'play'; f++) m.step(1 / 60);
-    assert.equal(m.phase, 'victory', `Real physics bot must clear Lv ${lv} to victory (remaining=${m.items.length}, t=${m.timeLeftSec.toFixed(1)}s)`);
+    assert.equal(
+      m.phase,
+      'victory',
+      `Strategic tap-only bot must clear Lv ${lv} to victory (phase=${m.phase}, rem=${m.getRemainingCount()}, hold=${m.holdSlots.length}, t=${m.timeLeftSec.toFixed(1)}s)`
+    );
     assert.ok(m.lastStars >= 1, `Lv ${lv} must award stars cleanly`);
   }
 });
@@ -1304,6 +1326,148 @@ await suite('45. 3-Persona Difficulty Matrix (Lv 1..50): Average 50/50 Clear, Ma
   const avg5 = simulatePersona(5, 'average', 0);
   assert.ok(avg5.left > avg4.left, `Lv 5 Fiesta (${avg5.left.toFixed(1)}s) must relieve tension after Lv 4 Hard (${avg4.left.toFixed(1)}s)`);
   console.log(rows.join('\n'));
+});
+
+// 46. Rotating 2-Box Queue Exact Capacity Conservation & Distinct Categories (Lv 1..50)
+await suite('46. Rotating 2-Box Queue Exact Capacity Conservation Across All 50 Levels', () => {
+  const m = new ChainTidyModel();
+  for (let lv = 1; lv <= 50; lv++) {
+    m.startLevel(lv);
+    assert.ok(m.activeBoxes[0] && m.activeBoxes[1], `Lv ${lv} must open with 2 active boxes`);
+    assert.notEqual(
+      m.activeBoxes[0].category,
+      m.activeBoxes[1].category,
+      `Lv ${lv} active boxes must start with 2 distinct categories`
+    );
+    for (const cat of ['tech', 'clothing', 'daily']) {
+      const spawned = m.items.filter((i) => i.category === cat).length;
+      const boxCap = m.getRemainingBoxCapacityForCategory(cat);
+      assert.equal(boxCap, spawned, `Lv ${lv} ${cat} box capacity (${boxCap}) must equal spawned (${spawned})`);
+    }
+  }
+});
+
+// 47. 6-Slot Hold Bar Parking, Danger Alert, Box-Seal Auto-Flush Cascade & Hold-Full Revive Rescue
+await suite('47. 6-Slot Hold Bar Park, Auto-Flush Cascade ("绝境清槽") & Overflow Revive Rescue', () => {
+  const m = new ChainTidyModel();
+  m.startLevel(1, 4747);
+  const inactiveCat = ['tech', 'clothing', 'daily'].find((c) => m.findActiveBoxSlotForCategory(c) === -1);
+  assert.ok(inactiveCat);
+
+  // Park 5 non-matching loose items -> hits Danger (5/6) without failing yet!
+  const nonMatch = m.items.filter((it) => it.category === inactiveCat && !it.isAnchor && it.chainId === null).slice(0, 5);
+  assert.ok(nonMatch.length >= 4);
+  for (const it of nonMatch) {
+    it.z = 999999;
+    m.recomputeOcclusion(false);
+    m.onPointerDown(it.x, it.y);
+    m.onPointerUp();
+  }
+  for (let i = 0; i < 30; i++) m.step(1 / 60);
+  assert.equal(m.holdSlots.length, nonMatch.length);
+  assert.equal(m.phase, 'play', 'Below 6/6 Hold Bar must stay alive');
+
+  // Seal Active Box 0 -> promotes inactiveCat box -> AUTOMATICALLY flushes ALL parked items out of Hold Bar!
+  const cat0 = m.activeBoxes[0].category;
+  const box0 = m.activeBoxes[0];
+  // Put inactiveCat box at front of queue so sealing box0 rotates it right in
+  const idxQ = m.boxQueue.findIndex((b) => b.category === inactiveCat);
+  assert.ok(idxQ >= 0);
+  const [nextIn] = m.boxQueue.splice(idxQ, 1);
+  m.boxQueue.unshift(nextIn);
+  const matchItems = m.items.filter((it) => it.category === cat0);
+  for (const it of matchItems) {
+    if (box0.assignedCount >= box0.capacity || !m.getItemById(it.id)) break;
+    it.z = 999999;
+    m.recomputeOcclusion(false);
+    m.onPointerDown(it.x, it.y);
+    m.onPointerUp();
+  }
+  for (let i = 0; i < 45; i++) m.step(1 / 60);
+  assert.equal(m.holdSlots.length, 0, 'Rotating in matching box must auto-flush Hold Bar cleanly!');
+  assert.ok(m.drainEvents().some((e) => e.type === 'hold_flush'));
+
+  // Test Hold Bar Overflow (6/6) -> triggers Clutch Revive (reason='hold_full') -> Revive clears entire Hold Bar!
+  const m2 = new ChainTidyModel();
+  m2.startLevel(1, 4748);
+  const inact2 = ['tech', 'clothing', 'daily'].find((c) => m2.findActiveBoxSlotForCategory(c) === -1);
+  const pool2 = m2.items.filter((it) => it.category === inact2 && !it.isAnchor).slice(0, 6);
+  for (const it of pool2) {
+    it.chainId = null;
+    it.z = 999999;
+    m2.recomputeOcclusion(false);
+    m2.onPointerDown(it.x, it.y);
+    m2.onPointerUp();
+  }
+  for (let i = 0; i < 35; i++) m2.step(1 / 60);
+  assert.equal(m2.phase, 'revive', '6/6 jammed Hold Bar must trigger Clutch Revive');
+  assert.equal(m2.failReason, 'hold_full');
+  assert.equal(m2.applyClutchRevive(), true);
+  assert.equal(m2.phase, 'play');
+  assert.equal(m2.holdSlots.length, 0, 'Clutch Revive must clear entire Hold Bar!');
+  assert.equal(m2.isFeverActive(), true);
+});
+
+// 48. True Spatial Occlusion Blocking, Unbury Reveal & Scatter Un-Occlusion
+await suite('48. True Spatial Occlusion Blocks Buried Anchors -> Digging/Scatter Unburies Cleanly', () => {
+  const m = new ChainTidyModel();
+  m.startLevel(4, 4848);
+  for (const s of m.tapeSeals) s.ripped = true;
+  const buried = m.items.find((it) => it.isAnchor && it.occluded);
+  assert.ok(buried, 'Hard Lv 4 must spawn at least one physically occluded buried anchor');
+
+  // Tapping buried anchor edge directly (simulated by offsetting away from cover center while inside buried radius)
+  const cover = m.items.find((b) => b.id !== buried.id && b.z > buried.z && Math.hypot(b.x - buried.x, b.y - buried.y) < (b.radius + buried.radius) * TIDY_RULES.occlusionOverlapRatio);
+  assert.ok(cover, 'Buried anchor must have a real higher-Z covering item');
+
+  // Verify direct tap on occluded item emits item_blocked & does NOT fly it!
+  const dx = buried.x - cover.x;
+  const dy = buried.y - cover.y;
+  const d = Math.max(1, Math.hypot(dx, dy));
+  const edgeX = buried.x + (dx / d) * (buried.radius * 0.85);
+  const edgeY = buried.y + (dy / d) * (buried.radius * 0.85);
+  if (Math.hypot(edgeX - cover.x, edgeY - cover.y) > cover.radius * 1.2) {
+    m.onPointerDown(edgeX, edgeY);
+    assert.ok(m.getItemById(buried.id), 'Occluded anchor must remain on desk when tapped');
+    assert.ok(m.drainEvents().some((e) => e.type === 'item_blocked'));
+  }
+
+  // Scatter booster elevates all anchors & un-occludes them!
+  assert.equal(m.useProp('scatter'), true);
+  assert.equal(buried.occluded, false, 'Scatter must elevate & un-occlude buried anchors');
+});
+
+// 49. Chain Overflow Capacity Borrowing (Matching 5-Item Chain Into 2-Slot Box Never Spills Into Hold Bar!)
+await suite('49. Chain Overflow Borrowing Preserves 100% Box Parity With Zero False Hold Bar Spill', () => {
+  const m = new ChainTidyModel();
+  m.startLevel(1, 4949);
+  const psChain = m.chains.find((c) => c.type === 'power_strip');
+  const anchor = m.getItemById(psChain.anchorId);
+  const techSlot = m.findActiveBoxSlotForCategory('tech');
+  assert.ok(techSlot !== -1);
+  const box = m.activeBoxes[techSlot];
+  const chainLen = 1 + psChain.childIds.length;
+  assert.ok(chainLen >= 4);
+
+  // Shrink active box remaining slots to 2 while transferring difference to queued tech box
+  const diff = box.capacity - 2;
+  box.capacity = 2;
+  const qTech = m.boxQueue.find((b) => b.category === 'tech');
+  assert.ok(qTech);
+  qTech.capacity += diff;
+
+  anchor.z = 999999;
+  m.recomputeOcclusion(false);
+  assert.equal(m.onPointerDown(anchor.x, anchor.y), true);
+  assert.equal(m.holdSlots.length, 0, 'Matching chain overflow must NEVER spill into Hold Bar!');
+  assert.equal(m.flyingItems.length, chainLen);
+  assert.equal(box.capacity, chainLen, 'Active box must borrow overflow capacity cleanly from queued tech box');
+
+  // Verify exact conservation invariant after chain launch!
+  for (let i = 0; i < 60; i++) m.step(1 / 60);
+  const remDeskTech = m.items.filter((i) => i.category === 'tech').length;
+  const remBoxTech = m.getRemainingBoxCapacityForCategory('tech');
+  assert.equal(remBoxTech, remDeskTech, 'Remaining tech box capacity must strictly equal remaining desk tech items');
 });
 
 fs.rmSync(tmpModel, { force: true });
