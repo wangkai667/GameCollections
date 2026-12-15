@@ -8,7 +8,7 @@ import { BaseGameEntry } from '../framework/core/BaseGameEntry';
 import { IPlatformAdapter } from '../framework/interfaces/IPlatformAdapter';
 import { VerticalViewport } from '../framework/mvp/VerticalViewport';
 import { ChainTidyAudio } from './ChainTidyAudio';
-import { CATEGORY_MAP, DESIGN_H, DESIGN_W, LAYOUT, PROP_CATALOG, PropKind, TIDY_RULES } from './ChainTidyConfig';
+import { CATEGORY_MAP, DESIGN_H, DESIGN_W, LAYOUT, PROP_CATALOG, PropKind, TIDY_RULES, TidyCategory } from './ChainTidyConfig';
 import {
     buyOrEquipCompanion,
     buyOrEquipTheme,
@@ -27,15 +27,19 @@ import {
 } from './ChainTidyMeta';
 import { ChainTidyModel } from './ChainTidyModel';
 import {
+    BoxSealVfx,
     ChainTidyRenderer,
     ComboBannerVfx,
+    FlyingCoinVfx,
     MagnetArcVfx,
     RoomShopTab,
+    TapBurstVfx,
     TapeRipVfx,
     TidyFloatText,
     TidyHitRect,
     TidyOverlayModal,
     TidyParticle,
+    TidyUiJuice,
 } from './ChainTidyRenderer';
 
 const SAVE_KEY = 'wc_chain_tidy_save_v2';
@@ -57,8 +61,24 @@ export class ChainTidyGameEntry extends BaseGameEntry {
     private readonly _floatTexts: TidyFloatText[] = [];
     private readonly _magnetArcs: MagnetArcVfx[] = [];
     private readonly _tapeRips: TapeRipVfx[] = [];
+    private readonly _tapBursts: TapBurstVfx[] = [];
+    private readonly _flyingCoins: FlyingCoinVfx[] = [];
+    private readonly _boxSeals: BoxSealVfx[] = [];
     private readonly _hitRects: TidyHitRect[] = [];
     private readonly _comboBanner: ComboBannerVfx = { active: false, label: '', color: '#FACC15', combo: 0, t: 0, dur: 1.05 };
+    private readonly _uiJuice: TidyUiJuice = {
+        modalAnimT: 1,
+        displayCoins: 0,
+        coinPopAnim: 0,
+        remPopAnim: 0,
+        displayFever: 0,
+        feverFlashAnim: 0,
+        comboPopAnim: 0,
+    };
+    private _lastOverlayKey = 'none|title';
+    private _lastRemCount = -1;
+    private _lastCombo = 0;
+    private _lastFever = 0;
 
     private _activeModal: TidyOverlayModal = 'none';
     private _roomTab: RoomShopTab = 'themes';
@@ -71,9 +91,11 @@ export class ChainTidyGameEntry extends BaseGameEntry {
     private _toastText = '';
     private _toastTimer = 0;
     private _victoryRevealSec = 0;
+    private _victoryStarsChimed = 0;
     private _pressedId: string | null = null;
     private _safeTop = 0;
     private _safeBottom = 0;
+    private _hasUserGesture = false;
     private _feverPopupAccumScore = 0;
     private _feverPopupAccumCount = 0;
     private _feverPopupFlushTimer = 0;
@@ -100,7 +122,7 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         );
         this._detectSafeArea();
 
-        this._vp = new VerticalViewport(this.root, '#24150C');
+        this._vp = new VerticalViewport(this.root, '#F6E6CF');
         this._canvasSprite = new Laya.Sprite();
         this._canvasSprite.name = 'ChainTidyCanvas';
         this._canvasSprite.size(DESIGN_W, DESIGN_H);
@@ -114,6 +136,12 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             this._model.startLevel(this._model.profile.currentLevel);
             this._model.phase = 'title';
         }
+        this._uiJuice.displayCoins = this._model.profile.coins;
+        this._uiJuice.displayFever = this._model.fever;
+        this._lastOverlayKey = `${this._activeModal}|${this._model.phase}`;
+        this._lastRemCount = this._model.getRemainingCount();
+        this._lastCombo = this._model.combo;
+        this._lastFever = this._model.fever;
     }
 
     protected override onStart(): void {
@@ -126,13 +154,30 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         const frameDt = Math.min(0.05, Math.max(0.001, dt));
         this._time += frameDt;
         if (this._toastTimer > 0) this._toastTimer = Math.max(0, this._toastTimer - frameDt);
-        if (this._model.phase === 'victory') this._victoryRevealSec += frameDt;
+        if (this._model.phase === 'victory') {
+            this._victoryRevealSec += frameDt;
+            while (
+                this._victoryStarsChimed < this._model.lastStars &&
+                this._victoryRevealSec >= 0.14 + this._victoryStarsChimed * 0.18
+            ) {
+                this._audio.playStarPop(this._victoryStarsChimed);
+                this._vibrate('light');
+                this._victoryStarsChimed++;
+            }
+        }
 
-        // Cozy Lo-Fi Kalimba BGM pulse (tightens gently when Hold Bar is at 5/6 danger or <=10s!)
+        // 5-Layer Rhythmic Escalating Cozy Studio BGM (tempo ramps smoothly with clearProgress & combo; percussion, kick, sparkle & lub-dub heartbeat layers!)
         const inDanger =
             this._model.phase === 'play' &&
             (this._model.isHoldBarDanger() || this._model.timeLeftSec <= TIDY_RULES.urgentThresholdSec);
-        this._audio.stepBgm(frameDt, this._model.phase === 'play', this._model.isFeverActive(), inDanger);
+        this._audio.stepBgm(
+            frameDt,
+            this._model.phase === 'play',
+            this._model.isFeverActive(),
+            inDanger,
+            this._model.combo,
+            this._model.getClearProgress()
+        );
 
         // Fixed 60Hz deterministic simulation
         this._simAccum += frameDt;
@@ -144,14 +189,14 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             steps++;
         }
 
-        // Coalesced Fever Vacuum score popup flusher (zero overlapping "+150" clumps!)
+        // Coalesced Golden Flow 2x score popup flusher (zero overlapping "+150" clumps!)
         if (this._feverPopupFlushTimer > 0) {
             this._feverPopupFlushTimer -= frameDt;
             if (this._feverPopupFlushTimer <= 0 && this._feverPopupAccumCount > 0) {
                 const lbl =
                     this._feverPopupAccumCount >= 2
-                        ? `+${this._feverPopupAccumScore} 吸尘×${this._feverPopupAccumCount}!`
-                        : `+${this._feverPopupAccumScore}`;
+                        ? `黄金 +${this._feverPopupAccumScore} ×${this._feverPopupAccumCount}`
+                        : `+${this._feverPopupAccumScore} 2×`;
                 this._spawnFloat(
                     this._feverPopupLastX,
                     this._feverPopupLastY - 26,
@@ -166,6 +211,7 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         }
 
         this._updateVfx(frameDt);
+        this._updateUiJuice(frameDt);
         if (this._shakeMag > 0.1) {
             this._shakeMag *= Math.exp(-16 * frameDt);
             this._vp.setShake(
@@ -192,6 +238,10 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             floatTexts: this._floatTexts,
             magnetArcs: this._magnetArcs,
             tapeRips: this._tapeRips,
+            tapBursts: this._tapBursts,
+            flyingCoins: this._flyingCoins,
+            boxSeals: this._boxSeals,
+            uiJuice: this._uiJuice,
             comboBanner: this._comboBanner,
             toastText: this._toastText,
             toastTimer: this._toastTimer,
@@ -203,30 +253,30 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             onStartCampaign: (withHeadstart) => this._startCampaign(withHeadstart),
             onStartDaily: () => this._startDailyChallenge(),
             onOpenModal: (m) => {
-                this._audio.playPickup(false);
+                this._audio.playUiClick();
                 this._activeModal = m;
                 if (m === 'quests') ensureDailyQuests(this._model.profile);
             },
             onSetRoomTab: (tab) => {
-                this._audio.playPickup(false);
+                this._audio.playUiTab();
                 this._roomTab = tab;
                 this._roomPage = 0;
             },
             onSetRoomPage: (page) => {
-                this._audio.playPickup(false);
+                this._audio.playUiTab();
                 this._roomPage = page;
             },
             onSetCodexPage: (page) => {
-                this._audio.playPickup(false);
+                this._audio.playUiTab();
                 this._codexPage = page;
             },
             onSelectLoadoutSlot: (slot) => {
-                this._audio.playPickup(false);
+                this._audio.playUiTab();
                 this._selectedLoadoutSlot = slot;
             },
             onEquipLoadoutProp: (prop) => this._handleEquipLoadoutProp(prop),
             onReturnTitle: () => {
-                this._audio.setVacuumLoop(false);
+                this._audio.playUiClick();
                 this._activeModal = 'none';
                 this._model.startLevel(this._model.profile.currentLevel);
                 this._model.phase = 'title';
@@ -240,6 +290,7 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             onUseProp: (kind) => this._handlePropButton(kind),
             onWatchReviveAd: () => this._handleClutchReviveAd(),
             onDeclineRevive: () => {
+                this._audio.playUiClick();
                 this._model.declineClutchRevive();
                 this._processModelEvents();
             },
@@ -247,7 +298,7 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             onSelectTheme: (id) => this._handleSelectTheme(id),
             onToggleAutoRotate: () => {
                 this._model.profile.autoRotateThemes = !this._model.profile.autoRotateThemes;
-                this._audio.playPickup(false);
+                this._audio.playUiToggle(this._model.profile.autoRotateThemes);
                 this._saveProfile();
             },
             onSelectCompanion: (id) => this._handleSelectCompanion(id),
@@ -270,6 +321,15 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         }
         for (let i = 0; i < 8; i++) {
             this._tapeRips.push({ active: false, x: 0, y: 0, angle: 0, t: 0, dur: 0.42 });
+        }
+        for (let i = 0; i < 24; i++) {
+            this._tapBursts.push({ active: false, x: 0, y: 0, color: '#FACC15', t: 0, dur: 0.22, kind: 'normal', seed: 0 });
+        }
+        for (let i = 0; i < 24; i++) {
+            this._flyingCoins.push({ active: false, sx: 0, sy: 0, cx: 0, cy: 0, tx: 618, ty: 34, t: 0, dur: 0.48, delay: 0, index: 0 });
+        }
+        for (let i = 0; i < 6; i++) {
+            this._boxSeals.push({ active: false, x: 0, y: 0, category: 'tech', color: '#34D399', t: 0, dur: 0.62 });
         }
     }
 
@@ -313,6 +373,7 @@ export class ChainTidyGameEntry extends BaseGameEntry {
     }
 
     private _onLayaMouseDown(): void {
+        this._hasUserGesture = true;
         const pt = this._vp.getPointerVirtual();
         this._handlePointerDown(pt.x, pt.y);
     }
@@ -365,8 +426,16 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         this._pressedId = null;
 
         if (this._activeModal === 'none' && this._model.phase === 'play' && y >= LAYOUT.playTop && y <= LAYOUT.deskBottom + 8) {
-            this._model.onPointerDown(x, y);
+            const handled = this._model.onPointerDown(x, y);
             this._processModelEvents();
+            // Cozy Easter egg: tapping the resting desk companion (only when no clutter item is tapped!) makes it hop & chirp!
+            if (!handled && Math.hypot(x - (DESIGN_W - 68), y - (LAYOUT.deskBottom - 54)) <= 58) {
+                if (this._model.petCompanion()) {
+                    this._audio.playCompanionChirp();
+                    this._vibrate('light');
+                    this._spawnParticles(DESIGN_W - 68, LAYOUT.deskBottom - 76, '#FB7185', 6, true);
+                }
+            }
         }
     }
 
@@ -411,27 +480,23 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                 this._audio.playFeverFanfare();
                 this._activeModal = 'none';
                 this._victoryRevealSec = 0;
+                this._victoryStarsChimed = 0;
                 this._model.startLevel(this._model.profile.currentLevel, undefined, { mode: 'campaign', startFeverBuff: true });
-                this._showToast('开局 60% 狂热冲刺已就绪！点一串即满吸尘！');
+                this._showToast('开局 +8秒与黄金蓄力已就绪！');
             });
             return;
         }
         this._audio.playPickup(true);
         this._activeModal = 'none';
         this._victoryRevealSec = 0;
+        this._victoryStarsChimed = 0;
         this._model.startLevel(this._model.profile.currentLevel, undefined, { mode: 'campaign' });
         if (this._model.ddaAssistLevel >= 2) {
-            this._showToast('暖心护航已触发：+6秒倒计时 & +15% 狂热助力，一定能过！');
+            this._showToast('护航开启：+6s 与 +15% 蓄力');
         } else if (this._model.ddaAssistLevel === 1) {
-            this._showToast('暖心护航：本关已加时 +3秒并优化关键件层级，稳住必胜！');
+            this._showToast('护航开启：+3s 与关键件上浮');
         } else if (this._model.blueprint.isFiesta) {
-            this._showToast('超级杂物节！开局 +35% 狂热 & 1.5× 金币！');
-        } else if (this._model.level === 3) {
-            this._showToast('新机制：点击「木托盘」抽走底座，上方杂物雪崩散开！');
-        } else if (this._model.level === 4) {
-            this._showToast('策略困难关：优先清空顶部「急单筐」奖 +5s，享 1.25× 金币！');
-        } else if (this._model.level === 9) {
-            this._showToast('高能精英关：连点撕开 X 型重胶带，享 1.4× 金币！');
+            this._showToast('杂物节：+35% 蓄力 · 1.5×金币');
         }
     }
 
@@ -439,57 +504,61 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         this._audio.playPickup(true);
         this._activeModal = 'none';
         this._victoryRevealSec = 0;
+        this._victoryStarsChimed = 0;
         this._model.startLevel(5, undefined, { mode: 'daily' });
         this._showToast('每日同图限时挑战！通关享 1.6× 金币！');
     }
 
     private _togglePause(): void {
         if (this._model.phase !== 'play' && this._model.phase !== 'paused') return;
+        this._audio.playUiClick();
         this._model.togglePause();
-        this._audio.setVacuumLoop(this._model.phase === 'play' && this._model.isFeverActive());
     }
 
     private _toggleMute(): void {
         this._model.profile.muted = !this._model.profile.muted;
         this._audio.setMuted(this._model.profile.muted);
+        if (!this._model.profile.muted) this._audio.playUiToggle(true);
         this._saveProfile();
     }
 
     private _toggleBgm(): void {
         this._model.profile.bgmEnabled = !this._model.profile.bgmEnabled;
         this._audio.setBgmEnabled(this._model.profile.bgmEnabled);
+        this._audio.playUiToggle(this._model.profile.bgmEnabled);
         this._saveProfile();
     }
 
     private _toggleHaptics(): void {
         this._model.profile.hapticsEnabled = !this._model.profile.hapticsEnabled;
+        this._audio.playUiToggle(this._model.profile.hapticsEnabled);
         if (this._model.profile.hapticsEnabled) {
-            this._platform.vibrateShort('light');
+            this._vibrate('light');
         }
         this._saveProfile();
     }
 
     private _vibrate(type: 'light' | 'medium' | 'heavy'): void {
-        if (!this._model.profile.hapticsEnabled) return;
+        if (!this._model.profile.hapticsEnabled || !this._hasUserGesture) return;
         this._platform.vibrateShort(type);
     }
 
     private _restartCurrentLevel(): void {
-        this._audio.setVacuumLoop(false);
         this._audio.playPickup(false);
         this._victoryRevealSec = 0;
+        this._victoryStarsChimed = 0;
         this._model.startLevel(this._model.level, undefined, { mode: this._model.mode });
         if (this._model.ddaAssistLevel >= 2) {
-            this._showToast('暖心护航：已加时 +6秒 & +15% 狂热助力，一鼓作气过关！');
+            this._showToast('暖心护航：已加时 +6秒 & +15% 蓄力，一鼓作气过关！');
         } else if (this._model.ddaAssistLevel === 1) {
             this._showToast('暖心护航：已加时 +3秒并抬升关键件，再试一次！');
         }
     }
 
     private _startNextLevel(): void {
-        this._audio.setVacuumLoop(false);
         this._audio.playPickup(true);
         this._victoryRevealSec = 0;
+        this._victoryStarsChimed = 0;
         this._model.startLevel(this._model.level + 1, undefined, { mode: 'campaign' });
         this._saveProfile();
     }
@@ -498,8 +567,8 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         if (this._model.phase !== 'play' || this._activeModal !== 'none') return;
         if (this._model.props[kind] > 0) {
             const ok = this._model.useProp(kind);
-            if (!ok && kind === 'vacuum' && this._model.isFeverActive()) {
-                this._showToast('狂热吸尘进行中，稍后再使用！');
+            if (!ok) {
+                this._showToast('当前暂无需使用该道具！');
                 this._audio.playWrong();
             }
             this._processModelEvents();
@@ -517,7 +586,7 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         this._requestAd('clutch_revive', () => {
             if (this._model.applyClutchRevive()) {
                 this._processModelEvents();
-                this._showToast('救援成功！+15秒 + 狂热吸尘开启！');
+                this._showToast('救援成功！已恢复整理状态，继续冲刺！');
             }
         });
     }
@@ -574,8 +643,9 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         const reward = claimCodexMilestone(this._model.profile, id);
         if (reward > 0) {
             this._audio.playUnlockChime();
+            this._spawnFlyingCoins(DESIGN_W * 0.5, DESIGN_H * 0.72, 5);
             this._saveProfile();
-            this._showToast(`图鉴宝箱已领取 +${reward} 金币！`);
+            this._showToast(`领取 +${reward} 金币`);
         }
     }
 
@@ -583,8 +653,9 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         const reward = claimDailyFreeGift(this._model.profile);
         if (reward > 0) {
             this._audio.playUnlockChime();
+            this._spawnFlyingCoins(DESIGN_W * 0.55, DESIGN_H * 0.22, 4);
             this._saveProfile();
-            this._showToast(`每日免费福利 +${reward} 金币已到账！`);
+            this._showToast(`每日免费 +${reward} 金币`);
         }
     }
 
@@ -593,10 +664,10 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         if (changed) {
             this._audio.playUnlockChime();
             this._saveProfile();
-            this._showToast(`已将「${PROP_CATALOG[prop].labelZh}」装备至槽位 ${this._selectedLoadoutSlot + 1}！`);
+            this._showToast(`已装备「${PROP_CATALOG[prop].labelZh}」至槽位 ${this._selectedLoadoutSlot + 1}`);
         } else {
-            this._audio.playPickup(false);
-            this._showToast(`「${PROP_CATALOG[prop].labelZh}」已在当前道具栏中！`);
+            this._audio.playUiClick();
+            this._showToast(`「${PROP_CATALOG[prop].labelZh}」已在道具栏中`);
         }
     }
 
@@ -604,8 +675,9 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         const reward = claimDailyQuest(this._model.profile, questId);
         if (reward > 0) {
             this._audio.playUnlockChime();
+            this._spawnFlyingCoins(DESIGN_W * 0.65, DESIGN_H * 0.52, 4);
             this._saveProfile();
-            this._showToast(`任务赏金已领取 +${reward} 金币！`);
+            this._showToast(`任务奖励 +${reward} 金币`);
         } else {
             this._audio.playWrong();
         }
@@ -615,11 +687,12 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         const reward = claimDailyAllQuestBonus(this._model.profile);
         if (reward > 0) {
             this._audio.playVictoryFanfare();
+            this._spawnFlyingCoins(DESIGN_W * 0.5, DESIGN_H * 0.34, 7);
             this._saveProfile();
-            this._showToast(`黄金大宝箱开启！+${reward} 金币已到账！`);
+            this._showToast(`宝箱开启 +${reward} 金币`);
         } else {
             this._audio.playWrong();
-            this._showToast('先完成并领取全部 3 项日常任务即可开启！');
+            this._showToast('完成全部 3 项任务即可开启');
         }
     }
 
@@ -638,42 +711,55 @@ export class ChainTidyGameEntry extends BaseGameEntry {
 
     private _processModelEvents(): void {
         const events = this._model.drainEvents();
+        let unburySoundPlayed = false;
         for (let i = 0; i < events.length; i++) {
             const ev = events[i];
             switch (ev.type) {
                 case 'pickup':
-                    this._audio.playPickup(ev.isAnchor);
+                    this._audio.playPickup(ev.isAnchor, ev.chainSize);
                     this._vibrate('light');
+                    this._spawnTapBurst(ev.x, ev.y, ev.isAnchor ? '#FBA424' : '#38BDF8', ev.isAnchor ? 'anchor' : 'normal');
                     if (ev.isAnchor) {
-                        this._spawnParticles(ev.x, ev.y + 8, '#FDE68A', 5, false);
+                        this._spawnParticles(ev.x, ev.y + 8, '#FDE68A', 7, true);
                     }
                     if (ev.isAnchor && ev.chainSize > 1) {
                         this._spawnFloat(ev.x, ev.y - 38, `连锁 ×${ev.chainSize}!`, '#FEF08A', '#78350F', 24);
                     }
                     break;
                 case 'item_blocked':
-                    this._audio.playUnbind();
+                    this._audio.playBlockedThud();
+                    this._audio.duckBgmLowpass(0.20, 920);
                     this._vibrate('light');
-                    this._spawnFloat(ev.x, ev.y - 26, '先移开上方杂物!', '#FCA5A5', '#7F1D1D', 19);
+                    this._spawnTapBurst(ev.x, ev.y, '#F43F5E', 'blocked');
+                    this._spawnFloat(ev.x, ev.y - 24, '被压住了', '#FCA5A5', '#7F1D1D', 18);
+                    break;
+                case 'item_unburied':
+                    if (!unburySoundPlayed) {
+                        this._audio.playUnburyPop();
+                        unburySoundPlayed = true;
+                    }
+                    this._spawnParticles(ev.x, ev.y, CATEGORY_MAP[ev.category].accentHex, 4, true);
                     break;
                 case 'hold_park':
-                    this._audio.playUnbind();
+                    this._audio.playHoldPark(ev.count, ev.max);
                     break;
                 case 'hold_danger':
                     this._audio.playUrgentTick();
+                    this._audio.duckBgmLowpass(0.30, 620);
                     this._vibrate('medium');
                     this._shakeMag = Math.max(this._shakeMag, 5);
                     break;
                 case 'hold_flush':
-                    this._audio.playFlickWhoosh();
+                    this._audio.playHoldFlush(ev.count, ev.clutchSave);
                     this._vibrate(ev.clutchSave ? 'heavy' : 'light');
+                    this._spawnParticles(DESIGN_W * 0.5, LAYOUT.holdBarY + 24, '#FACC15', ev.clutchSave ? 18 : 10, true);
                     this._spawnFloat(
                         DESIGN_W * 0.5,
                         LAYOUT.holdBarY - 26,
-                        ev.clutchSave ? `绝境清槽 ×${ev.count}!` : `暂存槽自动装箱 ×${ev.count}!`,
+                        ev.clutchSave ? `绝境清槽 ×${ev.count}` : `自动装箱 ×${ev.count}`,
                         '#FEF08A',
                         ev.clutchSave ? '#991B1B' : '#065F46',
-                        ev.clutchSave ? 27 : 22
+                        ev.clutchSave ? 25 : 21
                     );
                     break;
                 case 'hold_clear':
@@ -681,10 +767,10 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                     this._spawnFloat(
                         DESIGN_W * 0.5,
                         LAYOUT.holdBarY - 26,
-                        ev.reason === 'fever' ? `狂热清槽 ×${ev.count}!` : `一键清槽 ×${ev.count}!`,
+                        `清槽 ×${ev.count}`,
                         '#FEF08A',
                         '#78350F',
-                        25
+                        24
                     );
                     break;
                 case 'box_sealed':
@@ -711,9 +797,6 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                 case 'tape_damage':
                     this._audio.playUnbind();
                     this._spawnParticles(ev.x, ev.y, ev.isCross ? '#FCA5A5' : '#FDE68A', ev.isCross ? 8 : 5, false);
-                    if (ev.isCross) {
-                        this._spawnFloat(ev.x, ev.y - 22, '撕开一层! 再点破封!', '#FEF08A', '#991B1B', 20);
-                    }
                     break;
                 case 'tape_rip':
                     this._audio.playTapeRip();
@@ -724,10 +807,10 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                     this._spawnFloat(
                         ev.x,
                         ev.y - 24,
-                        ev.isCross ? '重胶带破封! +120 +10%狂热!' : '胶带撕开! +80',
+                        ev.isCross ? '破封 +120' : '+80',
                         '#FEF08A',
                         ev.isCross ? '#991B1B' : '#92400E',
-                        ev.isCross ? 24 : 22
+                        ev.isCross ? 23 : 20
                     );
                     break;
                 case 'frost_damage':
@@ -745,6 +828,7 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                     this._vibrate('heavy');
                     this._shakeMag = Math.max(this._shakeMag, 9);
                     this._spawnParticles(ev.x, ev.y, '#FACC15', 20, true);
+                    this._spawnFlyingCoins(ev.x, ev.y, 6);
                     this._spawnFloat(ev.x, ev.y - 28, `财神猪 +${ev.coins}金!`, '#FEF08A', '#78350F', 27);
                     this._saveProfile();
                     break;
@@ -762,11 +846,11 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                     this._spawnParticles(ev.x, ev.y, '#FACC15', 22, true);
                     this._spawnFloat(
                         DESIGN_W * 0.5,
-                        LAYOUT.deskTop + 56,
-                        `急单达成! +${ev.bonusSec}s · +20%狂热!`,
+                        LAYOUT.deskTop + 50,
+                        `急单 +${ev.bonusSec}s!`,
                         '#FEF08A',
                         '#991B1B',
-                        27
+                        25
                     );
                     break;
                 }
@@ -789,42 +873,73 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                     this._spawnParticles(ev.x, ev.y, CATEGORY_MAP[ev.category].accentHex, 6, false);
                     break;
                 case 'collect_pop': {
-                    this._audio.playPop(ev.combo);
+                    this._audio.playPop(ev.combo, ev.category);
                     const catCol = CATEGORY_MAP[ev.category].accentHex;
-                    this._spawnParticles(ev.x, ev.y, catCol, 7, ev.combo >= 4);
+                    const pCount = ev.combo >= 10 ? 11 : ev.combo >= 6 ? 9 : 7;
+                    this._spawnParticles(ev.x, ev.y, catCol, pCount, ev.combo >= 4);
+                    if (ev.combo >= 10) {
+                        this._spawnParticles(ev.x, ev.y, '#FEF08A', 4, true);
+                    }
                     if (this._model.isFeverActive()) {
-                        // Coalesce ultra-rapid Fever vacuum score bursts into clean escalating golden callouts!
+                        // Coalesce rapid Golden Flow 2x score bursts into clean golden callouts!
                         this._feverPopupAccumScore += ev.score;
                         this._feverPopupAccumCount++;
                         this._feverPopupLastX = ev.x;
                         this._feverPopupLastY = ev.y;
                         this._feverPopupFlushTimer = 0.16;
+                    } else if (ev.combo >= 15) {
+                        this._spawnFloat(ev.x, ev.y - 20, `+${ev.score} ★`, '#FDE047', '#881337', 29);
+                    } else if (ev.combo >= 10) {
+                        this._spawnFloat(ev.x, ev.y - 20, `+${ev.score}!`, '#FEF08A', '#92400E', 26);
+                    } else if (ev.combo >= 6) {
+                        this._spawnFloat(ev.x, ev.y - 18, `+${ev.score}`, '#E0F2FE', '#075985', 24);
                     } else {
-                        this._spawnFloat(ev.x, ev.y - 18, `+${ev.score}`, '#FFFFFF', '#2B1B12', ev.combo >= 6 ? 25 : 20);
+                        this._spawnFloat(ev.x, ev.y - 18, `+${ev.score}`, '#FFFFFF', '#2B1B12', 20);
                     }
                     break;
                 }
-                case 'combo_tier':
+                case 'combo_tier': {
+                    this._audio.playComboTierStinger(ev.combo);
+                    this._model.celebrateComboMilestone();
+                    this._vibrate(ev.combo >= 10 ? 'medium' : 'light');
+                    if (ev.combo >= 10) {
+                        this._shakeMag = Math.max(this._shakeMag, ev.combo >= 15 ? 7 : 4.5);
+                    }
+                    const sideCount = ev.combo >= 15 ? 11 : ev.combo >= 10 ? 8 : 5;
+                    this._spawnParticles(DESIGN_W * 0.5 - 138, LAYOUT.deskTop + 34, ev.color, sideCount, true);
+                    this._spawnParticles(DESIGN_W * 0.5 + 138, LAYOUT.deskTop + 34, '#FEF08A', sideCount, true);
                     this._comboBanner.active = true;
                     this._comboBanner.label = ev.label;
                     this._comboBanner.color = ev.color;
                     this._comboBanner.combo = ev.combo;
                     this._comboBanner.t = 0;
-                    this._comboBanner.dur = 1.05;
+                    this._comboBanner.dur = ev.combo >= 10 ? 1.25 : 1.05;
                     break;
+                }
                 case 'bin_land': {
-                    const col = CATEGORY_MAP[ev.category].primaryHex;
-                    this._spawnParticles(ev.x, ev.y - 10, col, 6, true);
+                    this._audio.playBoxLand(ev.fillRatio, ev.category);
+                    const col = CATEGORY_MAP[ev.category].accentHex;
+                    this._spawnParticles(ev.x, ev.y - 16, col, 7, true);
+                    this._spawnParticles(ev.x, ev.y - 16, '#FFFDF5', 3, true);
                     break;
                 }
                 case 'bin_cleared': {
+                    // Crisp 42ms micro-hitstop + 3-stage parcel seal/tape-zip/ship VFX + flying coins to HUD!
+                    this._model.hitstopTimer = Math.max(this._model.hitstopTimer, 0.042);
+                    this._audio.playBoxSealZip();
                     this._audio.playBinClearedChord();
                     this._vibrate('medium');
+                    this._shakeMag = Math.max(this._shakeMag, 6);
                     const spec = CATEGORY_MAP[ev.category];
+                    this._spawnBoxSeal(ev.x, ev.y, ev.category, spec.primaryHex);
                     this._spawnParticles(ev.x, ev.y - 8, '#FACC15', 16, true);
-                    this._spawnParticles(ev.x, ev.y - 8, spec.accentHex, 10, true);
+                    this._spawnParticles(ev.x, ev.y - 8, spec.accentHex, 12, true);
+                    if (ev.bonusCoins > 0) {
+                        this._spawnFlyingCoins(ev.x, ev.y, 4);
+                    }
                     const coinTag = ev.bonusCoins > 0 ? ` +${ev.bonusCoins}金` : '';
-                    this._spawnFloat(ev.x, ev.y + 44, `${spec.shortZh}箱满封! +${ev.bonusScore}${coinTag}`, '#FEF08A', '#78350F', 22);
+                    // Spawn in open desk zone below the box card so upward float NEVER crosses the box progress bar!
+                    this._spawnFloat(ev.x, LAYOUT.deskTop + 38, `满封 +${ev.bonusScore}${coinTag}`, '#FEF08A', '#78350F', 21);
                     break;
                 }
                 case 'wrong_bin':
@@ -835,13 +950,11 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                     break;
                 case 'fever_start':
                     this._audio.playFeverFanfare();
-                    this._audio.setVacuumLoop(true);
                     this._vibrate('heavy');
-                    this._shakeMag = Math.max(this._shakeMag, 10);
-                    this._spawnFloat(DESIGN_W * 0.5, LAYOUT.deskTop + 95, '狂热吸尘开启！', '#FEF08A', '#92400E', 32);
+                    this._shakeMag = Math.max(this._shakeMag, 8);
+                    this._spawnFloat(DESIGN_W * 0.5, LAYOUT.deskTop + 95, '黄金时刻！2×得分 · 暂停计时', '#FEF08A', '#92400E', 27);
                     break;
                 case 'fever_end':
-                    this._audio.setVacuumLoop(false);
                     break;
                 case 'xray_start':
                     this._audio.playXrayPing();
@@ -855,23 +968,23 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                     break;
                 case 'sort_storm': {
                     this._audio.playRainbowStorm();
-                    this._vibrate('heavy');
-                    this._shakeMag = Math.max(this._shakeMag, 10);
+                    this._vibrate('medium');
+                    this._shakeMag = Math.max(this._shakeMag, 7);
                     const spec = CATEGORY_MAP[ev.category];
-                    this._spawnParticles(DESIGN_W * 0.5, 620, spec.accentHex, 24, true);
-                    this._spawnFloat(DESIGN_W * 0.5, 580, `分类风暴! 吸入 ${ev.count} 件!`, '#FEF08A', '#581C87', 28);
+                    this._spawnParticles(DESIGN_W * 0.5, 620, spec.accentHex, 18, true);
+                    this._spawnFloat(DESIGN_W * 0.5, 580, `凑箱 ×${ev.count}!`, '#FEF08A', '#581C87', 26);
                     break;
                 }
                 case 'magnet_surge': {
                     this._audio.playRainbowStorm();
                     this._audio.playMagnetClink();
-                    this._vibrate('heavy');
-                    this._shakeMag = Math.max(this._shakeMag, 12);
+                    this._vibrate('medium');
+                    this._shakeMag = Math.max(this._shakeMag, 8);
                     const bin = this._model.getBin('daily');
                     for (let k = 0; k < ev.targets.length; k++) {
                         this._spawnMagnetArc(bin.centerX, bin.centerY, ev.targets[k].x, ev.targets[k].y);
                     }
-                    this._spawnFloat(DESIGN_W * 0.5, 580, `超级磁暴! 横扫 ${ev.count} 件金属!`, '#FEF08A', '#78350F', 28);
+                    this._spawnFloat(DESIGN_W * 0.5, 580, `磁吸 ×${ev.count}!`, '#FEF08A', '#78350F', 26);
                     break;
                 }
                 case 'scatter':
@@ -885,21 +998,19 @@ export class ChainTidyGameEntry extends BaseGameEntry {
                     this._audio.playUrgentTick();
                     break;
                 case 'victory':
-                    this._audio.setVacuumLoop(false);
                     this._audio.playVictoryFanfare();
                     this._vibrate('heavy');
                     this._victoryRevealSec = 0;
+                    this._victoryStarsChimed = 0;
                     this._saveProfile();
                     for (let k = 0; k < 3; k++) {
                         this._spawnParticles(180 + k * 180, 420, k === 1 ? '#FACC15' : '#34D399', 14, true);
                     }
                     break;
                 case 'clutch_revive':
-                    this._audio.setVacuumLoop(false);
                     this._audio.playWrong();
                     break;
                 case 'fail':
-                    this._audio.setVacuumLoop(false);
                     this._audio.playFail();
                     this._saveProfile();
                     break;
@@ -998,7 +1109,145 @@ export class ChainTidyGameEntry extends BaseGameEntry {
         }
     }
 
+    private _spawnTapBurst(x: number, y: number, color: string, kind: 'normal' | 'anchor' | 'blocked'): void {
+        for (let i = 0; i < this._tapBursts.length; i++) {
+            const b = this._tapBursts[i];
+            if (!b.active) {
+                b.active = true;
+                b.x = x;
+                b.y = y;
+                b.color = color;
+                b.kind = kind;
+                b.t = 0;
+                b.dur = kind === 'anchor' ? 0.28 : 0.21;
+                b.seed = Math.random() * Math.PI * 2;
+                return;
+            }
+        }
+    }
+
+    private _spawnFlyingCoins(sx: number, sy: number, count: number): void {
+        let spawned = 0;
+        const targetX = 618;
+        const targetY = 34;
+        for (let i = 0; i < this._flyingCoins.length && spawned < count; i++) {
+            const c = this._flyingCoins[i];
+            if (c.active) continue;
+            c.active = true;
+            c.sx = sx + (Math.random() - 0.5) * 44;
+            c.sy = sy + (Math.random() - 0.5) * 30;
+            c.cx = (c.sx + targetX) * 0.5 + (Math.random() - 0.5) * 140;
+            c.cy = Math.min(c.sy, targetY) - 40 - Math.random() * 80;
+            c.tx = targetX;
+            c.ty = targetY;
+            c.t = 0;
+            c.dur = 0.46 + Math.random() * 0.14;
+            c.delay = spawned * 0.055;
+            c.index = spawned;
+            spawned++;
+        }
+    }
+
+    private _spawnBoxSeal(x: number, y: number, category: TidyCategory, color: string): void {
+        for (let i = 0; i < this._boxSeals.length; i++) {
+            const s = this._boxSeals[i];
+            if (!s.active) {
+                s.active = true;
+                s.x = x;
+                s.y = y;
+                s.category = category;
+                s.color = color;
+                s.t = 0;
+                s.dur = 0.62;
+                return;
+            }
+        }
+    }
+
+    private _updateUiJuice(dt: number): void {
+        // Elastic modal spring entrance on modal/phase transition
+        const key = `${this._activeModal}|${this._model.phase}`;
+        if (key !== this._lastOverlayKey) {
+            this._lastOverlayKey = key;
+            const isPopup =
+                this._activeModal !== 'none' ||
+                this._model.phase === 'paused' ||
+                this._model.phase === 'revive' ||
+                this._model.phase === 'victory' ||
+                this._model.phase === 'fail';
+            this._uiJuice.modalAnimT = isPopup ? 0 : 1;
+        }
+        if (this._uiJuice.modalAnimT < 1) {
+            this._uiJuice.modalAnimT = Math.min(1, this._uiJuice.modalAnimT + dt / 0.24);
+        }
+
+        // Smooth rolling coin counter
+        const targetCoins = this._model.profile.coins;
+        if (Math.abs(targetCoins - this._uiJuice.displayCoins) < 0.8) {
+            this._uiJuice.displayCoins = targetCoins;
+        } else {
+            this._uiJuice.displayCoins += (targetCoins - this._uiJuice.displayCoins) * Math.min(1, dt * 12);
+        }
+
+        // Smooth easing Fever Bar + surge leading flash
+        const targetFever = this._model.fever;
+        if (targetFever > this._lastFever + 2.5) {
+            this._uiJuice.feverFlashAnim = 1.0;
+        }
+        this._lastFever = targetFever;
+        this._uiJuice.displayFever += (targetFever - this._uiJuice.displayFever) * Math.min(1, dt * 14);
+        if (Math.abs(targetFever - this._uiJuice.displayFever) < 0.25) {
+            this._uiJuice.displayFever = targetFever;
+        }
+
+        // Remaining count drop pop
+        const rem = this._model.getRemainingCount();
+        if (this._lastRemCount > 0 && rem < this._lastRemCount && this._model.phase === 'play') {
+            this._uiJuice.remPopAnim = 1.0;
+        }
+        this._lastRemCount = rem;
+
+        // Combo increment elastic pop
+        if (this._model.combo > this._lastCombo && this._model.combo >= 2) {
+            this._uiJuice.comboPopAnim = 1.0;
+        }
+        this._lastCombo = this._model.combo;
+
+        // Exponential spring decay on micro-pop animations
+        const decay = Math.exp(-10 * dt);
+        this._uiJuice.coinPopAnim = this._uiJuice.coinPopAnim > 0.01 ? this._uiJuice.coinPopAnim * decay : 0;
+        this._uiJuice.remPopAnim = this._uiJuice.remPopAnim > 0.01 ? this._uiJuice.remPopAnim * decay : 0;
+        this._uiJuice.feverFlashAnim = this._uiJuice.feverFlashAnim > 0.01 ? this._uiJuice.feverFlashAnim * Math.exp(-6 * dt) : 0;
+        this._uiJuice.comboPopAnim = this._uiJuice.comboPopAnim > 0.01 ? this._uiJuice.comboPopAnim * decay : 0;
+    }
+
     private _updateVfx(dt: number): void {
+        for (let i = 0; i < this._tapBursts.length; i++) {
+            const b = this._tapBursts[i];
+            if (!b.active) continue;
+            b.t += dt;
+            if (b.t >= b.dur) b.active = false;
+        }
+        for (let i = 0; i < this._boxSeals.length; i++) {
+            const s = this._boxSeals[i];
+            if (!s.active) continue;
+            s.t += dt;
+            if (s.t >= s.dur) s.active = false;
+        }
+        for (let i = 0; i < this._flyingCoins.length; i++) {
+            const c = this._flyingCoins[i];
+            if (!c.active) continue;
+            if (c.delay > 0) {
+                c.delay -= dt;
+                continue;
+            }
+            c.t += dt;
+            if (c.t >= c.dur) {
+                c.active = false;
+                this._uiJuice.coinPopAnim = 1.0;
+                this._audio.playCoinTick(c.index);
+            }
+        }
         for (let i = 0; i < this._particles.length; i++) {
             const p = this._particles[i];
             if (!p.active) continue;
@@ -1150,9 +1399,18 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             this._model.profile.equippedTheme = 'studio';
             this._model.profile.equippedCompanion = 'desk_maneki';
             this._model.startLevel(9, 9991);
-            this._model.combo = 7;
-            this._model.comboTimerSec = 2.8;
-            this._model.score = 1490;
+            this._model.combo = 15;
+            this._model.comboTimerSec = 2.9;
+            this._model.fever = 84;
+            this._model.score = 2490;
+            this._comboBanner.active = true;
+            this._comboBanner.label = '收纳之神!';
+            this._comboBanner.color = '#F43F5E';
+            this._comboBanner.combo = 15;
+            this._comboBanner.t = 0.32;
+            this._comboBanner.dur = 1.25;
+            this._model.companionHappyTimer = 1.4;
+            this._model.companionEmote = '♪';
             this._model.phase = 'play';
         } else if (q.includes('showcase=quests')) {
             this._model.startLevel(5, 7777);
@@ -1289,10 +1547,7 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             this._model.combo = 12;
             this._model.comboTimerSec = 3.0;
             this._model.score = 1920;
-            this._model.pointerDown = true;
-            this._model.pointerX = 360;
-            this._model.pointerY = 660;
-            this._spawnFloat(360, 560, '+450 吸尘×3!', '#FEF08A', '#2B1B12', 27);
+            this._spawnFloat(360, 560, '黄金时刻 · 2×得分!', '#FEF08A', '#78350F', 27);
             this._model.phase = 'play';
         } else if (q.includes('showcase=hold_danger')) {
             this._model.profile.equippedTheme = 'cafe';
@@ -1301,25 +1556,32 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             this._model.combo = 5;
             this._model.comboTimerSec = 2.6;
             this._model.score = 920;
-            // Populate 5/6 Hold Bar slots (1 slot left -> crimson danger alert!)
-            const inactiveCat = (['tech', 'clothing', 'daily'] as const).find(
-                (c) => this._model.findActiveBoxSlotForCategory(c) < 0
-            ) ?? 'daily';
-            const picks = this._model.items.filter((it) => it.category === inactiveCat && !it.isAnchor && it.chainId === null).slice(0, 5);
+            // Populate 6/7 Hold Bar slots (1 slot left -> crimson danger alert + bouncing next-box chevrons!)
+            const nextCat = this._model.getNextQueuedBox()?.category;
+            const inactiveCat =
+                nextCat && this._model.findActiveBoxSlotForCategory(nextCat) < 0
+                    ? nextCat
+                    : (['snack', 'study', 'clothing', 'daily', 'tech'] as const).find(
+                          (c) => this._model.findActiveBoxSlotForCategory(c) < 0
+                      ) ?? 'snack';
+            const picks = this._model.items.filter((it) => it.category === inactiveCat && !it.isAnchor).slice(0, 6);
             for (const p of picks) {
                 const idx = this._model.items.indexOf(p);
                 if (idx >= 0) this._model.items.splice(idx, 1);
                 this._model.holdSlots.push({ uid: p.id + 9000, item: p, category: p.category, arrived: true, popAnim: 0 });
             }
             if (this._model.activeBoxes[0]) {
-                this._model.activeBoxes[0].landedCount = Math.max(1, this._model.activeBoxes[0].capacity - 2);
-                this._model.activeBoxes[0].assignedCount = this._model.activeBoxes[0].landedCount;
+                const b0 = this._model.activeBoxes[0];
+                b0.landedCount = Math.max(1, b0.capacity - 2);
+                b0.assignedCount = b0.landedCount;
+                const sample0 = this._model.items.filter((it) => it.category === b0.category).slice(0, b0.landedCount);
+                b0.recentItems = sample0.map((it) => ({ type: it.type, colorPrimary: it.colorPrimary }));
             }
             this._model.phase = 'play';
         } else if (q.includes('showcase=revive_hold')) {
             this._model.profile.equippedTheme = 'warm_oak';
             this._model.startLevel(4, 7777);
-            const picks = this._model.items.filter((it) => !it.isAnchor && it.chainId === null).slice(0, 6);
+            const picks = this._model.items.filter((it) => !it.isAnchor && it.chainId === null).slice(0, 7);
             for (const p of picks) {
                 const idx = this._model.items.indexOf(p);
                 if (idx >= 0) this._model.items.splice(idx, 1);
@@ -1327,7 +1589,15 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             }
             this._model.failReason = 'hold_full';
             this._model.phase = 'revive';
+        } else if (q.includes('showcase=revive')) {
+            this._model.profile.equippedTheme = 'warm_oak';
+            this._model.startLevel(4, 7777);
+            this._model.items = this._model.items.slice(0, 4);
+            this._model.timeLeftSec = 0;
+            this._model.failReason = 'timeout';
+            this._model.phase = 'revive';
         } else if (q.includes('showcase=victory')) {
+            this._model.profile.winStreak = 3;
             this._model.startLevel(5, 7777);
             this._model.levelIntroTimer = 0;
             this._model.items.length = 0;
@@ -1343,22 +1613,21 @@ export class ChainTidyGameEntry extends BaseGameEntry {
             this._model.lastCoinsEarned = 264;
             this._model.lastStreakBonusCoins = 15;
             this._victoryRevealSec = 1.2;
+            this._victoryStarsChimed = 3;
             this._model.phase = 'victory';
         } else {
             this._model.startLevel(4, 7777);
             this._model.levelIntroTimer = 0;
-            if (this._model.activeBoxes[0]) {
-                this._model.activeBoxes[0].landedCount = 2;
-                this._model.activeBoxes[0].assignedCount = 2;
-                this._model.activeBoxes[0].recentItems = [
-                    { type: 'usb_cable', colorPrimary: '#38BDF8' },
-                    { type: 'mouse', colorPrimary: '#E0F2FE' },
-                ];
-            }
-            if (this._model.activeBoxes[1]) {
-                this._model.activeBoxes[1].landedCount = 1;
-                this._model.activeBoxes[1].assignedCount = 1;
-                this._model.activeBoxes[1].recentItems = [{ type: 'sock', colorPrimary: '#FB7185' }];
+            for (let s = 0; s < 2; s++) {
+                const bx = this._model.activeBoxes[s];
+                if (!bx) continue;
+                const fillN = s === 0 ? 3 : 1;
+                bx.landedCount = fillN;
+                bx.assignedCount = fillN;
+                bx.recentItems = this._model.items
+                    .filter((it) => it.category === bx.category)
+                    .slice(0, fillN)
+                    .map((it) => ({ type: it.type, colorPrimary: it.colorPrimary }));
             }
             this._model.combo = 5;
             this._model.comboTimerSec = 2.6;

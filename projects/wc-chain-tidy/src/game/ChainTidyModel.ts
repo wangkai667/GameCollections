@@ -25,8 +25,9 @@ import {
     LevelBlueprint,
     LevelEventKind,
     LOOSE_CLOTHING_POOL,
-    LOOSE_DAILY_NONMETAL_POOL,
     LOOSE_METAL_POOL,
+    LOOSE_SNACK_POOL,
+    LOOSE_STUDY_POOL,
     LOOSE_TECH_POOL,
     PropKind,
     SOCK_PALETTES,
@@ -143,6 +144,7 @@ export interface HoldSlotItem {
     category: TidyCategory;
     arrived: boolean;
     popAnim: number;
+    displayX?: number;
 }
 
 export interface FlyingItem {
@@ -184,6 +186,7 @@ export interface BinState {
 export type TidyEvent =
     | { type: 'pickup'; x: number; y: number; isAnchor: boolean; chainSize: number }
     | { type: 'item_blocked'; x: number; y: number }
+    | { type: 'item_unburied'; x: number; y: number; category: TidyCategory }
     | { type: 'hold_park'; x: number; y: number; category: TidyCategory; count: number; max: number }
     | { type: 'hold_danger'; count: number; max: number }
     | { type: 'hold_flush'; count: number; category: TidyCategory; clutchSave: boolean }
@@ -203,7 +206,7 @@ export type TidyEvent =
     | { type: 'flick_assist'; x: number; y: number; category: TidyCategory }
     | { type: 'collect_pop'; x: number; y: number; category: TidyCategory; combo: number; score: number; chainBurst: number }
     | { type: 'combo_tier'; label: string; color: string; combo: number }
-    | { type: 'bin_land'; x: number; y: number; category: TidyCategory }
+    | { type: 'bin_land'; x: number; y: number; category: TidyCategory; fillRatio: number }
     | { type: 'bin_cleared'; x: number; y: number; category: TidyCategory; bonusScore: number; bonusCoins: number }
     | { type: 'wrong_bin'; x: number; y: number; category: TidyCategory }
     | { type: 'fever_start'; durationSec: number; fromProp: boolean }
@@ -335,7 +338,8 @@ export class ChainTidyModel {
     private _initBins(): void {
         this.bins = [];
         const totalW = LAYOUT.deskRight - LAYOUT.deskLeft + 4;
-        const binW = (totalW - LAYOUT.binsGap * 2) / 3;
+        const count = Math.max(1, CATEGORIES.length);
+        const binW = (totalW - LAYOUT.binsGap * (count - 1)) / count;
         const startX = LAYOUT.binsPadX;
         for (let i = 0; i < CATEGORIES.length; i++) {
             const cat = CATEGORIES[i];
@@ -413,10 +417,31 @@ export class ChainTidyModel {
         return this.freezeTimerSec > 0;
     }
 
+    /** Normalized 0..1 level clear progress (drives smooth rhythmic BGM tempo & final sprint cues). */
+    public getClearProgress(): number {
+        if (this.initialItemCount <= 0) return 0;
+        const cleared = this.initialItemCount - this.getRemainingCount();
+        return Math.max(0, Math.min(1, cleared / this.initialItemCount));
+    }
+
+    /** Triggers joyful music-note bop on the desk companion during high combo milestones. */
+    public celebrateComboMilestone(): void {
+        this._triggerCompanionJoy('♪');
+    }
+
     private _triggerCompanionJoy(emote: '♥' | '★' | '♪' = '♥'): void {
         if (this.profile.equippedCompanion === 'none') return;
         this.companionHappyTimer = 1.65;
         this.companionEmote = emote;
+    }
+
+    /** Cozy Easter egg: tapping the resting desk companion makes it hop, purr and cycle emotes! */
+    public petCompanion(): boolean {
+        if (this.profile.equippedCompanion === 'none') return false;
+        const next: '♥' | '★' | '♪' =
+            this.companionEmote === '♥' ? '♪' : this.companionEmote === '♪' ? '★' : '♥';
+        this._triggerCompanionJoy(next);
+        return true;
     }
 
     public getRemainingCount(): number {
@@ -424,7 +449,7 @@ export class ChainTidyModel {
     }
 
     public isHoldBarDanger(): boolean {
-        return !this.isFeverActive() && this.holdSlots.length >= this.holdMaxSlots - 1;
+        return this.holdSlots.length >= this.holdMaxSlots - 1;
     }
 
     public getActiveBoxRect(slotIdx: 0 | 1): { x: number; y: number; w: number; h: number; centerX: number; centerY: number } {
@@ -527,19 +552,20 @@ export class ChainTidyModel {
         this.ddaAssistLevel = Math.min(2, retryFails);
         this.ddaBonusTimeSec = this.ddaAssistLevel >= 2 ? 6 : this.ddaAssistLevel === 1 ? 3 : 0;
 
-        this.maxTimeSec = this.blueprint.maxTimeSec + perks.bonusTimeSec + this.ddaBonusTimeSec;
+        const headstartTime = opts?.startFeverBuff ? TIDY_RULES.headstartBonusSec : 0;
+        this.maxTimeSec = this.blueprint.maxTimeSec + perks.bonusTimeSec + this.ddaBonusTimeSec + headstartTime;
         this.timeLeftSec = this.maxTimeSec;
         this.score = 0;
         this.combo = 0;
         this.maxComboRun = 0;
         this.comboTimerSec = 0;
 
-        // Starting Fever from Companion Perk + Fiesta Bonus + DDA Momentum + optional Headstart Buff
+        // Starting Golden Flow Gauge from Companion Perk + Fiesta Bonus + DDA Momentum + optional Headstart Buff
         let initFever = perks.bonusFeverPct;
         if (this.blueprint.isFiesta && this.mode === 'campaign') initFever += 35;
         if (this.ddaAssistLevel >= 2) initFever += 15;
         if (opts?.startFeverBuff) {
-            initFever = Math.max(initFever, 60);
+            initFever = Math.max(initFever, 35);
             this.headstartUsedThisLevel = true;
         } else {
             this.headstartUsedThisLevel = false;
@@ -609,15 +635,21 @@ export class ChainTidyModel {
         this._initBins();
         this._rng = makeRng(seed);
 
-        const padX = 90;
-        const padTop = 76;
-        const padBot = 82;
+        const padX = 76;
+        const padTop = 64;
+        const padBot = 68;
         const minX = LAYOUT.deskLeft + padX;
         const maxX = LAYOUT.deskRight - padX;
         const minY = LAYOUT.deskTop + padTop;
         const maxY = LAYOUT.deskBottom - padBot;
 
         const randRange = (lo: number, hi: number): number => lo + this._rng() * (hi - lo);
+        const activeCats: TidyCategory[] =
+            this.blueprint.activeCategoryCount === 3
+                ? ['tech', 'clothing', 'daily']
+                : this.blueprint.activeCategoryCount === 4
+                  ? ['tech', 'clothing', 'daily', 'snack']
+                  : ['tech', 'clothing', 'daily', 'snack', 'study'];
 
         // Art-Directed Handcrafted Spatial Board Formation slots (preserving role geometry!)
         const totalAnchors =
@@ -665,10 +697,10 @@ export class ChainTidyModel {
 
         const spawnedAnchors: Array<{ item: TidyItem; ringRole: 'core' | 'outer' | 'mid' }> = [];
 
-        // 1. Power Strip Chains (tech: 3..4 children)
+        // 1. Power Strip Chains (tech: 2..3 attached cables/adapters -> 3..4 item treasure pull!)
         for (let g = 0; g < this.blueprint.powerStripGroups; g++) {
             const pos = takeMainSlot();
-            const childCount = 3 + (this._rng() > 0.52 ? 1 : 0);
+            const childCount = 2 + (this._rng() > 0.55 ? 1 : 0);
             const cordColor = CABLE_COLORS[g % CABLE_COLORS.length];
             const anchor = this._spawnItem('power_strip', pos.x, pos.y, randRange(-0.24, 0.24), undefined, undefined, true);
             spawnedAnchors.push({ item: anchor, ringRole: pos.ringRole });
@@ -705,10 +737,10 @@ export class ChainTidyModel {
             this.chains.push(chain);
         }
 
-        // 2. Clothesline Chains (clothing: 3..4 striped socks)
+        // 2. Clothesline Chains (clothing: 2..3 striped socks -> 3..4 item treasure pull!)
         for (let g = 0; g < this.blueprint.clotheslineGroups; g++) {
             const pos = takeMainSlot();
-            const childCount = 3 + (this._rng() > 0.48 ? 1 : 0);
+            const childCount = 2 + (this._rng() > 0.50 ? 1 : 0);
             const anchor = this._spawnItem('clothesline', pos.x, pos.y, randRange(-0.16, 0.16), undefined, undefined, true);
             spawnedAnchors.push({ item: anchor, ringRole: pos.ringRole });
             const chain: TidyChain = {
@@ -745,10 +777,10 @@ export class ChainTidyModel {
             this.chains.push(chain);
         }
 
-        // 3. Horseshoe Magnet Chains (daily: 2..3 metal pieces + dynamic snowball!)
+        // 3. Horseshoe Magnet Chains (daily/metal: 2 attached metal pieces + dynamic nearby metal snap!)
         for (let g = 0; g < this.blueprint.magnetGroups; g++) {
             const pos = takeMainSlot();
-            const childCount = 2 + (this._rng() > 0.5 ? 1 : 0);
+            const childCount = 2;
             const anchor = this._spawnItem('magnet', pos.x, pos.y, randRange(-0.4, 0.4), undefined, undefined, true);
             spawnedAnchors.push({ item: anchor, ringRole: pos.ringRole });
             const chain: TidyChain = {
@@ -801,7 +833,17 @@ export class ChainTidyModel {
             };
             tray.chainId = chain.id;
             const riderCount = 3 + (this._rng() > 0.5 ? 1 : 0);
-            const riderPools: readonly TidyItemType[] = ['mug', 'coin', 'key', 'tape', 'mouse', 'flash_drive', 'beanie'];
+            const allRiders: readonly TidyItemType[] = [
+                'boba_tea',
+                'matcha_donut',
+                'pen_set',
+                'sticky_notes',
+                'coin',
+                'key',
+                'mouse',
+                'beanie',
+            ];
+            const riderPools = allRiders.filter((t) => activeCats.includes(ITEM_CATALOG[t].category));
             for (let r = 0; r < riderCount; r++) {
                 const ox = (r % 2 === 0 ? -1 : 1) * randRange(18, 34);
                 const oy = (r < 2 ? -1 : 1) * randRange(12, 24);
@@ -842,7 +884,7 @@ export class ChainTidyModel {
             };
             bow.chainId = chain.id;
             const bundlePool: readonly TidyItemType[] = ['slipper_plush', 'beanie', 'tshirt', 'scarf', 'mitten'];
-            const count = 3 + (this._rng() > 0.55 ? 1 : 0);
+            const count = 2 + (this._rng() > 0.55 ? 1 : 0);
             for (let b = 0; b < count; b++) {
                 const ang = (b / count) * Math.PI * 2 + 0.4;
                 const dist = randRange(54, 72);
@@ -882,14 +924,24 @@ export class ChainTidyModel {
             this._spawnItem(mType, lp.x, lp.y, randRange(-Math.PI, Math.PI));
         }
 
-        // 6. Remaining Loose Clutter (placed harmoniously with the stage's spatial formation!)
-        const loosePools: readonly (readonly TidyItemType[])[] = [
-            LOOSE_TECH_POOL,
-            LOOSE_CLOTHING_POOL,
-            LOOSE_DAILY_NONMETAL_POOL,
-        ];
+        // 6. Lush Multi-Layer Loose Clutter Mountain across ALL Active Color-Coded Categories!
+        // Weight snack (green) & study (purple) generously so all 5 categories get balanced 2..4 boxes each!
+        const loosePools: Array<readonly TidyItemType[]> =
+            this.blueprint.activeCategoryCount === 3
+                ? [LOOSE_TECH_POOL, LOOSE_CLOTHING_POOL, LOOSE_METAL_POOL]
+                : this.blueprint.activeCategoryCount === 4
+                  ? [LOOSE_SNACK_POOL, LOOSE_SNACK_POOL, LOOSE_TECH_POOL, LOOSE_CLOTHING_POOL, LOOSE_METAL_POOL]
+                  : [
+                        LOOSE_SNACK_POOL,
+                        LOOSE_STUDY_POOL,
+                        LOOSE_SNACK_POOL,
+                        LOOSE_STUDY_POOL,
+                        LOOSE_TECH_POOL,
+                        LOOSE_CLOTHING_POOL,
+                        LOOSE_METAL_POOL,
+                    ];
         for (let i = 0; i < this.blueprint.looseOtherCount; i++) {
-            const pool = loosePools[i % 3];
+            const pool = loosePools[i % loosePools.length];
             const itemType = pool[Math.floor(this._rng() * pool.length)];
             let c1: string | undefined;
             let c2: string | undefined;
@@ -909,7 +961,10 @@ export class ChainTidyModel {
                 false,
                 this.blueprint.looseOtherCount
             );
-            this._spawnItem(itemType, lp.x, lp.y, randRange(-Math.PI, Math.PI), c1, c2);
+            const spawned = this._spawnItem(itemType, lp.x, lp.y, randRange(-Math.PI, Math.PI), c1, c2);
+            // Stratified 3..4 vertical depth tiers so upper clutter naturally nests atop deeper layers!
+            const layerTier = i % 4;
+            spawned.z = 24 + layerTier * 26 + (i % 11);
         }
 
         // 7. v1.1 Tactical Masking Tape & v7.0 Elite X-Cross Heavy Tape (ring_fortress seals outer ring first!)
@@ -1027,10 +1082,11 @@ export class ChainTidyModel {
             }
         }
 
-        // Soft 4-pass spatial separation + companion sanctuary corner guard so clutter never sits on your desk pet!
+        // Soft 2-pass intra-layer separation (preserves genuine 3..4 layer vertical clutter-mountain depth!)
+        // + companion sanctuary corner guard so clutter never sits on your desk pet!
         const petGuardX = LAYOUT.deskRight - 118;
         const petGuardY = LAYOUT.deskBottom - 112;
-        for (let pass = 0; pass < 4; pass++) {
+        for (let pass = 0; pass < 2; pass++) {
             for (let i = 0; i < this.items.length; i++) {
                 const a = this.items[i];
                 if (a.chainId === null && a.x > petGuardX && a.y > petGuardY) {
@@ -1040,12 +1096,14 @@ export class ChainTidyModel {
                 if (a.chainId !== null) continue;
                 for (let j = i + 1; j < this.items.length; j++) {
                     const b = this.items[j];
+                    // Allow distinct vertical Z-layers to nestle naturally on top of each other like a real clutter mountain!
+                    if (Math.abs(a.z - b.z) > 18) continue;
                     const dx = a.x - b.x;
                     const dy = a.y - b.y;
                     const dist = Math.hypot(dx, dy);
-                    const minDist = (a.radius + b.radius) * 0.80;
+                    const minDist = (a.radius + b.radius) * 0.62;
                     if (dist > 0.1 && dist < minDist) {
-                        const push = (minDist - dist) * 0.56;
+                        const push = (minDist - dist) * 0.42;
                         const nx = dx / dist;
                         const ny = dy / dist;
                         a.x = this._clampDeskX(a.x + nx * push, 30);
@@ -1059,12 +1117,12 @@ export class ChainTidyModel {
             }
         }
 
-        // Adaptive readability scale on high-density Fiesta & late-game boards (60+ items stay airy & crisp!)
+        // Chunky, appetizing mobile readability scale even on lush 60..76 item mountains!
         const boardScale =
-            this.items.length >= 68 ? 0.86 : this.items.length >= 56 ? 0.90 : this.items.length >= 44 ? 0.94 : 1.0;
+            this.items.length >= 72 ? 0.88 : this.items.length >= 58 ? 0.91 : this.items.length >= 46 ? 0.95 : 1.0;
         for (let i = 0; i < this.items.length; i++) {
             const it = this.items[i];
-            it.baseScale = it.isAnchor ? Math.min(1.0, Math.max(0.92, boardScale + 0.04)) : boardScale;
+            it.baseScale = it.isAnchor ? Math.min(1.0, Math.max(0.93, boardScale + 0.04)) : boardScale;
             it.scale = it.baseScale;
             this.getBin(it.category).totalCount++;
         }
@@ -1084,15 +1142,32 @@ export class ChainTidyModel {
         // v8.0 True Spatial Occlusion Covers (Lv 2+: deliberately place 1..2 covering items over buried anchors!)
         this._spawnOcclusionCovers(effectiveBury);
 
-        // v8.0 Build Interleaved Rotating Order Box Queue + Activate Top 2 Distinct Category Boxes!
+        // v9.0 Build Interleaved 5-Category Rotating Order Box Queue + Activate Top 2 Distinct Boxes!
         this._initOrderBoxes();
+
+        // Opening Flow Guarantee: ensure at least 3 unoccluded desk items immediately match the first 2 active boxes!
+        this.recomputeOcclusion(false);
+        const topMatchCount = this.items.filter(
+            (it) => !it.occluded && this.findActiveBoxSlotForCategory(it.category) !== -1
+        ).length;
+        if (topMatchCount < 3) {
+            let lifted = 0;
+            for (let i = 0; i < this.items.length && topMatchCount + lifted < 4; i++) {
+                const it = this.items[i];
+                if (it.occluded && !it.isAnchor && this.findActiveBoxSlotForCategory(it.category) !== -1) {
+                    it.z = ++this._zCounter + 120;
+                    lifted++;
+                }
+            }
+            this.recomputeOcclusion(false);
+        }
 
         this.phase = 'play';
     }
 
     private _splitBoxCapacities(total: number, target = TIDY_RULES.boxTargetCapacity): number[] {
         if (total <= 0) return [];
-        if (total <= 6) return [total];
+        if (total <= 5) return [total];
         const count = Math.max(2, Math.round(total / target));
         const base = Math.floor(total / count);
         const rem = total % count;
@@ -1106,8 +1181,16 @@ export class ChainTidyModel {
         this.boxQueue = [];
         this.sealedBoxCount = 0;
 
-        // Order categories so Rush Order (if active) or Tech/Clothing start live right at the top!
-        const baseOrder: TidyCategory[] = ['tech', 'clothing', 'daily'];
+        // Dynamically build boxes for all active categories (3 on Lv1, 4 on Lv2, full 5 on Lv3+!)
+        const allCats: TidyCategory[] = CATEGORIES.map((c) => c.id);
+        const baseOrder: TidyCategory[] = allCats.filter((c) => this.getBin(c).totalCount > 0);
+        // Rotate starting order subtly on Lv 3+ so Snack (Green) and Study (Purple) frequently lead!
+        if (this.level >= 3 && baseOrder.length >= 4) {
+            const shift = (this.level - 1) % baseOrder.length;
+            const rotated = [...baseOrder.slice(shift), ...baseOrder.slice(0, shift)];
+            baseOrder.length = 0;
+            baseOrder.push(...rotated);
+        }
         if (this.rushOrderActive && this.rushOrderCat) {
             const idx = baseOrder.indexOf(this.rushOrderCat);
             if (idx > 0) {
@@ -1116,7 +1199,13 @@ export class ChainTidyModel {
             }
         }
 
-        const perCatQueues: Record<TidyCategory, OrderBox[]> = { tech: [], clothing: [], daily: [] };
+        const perCatQueues: Record<TidyCategory, OrderBox[]> = {
+            tech: [],
+            clothing: [],
+            daily: [],
+            snack: [],
+            study: [],
+        };
         for (let c = 0; c < baseOrder.length; c++) {
             const cat = baseOrder[c];
             const total = this.getBin(cat).totalCount;
@@ -1230,7 +1319,8 @@ export class ChainTidyModel {
                 }
             }
             if (triggerUnburyPop && wasOccluded && !a.occluded) {
-                a.popFlash = Math.max(a.popFlash, 0.28);
+                a.popFlash = Math.max(a.popFlash, 0.48);
+                this.events.push({ type: 'item_unburied', x: a.x, y: a.y, category: a.category });
             }
         }
     }
@@ -1309,6 +1399,67 @@ export class ChainTidyModel {
                     x: Math.max(minX, Math.min(maxX, ax)),
                     y: Math.max(minY, Math.min(maxY, ay)),
                     ringRole: 'mid',
+                });
+            }
+        } else if (formation === 'crossroads_plaza') {
+            // High-Level Crossroads Plaza: 1 hub anchor at exact center + 4 cardinal avenue arms!
+            const cardinalOffsets: readonly [number, number][] = [
+                [0, -0.76],
+                [0.78, 0],
+                [0, 0.76],
+                [-0.78, 0],
+                [0.44, 0],
+                [-0.44, 0],
+                [0, -0.42],
+                [0, 0.42],
+            ];
+            for (let i = 0; i < count; i++) {
+                if (i === 0) {
+                    coords.push({
+                        x: cx + randRange(-14, 14),
+                        y: cy + randRange(-14, 14),
+                        ringRole: 'core',
+                    });
+                } else {
+                    const [ox, oy] = cardinalOffsets[(i - 1) % cardinalOffsets.length];
+                    coords.push({
+                        x: Math.max(minX, Math.min(maxX, cx + ox * spanX + randRange(-14, 14))),
+                        y: Math.max(minY, Math.min(maxY, cy + oy * spanY + randRange(-14, 14))),
+                        ringRole: i <= 4 ? 'outer' : 'mid',
+                    });
+                }
+            }
+        } else if (formation === 'hourglass_vault') {
+            // High-Level Hourglass Vault: wide upper & lower treasure chambers pinching through a tense central waist!
+            const vaultSlots: readonly [number, number, 'core' | 'outer' | 'mid'][] = [
+                [0, 0, 'core'],
+                [-0.64, -0.72, 'outer'],
+                [0.64, -0.72, 'outer'],
+                [-0.64, 0.72, 'outer'],
+                [0.64, 0.72, 'outer'],
+                [0, -0.78, 'mid'],
+                [0, 0.78, 'mid'],
+                [-0.22, 0.04, 'mid'],
+            ];
+            for (let i = 0; i < count; i++) {
+                const [ox, oy, role] = vaultSlots[i % vaultSlots.length];
+                coords.push({
+                    x: Math.max(minX, Math.min(maxX, cx + ox * spanX + randRange(-16, 16))),
+                    y: Math.max(minY, Math.min(maxY, cy + oy * spanY + randRange(-14, 14))),
+                    ringRole: role,
+                });
+            }
+        } else if (formation === 'triple_terraces') {
+            // High-Level Triple Terraces: 3 distinct horizontal shelf bands (top / mid / bottom) for layered shelf-clearing!
+            const shelfYs = [minY + spanY * 0.24, cy, maxY - spanY * 0.24];
+            for (let i = 0; i < count; i++) {
+                const shelf = i % 3;
+                const posOnShelf = Math.floor(i / 3);
+                const xBias = posOnShelf % 2 === 0 ? -0.52 + (shelf - 1) * 0.14 : 0.52 - (shelf - 1) * 0.14;
+                coords.push({
+                    x: Math.max(minX, Math.min(maxX, cx + xBias * spanX + randRange(-18, 18))),
+                    y: Math.max(minY, Math.min(maxY, shelfYs[shelf] + randRange(-16, 16))),
+                    ringRole: shelf === 1 ? 'core' : 'outer',
                 });
             }
         } else {
@@ -1390,9 +1541,49 @@ export class ChainTidyModel {
             const y = minY + t * (maxY - minY) - spread * 0.5;
             return { x: this._clampDeskX(x, 32), y: this._clampDeskY(y, 32) };
         }
+        if (formation === 'crossroads_plaza') {
+            // Intersecting horizontal & vertical clutter avenues meeting at the central plaza!
+            const horizontal = idx % 2 === 0;
+            if (horizontal) {
+                const x = randRange(minX - 18, maxX + 18);
+                const y = cy + randRange(-88, 88);
+                return { x: this._clampDeskX(x, 34), y: this._clampDeskY(y, 34) };
+            }
+            const x = cx + randRange(-92, 92);
+            const y = randRange(minY - 12, maxY + 12);
+            return { x: this._clampDeskX(x, 34), y: this._clampDeskY(y, 34) };
+        }
+        if (formation === 'hourglass_vault') {
+            // Wide symmetric top & bottom chambers funneling through a narrow sparkling waist!
+            const u = isMetal
+                ? randRange(0.34, 0.66)
+                : idx % 2 === 0
+                  ? randRange(0.02, 0.44)
+                  : randRange(0.56, 0.98);
+            const distFromMid = Math.abs(u * 2 - 1);
+            const halfW = spanX * (0.26 + 0.74 * Math.pow(distFromMid, 1.25));
+            const x = cx + randRange(-halfW, halfW);
+            const y = minY - 6 + u * (maxY - minY + 12);
+            return { x: this._clampDeskX(x, 34), y: this._clampDeskY(y, 34) };
+        }
+        if (formation === 'triple_terraces') {
+            // Three clean horizontal terraced shelves with balanced horizontal spread!
+            const row = idx % 3;
+            const shelfY = row === 0 ? minY + spanY * 0.24 : row === 1 ? cy : maxY - spanY * 0.24;
+            const nPerShelf = Math.max(1, Math.ceil(poolTotal / 3));
+            const colT = ((Math.floor(idx / 3) % nPerShelf) + 0.5) / nPerShelf;
+            const x = minX - 16 + colT * (maxX - minX + 32) + randRange(-26, 26);
+            const y = shelfY + randRange(-38, 38);
+            return { x: this._clampDeskX(x, 34), y: this._clampDeskY(y, 34) };
+        }
+        // Default classic_spread & fiesta_mosaic: balanced golden-angle oval clutter mound (never lopsided!)
+        const n = Math.max(1, poolTotal);
+        const normIdx = (idx % n) + 0.5;
+        const ang = idx * 2.3999632 + randRange(-0.22, 0.22);
+        const rad = Math.sqrt(normIdx / n) * randRange(0.84, 1.02);
         return {
-            x: this._clampDeskX(randRange(minX - 28, maxX + 28), 32),
-            y: this._clampDeskY(randRange(minY - 14, maxY + 20), 32),
+            x: this._clampDeskX(cx + Math.cos(ang) * spanX * 0.96 * rad, 34),
+            y: this._clampDeskY(cy + Math.sin(ang) * spanY * 0.94 * rad, 34),
         };
     }
 
@@ -1497,7 +1688,7 @@ export class ChainTidyModel {
         }
     }
 
-    /** Unified tap-to-fly pointer down on playfield (Tap item/anchor to auto-fly into matching bin, rip Tape/Frost, or Fever Vacuum!). */
+    /** Unified tap-to-fly pointer down on playfield (always respects occlusion, boxes & Hold Bar — zero OP vacuum cheat!). */
     public onPointerDown(x: number, y: number): boolean {
         if (this.phase !== 'play') return false;
         this.pointerDown = true;
@@ -1508,16 +1699,6 @@ export class ChainTidyModel {
         this.swipeActiveForTape = false;
         this._swipeGestureDmg.clear();
         this.draggingItemId = null;
-
-        if (this.isFeverActive()) {
-            if (this.goldenPiggy.active && !this.goldenPiggy.caught) {
-                if (Math.hypot(x - this.goldenPiggy.x, y - this.goldenPiggy.y) <= this.goldenPiggy.radius + 36) {
-                    this._catchGoldenPiggy();
-                }
-            }
-            this._triggerFeverTapBurst(x, y);
-            return true;
-        }
 
         // 0. Check tap on Golden Lucky Piggy Patrol first!
         if (this.goldenPiggy.active && !this.goldenPiggy.caught) {
@@ -1560,6 +1741,7 @@ export class ChainTidyModel {
             }
         }
 
+        this.recomputeOcclusion(false);
         const picked = this._pickTopItemAt(x, y);
         if (!picked) {
             this.swipeActiveForTape = true; // Allow swiping across tape/frost seals from empty desk
@@ -1581,10 +1763,20 @@ export class ChainTidyModel {
             return true;
         }
 
-        // Check spatial occlusion before flying (buried items shake & prompt player to clear cover first!)
-        this.recomputeOcclusion(false);
+        // Check spatial occlusion before flying (buried item shudders AND blocking top cover items wiggle-pop to guide the eye!)
         if (picked.occluded) {
             picked.blockedShake = 0.28;
+            for (let i = 0; i < this.items.length; i++) {
+                const other = this.items[i];
+                if (other.id === picked.id || other.z <= picked.z) continue;
+                const thresh = (other.radius + picked.radius) * TIDY_RULES.occlusionOverlapRatio;
+                const dx = other.x - picked.x;
+                const dy = other.y - picked.y;
+                if (dx * dx + dy * dy < thresh * thresh) {
+                    other.blockedShake = Math.max(other.blockedShake, 0.22);
+                    other.popFlash = Math.max(other.popFlash, 0.75);
+                }
+            }
             this.events.push({ type: 'item_blocked', x: picked.x, y: picked.y });
             return true;
         }
@@ -1804,10 +1996,27 @@ export class ChainTidyModel {
             return true;
         }
 
-        if (kind === 'vacuum') {
-            if (this.isFeverActive()) return false;
-            this.props.vacuum--;
-            this._activateFever(TIDY_RULES.feverPropDurationSec, true);
+        if (kind === 'hold_clear') {
+            if (this.holdSlots.length === 0 && this.items.length === 0) return false;
+            this.props.hold_clear--;
+            this.draggingItemId = null;
+            this._triggerCompanionJoy('★');
+            if (this.holdSlots.length > 0) {
+                this._flushHoldBarPartial(TIDY_RULES.holdClearPropCount, 'prop');
+            } else {
+                // If Hold Bar is empty, pack up to 2 unoccluded matching items cleanly so the prop is never wasted!
+                this.recomputeOcclusion(false);
+                const picks = this.items
+                    .filter((it) => !it.occluded && this.findActiveBoxSlotForCategory(it.category) !== -1)
+                    .slice(0, 2);
+                const fallback = picks.length > 0 ? picks : this.items.filter((it) => !it.occluded).slice(0, 2);
+                for (let i = 0; i < fallback.length; i++) {
+                    this._breakSealsOnItem(fallback[i]);
+                    this._collectSingleDirectItem(fallback[i], i * 0.055);
+                }
+                this.recomputeOcclusion(true);
+                this.events.push({ type: 'hold_clear', count: fallback.length, reason: 'prop' });
+            }
             return true;
         }
 
@@ -1820,61 +2029,58 @@ export class ChainTidyModel {
         }
 
         if (kind === 'sort_storm') {
-            if (this.items.length === 0 && this.holdSlots.length === 0) return false;
+            if (this.items.length === 0) return false;
             this.props.sort_storm--;
             this.draggingItemId = null;
             this._triggerCompanionJoy('★');
+            this.recomputeOcclusion(false);
 
-            // 1. First flush ALL items stuck in Hold Bar (ultimate overflow lifesaver!)
-            const holdCleared = this._flushAllHoldBarDirect('prop');
-            const deskBudget = Math.max(0, TIDY_RULES.sortStormMaxCount - Math.min(4, holdCleared));
-
-            // 2. Pick dominant remaining category on desk (preferring active box category)
-            const counts: Record<TidyCategory, number> = { tech: 0, clothing: 0, daily: 0 };
-            for (let i = 0; i < this.items.length; i++) counts[this.items[i].category]++;
-            let bestCat: TidyCategory = 'tech';
-            if (counts.clothing > counts[bestCat]) bestCat = 'clothing';
-            if (counts.daily > counts[bestCat]) bestCat = 'daily';
-            const picks = this.items.filter((it) => it.category === bestCat).slice(0, deskBudget);
+            // Pick an active box category (else dominant desk category) and cleanly pack up to 3 unoccluded items!
+            const activeCat = this.activeBoxes[0]?.category ?? this.activeBoxes[1]?.category;
+            let bestCat: TidyCategory = activeCat ?? 'tech';
+            if (!activeCat) {
+                const counts: Record<TidyCategory, number> = { tech: 0, clothing: 0, daily: 0, snack: 0, study: 0 };
+                for (let i = 0; i < this.items.length; i++) counts[this.items[i].category]++;
+                for (let c = 0; c < CATEGORIES.length; c++) {
+                    const cid = CATEGORIES[c].id;
+                    if (counts[cid] > counts[bestCat]) bestCat = cid;
+                }
+            }
+            const freeMatches = this.items.filter((it) => it.category === bestCat && !it.occluded);
+            const allMatches = freeMatches.length >= TIDY_RULES.sortStormMaxCount
+                ? freeMatches
+                : [...freeMatches, ...this.items.filter((it) => it.category === bestCat && it.occluded)];
+            const picks = allMatches.slice(0, TIDY_RULES.sortStormMaxCount);
             for (let i = 0; i < picks.length; i++) {
                 this._breakSealsOnItem(picks[i]);
-                this._collectSingleVacuumItem(picks[i], (holdCleared + i) * 0.05);
+                this._collectSingleDirectItem(picks[i], i * 0.055);
             }
             this.recomputeOcclusion(true);
             this.hitstopTimer = 0.024;
-            this.events.push({ type: 'sort_storm', category: bestCat, count: holdCleared + picks.length });
+            this.events.push({ type: 'sort_storm', category: bestCat, count: picks.length });
             return true;
         }
 
         if (kind === 'magnet_surge') {
-            const holdMetals = this.holdSlots.filter((s) => s.item.isMetal || s.item.type === 'magnet');
-            const deskMetals = this.items
-                .filter((it) => it.isMetal || it.type === 'magnet')
-                .slice(0, 12);
-            if (holdMetals.length === 0 && deskMetals.length === 0) return false;
+            this.recomputeOcclusion(false);
+            const freeMetals = this.items.filter((it) => !it.occluded && (it.isMetal || it.type === 'magnet'));
+            const buriedMetals = this.items.filter((it) => it.occluded && (it.isMetal || it.type === 'magnet'));
+            const deskMetals = [...freeMetals, ...buriedMetals].slice(0, TIDY_RULES.magnetSurgeMaxCount);
+            if (deskMetals.length === 0) return false;
 
             this.props.magnet_surge--;
             this.draggingItemId = null;
             this._triggerCompanionJoy('★');
             const targets: Array<{ x: number; y: number }> = [];
-            let seq = 0;
-            for (let i = 0; i < holdMetals.length; i++) {
-                const slot = holdMetals[i];
-                const hIdx = this.holdSlots.indexOf(slot);
-                if (hIdx < 0) continue;
-                const rect = this.getHoldSlotRect(hIdx);
-                targets.push({ x: rect.centerX, y: rect.centerY });
-                this._collectSingleFromHoldDirect(hIdx, seq++ * 0.045);
-            }
             for (let i = 0; i < deskMetals.length; i++) {
                 const it = deskMetals[i];
                 targets.push({ x: it.x, y: it.y });
                 this._breakSealsOnItem(it);
-                this._collectSingleVacuumItem(it, seq++ * 0.05);
+                this._collectSingleDirectItem(it, i * 0.055);
             }
             this.recomputeOcclusion(true);
             this.hitstopTimer = 0.026;
-            this.events.push({ type: 'magnet_surge', count: seq, targets });
+            this.events.push({ type: 'magnet_surge', count: deskMetals.length, targets });
             return true;
         }
 
@@ -1937,12 +2143,30 @@ export class ChainTidyModel {
         const wasHoldFull = this.failReason === 'hold_full';
         this.failReason = null;
         this.timeLeftSec = wasHoldFull
-            ? Math.min(this.maxTimeSec + 10, Math.max(TIDY_RULES.reviveBonusTimeSec, this.timeLeftSec + 10))
+            ? Math.min(this.maxTimeSec + 10, Math.max(TIDY_RULES.reviveHoldBonusTimeSec, this.timeLeftSec + TIDY_RULES.reviveHoldBonusTimeSec))
             : TIDY_RULES.reviveBonusTimeSec;
         this._lastUrgentWholeSec = TIDY_RULES.urgentThresholdSec + 1;
         this.phase = 'play';
         this._flushAllHoldBarDirect('revive');
-        this._activateFever(TIDY_RULES.reviveVacuumSec, true);
+        if (!wasHoldFull) {
+            // Timeout rescue breaks active tape & frost seals cleanly (fair tactical assist — zero OP vacuum!)
+            for (let i = 0; i < this.tapeSeals.length; i++) {
+                const s = this.tapeSeals[i];
+                if (!s.ripped) {
+                    const t = this.getItemById(s.targetItemId);
+                    s.ripped = true;
+                    if (t) this.events.push({ type: 'tape_rip', x: t.x, y: t.y, angle: s.angle, isCross: s.isCross });
+                }
+            }
+            for (let i = 0; i < this.frostSeals.length; i++) {
+                const fs = this.frostSeals[i];
+                if (!fs.shattered) {
+                    const t = this.getItemById(fs.targetItemId);
+                    fs.shattered = true;
+                    if (t) this.events.push({ type: 'frost_shatter', x: t.x, y: t.y });
+                }
+            }
+        }
         return true;
     }
 
@@ -2007,9 +2231,19 @@ export class ChainTidyModel {
             else box.bounce = 0;
             if (box.slideInAnim < 1) box.slideInAnim = Math.min(1, box.slideInAnim + clampedDt * 5.2);
         }
+        const glideFactor = 1 - Math.exp(-18 * clampedDt);
         for (let i = 0; i < this.holdSlots.length; i++) {
-            if (this.holdSlots[i].popAnim > 0) {
-                this.holdSlots[i].popAnim = Math.max(0, this.holdSlots[i].popAnim - clampedDt);
+            const slot = this.holdSlots[i];
+            if (slot.popAnim > 0) {
+                slot.popAnim = Math.max(0, slot.popAnim - clampedDt);
+            }
+            const targetX = this.getHoldSlotRect(i).centerX;
+            if (slot.displayX === undefined) {
+                slot.displayX = targetX;
+            } else if (Math.abs(targetX - slot.displayX) < 0.5) {
+                slot.displayX = targetX;
+            } else {
+                slot.displayX += (targetX - slot.displayX) * glideFactor;
             }
         }
         if (this.holdDangerFlash > 0) {
@@ -2055,7 +2289,7 @@ export class ChainTidyModel {
             }
         }
 
-        if (this.getRemainingCount() > 0 && this.freezeTimerSec <= 0) {
+        if (this.getRemainingCount() > 0 && this.freezeTimerSec <= 0 && !this.isFeverActive()) {
             this.timeLeftSec = Math.max(0, this.timeLeftSec - clampedDt);
             if (this.timeLeftSec <= TIDY_RULES.urgentThresholdSec && this.timeLeftSec > 0) {
                 const whole = Math.ceil(this.timeLeftSec);
@@ -2081,9 +2315,9 @@ export class ChainTidyModel {
             }
         }
 
-        // 2. Combo Decay Timer (3.2s + Teacup Bunny bonus, slowed 50% during Time Freeze!)
+        // 2. Combo Decay Timer (3.2s + Teacup Bunny bonus, slowed 50% during Time Freeze or Golden Flow!)
         if (this.combo > 0) {
-            const decayMult = this.freezeTimerSec > 0 ? 0.5 : 1.0;
+            const decayMult = this.freezeTimerSec > 0 || this.isFeverActive() ? 0.5 : 1.0;
             this.comboTimerSec -= clampedDt * decayMult;
             if (this.comboTimerSec <= 0) {
                 this.combo = 0;
@@ -2109,13 +2343,10 @@ export class ChainTidyModel {
             this.idleHintItemId = null;
         }
 
-        // 4. Fever Vacuum Mode Timer & Interactive Suction
+        // 4. Golden Flow Timer (5s timer pause + 2× score — pure skill, ZERO OP vacuum suction!)
         if (this.feverTimerSec > 0) {
             this.feverTimerSec = Math.max(0, this.feverTimerSec - clampedDt);
             this.fever = (this.feverTimerSec / Math.max(0.1, this.feverDurationSec)) * TIDY_RULES.feverMax;
-            if (this.pointerDown) {
-                this._stepVacuumSuction(clampedDt);
-            }
             if (this.feverTimerSec <= 0) {
                 this.fever = 0;
                 this.events.push({ type: 'fever_end' });
@@ -2225,50 +2456,6 @@ export class ChainTidyModel {
             y: tray.y,
             count: dumpCount,
         });
-    }
-
-    /** Instant Fever Vacuum tap burst so single clicks during Fever vacuum nearby items straight into bins! */
-    private _triggerFeverTapBurst(x: number, y: number): void {
-        const pullR = TIDY_RULES.vacuumSuctionRadius;
-        const burstR = TIDY_RULES.vacuumCollectRadius * 1.45;
-
-        for (let i = 0; i < this.tapeSeals.length; i++) {
-            const s = this.tapeSeals[i];
-            if (s.ripped) continue;
-            const t = this.getItemById(s.targetItemId);
-            if (t && Math.hypot(x - t.x, y - t.y) <= pullR) {
-                this._hitTapeSeal(s, t, s.hp);
-            }
-        }
-        for (let i = 0; i < this.frostSeals.length; i++) {
-            const fs = this.frostSeals[i];
-            if (fs.shattered) continue;
-            const t = this.getItemById(fs.targetItemId);
-            if (t && Math.hypot(x - t.x, y - t.y) <= pullR) {
-                this._hitFrostSeal(fs, t, fs.hp);
-            }
-        }
-
-        const nearby: Array<{ item: TidyItem; dist: number }> = [];
-        for (let i = 0; i < this.items.length; i++) {
-            const it = this.items[i];
-            const dist = Math.hypot(x - it.x, y - it.y);
-            if (dist <= burstR) {
-                nearby.push({ item: it, dist });
-            }
-        }
-        nearby.sort((a, b) => a.dist - b.dist);
-
-        // If player tapped slightly outside burstR, still vacuum the top item under cursor cleanly!
-        if (nearby.length === 0) {
-            const direct = this._pickTopItemAt(x, y);
-            if (direct) nearby.push({ item: direct, dist: 0 });
-        }
-
-        const cap = Math.min(6, nearby.length);
-        for (let i = 0; i < cap; i++) {
-            this._collectSingleVacuumItem(nearby[i].item, i * 0.04);
-        }
     }
 
     private _stepChains(dt: number): void {
@@ -2389,65 +2576,6 @@ export class ChainTidyModel {
         }
     }
 
-    /** GDD §3.2 Fever Vacuum Mode: pulls items within 96px logical & rips Tape Seals cleanly! */
-    private _stepVacuumSuction(dt: number): void {
-        const pullR = TIDY_RULES.vacuumSuctionRadius;
-        const collectR = TIDY_RULES.vacuumCollectRadius;
-        const toCollect: TidyItem[] = [];
-
-        // Vacuum instantly rips nearby tape seals, shatters frost seals & catches Golden Piggy!
-        if (this.goldenPiggy.active && !this.goldenPiggy.caught) {
-            if (Math.hypot(this.pointerX - this.goldenPiggy.x, this.pointerY - this.goldenPiggy.y) <= pullR) {
-                this._catchGoldenPiggy();
-            }
-        }
-        for (let i = 0; i < this.tapeSeals.length; i++) {
-            const s = this.tapeSeals[i];
-            if (s.ripped) continue;
-            const t = this.getItemById(s.targetItemId);
-            if (t && Math.hypot(this.pointerX - t.x, this.pointerY - t.y) <= pullR) {
-                this._hitTapeSeal(s, t, s.hp);
-            }
-        }
-        for (let i = 0; i < this.frostSeals.length; i++) {
-            const fs = this.frostSeals[i];
-            if (fs.shattered) continue;
-            const t = this.getItemById(fs.targetItemId);
-            if (t && Math.hypot(this.pointerX - t.x, this.pointerY - t.y) <= pullR) {
-                this._hitFrostSeal(fs, t, fs.hp);
-            }
-        }
-
-        for (let i = 0; i < this.items.length; i++) {
-            const it = this.items[i];
-            const dx = this.pointerX - it.x;
-            const dy = this.pointerY - it.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist > pullR) continue;
-
-            if (!it.isAnchor && it.chainId !== null) {
-                this._unbindChildFromChain(it, true);
-            }
-            const nx = dist > 1 ? dx / dist : 0;
-            const ny = dist > 1 ? dy / dist : 0;
-            const pullStrength = 1480 * (1.28 - (dist / pullR) * 0.55);
-            it.vx += (nx * pullStrength - ny * 260) * dt;
-            it.vy += (ny * pullStrength + nx * 260) * dt;
-            it.x += it.vx * dt * 0.72;
-            it.y += it.vy * dt * 0.72;
-            it.vrot += 14 * dt;
-            it.scale = Math.max(0.68, 1 - (1 - dist / pullR) * 0.28);
-
-            if (dist < collectR) {
-                toCollect.push(it);
-            }
-        }
-
-        for (let i = 0; i < toCollect.length; i++) {
-            this._collectSingleVacuumItem(toCollect[i], i * 0.045);
-        }
-    }
-
     private _breakSealsOnItem(item: TidyItem): void {
         const tape = this.getTapeForItem(item.id);
         if (tape) {
@@ -2474,7 +2602,7 @@ export class ChainTidyModel {
         recordQuestProgress(this.profile, 'max_combo', this.combo, true, this.dailyDateKey);
         const perks = getActiveCompanionPerks(this.profile);
         this.comboTimerSec = TIDY_RULES.comboDecaySec + perks.comboDecayBonusSec;
-        const pts = computeItemScore(this.combo);
+        const pts = computeItemScore(this.combo) * (this.isFeverActive() ? TIDY_RULES.goldenFlowScoreMult : 1);
         this.score += pts;
         const tier = getComboTierBanner(this.combo);
         if (tier) {
@@ -2537,7 +2665,7 @@ export class ChainTidyModel {
         return false;
     }
 
-    private _collectSingleVacuumItem(item: TidyItem, delaySec: number): void {
+    private _collectSingleDirectItem(item: TidyItem, delaySec: number): void {
         if (item.isAnchor && item.chainId !== null) {
             this._dissolveChainReleaseChildren(item.chainId);
         } else if (item.chainId !== null) {
@@ -2604,7 +2732,28 @@ export class ChainTidyModel {
         });
     }
 
-    /** Clears ALL items from the Hold Bar straight into boxes/completion (Fever trigger, Sort Storm, or Clutch Revive!). */
+    /** Clears up to `maxCount` items from the Hold Bar straight into boxes (fair tactical relief!). */
+    private _flushHoldBarPartial(maxCount: number, reason: 'fever' | 'prop' | 'revive'): number {
+        const count = Math.min(maxCount, this.holdSlots.length);
+        if (count === 0) return 0;
+        const targets = this.holdSlots.slice(0, count);
+        const uidSet = new Set(targets.map((s) => s.uid));
+        for (let i = this.flyingItems.length - 1; i >= 0; i--) {
+            if (this.flyingItems[i].dest === 'hold' && this.flyingItems[i].targetHoldUid !== null && uidSet.has(this.flyingItems[i].targetHoldUid!)) {
+                this.flyingItems.splice(i, 1);
+            }
+        }
+        for (let seq = 0; seq < count; seq++) {
+            this._collectSingleFromHoldDirect(0, seq * 0.05);
+        }
+        if (this.holdSlots.length < this.holdMaxSlots - 1) {
+            this.holdDangerFlash = 0;
+        }
+        this.events.push({ type: 'hold_clear', count, reason });
+        return count;
+    }
+
+    /** Clears ALL items from the Hold Bar straight into boxes/completion (Clutch Revive rescue). */
     private _flushAllHoldBarDirect(reason: 'fever' | 'prop' | 'revive'): number {
         const count = this.holdSlots.length;
         if (count === 0) return 0;
@@ -2819,21 +2968,45 @@ export class ChainTidyModel {
             return;
         }
 
-        // DOES NOT MATCH EITHER ACTIVE BOX -> Parks into Bottom 6-Slot Hold Bar!
+        // DOES NOT MATCH EITHER ACTIVE BOX -> Smart Same-Category Grouping inside Bottom 7-Slot Hold Bar!
         this.timeSinceLastCollectSec = 0;
         this.idleHintItemId = null;
         for (let i = 0; i < group.length; i++) {
             const it = group[i];
-            const slotIdx = this.holdSlots.length;
+            // Group matching categories neatly side-by-side (like top-grossing Emergency Tidy / Slot-Sort!)
+            let insertIdx = this.holdSlots.length;
+            for (let s = this.holdSlots.length - 1; s >= 0; s--) {
+                if (this.holdSlots[s].category === it.category) {
+                    insertIdx = s + 1;
+                    break;
+                }
+            }
+            // Snapshot current displayX on existing slots before splice so shifted tiles glide smoothly right!
+            for (let s = 0; s < this.holdSlots.length; s++) {
+                if (this.holdSlots[s].displayX === undefined) {
+                    this.holdSlots[s].displayX = this.getHoldSlotRect(s).centerX;
+                }
+            }
             const uid = this._nextId++;
-            this.holdSlots.push({
+            const hRect = this.getHoldSlotRect(Math.min(insertIdx, this.holdMaxSlots - 1));
+            this.holdSlots.splice(insertIdx, 0, {
                 uid,
                 item: it,
                 category: it.category,
                 arrived: false,
                 popAnim: 0,
+                displayX: hRect.centerX,
             });
-            const hRect = this.getHoldSlotRect(Math.min(slotIdx, this.holdMaxSlots - 1));
+            // Re-target any already in-flight Hold Bar items whose slot index just shifted right
+            for (let fIdx = 0; fIdx < this.flyingItems.length; fIdx++) {
+                const fl = this.flyingItems[fIdx];
+                if (fl.dest === 'hold' && fl.targetHoldUid !== null) {
+                    const curIdx = this.holdSlots.findIndex((sl) => sl.uid === fl.targetHoldUid);
+                    if (curIdx >= 0) {
+                        fl.targetX = this.getHoldSlotRect(Math.min(curIdx, this.holdMaxSlots - 1)).centerX;
+                    }
+                }
+            }
             this.flyingItems.push({
                 item: it,
                 startX: it.x,
@@ -2959,7 +3132,7 @@ export class ChainTidyModel {
     }
 
     private _checkHoldBarOverflow(): boolean {
-        if (this.phase !== 'play' || this.isFeverActive()) return false;
+        if (this.phase !== 'play') return false;
         if (this.holdSlots.length < this.holdMaxSlots) return false;
         // Wait until all flying items land (an in-flight box fill might seal a box and flush Hold Bar!)
         if (this.flyingItems.length > 0) return false;
@@ -3010,7 +3183,8 @@ export class ChainTidyModel {
             const lift = f.dest === 'hold' ? TIDY_RULES.flyLiftHeight * 0.45 : TIDY_RULES.flyLiftHeight;
             f.item.y = f.startY + (f.targetY - f.startY) * ease - Math.sin(ease * Math.PI) * lift;
             const endSc = f.dest === 'hold' ? 0.68 : TIDY_RULES.flyEndScale;
-            f.item.scale = f.item.baseScale * (1.08 - (1.08 - endSc) * ease);
+            const peakPop = Math.sin(ease * Math.PI) * (f.dest === 'hold' ? 0.14 : 0.24);
+            f.item.scale = f.item.baseScale * (1.02 + peakPop - (1.02 - endSc) * ease);
             f.item.rot += dt * (f.dest === 'hold' ? 4.5 : 7);
 
             if (t >= 1) {
@@ -3042,12 +3216,13 @@ export class ChainTidyModel {
                         box.landedCount++;
                         box.bounce = 0.30;
                         box.recentItems.push({ type: f.item.type, colorPrimary: f.item.colorPrimary });
-                        if (box.recentItems.length > 4) box.recentItems.shift();
+                        if (box.recentItems.length > 6) box.recentItems.shift();
                         this.events.push({
                             type: 'bin_land',
                             x: rect.centerX,
                             y: rect.centerY,
                             category: f.category,
+                            fillRatio: Math.min(1, box.landedCount / Math.max(1, box.capacity)),
                         });
                         if (box.landedCount >= box.capacity) {
                             this._completeAndRotateBox(slotIdx);
@@ -3062,6 +3237,7 @@ export class ChainTidyModel {
                     x: qRect.centerX,
                     y: qRect.centerY,
                     category: f.category,
+                    fillRatio: 1,
                 });
             }
         }
@@ -3076,8 +3252,8 @@ export class ChainTidyModel {
         recordQuestProgress(this.profile, 'fever_triggers', 1, false, this.dailyDateKey);
         this._triggerCompanionJoy('★');
         this.events.push({ type: 'fever_start', durationSec, fromProp });
-        // Fever immediately liberates every item trapped in the Hold Bar!
-        this._flushAllHoldBarDirect('fever');
+        // Fair tactical reward: Golden Flow frees up to 2 parked Hold Bar items (never wipes the desk!)
+        this._flushHoldBarPartial(TIDY_RULES.goldenFlowFreeHoldCount, 'fever');
     }
 
     private _applyAvalancheBump(
@@ -3137,8 +3313,12 @@ export class ChainTidyModel {
     }
 
     private _pickTopItemAt(x: number, y: number): TidyItem | null {
-        let best: TidyItem | null = null;
-        let bestScore = -Infinity;
+        let bestDirectFree: TidyItem | null = null;
+        let bestDirectFreeScore = -Infinity;
+        let bestMarginFree: TidyItem | null = null;
+        let bestMarginFreeScore = -Infinity;
+        let bestBlocked: TidyItem | null = null;
+        let bestBlockedScore = -Infinity;
         let topAnchorCandidate: TidyItem | null = null;
         let topAnchorScore = -Infinity;
 
@@ -3152,12 +3332,23 @@ export class ChainTidyModel {
                 // Allow grabbing the wooden tray cleanly by its outer handle edges even while riders sit in center!
                 const isTrayHandleGrab =
                     it.type === 'wooden_tray' && Math.abs(dx) >= it.radius * 0.45 && Math.abs(dy) <= it.radius * 0.72;
+                const isDirectBodyHit = dSq <= it.radius * it.radius || isTrayHandleGrab;
                 const score =
                     it.z +
                     (isTrayHandleGrab ? 5000 : it.isAnchor && dSq <= it.radius * it.radius ? 4.0 : 0);
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = it;
+                if (!it.occluded) {
+                    if (isDirectBodyHit) {
+                        if (score > bestDirectFreeScore) {
+                            bestDirectFreeScore = score;
+                            bestDirectFree = it;
+                        }
+                    } else if (score > bestMarginFreeScore) {
+                        bestMarginFreeScore = score;
+                        bestMarginFree = it;
+                    }
+                } else if (score > bestBlockedScore) {
+                    bestBlockedScore = score;
+                    bestBlocked = it;
                 }
                 // Track direct center hit on an unsealed, unoccluded anchor for smart anti-misclick assist!
                 if (
@@ -3175,6 +3366,7 @@ export class ChainTidyModel {
             }
         }
 
+        const best = bestDirectFree ?? bestMarginFree ?? bestBlocked;
         // Smart Anti-Misclick Assist: if player clicked directly on an anchor's center and only a tiny
         // peripheral clutter piece (< 38px radius, center > 24px away) grazed the cursor, favor the anchor!
         if (
@@ -3262,7 +3454,7 @@ export class ChainTidyModel {
         }
         if (this.rushOrderActive && this.rushOrderCat) {
             const catName = CATEGORIES.find((c) => c.id === this.rushOrderCat)?.nameZh ?? '急单箱';
-            return `优先装满顶部「${catName}」急单，可直接白嫖 +5 秒加时与狂热!`;
+            return `优先装满顶部「${catName}」急单，可直接赢取 +5 秒加时与黄金蓄力!`;
         }
         return '技巧：对照顶部 2 个当前箱子点选杂物，攒满箱子自动清空暂存槽!';
     }

@@ -14,6 +14,7 @@ const esbuild = loadEsbuild();
 const tmpModel = makeTempMjsPath('chain_tidy_v2_model');
 const tmpCfg = makeTempMjsPath('chain_tidy_v2_cfg');
 const tmpMeta = makeTempMjsPath('chain_tidy_v2_meta');
+const tmpAudio = makeTempMjsPath('chain_tidy_v2_audio');
 
 const bundleOpts = (entry, out) => ({
   entryPoints: [path.join(ROOT, entry)],
@@ -28,6 +29,7 @@ await Promise.all([
   esbuild.build(bundleOpts('projects/wc-chain-tidy/src/game/ChainTidyModel.ts', tmpModel)),
   esbuild.build(bundleOpts('projects/wc-chain-tidy/src/game/ChainTidyConfig.ts', tmpCfg)),
   esbuild.build(bundleOpts('projects/wc-chain-tidy/src/game/ChainTidyMeta.ts', tmpMeta)),
+  esbuild.build(bundleOpts('projects/wc-chain-tidy/src/game/ChainTidyAudio.ts', tmpAudio)),
 ]);
 
 const { ChainTidyModel } = await import(pathToFileURL(tmpModel).href);
@@ -37,12 +39,15 @@ const {
   computeFeverGain,
   computeStarRating,
   computeDailyPercentile,
+  getComboTierBanner,
   getLevelIntroInfo,
   getMasteryRank,
+  BOARD_FORMATION_MAP,
   CODEX_ITEM_ORDER,
   TIDY_RULES,
   LAYOUT,
 } = await import(pathToFileURL(tmpCfg).href);
+const { computeBgmEscalation, BGM_ESCALATION } = await import(pathToFileURL(tmpAudio).href);
 const {
   createDefaultProfileV2,
   migrateProfileV2,
@@ -72,17 +77,22 @@ console.log('[test-chain-tidy] Running 45 Commercial v7.0 GDD, Sawtooth Difficul
 // 1. Commercial Sawtooth Procedural Level Blueprint Formulas (Lv 1..50)
 await suite('1. Sawtooth Procedural Level Blueprint Formulas (Lv 1, 2, 3, 4, 5, 6, 9, 10, 50)', () => {
   const b1 = computeLevelBlueprint(1);
-  assert.equal(b1.maxTimeSec, 54);
+  assert.equal(b1.maxTimeSec, 85);
+  assert.equal(b1.activeCategoryCount, 3);
   assert.equal(b1.difficultyTier, 'onboarding');
   assert.equal(b1.powerStripGroups, 1);
   assert.equal(b1.clotheslineGroups, 1);
   assert.equal(b1.magnetGroups, 1);
   assert.equal(b1.trayGroups, 0);
   assert.equal(b1.tapeSealCount, 0);
-  assert.equal(b1.looseMetalCount, 5);
-  assert.equal(b1.looseOtherCount, 10);
+  assert.equal(b1.looseMetalCount, 6);
+  assert.equal(b1.looseOtherCount, 19);
+
+  const b2 = computeLevelBlueprint(2);
+  assert.equal(b2.activeCategoryCount, 4, 'Lv 2 unlocks 4th Mint Café Snack category');
 
   const b3 = computeLevelBlueprint(3);
+  assert.equal(b3.activeCategoryCount, 5, 'Lv 3 unlocks full 5-category puzzle');
   assert.equal(b3.trayGroups, 1, 'Lv 3 introduces Pull-Out Wooden Tray');
   assert.equal(b3.tapeSealCount, 0);
   assert.equal(b3.formation, 'layered_mountain');
@@ -106,11 +116,11 @@ await suite('1. Sawtooth Procedural Level Blueprint Formulas (Lv 1, 2, 3, 4, 5, 
   assert.equal(b9.difficultyTier, 'elite');
   assert.equal(b9.coinMult, 1.4);
   assert.ok(b9.crossTapeCount >= 1, 'Lv 9 Elite introduces X-Cross Heavy Tape');
-  assert.ok(b9.maxTimeSec >= 40 && b9.maxTimeSec <= 48);
+  assert.ok(b9.maxTimeSec >= 88 && b9.maxTimeSec <= 108);
 
   const b50 = computeLevelBlueprint(50);
   assert.equal(b50.isFiesta, true);
-  assert.ok(b50.estimatedItems <= 68, 'Even Lv 50 must remain cleanly below 68 items');
+  assert.ok(b50.estimatedItems <= 82, 'Even Lv 50 must remain cleanly below 82 items');
 });
 
 // 2. GDD §3.2 & §4.2 Scoring, Fever Gain & Star Rating Formulas
@@ -133,7 +143,7 @@ await suite('3. Power Strip Tap Auto-Fly, 60ms Staggered Sweep & Child Unbind', 
   const m = new ChainTidyModel();
   m.startLevel(1, 1001);
   const psChain = m.chains.find((c) => c.type === 'power_strip');
-  assert.ok(psChain && psChain.childIds.length >= 3);
+  assert.ok(psChain && psChain.childIds.length >= 2);
 
   const firstChild = m.getItemById(psChain.childIds[0]);
   firstChild.z = 99999;
@@ -247,24 +257,46 @@ await suite('6. Tap Auto-Routes Matching Item To Active Box & Pointer Move Never
   m.onPointerUp();
 });
 
-// 7. Fever Vacuum Mode Auto-Activation (5.0s) & Tap/Swipe Auto-Sort
-await suite('7. Fever Vacuum Mode Auto-Trigger (5.0s) & Instant Tap Suction', () => {
+// 7. Golden Flow Auto-Activation (5.0s): Pauses Timer, 2x Score, Frees up to 2 Hold Slots & Keeps Fair Occlusion!
+await suite('7. Golden Flow Auto-Trigger (5.0s): Timer Pause, 2x Score & Fair Occlusion (No Vacuum Cheat)', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 5005);
+  // Park 2 items into Hold Bar first so we can verify Golden Flow frees up to 2 Hold slots
+  const inactCat = ['tech', 'clothing', 'daily'].find((c) => m.findActiveBoxSlotForCategory(c) === -1) ?? 'daily';
+  const parked = m.items.filter((it) => it.category === inactCat && !it.isAnchor && it.chainId === null).slice(0, 2);
+  for (const it of parked) {
+    it.z = 99999;
+    m.recomputeOcclusion(false);
+    m.onPointerDown(it.x, it.y);
+    m.onPointerUp();
+  }
+  for (let f = 0; f < 30; f++) m.step(1 / 60);
+  const holdBefore = m.holdSlots.length;
+
   m.fever = 95;
-  const single = m.items.find((it) => it.category === 'tech' && !it.isAnchor && it.chainId === null);
+  const activeCat = m.activeBoxes[0].category;
+  const single = m.items.find((it) => it.category === activeCat && !it.isAnchor && it.chainId === null);
   single.z = 100000;
   m.recomputeOcclusion(false);
   assert.equal(m.onPointerDown(single.x, single.y), true);
   m.onPointerUp();
   assert.equal(m.isFeverActive(), true);
   assert.ok(m.feverTimerSec > 4.8 && m.feverTimerSec <= 5.0);
+  assert.ok(m.holdSlots.length <= Math.max(0, holdBefore - 2), 'Golden Flow must free up to 2 Hold Bar slots');
 
-  const target = m.items[0];
-  const before = m.items.length;
-  m.onPointerDown(target.x, target.y);
+  // Verify countdown stays paused during Golden Flow and normal tap scores 2x without vacuuming whole desk!
+  const t0 = m.timeLeftSec;
+  for (let f = 0; f < 30; f++) m.step(1 / 60);
+  assert.equal(m.timeLeftSec, t0, 'Golden Flow must pause level timer');
+
+  const single2 = m.items.find((it) => !it.isAnchor && it.chainId === null && !it.occluded && m.findActiveBoxSlotForCategory(it.category) !== -1);
+  assert.ok(single2, 'Must have an unoccluded loose item matching an Active Box');
+  const countBefore = m.items.length;
+  const scoreBefore = m.score;
+  assert.equal(m.onPointerDown(single2.x, single2.y), true);
   m.onPointerUp();
-  assert.ok(m.items.length < before, 'Single tap during Fever must vacuum nearby items immediately');
+  assert.equal(countBefore - m.items.length, 1, 'Tapping a loose item during Golden Flow must only fly that 1 item (zero vacuum wipe!)');
+  assert.ok(m.score >= scoreBefore + 100, 'Golden Flow must grant 2x score');
 });
 
 // 8. Avalanche Bump Radial Impulse
@@ -284,8 +316,8 @@ await suite('8. Avalanche Bump Pushes Neighboring Clutter on Pickup', () => {
   assert.ok(b.vx > 80);
 });
 
-// 9. Bottom Props (X-Ray, Non-Stackable Vacuum, Scatter Z-Elevation) & Ad Refill
-await suite('9. Bottom Props & Scatter Elevates All Non-Tray Anchors', () => {
+// 9. Bottom Props (X-Ray, Balanced Hold Clear, Scatter Z-Elevation) & Ad Refill
+await suite('9. Bottom Props: X-Ray, Balanced Hold Clear (<=3 Slots) & Scatter Z-Elevation', () => {
   const m = new ChainTidyModel();
   m.startLevel(2, 7007);
   assert.equal(m.useProp('xray'), true);
@@ -297,14 +329,26 @@ await suite('9. Bottom Props & Scatter Elevates All Non-Tray Anchors', () => {
   const maxLooseZ = Math.max(...m.items.filter((i) => !i.isAnchor && i.chainId === null).map((i) => i.z));
   assert.ok(minAnchorZ > maxLooseZ);
 
-  assert.equal(m.useProp('vacuum'), true);
-  assert.equal(m.feverTimerSec, 4.5);
-  m.grantPropFromAd('vacuum');
-  assert.equal(m.useProp('vacuum'), false, 'Cannot stack vacuum while fever active');
+  // Fill 4 Hold Bar slots, then verify hold_clear packs up to 3 cleanly (leaving 1 slot)
+  const inactCat = ['tech', 'clothing', 'daily'].find((c) => m.findActiveBoxSlotForCategory(c) === -1) ?? 'daily';
+  const pool = m.items.filter((it) => it.category === inactCat && !it.isAnchor).slice(0, 4);
+  for (const it of pool) {
+    it.chainId = null;
+    it.z = 999999;
+    m.recomputeOcclusion(false);
+    m.onPointerDown(it.x, it.y);
+    m.onPointerUp();
+  }
+  for (let f = 0; f < 30; f++) m.step(1 / 60);
+  const beforeHold = m.holdSlots.length;
+  assert.ok(beforeHold >= 3, 'Setup must park at least 3 items in Hold Bar');
+  assert.equal(m.useProp('hold_clear'), true);
+  assert.equal(m.holdSlots.length, Math.max(0, beforeHold - TIDY_RULES.holdClearPropCount));
+  assert.equal(m.isFeverActive(), false, 'hold_clear must NOT trigger overpowered vacuum fever');
 });
 
-// 10. Combo 3.2s Decay & Clutch Revive
-await suite('10. Combo Decay & Clutch Revive (<=5 items -> +15s + 4.5s Vacuum)', () => {
+// 10. Combo 3.2s Decay & Fair Clutch Revive
+await suite('10. Combo Decay & Fair Clutch Revive (<=5 items -> +15s & Breaks Seals, No Vacuum)', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 8008);
   m.combo = 6;
@@ -319,7 +363,7 @@ await suite('10. Combo Decay & Clutch Revive (<=5 items -> +15s + 4.5s Vacuum)',
   assert.equal(m.applyClutchRevive(), true);
   assert.equal(m.phase, 'play');
   assert.equal(m.timeLeftSec, 15);
-  assert.equal(m.isFeverActive(), true);
+  assert.equal(m.isFeverActive(), false, 'Clutch Revive must be fair (+15s + break seals, zero vacuum cheat)');
 });
 
 // 11. Pull-Out Wooden Tray (Single Tap -> Avalanche Scatter + Tray Auto-Flies!)
@@ -416,9 +460,12 @@ await suite('15. Mega Fiesta (Lv 5) Grants +35% Starting Fever & Headstart Buff'
   assert.equal(m.blueprint.isFiesta, true);
   assert.equal(m.fever, 35);
 
+  const mBase = new ChainTidyModel();
+  mBase.startLevel(2, 2020);
   const m2 = new ChainTidyModel();
   m2.startLevel(2, 2020, { startFeverBuff: true });
-  assert.equal(m2.fever, 60, 'Optional Headstart IAA buff must start level at 60% Fever');
+  assert.equal(m2.fever, 35, 'Optional Headstart IAA buff must start level at 35% Golden Gauge');
+  assert.equal(m2.maxTimeSec, mBase.maxTimeSec + TIDY_RULES.headstartBonusSec, 'Headstart buff must grant +8s time');
 });
 
 // 16. Cozy Room Shop, Companions & Passive Gameplay Perks
@@ -439,20 +486,28 @@ await suite('16. Cozy Room Theme & Desk Companion Shop + Passive Gameplay Perks'
 
   assert.equal(buyOrEquipCompanion(p, 'desk_succulent'), 'bought');
   m.startLevel(1, 1001);
-  assert.equal(m.maxTimeSec, 56, 'Equipped Succulent must grant +2s per level (54 + 2 = 56s)');
+  assert.equal(m.maxTimeSec, 87, 'Equipped Succulent must grant +2s per level (85 + 2 = 87s)');
 });
 
 // 17. Clutter Codex Auto-Tracking & Milestone Coin Chests + Daily Free Gift
 await suite('17. Clutter Codex Tracking, Milestone Chests & Daily Free Gift', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 9009);
-  m.useProp('vacuum');
   let guard = 0;
-  while (m.items.length > 0 && guard < 150) {
-    const it = m.items[0];
-    m.onPointerDown(it.x, it.y);
-    m.step(1 / 60);
+  while (m.phase === 'play' && guard < 160) {
     guard++;
+    if (m.flyingItems.length > 0) {
+      for (let f = 0; f < 10; f++) m.step(1 / 60);
+      continue;
+    }
+    m.recomputeOcclusion(false);
+    const free = m.items.filter((it) => !it.occluded);
+    const match = free.find((it) => m.findActiveBoxSlotForCategory(it.category) !== -1) ?? free[0];
+    if (match) {
+      m.onPointerDown(match.x, match.y);
+      m.onPointerUp();
+    }
+    for (let f = 0; f < 12; f++) m.step(1 / 60);
   }
   for (let i = 0; i < 70; i++) m.step(1 / 60);
   assert.equal(m.phase, 'victory');
@@ -566,7 +621,7 @@ await suite('21. Order Box Seal Bonus (+150 Score, +12% Fever & Peek-Stack Cap)'
   for (let i = 0; i < 40; i++) m.step(1 / 60);
 
   assert.equal(techBin.clearedAwarded, true);
-  assert.equal(activeTechBox.recentItems.length, 4, 'Peek-stack must stay capped at 4 items');
+  assert.equal(activeTechBox.recentItems.length, 5, 'Peek-stack must nest up to 6 visible items cleanly');
   assert.ok(m.score >= scoreBefore + TIDY_RULES.binClearBonusScore);
   assert.ok(m.fever >= feverBefore + TIDY_RULES.binClearFeverGain);
   const evs = m.drainEvents();
@@ -630,7 +685,7 @@ await suite('25. 5th Chain Anchor (Ribbon Bundle, Lv 6+) Tap Bouquet & +25% Feve
   m.startLevel(6, 6666);
   assert.equal(m.blueprint.ribbonBundleGroups, 1);
   const rbChain = m.chains.find((c) => c.type === 'ribbon_bundle');
-  assert.ok(rbChain && rbChain.childIds.length >= 3, 'Lv 6 must spawn Satin Ribbon Bundle with 3..4 items');
+  assert.ok(rbChain && rbChain.childIds.length >= 2, 'Lv 6 must spawn Satin Ribbon Bundle with 2..3 children');
   const bow = m.getItemById(rbChain.anchorId);
   // Clear any tape seal if present on bow
   for (const s of m.tapeSeals) s.ripped = true;
@@ -742,26 +797,26 @@ await suite('30. 4th Booster (Time Freeze): Pauses Countdown 8s & Halves Combo D
   assert.ok(m.comboTimerSec > 2.6, 'Combo decay must run at 50% speed during Time Freeze');
 });
 
-// 31. 5th Booster (Rainbow Sort Storm): Auto-Sorts Up To 8 Highest-Category Items!
-await suite('31. 5th Booster (Sort Storm): Auto-Sorts Up To 8 Items of Dominant Category', () => {
+// 31. 5th Booster (Balanced Box Fill / Sort Storm): Auto-Packs Up To 3 Unoccluded Items!
+await suite('31. 5th Booster (Sort Storm): Balanced Tactical Pack of Up To 3 Items', () => {
   const m = new ChainTidyModel();
   m.startLevel(4, 3131);
   const before = m.items.length;
   assert.equal(m.useProp('sort_storm'), true);
-  assert.ok(before - m.items.length >= 6 && before - m.items.length <= 8);
-  assert.ok(m.flyingItems.length >= 6);
+  assert.ok(before - m.items.length >= 1 && before - m.items.length <= 3, 'Balanced sort_storm must pack at most 3 items');
+  assert.ok(m.flyingItems.length >= 1 && m.flyingItems.length <= 3);
   assert.ok(m.drainEvents().some((e) => e.type === 'sort_storm'));
 });
 
-// 32. 6th Booster (Super Magnet Surge): Sweeps All Metal Items On Desk!
-await suite('32. 6th Booster (Magnet Surge): Sweeps All Metal Pieces Straight To Daily Bin', () => {
+// 32. 6th Booster (Balanced Magnet Surge): Packs Up To 4 Metal Items On Desk!
+await suite('32. 6th Booster (Magnet Surge): Balanced Pack of Up To 4 Metal Items', () => {
   const m = new ChainTidyModel();
   m.startLevel(3, 3232);
   const metalBefore = m.items.filter((i) => i.isMetal || i.type === 'magnet').length;
   assert.ok(metalBefore >= 5);
   assert.equal(m.useProp('magnet_surge'), true);
   const metalAfter = m.items.filter((i) => i.isMetal || i.type === 'magnet').length;
-  assert.ok(metalAfter < metalBefore);
+  assert.ok(metalBefore - metalAfter >= 1 && metalBefore - metalAfter <= 4, 'Balanced magnet_surge must pack at most 4 metal items');
   assert.ok(m.drainEvents().some((e) => e.type === 'magnet_surge'));
 });
 
@@ -799,10 +854,10 @@ await suite('33. 8 Cozy Rooms, 8 Desk Companions & New Companion Passive Perks',
   assert.equal(m.props.xray, TIDY_RULES.initialProps.xray + 1);
 });
 
-// 34. 3-Slot Booster Loadout Customizer (Zero Duplicates & Slot Swap)
-await suite('34. 3-Slot Booster Loadout Customizer (Equip & Deduplicate)', () => {
+// 34. 3-Slot Booster Loadout Customizer (Zero Duplicates, Slot Swap & Legacy Vacuum Migration)
+await suite('34. 3-Slot Booster Loadout Customizer (Equip, Deduplicate & Legacy Migration)', () => {
   const p = createDefaultProfileV2();
-  assert.deepEqual(p.propLoadout, ['xray', 'vacuum', 'scatter']);
+  assert.deepEqual(p.propLoadout, ['xray', 'hold_clear', 'scatter']);
   assert.equal(equipPropToLoadout(p, 'freeze', 0), true);
   assert.equal(equipPropToLoadout(p, 'sort_storm', 1), true);
   assert.equal(equipPropToLoadout(p, 'magnet_surge', 2), true);
@@ -829,9 +884,9 @@ await suite('35. Daily Mini-Missions Progress, Claims & All-Complete Golden Ches
   assert.equal(claimDailyAllQuestBonus(p, '20261213'), 0, 'Cannot double-claim daily chest');
 });
 
-// 36. 30-Item Codex, 6-Tier Milestones, Mastery Ranks & 50-Level Infinite Stress Test
-await suite('36. 30-Item Codex, 6 Milestones, Mastery Ranks & 50-Level Stress Integrity', () => {
-  assert.equal(CODEX_ITEM_ORDER.length, 30);
+// 36. 36-Item 5-Category Codex, 6-Tier Milestones, Mastery Ranks & 50-Level Infinite Stress Test
+await suite('36. 36-Item 5-Category Codex, 6 Milestones, Mastery Ranks & 50-Level Stress Integrity', () => {
+  assert.equal(CODEX_ITEM_ORDER.length, 36);
   assert.equal(CODEX_MILESTONES.length, 6);
   assert.equal(getMasteryRank(0).titleZh, '见习整理师');
   assert.equal(getMasteryRank(65).titleZh, '宇宙收纳之神');
@@ -858,10 +913,10 @@ await suite('37. Sawtooth 5-Level Chapter Rhythm, Coin Multipliers & Zero 80-Ite
     m.startLevel(lv);
     formationsSeen.add(m.blueprint.formation);
     if (m.items.length > maxSpawned) maxSpawned = m.items.length;
-    assert.ok(m.items.length >= 24 && m.items.length <= 68, `Lv ${lv} spawned ${m.items.length} outside crisp 24..68 band`);
-    assert.ok(m.maxTimeSec >= 40 && m.maxTimeSec <= 60, `Lv ${lv} time ${m.maxTimeSec}s outside fair 40..60s band`);
+    assert.ok(m.items.length >= 30 && m.items.length <= 82, `Lv ${lv} spawned ${m.items.length} outside lush 30..82 mountain band`);
+    assert.ok(m.maxTimeSec >= 85 && m.maxTimeSec <= 128, `Lv ${lv} time ${m.maxTimeSec}s outside relaxed strategy 85..128s band`);
   }
-  assert.equal(formationsSeen.size, 6, 'All 6 art-directed board formations must appear in campaign');
+  assert.equal(formationsSeen.size, 9, 'All 9 art-directed board formations must appear in campaign');
   // Verify genuine sawtooth dip between Elite (Lv 14) and Breather (Lv 16)
   const elite14 = computeLevelBlueprint(14);
   const breather16 = computeLevelBlueprint(16);
@@ -912,7 +967,8 @@ await suite('39. Smart Anti-Misclick Anchor Center Priority & Hover Preview', ()
   const tinyCoin = m.items.find((i) => i.type === 'coin' && i.chainId === null);
   assert.ok(anchor && tinyCoin);
   // Place tiny coin grazing only the outer periphery of anchor (not occluding its body!), slightly higher Z
-  tinyCoin.x = anchor.x + 42;
+  anchor.z = 99990;
+  tinyCoin.x = anchor.x + 44;
   tinyCoin.y = anchor.y;
   tinyCoin.z = anchor.z + 5;
   m.recomputeOcclusion(false);
@@ -1143,29 +1199,17 @@ await suite('43. Handcrafted Formation Geometry, Seam-Forgiving Drop & 4.5s Anti
   assert.equal(m.drainEvents().some((e) => e.type === 'wrong_bin'), false);
 });
 
-// 44. Real Physics Engine End-to-End Strategic Tap-Only Auto-Player (Rotating Boxes + 6-Slot Hold Bar + Occlusion!)
-await suite('44. Real Strategic Tap-Only Bot Clears Lv 1, Lv 4 Hard & Lv 9 Elite Under Box/HoldBar/Occlusion Rules', () => {
-  for (const lv of [1, 4, 9]) {
+// 44. Real Physics Engine End-to-End Strategic Tap-Only Auto-Player (5-Category Rotating Boxes + 7-Slot Hold Bar + Occlusion!)
+await suite('44. Real Strategic Tap-Only Bot Clears Lv 1, Lv 2 (4-Cat), Lv 4 Hard (5-Cat) & Lv 9 Elite Under Box/HoldBar/Occlusion Rules', () => {
+  for (const lv of [1, 2, 4, 9]) {
     const m = new ChainTidyModel();
     m.startLevel(lv, lv * 777 + 13);
     let safetyTurns = 0;
 
-    while (m.phase === 'play' && safetyTurns < 160) {
+    while (m.phase === 'play' && safetyTurns < 240) {
       safetyTurns++;
       if (m.flyingItems.length > 0) {
         for (let f = 0; f < 10; f++) m.step(1 / 60);
-        continue;
-      }
-      // If Fever is active, tap desk items to vacuum-burst them!
-      if (m.isFeverActive()) {
-        const target = m.items[0];
-        if (target) {
-          m.onPointerDown(target.x, target.y);
-          m.onPointerUp();
-          for (let f = 0; f < 6; f++) m.step(1 / 60);
-        } else {
-          m.step(1 / 60);
-        }
         continue;
       }
 
@@ -1191,14 +1235,20 @@ await suite('44. Real Strategic Tap-Only Bot Clears Lv 1, Lv 4 Hard & Lv 9 Elite
         }
       }
 
-      // 2. Strategic pick: prioritize UNOCCLUDED items matching an Active Box (anchors first!) -> else unoccluded cover -> else tray!
+      // 2. Strategic pick: prioritize UNOCCLUDED items matching an Active Box (anchors first!) -> else unoccluded cover over a buried match!
       m.recomputeOcclusion(false);
       const isMatch = (it) => m.findActiveBoxSlotForCategory(it.category) !== -1;
       const freeItems = m.items.filter((it) => !it.occluded);
+      const buriedMatches = m.items.filter((it) => it.occluded && isMatch(it));
+      const coversMatch = (top) =>
+        buriedMatches.some(
+          (b) => top.z > b.z && Math.hypot(top.x - b.x, top.y - b.y) < (top.radius + b.radius) * TIDY_RULES.occlusionOverlapRatio
+        );
       const pick =
         freeItems.find((it) => it.isAnchor && it.type !== 'wooden_tray' && isMatch(it)) ??
         freeItems.find((it) => it.type === 'wooden_tray' && isMatch(it)) ??
         freeItems.find((it) => isMatch(it)) ??
+        freeItems.find((it) => coversMatch(it)) ??
         freeItems.find((it) => !it.isAnchor) ??
         freeItems[0];
       if (!pick) {
@@ -1339,22 +1389,27 @@ await suite('46. Rotating 2-Box Queue Exact Capacity Conservation Across All 50 
       m.activeBoxes[1].category,
       `Lv ${lv} active boxes must start with 2 distinct categories`
     );
-    for (const cat of ['tech', 'clothing', 'daily']) {
+    for (const cat of ['tech', 'clothing', 'daily', 'snack', 'study']) {
       const spawned = m.items.filter((i) => i.category === cat).length;
       const boxCap = m.getRemainingBoxCapacityForCategory(cat);
       assert.equal(boxCap, spawned, `Lv ${lv} ${cat} box capacity (${boxCap}) must equal spawned (${spawned})`);
     }
+    if (lv >= 3) {
+      for (const cat of ['tech', 'clothing', 'daily', 'snack', 'study']) {
+        assert.ok(m.getBin(cat).totalCount > 0, `Lv ${lv} must spawn items for all 5 color-coded categories (${cat})`);
+      }
+    }
   }
 });
 
-// 47. 6-Slot Hold Bar Parking, Danger Alert, Box-Seal Auto-Flush Cascade & Hold-Full Revive Rescue
-await suite('47. 6-Slot Hold Bar Park, Auto-Flush Cascade ("绝境清槽") & Overflow Revive Rescue', () => {
+// 47. 7-Slot Hold Bar Parking, Danger Alert, Box-Seal Auto-Flush Cascade & Hold-Full Revive Rescue
+await suite('47. 7-Slot Hold Bar Park, Auto-Flush Cascade ("绝境清槽") & Overflow Revive Rescue', () => {
   const m = new ChainTidyModel();
   m.startLevel(1, 4747);
   const inactiveCat = ['tech', 'clothing', 'daily'].find((c) => m.findActiveBoxSlotForCategory(c) === -1);
   assert.ok(inactiveCat);
 
-  // Park 5 non-matching loose items -> hits Danger (5/6) without failing yet!
+  // Park 5 non-matching loose items -> safely below 7/7 overflow!
   const nonMatch = m.items.filter((it) => it.category === inactiveCat && !it.isAnchor && it.chainId === null).slice(0, 5);
   assert.ok(nonMatch.length >= 4);
   for (const it of nonMatch) {
@@ -1365,33 +1420,39 @@ await suite('47. 6-Slot Hold Bar Park, Auto-Flush Cascade ("绝境清槽") & Ove
   }
   for (let i = 0; i < 30; i++) m.step(1 / 60);
   assert.equal(m.holdSlots.length, nonMatch.length);
-  assert.equal(m.phase, 'play', 'Below 6/6 Hold Bar must stay alive');
+  assert.equal(m.phase, 'play', 'Below 7/7 Hold Bar must stay alive');
 
-  // Seal Active Box 0 -> promotes inactiveCat box -> AUTOMATICALLY flushes ALL parked items out of Hold Bar!
+  // Seal Active Box 0 -> promotes inactiveCat box -> AUTOMATICALLY flushes matching parked items out of Hold Bar!
   const cat0 = m.activeBoxes[0].category;
   const box0 = m.activeBoxes[0];
   // Put inactiveCat box at front of queue so sealing box0 rotates it right in
   const idxQ = m.boxQueue.findIndex((b) => b.category === inactiveCat);
   assert.ok(idxQ >= 0);
   const [nextIn] = m.boxQueue.splice(idxQ, 1);
+  const nextInCap = nextIn.capacity;
   m.boxQueue.unshift(nextIn);
   const matchItems = m.items.filter((it) => it.category === cat0);
   for (const it of matchItems) {
-    if (box0.assignedCount >= box0.capacity || !m.getItemById(it.id)) break;
-    it.z = 999999;
+    if (box0.assignedCount >= box0.capacity) break;
+    if (!m.getItemById(it.id)) continue;
+    it.z = 999999 + it.id;
     m.recomputeOcclusion(false);
     m.onPointerDown(it.x, it.y);
     m.onPointerUp();
   }
-  for (let i = 0; i < 45; i++) m.step(1 / 60);
-  assert.equal(m.holdSlots.length, 0, 'Rotating in matching box must auto-flush Hold Bar cleanly!');
+  for (let i = 0; i < 60; i++) m.step(1 / 60);
+  assert.ok(
+    m.holdSlots.length <= Math.max(0, nonMatch.length - nextInCap),
+    `Rotating in matching box (cap=${nextInCap}) must auto-flush Hold Bar cleanly (left=${m.holdSlots.length})`
+  );
   assert.ok(m.drainEvents().some((e) => e.type === 'hold_flush'));
 
-  // Test Hold Bar Overflow (6/6) -> triggers Clutch Revive (reason='hold_full') -> Revive clears entire Hold Bar!
+  // Test Hold Bar Overflow (7/7) -> triggers Clutch Revive (reason='hold_full') -> Revive clears entire Hold Bar!
   const m2 = new ChainTidyModel();
-  m2.startLevel(1, 4748);
-  const inact2 = ['tech', 'clothing', 'daily'].find((c) => m2.findActiveBoxSlotForCategory(c) === -1);
-  const pool2 = m2.items.filter((it) => it.category === inact2 && !it.isAnchor).slice(0, 6);
+  m2.startLevel(3, 4748);
+  const inactCats = ['tech', 'clothing', 'daily', 'snack', 'study'].filter((c) => m2.findActiveBoxSlotForCategory(c) === -1);
+  const pool2 = m2.items.filter((it) => inactCats.includes(it.category) && !it.isAnchor).slice(0, 7);
+  assert.equal(pool2.length, 7);
   for (const it of pool2) {
     it.chainId = null;
     it.z = 999999;
@@ -1400,12 +1461,32 @@ await suite('47. 6-Slot Hold Bar Park, Auto-Flush Cascade ("绝境清槽") & Ove
     m2.onPointerUp();
   }
   for (let i = 0; i < 35; i++) m2.step(1 / 60);
-  assert.equal(m2.phase, 'revive', '6/6 jammed Hold Bar must trigger Clutch Revive');
+  assert.equal(m2.phase, 'revive', '7/7 jammed Hold Bar must trigger Clutch Revive');
   assert.equal(m2.failReason, 'hold_full');
   assert.equal(m2.applyClutchRevive(), true);
   assert.equal(m2.phase, 'play');
   assert.equal(m2.holdSlots.length, 0, 'Clutch Revive must clear entire Hold Bar!');
-  assert.equal(m2.isFeverActive(), true);
+  assert.equal(m2.isFeverActive(), false, 'Hold-Full Revive must be fair (clear Hold Bar + +10s, zero vacuum cheat)');
+
+  // Verify smart same-category auto-grouping inside Hold Bar: parking [CatA, CatB, CatA] -> [CatA, CatA, CatB]!
+  const m3 = new ChainTidyModel();
+  m3.startLevel(3, 4749);
+  const inact3 = ['tech', 'clothing', 'daily', 'snack', 'study'].filter((c) => m3.findActiveBoxSlotForCategory(c) === -1);
+  assert.ok(inact3.length >= 2);
+  const aItems = m3.items.filter((it) => it.category === inact3[0] && !it.isAnchor && it.chainId === null).slice(0, 2);
+  const bItem = m3.items.find((it) => it.category === inact3[1] && !it.isAnchor && it.chainId === null);
+  assert.ok(aItems.length === 2 && bItem);
+  for (const it of [aItems[0], bItem, aItems[1]]) {
+    it.z = 999999 + it.id;
+    m3.recomputeOcclusion(false);
+    m3.onPointerDown(it.x, it.y);
+    m3.onPointerUp();
+  }
+  assert.deepEqual(
+    m3.holdSlots.map((s) => s.category),
+    [inact3[0], inact3[0], inact3[1]],
+    'Hold Bar must automatically group matching categories side-by-side!'
+  );
 });
 
 // 48. True Spatial Occlusion Blocking, Unbury Reveal & Scatter Un-Occlusion
@@ -1420,17 +1501,32 @@ await suite('48. True Spatial Occlusion Blocks Buried Anchors -> Digging/Scatter
   const cover = m.items.find((b) => b.id !== buried.id && b.z > buried.z && Math.hypot(b.x - buried.x, b.y - buried.y) < (b.radius + buried.radius) * TIDY_RULES.occlusionOverlapRatio);
   assert.ok(cover, 'Buried anchor must have a real higher-Z covering item');
 
-  // Verify direct tap on occluded item emits item_blocked & does NOT fly it!
+  // Verify direct tap on exposed edge of occluded item (not touching any free item) emits item_blocked & wiggles cover!
   const dx = buried.x - cover.x;
   const dy = buried.y - cover.y;
   const d = Math.max(1, Math.hypot(dx, dy));
-  const edgeX = buried.x + (dx / d) * (buried.radius * 0.85);
-  const edgeY = buried.y + (dy / d) * (buried.radius * 0.85);
-  if (Math.hypot(edgeX - cover.x, edgeY - cover.y) > cover.radius * 1.2) {
+  const edgeX = buried.x + (dx / d) * (buried.radius * 0.82);
+  const edgeY = buried.y + (dy / d) * (buried.radius * 0.82);
+  // Move any unrelated neighbor items away from our probe point so we strictly test buried vs cover
+  for (const other of m.items) {
+    if (other.id === buried.id || other.id === cover.id) continue;
+    if (Math.hypot(other.x - edgeX, other.y - edgeY) < other.radius * 1.4 + 12) {
+      other.x = LAYOUT.deskLeft + 40;
+      other.y = LAYOUT.deskTop + 40;
+    }
+  }
+  m.recomputeOcclusion(false);
+  if (Math.hypot(edgeX - cover.x, edgeY - cover.y) > cover.radius * 1.25) {
     m.onPointerDown(edgeX, edgeY);
     assert.ok(m.getItemById(buried.id), 'Occluded anchor must remain on desk when tapped');
     assert.ok(m.drainEvents().some((e) => e.type === 'item_blocked'));
+    assert.ok(cover.blockedShake > 0 && cover.popFlash > 0, 'Covering top item must sympathetically wiggle-pop to guide player');
   }
+
+  // Petting equipped desk companion cycles emotes & activates joy timer
+  m.profile.equippedCompanion = 'desk_cat';
+  assert.equal(m.petCompanion(), true);
+  assert.ok(m.companionHappyTimer > 1.0);
 
   // Scatter booster elevates all anchors & un-occludes them!
   assert.equal(m.useProp('scatter'), true);
@@ -1447,7 +1543,7 @@ await suite('49. Chain Overflow Borrowing Preserves 100% Box Parity With Zero Fa
   assert.ok(techSlot !== -1);
   const box = m.activeBoxes[techSlot];
   const chainLen = 1 + psChain.childIds.length;
-  assert.ok(chainLen >= 4);
+  assert.ok(chainLen >= 3);
 
   // Shrink active box remaining slots to 2 while transferring difference to queued tech box
   const diff = box.capacity - 2;
@@ -1470,8 +1566,57 @@ await suite('49. Chain Overflow Borrowing Preserves 100% Box Parity With Zero Fa
   assert.equal(remBoxTech, remDeskTech, 'Remaining tech box capacity must strictly equal remaining desk tech items');
 });
 
+// 50. High-Level Themed Formations (Lv 7/8/9), 5-Layer BGM Tempo Escalation & 5-Tier Combo Ladder
+await suite('50. High-Level Formations (Crossroads / Terraces / Hourglass), 5-Layer BGM Escalation & 5-Tier Combo Ladder', () => {
+  const m = new ChainTidyModel();
+  // Verify Lv 7 = crossroads_plaza, Lv 8 = triple_terraces, Lv 9 = hourglass_vault
+  m.startLevel(7, 7070);
+  assert.equal(m.blueprint.formation, 'crossroads_plaza');
+  assert.ok(BOARD_FORMATION_MAP.crossroads_plaza.nameZh.includes('十字'));
+  assert.equal(m.getClearProgress(), 0);
+
+  m.startLevel(8, 8080);
+  assert.equal(m.blueprint.formation, 'triple_terraces');
+  assert.ok(BOARD_FORMATION_MAP.triple_terraces.nameZh.includes('三阶'));
+
+  m.startLevel(9, 9090);
+  assert.equal(m.blueprint.formation, 'hourglass_vault');
+  assert.ok(BOARD_FORMATION_MAP.hourglass_vault.nameZh.includes('沙漏'));
+  for (const it of m.items) {
+    assert.ok(it.x >= LAYOUT.deskLeft && it.x <= LAYOUT.deskRight);
+    assert.ok(it.y >= LAYOUT.deskTop && it.y <= LAYOUT.deskBottom);
+  }
+
+  // Verify 5-tier combo milestone ladder (3 -> 6 -> 10 -> 15 -> 20)
+  assert.equal(getComboTierBanner(3).label, '好顺手!');
+  assert.equal(getComboTierBanner(6).label, '停不下来!');
+  assert.equal(getComboTierBanner(10).label, '强迫症狂喜!');
+  assert.equal(getComboTierBanner(15).label, '收纳之神!');
+  assert.equal(getComboTierBanner(20).label, '天选整理王!');
+
+  // Verify smooth rhythmic BGM escalation curve: idle -> opening -> mid-combo -> high-combo+sprint -> fever!
+  const idle = computeBgmEscalation(false, false, false, 0, 0);
+  const start = computeBgmEscalation(true, false, false, 0, 0);
+  const mid = computeBgmEscalation(true, false, false, 6, 0.45);
+  const high = computeBgmEscalation(true, false, false, 10, 0.88);
+  const fever = computeBgmEscalation(true, true, false, 10, 0.88);
+
+  assert.ok(idle.stepInterval > start.stepInterval, 'Active play must groove faster than title lobby');
+  assert.ok(start.stepInterval > mid.stepInterval, 'Mid combo & progress must smoothly accelerate tempo');
+  assert.ok(mid.stepInterval > high.stepInterval, 'High combo + final sprint must push tempo faster');
+  assert.ok(high.stepInterval > fever.stepInterval, 'Fever must peak tempo');
+  assert.equal(start.percGain < 0.01, true, 'Opening beat starts calm without percussion');
+  assert.equal(mid.percGain >= 0.6, true, 'Combo >= 3 fades in shaker/rim percussion');
+  assert.equal(mid.bassBounce, true, 'Combo >= 6 adds groovy bass bounce');
+  assert.equal(high.kickEnabled, true, 'Combo >= 8 / sprint activates warm kick');
+  assert.equal(high.sparkleGain >= 0.7, true, 'Combo >= 10 opens upper glockenspiel sparkle layer');
+  assert.equal(high.sprintActive, true);
+  assert.ok(high.stepInterval >= BGM_ESCALATION.playMinStepSec);
+});
+
 fs.rmSync(tmpModel, { force: true });
 fs.rmSync(tmpCfg, { force: true });
 fs.rmSync(tmpMeta, { force: true });
+fs.rmSync(tmpAudio, { force: true });
 
 console.log(`[test-chain-tidy] ALL ${passed} SUITES PASSED (0 failures)!`);

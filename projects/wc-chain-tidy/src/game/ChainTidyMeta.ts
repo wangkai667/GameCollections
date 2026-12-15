@@ -54,7 +54,7 @@ export const ROOM_THEMES: readonly RoomThemeItem[] = [
         woodBase: '#C89B6E',
         woodLight: '#DFB68B',
         woodGrain: '#A97A4F',
-        hudBg: '#3B2517',
+        hudBg: '#FFF3E0',
         accentHex: '#F59E0B',
         ambientMood: 'dust',
     },
@@ -67,7 +67,7 @@ export const ROOM_THEMES: readonly RoomThemeItem[] = [
         woodBase: '#D6C2A8',
         woodLight: '#E8D8C3',
         woodGrain: '#B8A084',
-        hudBg: '#372D25',
+        hudBg: '#FBF5EC',
         accentHex: '#10B981',
         ambientMood: 'cozy',
     },
@@ -80,7 +80,7 @@ export const ROOM_THEMES: readonly RoomThemeItem[] = [
         woodBase: '#E3D1B8',
         woodLight: '#F3E7D4',
         woodGrain: '#C7AE8D',
-        hudBg: '#412A1C',
+        hudBg: '#FFF4E6',
         accentHex: '#FB923C',
         ambientMood: 'dust',
     },
@@ -93,7 +93,7 @@ export const ROOM_THEMES: readonly RoomThemeItem[] = [
         woodBase: '#E7CCC5',
         woodLight: '#F5E1DB',
         woodGrain: '#CFA99F',
-        hudBg: '#462632',
+        hudBg: '#FFF0F3',
         accentHex: '#F43F5E',
         ambientMood: 'cozy',
     },
@@ -106,7 +106,7 @@ export const ROOM_THEMES: readonly RoomThemeItem[] = [
         woodBase: '#E5CFAF',
         woodLight: '#F3E3CA',
         woodGrain: '#C5AC88',
-        hudBg: '#472B2A',
+        hudBg: '#FFF2F5',
         accentHex: '#FB7185',
         ambientMood: 'sakura',
     },
@@ -119,7 +119,7 @@ export const ROOM_THEMES: readonly RoomThemeItem[] = [
         woodBase: '#9F693E',
         woodLight: '#BE8454',
         woodGrain: '#7E4F2C',
-        hudBg: '#321D12',
+        hudBg: '#FDF1E2',
         accentHex: '#D97706',
         ambientMood: 'dust',
     },
@@ -132,7 +132,7 @@ export const ROOM_THEMES: readonly RoomThemeItem[] = [
         woodBase: '#EFE6D5',
         woodLight: '#FAF5EC',
         woodGrain: '#D8C9B1',
-        hudBg: '#3C322A',
+        hudBg: '#F4F7FB',
         accentHex: '#38BDF8',
         ambientMood: 'cozy',
     },
@@ -145,7 +145,7 @@ export const ROOM_THEMES: readonly RoomThemeItem[] = [
         woodBase: '#5C4B48',
         woodLight: '#8E6D55',
         woodGrain: '#3C333F',
-        hudBg: '#231C30',
+        hudBg: '#F4F0FA',
         accentHex: '#A855F7',
         ambientMood: 'stars',
     },
@@ -193,7 +193,7 @@ export const DESK_COMPANIONS: readonly DeskCompanionItem[] = [
     {
         id: 'desk_cat',
         nameZh: '呼噜三花桌猫',
-        perkZh: '开局自带 +12% 狂热吸尘槽',
+        perkZh: '开局自带 +12% 黄金蓄力',
         costCoins: 320,
         bonusCoinsPct: 0,
         bonusTimeSec: 0,
@@ -232,7 +232,7 @@ export const DESK_COMPANIONS: readonly DeskCompanionItem[] = [
     {
         id: 'desk_shiba',
         nameZh: '打盹暖橘柴犬',
-        perkZh: '点连锁狂热充能效率 +20%',
+        perkZh: '点连锁黄金蓄力效率 +20%',
         costCoins: 480,
         bonusCoinsPct: 0,
         bonusTimeSec: 0,
@@ -330,7 +330,7 @@ export interface DailyQuestItem {
 
 const DAILY_QUEST_TEMPLATES: readonly Omit<DailyQuestItem, 'progress' | 'claimed'>[] = [
     { id: 'q_chains', kind: 'chains_pulled', titleZh: '单局或累计点击 4 次连锁关键件', target: 4, rewardCoins: 80 },
-    { id: 'q_fever', kind: 'fever_triggers', titleZh: '触发 2 次狂热吸尘割草', target: 2, rewardCoins: 90 },
+    { id: 'q_fever', kind: 'fever_triggers', titleZh: '触发 2 次黄金时刻', target: 2, rewardCoins: 90 },
     { id: 'q_bins', kind: 'bins_cleared', titleZh: '达成 3 次分类收纳筐清空', target: 3, rewardCoins: 85 },
     { id: 'q_obs', kind: 'obstacles_broken', titleZh: '撕开胶带或震碎霜冻共 2 次', target: 2, rewardCoins: 90 },
     { id: 'q_wins', kind: 'levels_won', titleZh: '成功通关 2 关桌面整理', target: 2, rewardCoins: 100 },
@@ -427,7 +427,7 @@ export function createDefaultProfileV2(): TidyProfileV2 {
         equippedCompanion: 'none',
         codexCounts: {},
         claimedMilestones: [],
-        propLoadout: ['xray', 'vacuum', 'scatter'],
+        propLoadout: ['xray', 'hold_clear', 'scatter'],
         questDateKey: '',
         dailyQuests: [],
         dailyQuestBonusClaimed: false,
@@ -462,9 +462,10 @@ export function migrateProfileV2(raw: unknown): TidyProfileV2 {
             : 'none';
 
     const validProps = new Set<PropKind>(ALL_PROP_KINDS);
-    let propLoadout: [PropKind, PropKind, PropKind] = ['xray', 'vacuum', 'scatter'];
+    let propLoadout: [PropKind, PropKind, PropKind] = ['xray', 'hold_clear', 'scatter'];
     if (Array.isArray(p.propLoadout) && p.propLoadout.length === 3) {
-        const cleaned = p.propLoadout.filter((k): k is PropKind => validProps.has(k as PropKind));
+        const mapped = (p.propLoadout as string[]).map((k) => (k === 'vacuum' ? 'hold_clear' : k));
+        const cleaned = mapped.filter((k): k is PropKind => validProps.has(k as PropKind));
         if (cleaned.length === 3 && new Set(cleaned).size === 3) {
             propLoadout = [cleaned[0], cleaned[1], cleaned[2]];
         }

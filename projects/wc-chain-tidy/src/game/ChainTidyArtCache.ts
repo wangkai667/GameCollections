@@ -11,7 +11,7 @@ import { DeskCompanionId, DeskThemeId, ROOM_THEME_MAP, ROOM_THEMES } from './Cha
 const CELL = 192;
 
 interface AtlasSlot {
-    sheet: 'anchors_tech' | 'clothing_metal' | 'daily_special' | 'v4_items';
+    sheet: 'anchors_tech' | 'clothing_metal' | 'daily_special' | 'v4_items' | 'v5_snack' | 'v5_study';
     col: number;
     row: number;
 }
@@ -52,6 +52,14 @@ const ITEM_ATLAS_MAP: Record<TidyItemType, AtlasSlot> = {
     sunglasses: { sheet: 'v4_items', col: 1, row: 1 },
     watch_metal: { sheet: 'v4_items', col: 2, row: 1 },
     alarm_clock: { sheet: 'v4_items', col: 1, row: 2 },
+
+    // v5.0 5-Category Expansion: Mint Café Snacks (Green) & Lavender Stationery (Purple)!
+    boba_tea: { sheet: 'v5_snack', col: 0, row: 0 },
+    matcha_donut: { sheet: 'v5_snack', col: 1, row: 0 },
+    cookie_tin: { sheet: 'v5_snack', col: 0, row: 1 },
+    pen_set: { sheet: 'v5_study', col: 0, row: 0 },
+    sticky_notes: { sheet: 'v5_study', col: 1, row: 0 },
+    eraser_cute: { sheet: 'v5_study', col: 0, row: 1 },
 };
 
 const SOCK_COLOR_SLOTS: Record<string, AtlasSlot> = {
@@ -150,7 +158,6 @@ export class ChainTidyArtCache {
             const keys = [
                 ['desk_lamp', 0, 0],
                 ['desk_charm', 1, 0],
-                ['vacuum_nozzle', 0, 1],
                 ['gift_box', 1, 1],
             ] as const;
             for (const [k, col, row] of keys) {
@@ -185,7 +192,6 @@ export class ChainTidyArtCache {
             const ch = Math.round((tex.height || CELL * 2) / 2);
             const keys = [
                 ['booster:xray', 0, 0],
-                ['booster:vacuum', 1, 0],
                 ['booster:scatter', 0, 1],
                 ['extra:coin_stack', 1, 1],
             ] as const;
@@ -216,6 +222,38 @@ export class ChainTidyArtCache {
                 const sub = Laya.Texture.createFromTexture(tex, col * cw, row * ch, cw, ch);
                 if (sub) this._slicedSprites.set(k, sub);
             }
+        });
+
+        // Load 2×2 v5.0 Mint Café Snack Atlas (boba_tea, matcha_donut, cookie_tin + Mint Snack Basket!)
+        loadLayaTexture('assets/textures/atlas_v5_snack.png').then((tex) => {
+            if (!tex) return;
+            this._atlasSheets.set('v5_snack', tex);
+            const cw = Math.round((tex.width || 512) / 2);
+            const ch = Math.round((tex.height || 512) / 2);
+            for (let row = 0; row < 2; row++) {
+                for (let col = 0; col < 2; col++) {
+                    const sub = Laya.Texture.createFromTexture(tex, col * cw, row * ch, cw, ch);
+                    if (sub) this._slicedSprites.set(`v5_snack:${col},${row}`, sub);
+                }
+            }
+            const binSub = Laya.Texture.createFromTexture(tex, cw, ch, cw, ch);
+            if (binSub) this._slicedSprites.set('bin:snack', binSub);
+        });
+
+        // Load 2×2 v5.0 Lavender Stationery Atlas (pen_set, sticky_notes, eraser_cute + Lavender Study Box!)
+        loadLayaTexture('assets/textures/atlas_v5_study.png').then((tex) => {
+            if (!tex) return;
+            this._atlasSheets.set('v5_study', tex);
+            const cw = Math.round((tex.width || 512) / 2);
+            const ch = Math.round((tex.height || 512) / 2);
+            for (let row = 0; row < 2; row++) {
+                for (let col = 0; col < 2; col++) {
+                    const sub = Laya.Texture.createFromTexture(tex, col * cw, row * ch, cw, ch);
+                    if (sub) this._slicedSprites.set(`v5_study:${col},${row}`, sub);
+                }
+            }
+            const binSub = Laya.Texture.createFromTexture(tex, cw, ch, cw, ch);
+            if (binSub) this._slicedSprites.set('bin:study', binSub);
         });
     }
 
@@ -300,7 +338,6 @@ export class ChainTidyArtCache {
 
     public getExtraTexture(
         key:
-            | 'vacuum_nozzle'
             | 'gift_box'
             | 'trophy_rosette'
             | 'coin_stack'

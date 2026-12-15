@@ -12,11 +12,11 @@ export const DESIGN_H = 1280;
  */
 export const COORD_SCALE = DESIGN_W / 400; // 1.8
 
-export type TidyCategory = 'tech' | 'clothing' | 'daily';
+export type TidyCategory = 'tech' | 'clothing' | 'daily' | 'snack' | 'study';
 
 export type ChainKind = 'power_strip' | 'clothesline' | 'magnet' | 'wooden_tray' | 'ribbon_bundle';
 
-export type PropKind = 'xray' | 'vacuum' | 'scatter' | 'freeze' | 'sort_storm' | 'magnet_surge';
+export type PropKind = 'xray' | 'hold_clear' | 'scatter' | 'freeze' | 'sort_storm' | 'magnet_surge';
 
 export type LevelEventKind =
     | 'none'
@@ -62,7 +62,14 @@ export type TidyItemType =
     | 'tape'
     | 'notebook'
     | 'comb'
-    | 'sunglasses';
+    | 'sunglasses'
+    // v5.0 Mint Café Snacks (Green) & Lavender Stationery (Purple)!
+    | 'boba_tea'
+    | 'matcha_donut'
+    | 'cookie_tin'
+    | 'pen_set'
+    | 'sticky_notes'
+    | 'eraser_cute';
 
 export interface PropCatalogSpec {
     id: PropKind;
@@ -75,7 +82,7 @@ export interface PropCatalogSpec {
 
 export const ALL_PROP_KINDS: readonly PropKind[] = [
     'xray',
-    'vacuum',
+    'hold_clear',
     'scatter',
     'freeze',
     'sort_storm',
@@ -91,19 +98,19 @@ export const PROP_CATALOG: Record<PropKind, PropCatalogSpec> = {
         accentHex: '#F59E0B',
         defaultCount: 2,
     },
-    vacuum: {
-        id: 'vacuum',
-        labelZh: '吸尘',
-        shortSubZh: '4.5s 狂热吸',
-        descZh: '立刻开启 4.5 秒|狂热吸尘割草模式',
-        accentHex: '#38BDF8',
-        defaultCount: 1,
+    hold_clear: {
+        id: 'hold_clear',
+        labelZh: '清槽',
+        shortSubZh: '释放3格暂存',
+        descZh: '立刻打包最多 3 件|暂存槽杂物缓解危机',
+        accentHex: '#10B981',
+        defaultCount: 2,
     },
     scatter: {
         id: 'scatter',
         labelZh: '震散',
         shortSubZh: '破障+翻顶',
-        descZh: '瞬间震碎胶带霜冻|解除压盖关键件置顶',
+        descZh: '震碎胶带霜冻并|让被压关键件置顶',
         accentHex: '#F43F5E',
         defaultCount: 2,
     },
@@ -117,17 +124,17 @@ export const PROP_CATALOG: Record<PropKind, PropCatalogSpec> = {
     },
     sort_storm: {
         id: 'sort_storm',
-        labelZh: '风暴',
-        shortSubZh: '清槽+收8件',
-        descZh: '立刻清空暂存槽杂物|并自动收纳最多 8 件',
+        labelZh: '凑箱',
+        shortSubZh: '速收3件同色',
+        descZh: '按当前箱自动打包|最多 3 件桌面杂物',
         accentHex: '#A855F7',
         defaultCount: 1,
     },
     magnet_surge: {
         id: 'magnet_surge',
-        labelZh: '磁暴',
-        shortSubZh: '全屏吸金属',
-        descZh: '发射超级磁暴瞬间|吸走全桌金属件',
+        labelZh: '磁吸',
+        shortSubZh: '吸4件金属',
+        descZh: '释放脉冲吸走最多|4 件桌面金属杂物',
         accentHex: '#FACC15',
         defaultCount: 1,
     },
@@ -147,7 +154,7 @@ export const LEVEL_EVENT_MAP: Record<LevelEventKind, LevelEventSpec> = {
         id: 'none',
         nameZh: '经典整理',
         badgeZh: '',
-        bannerSubZh: '优先抽关键件，极速攒满狂热吸尘!',
+        bannerSubZh: '优先抽关键件，触发黄金双倍时刻!',
         accentHex: '#FACC15',
         bgHex: '#2A190F',
     },
@@ -155,7 +162,7 @@ export const LEVEL_EVENT_MAP: Record<LevelEventKind, LevelEventSpec> = {
         id: 'mega_fiesta',
         nameZh: '超级杂物节',
         badgeZh: '杂物节',
-        bannerSubZh: '开局 +35% 狂热 · 财神小猪出没 · 1.5× 金币!',
+        bannerSubZh: '开局 +35% 蓄力 · 财神小猪出没 · 1.5× 金币!',
         accentHex: '#FACC15',
         bgHex: '#78350F',
     },
@@ -171,7 +178,7 @@ export const LEVEL_EVENT_MAP: Record<LevelEventKind, LevelEventSpec> = {
         id: 'golden_piggy',
         nameZh: '财神小猪巡游',
         badgeZh: '财神猪',
-        bannerSubZh: '点击或捕捉巡游金猪，爆 +50 金币与 +20% 狂热!',
+        bannerSubZh: '点击或捕捉巡游金猪，爆 +50 金币与 +20% 蓄力!',
         accentHex: '#F59E0B',
         bgHex: '#78350F',
     },
@@ -202,18 +209,20 @@ export interface CategorySpec {
     darkHex: string;
     rimHex: string;
     accentHex: string;
+    sampleItem: TidyItemType;
 }
 
 export const CATEGORIES: readonly CategorySpec[] = [
     {
         id: 'tech',
-        nameZh: '数码筐',
+        nameZh: '数码盒',
         shortZh: '数码',
         primaryHex: '#3B82F6',
         lightHex: '#DBEAFE',
         darkHex: '#1D4ED8',
         rimHex: '#1E3A8A',
         accentHex: '#38BDF8',
+        sampleItem: 'headphones',
     },
     {
         id: 'clothing',
@@ -224,16 +233,40 @@ export const CATEGORIES: readonly CategorySpec[] = [
         darkHex: '#BE123C',
         rimHex: '#881337',
         accentHex: '#FB7185',
+        sampleItem: 'tshirt',
     },
     {
         id: 'daily',
-        nameZh: '日用筐',
-        shortZh: '日用',
+        nameZh: '五金盒',
+        shortZh: '五金',
         primaryHex: '#F59E0B',
         lightHex: '#FEF3C7',
         darkHex: '#B45309',
         rimHex: '#78350F',
         accentHex: '#FBBF24',
+        sampleItem: 'key',
+    },
+    {
+        id: 'snack',
+        nameZh: '茶点筐',
+        shortZh: '茶点',
+        primaryHex: '#10B981',
+        lightHex: '#D1FAE5',
+        darkHex: '#047857',
+        rimHex: '#064E3B',
+        accentHex: '#34D399',
+        sampleItem: 'boba_tea',
+    },
+    {
+        id: 'study',
+        nameZh: '文具盒',
+        shortZh: '文具',
+        primaryHex: '#8B5CF6',
+        lightHex: '#EDE9FE',
+        darkHex: '#6D28D9',
+        rimHex: '#4C1D95',
+        accentHex: '#A78BFA',
+        sampleItem: 'pen_set',
     },
 ];
 
@@ -241,6 +274,8 @@ export const CATEGORY_MAP: Record<TidyCategory, CategorySpec> = {
     tech: CATEGORIES[0],
     clothing: CATEGORIES[1],
     daily: CATEGORIES[2],
+    snack: CATEGORIES[3],
+    study: CATEGORIES[4],
 };
 
 export interface ItemCatalogEntry {
@@ -545,61 +580,129 @@ export const ITEM_CATALOG: Record<TidyItemType, ItemCatalogEntry> = {
         accentColor: '#FACC15',
     },
 
-    // Daily non-metal loose clutter
+    // Café Snack & Drink items (Mint-Emerald category: instant visual recognition!)
     mug: {
         type: 'mug',
-        category: 'daily',
+        category: 'snack',
         nameZh: '拉花咖啡杯',
         codexDescZh: '冒着热气的爱心拿铁马克杯',
         radiusLogical: 23,
         isAnchor: false,
         isMetal: false,
-        defaultColor: '#FEF3C7',
-        accentColor: '#92400E',
+        defaultColor: '#10B981',
+        accentColor: '#ECFDF5',
     },
+    boba_tea: {
+        type: 'boba_tea',
+        category: 'snack',
+        nameZh: '抹茶波霸杯',
+        codexDescZh: '满杯冰块与黑糖珍珠的抹茶奶茶',
+        radiusLogical: 24,
+        isAnchor: false,
+        isMetal: false,
+        defaultColor: '#10B981',
+        accentColor: '#D1FAE5',
+    },
+    matcha_donut: {
+        type: 'matcha_donut',
+        category: 'snack',
+        nameZh: '抹茶甜甜圈',
+        codexDescZh: '裹满清甜抹茶糖霜的松软甜甜圈',
+        radiusLogical: 23,
+        isAnchor: false,
+        isMetal: false,
+        defaultColor: '#34D399',
+        accentColor: '#ECFDF5',
+    },
+    cookie_tin: {
+        type: 'cookie_tin',
+        category: 'snack',
+        nameZh: '薄荷曲奇盒',
+        codexDescZh: '系着丝带蝴蝶结的复古黄油曲奇罐',
+        radiusLogical: 24,
+        isAnchor: false,
+        isMetal: false,
+        defaultColor: '#10B981',
+        accentColor: '#A7F3D0',
+    },
+
+    // Stationery & Study items (Lavender-Purple category!)
     tape: {
         type: 'tape',
-        category: 'daily',
+        category: 'study',
         nameZh: '美纹纸胶带',
         codexDescZh: '手账达人必备的暖黄纸胶带',
         radiusLogical: 21,
         isAnchor: false,
         isMetal: false,
-        defaultColor: '#FACC15',
-        accentColor: '#A16207',
+        defaultColor: '#8B5CF6',
+        accentColor: '#EDE9FE',
     },
     notebook: {
         type: 'notebook',
-        category: 'daily',
+        category: 'study',
         nameZh: '牛皮手账本',
         codexDescZh: '系着松紧带的复古口袋笔记',
         radiusLogical: 24,
         isAnchor: false,
         isMetal: false,
-        defaultColor: '#D97706',
-        accentColor: '#FEF3C7',
+        defaultColor: '#8B5CF6',
+        accentColor: '#EDE9FE',
+    },
+    pen_set: {
+        type: 'pen_set',
+        category: 'study',
+        nameZh: '淡紫钢笔组',
+        codexDescZh: '手账必备的薰衣草紫钢笔与荧光笔',
+        radiusLogical: 23,
+        isAnchor: false,
+        isMetal: false,
+        defaultColor: '#8B5CF6',
+        accentColor: '#DDD6FE',
+    },
+    sticky_notes: {
+        type: 'sticky_notes',
+        category: 'study',
+        nameZh: '星纹便利贴',
+        codexDescZh: '翘起一角画着小星星的淡紫便签本',
+        radiusLogical: 22,
+        isAnchor: false,
+        isMetal: false,
+        defaultColor: '#A78BFA',
+        accentColor: '#F5F3FF',
+    },
+    eraser_cute: {
+        type: 'eraser_cute',
+        category: 'study',
+        nameZh: '紫袖橡皮擦',
+        codexDescZh: '穿着淡紫纸套的奶白美术橡皮',
+        radiusLogical: 21,
+        isAnchor: false,
+        isMetal: false,
+        defaultColor: '#8B5CF6',
+        accentColor: '#EDE9FE',
     },
     comb: {
         type: 'comb',
-        category: 'daily',
+        category: 'clothing',
         nameZh: '玳瑁木梳',
         codexDescZh: '圆润顺滑的琥珀纹宽齿木梳',
         radiusLogical: 21,
         isAnchor: false,
         isMetal: false,
-        defaultColor: '#B45309',
-        accentColor: '#FDE68A',
+        defaultColor: '#F43F5E',
+        accentColor: '#FFE4E6',
     },
     sunglasses: {
         type: 'sunglasses',
-        category: 'daily',
+        category: 'clothing',
         nameZh: '琥珀太阳镜',
         codexDescZh: '出门度假随手一放的复古墨镜',
         radiusLogical: 22,
         isAnchor: false,
         isMetal: false,
-        defaultColor: '#D97706',
-        accentColor: '#FEF3C7',
+        defaultColor: '#F43F5E',
+        accentColor: '#FFE4E6',
     },
 };
 
@@ -629,9 +732,15 @@ export const CODEX_ITEM_ORDER: readonly TidyItemType[] = [
     'scissors',
     'watch_metal',
     'alarm_clock',
+    'boba_tea',
+    'matcha_donut',
+    'cookie_tin',
     'mug',
-    'tape',
+    'pen_set',
+    'sticky_notes',
+    'eraser_cute',
     'notebook',
+    'tape',
     'comb',
     'sunglasses',
 ];
@@ -654,12 +763,31 @@ export const LOOSE_CLOTHING_POOL: readonly TidyItemType[] = [
     'slipper_plush',
 ];
 export const LOOSE_METAL_POOL: readonly TidyItemType[] = ['key', 'coin', 'paperclip', 'scissors', 'watch_metal'];
-export const LOOSE_DAILY_NONMETAL_POOL: readonly TidyItemType[] = ['mug', 'tape', 'notebook', 'comb', 'sunglasses'];
+export const LOOSE_SNACK_POOL: readonly TidyItemType[] = [
+    'boba_tea',
+    'matcha_donut',
+    'cookie_tin',
+    'boba_tea',
+    'matcha_donut',
+    'cookie_tin',
+    'mug',
+];
+export const LOOSE_STUDY_POOL: readonly TidyItemType[] = [
+    'pen_set',
+    'sticky_notes',
+    'eraser_cute',
+    'pen_set',
+    'sticky_notes',
+    'eraser_cute',
+    'notebook',
+    'tape',
+];
+export const LOOSE_DAILY_NONMETAL_POOL: readonly TidyItemType[] = LOOSE_SNACK_POOL;
 
 export const SOCK_PALETTES: readonly [string, string][] = [
-    ['#FB7185', '#FFF1F2'], // slot 0: coral sock sprite
-    ['#38BDF8', '#E0F2FE'], // slot 1: sky blue sock sprite
-    ['#FACC15', '#FEF9C3'], // slot 2: butter yellow sock sprite
+    ['#FB7185', '#FFF1F2'], // warm coral striped sock (zero color clash with blue tech!)
+    ['#FACC15', '#FEF9C3'], // butter yellow striped sock
+    ['#FB7185', '#FFF1F2'], // warm coral striped sock
 ];
 
 export const CABLE_COLORS: readonly string[] = ['#38BDF8', '#60A5FA', '#2DD4BF', '#818CF8'];
@@ -669,8 +797,6 @@ export const TIDY_RULES = {
     // Radii in GDD logical units (× COORD_SCALE for 720×1280 virtual canvas)
     magnetAttractRadius: 75 * COORD_SCALE, // 135px
     magnetTrembleRadius: 112 * COORD_SCALE, // 201.6px magnetic anticipation tremble!
-    vacuumSuctionRadius: 96 * COORD_SCALE, // 172.8px
-    vacuumCollectRadius: 42 * COORD_SCALE, // 75.6px
     avalancheMinRadius: 75 * COORD_SCALE, // 135px
     avalancheMaxRadius: 95 * COORD_SCALE, // 171px
     flyLiftHeight: 34 * COORD_SCALE, // 61.2px
@@ -702,23 +828,27 @@ export const TIDY_RULES = {
     megaMagnetBonusSec: 2,
     idleHintDelaySec: 4.5,
 
-    // New Boosters (v4.0)
+    // Balanced Tactical Boosters (no overpowered vacuum/wipe cheats!)
     freezeDurationSec: 8.0,
-    sortStormMaxCount: 8,
+    holdClearPropCount: 3,
+    sortStormMaxCount: 3,
+    magnetSurgeMaxCount: 4,
 
-    // Fever rules (GDD §3.2)
+    // Golden Flow Gauge (100% triggers 5s timer pause + 2× score + frees 2 hold slots — pure skill!)
     feverSingleGain: 6,
     feverChainBaseGain: 14,
     feverChainPerItemGain: 6,
     feverMax: 100,
     feverAutoDurationSec: 5.0,
-    feverPropDurationSec: 4.5,
+    goldenFlowFreeHoldCount: 2,
+    goldenFlowScoreMult: 2,
+    headstartBonusSec: 8,
 
-    // Rotating Order Boxes + 6-Slot Hold Bar + Spatial Occlusion (v8.0 Strategic Tension Core!)
-    holdBarCapacity: 6,
-    holdFlyDurationSec: 0.24,
-    occlusionOverlapRatio: 0.46,
-    boxTargetCapacity: 5,
+    // Rotating Order Boxes + 7-Slot Hold Bar + Multi-Layer Spatial Excavation (v9.0 Emergency-Tidy Core!)
+    holdBarCapacity: 7,
+    holdFlyDurationSec: 0.22,
+    occlusionOverlapRatio: 0.48,
+    boxTargetCapacity: 4,
 
     // Category Bin / Order Box Completion Bonus (Mini-Climax Reward!)
     binClearBonusScore: 150,
@@ -738,10 +868,10 @@ export const TIDY_RULES = {
     star3Ratio: 0.42,
     star2Ratio: 0.18,
 
-    // Props (GDD §3.4 + v4.0 6-Booster Ecosystem)
+    // Props (balanced tactical puzzle kit — zero OP vacuum cleaner!)
     initialProps: {
         xray: 2,
-        vacuum: 1,
+        hold_clear: 2,
         scatter: 2,
         freeze: 1,
         sort_storm: 1,
@@ -749,36 +879,36 @@ export const TIDY_RULES = {
     } as Record<PropKind, number>,
     xrayDurationSec: 5.0,
 
-    // IAA Clutch Revive (GDD §7.1)
+    // IAA Clutch Revive (fair second chance: clear hold + extra time, zero OP vacuum!)
     reviveMaxRemaining: 5,
     reviveBonusTimeSec: 15,
-    reviveVacuumSec: 4.5,
+    reviveHoldBonusTimeSec: 10,
 
     // Low time alert
-    urgentThresholdSec: 10,
+    urgentThresholdSec: 15,
 } as const;
 
-/** 9:16 Virtual Canvas Layout Partition (v8.0 Rotating Boxes + Desk + 6-Slot Hold Bar + Prop Dock). */
+/** 9:16 Virtual Canvas Layout Partition (Commercial Interface-In-Game spacious proportions: +78px desk breathing room). */
 export const LAYOUT = {
     hudTop: 0,
-    hudHeight: 156,
-    playTop: 156,
-    playBottom: 1112,
-    binsY: 164,
-    binsHeight: 138,
+    hudHeight: 114,
+    playTop: 114,
+    playBottom: 1152,
+    binsY: 122,
+    binsHeight: 134,
     binsPadX: 16,
     binsGap: 12,
-    activeBoxW: 246,
-    queueBoxW: 172,
-    deskTop: 310,
-    deskBottom: 1002,
+    activeBoxW: 250,
+    queueBoxW: 164,
+    deskTop: 264,
+    deskBottom: 1034,
     deskLeft: 18,
     deskRight: DESIGN_W - 18,
-    holdBarY: 1008,
+    holdBarY: 1044,
     holdBarH: 98,
     holdBarPadX: 16,
-    dockTop: 1114,
-    dockHeight: 166,
+    dockTop: 1154,
+    dockHeight: 126,
 } as const;
 
 export type DifficultyTier = 'onboarding' | 'breather' | 'normal' | 'hard' | 'elite' | 'fiesta';
@@ -789,6 +919,9 @@ export type BoardFormation =
     | 'twin_islands'
     | 'ring_fortress'
     | 'diagonal_cascade'
+    | 'crossroads_plaza'
+    | 'hourglass_vault'
+    | 'triple_terraces'
     | 'fiesta_mosaic';
 
 export interface DifficultyTierSpec {
@@ -893,13 +1026,17 @@ export const BOARD_FORMATION_MAP: Record<BoardFormation, BoardFormationSpec> = {
     layered_mountain: { id: 'layered_mountain', nameZh: '层叠杂物山', shortNameZh: '层叠山阵', tipZh: '中心堆叠厚实，点抽托盘或震散开山!' },
     twin_islands: { id: 'twin_islands', nameZh: '双岛对峙阵', shortNameZh: '双岛对峙', tipZh: '左右两大杂物岛，点击磁铁吸附中路金属!' },
     ring_fortress: { id: 'ring_fortress', nameZh: '环形包围阵', shortNameZh: '环形包围', tipZh: '先破外围胶带/冰块，再点核心连串!' },
-    diagonal_cascade: { id: 'diagonal_cascade', nameZh: '斜瀑桌面流', shortNameZh: '斜瀑桌面', tipZh: '沿对角线连续点串，极速攒满狂热吸尘!' },
-    fiesta_mosaic: { id: 'fiesta_mosaic', nameZh: '狂欢大拼盘', shortNameZh: '狂欢拼盘', tipZh: '开局高狂热 + 财神猪巡游，痛快割草!' },
+    diagonal_cascade: { id: 'diagonal_cascade', nameZh: '斜瀑桌面流', shortNameZh: '斜瀑桌面', tipZh: '沿对角线连续点串，触发黄金时刻!' },
+    crossroads_plaza: { id: 'crossroads_plaza', nameZh: '十字枢纽阵', shortNameZh: '十字枢纽', tipZh: '四向杂物汇于中央枢纽，先清侧翼再抽核心!' },
+    hourglass_vault: { id: 'hourglass_vault', nameZh: '沙漏秘库阵', shortNameZh: '沙漏秘库', tipZh: '上下双仓夹窄腰，打通中段瞬间大爆发!' },
+    triple_terraces: { id: 'triple_terraces', nameZh: '三阶叠台阵', shortNameZh: '三阶叠台', tipZh: '三层阶梯错落叠放，由上至下逐层清台!' },
+    fiesta_mosaic: { id: 'fiesta_mosaic', nameZh: '狂欢大拼盘', shortNameZh: '狂欢拼盘', tipZh: '开局高蓄力 + 财神猪巡游，畅快连抽!' },
 };
 
 export interface LevelBlueprint {
     level: number;
     maxTimeSec: number;
+    activeCategoryCount: 3 | 4 | 5;
     powerStripGroups: number;
     clotheslineGroups: number;
     magnetGroups: number;
@@ -988,13 +1125,20 @@ export function computeBoardFormation(level: number, tier: DifficultyTier, mode:
     if (level === 2) return 'twin_islands';
     if (level === 3) return 'layered_mountain';
     if (level === 4) return 'ring_fortress';
-    if (mode === 'daily') return 'ring_fortress';
+    if (level === 6) return 'diagonal_cascade';
+    if (level === 7) return 'crossroads_plaza';
+    if (level === 8) return 'triple_terraces';
+    if (level === 9) return 'hourglass_vault';
+    if (mode === 'daily') return 'hourglass_vault';
     const cycle: readonly BoardFormation[] = [
-        'classic_spread',
-        'diagonal_cascade',
-        'twin_islands',
-        'layered_mountain',
+        'crossroads_plaza',
+        'triple_terraces',
+        'hourglass_vault',
         'ring_fortress',
+        'diagonal_cascade',
+        'layered_mountain',
+        'twin_islands',
+        'classic_spread',
     ];
     return cycle[(Math.max(1, level) - 1) % cycle.length];
 }
@@ -1013,6 +1157,8 @@ export function computeLevelBlueprint(level: number, mode: TidyGameMode = 'campa
     const tierSpec = DIFFICULTY_TIER_MAP[difficultyTier];
     const formation = computeBoardFormation(lv, difficultyTier, mode);
     const chapter = Math.floor((lv - 1) / 5); // 0 = Lv1-5, 1 = Lv6-10, 2 = Lv11-15...
+    const activeCategoryCount: 3 | 4 | 5 =
+        mode === 'daily' ? 5 : lv === 1 ? 3 : lv === 2 ? 4 : 5;
 
     let powerStripGroups: number;
     let clotheslineGroups: number;
@@ -1025,8 +1171,8 @@ export function computeLevelBlueprint(level: number, mode: TidyGameMode = 'campa
     let looseMetalCount: number;
     let looseOtherCount: number;
 
-    if (lv === 1) {
-        // Pure inviting Lv 1 onboarding (~28 items)
+    if (lv === 1 && mode === 'campaign') {
+        // Lush, inviting Lv 1 mound (3 color-coded categories, ~36 items, 85s relaxed timer!)
         powerStripGroups = 1;
         clotheslineGroups = 1;
         magnetGroups = 1;
@@ -1034,63 +1180,63 @@ export function computeLevelBlueprint(level: number, mode: TidyGameMode = 'campa
         ribbonBundleGroups = 0;
         tapeSealCount = 0;
         frostSealCount = 0;
-        looseMetalCount = 5;
-        looseOtherCount = 10;
-    } else if (lv === 2) {
-        // Gentle Lv 2 Magnet Overdrive (~34 items)
-        powerStripGroups = 2;
+        looseMetalCount = 6;
+        looseOtherCount = 19;
+    } else if (lv === 2 && mode === 'campaign') {
+        // Lv 2 introduces 4th Mint Café Snack category (~46 items, thick central pile!)
+        powerStripGroups = 1;
         clotheslineGroups = 1;
         magnetGroups = 1;
         trayGroups = 0;
         ribbonBundleGroups = 0;
         tapeSealCount = 0;
         frostSealCount = 0;
-        looseMetalCount = 5;
-        looseOtherCount = 9;
-    } else if (lv === 3) {
-        // Lv 3 Pull-Out Wooden Tray Showcase (~38 items)
-        powerStripGroups = 2;
+        looseMetalCount = 6;
+        looseOtherCount = 26;
+    } else if (lv === 3 && mode === 'campaign') {
+        // Lv 3 unlocks full 5-category puzzle (Tech/Clothing/Metal/Snack/Study) + Wooden Tray (~54 items!)
+        powerStripGroups = 1;
         clotheslineGroups = 1;
         magnetGroups = 1;
         trayGroups = 1;
         ribbonBundleGroups = 0;
         tapeSealCount = 0;
         frostSealCount = 0;
-        looseMetalCount = 5;
-        looseOtherCount = 10;
-    } else if (lv === 4) {
-        // Lv 4 First Strategy Hard Stage: Dual Masking Tape + Priority Rush Order (~45 items, 1.25x coins!)
+        looseMetalCount = 6;
+        looseOtherCount = 32;
+    } else if (lv === 4 && mode === 'campaign') {
+        // Lv 4 First Strategy Hard Stage: Full 5-category layered mountain + Dual Tape + Priority Rush (~60 items!)
         powerStripGroups = 2;
-        clotheslineGroups = 2;
+        clotheslineGroups = 1;
         magnetGroups = 1;
         trayGroups = 1;
         ribbonBundleGroups = 0;
         tapeSealCount = 2;
         frostSealCount = 0;
-        looseMetalCount = 5;
-        looseOtherCount = 12;
+        looseMetalCount = 6;
+        looseOtherCount = 34;
     } else if (lv === 5 && mode === 'campaign') {
-        // Lv 5 First Mega Clutter Fiesta (~48 items, +35% Fever + Piggy + 1.5x coins!)
+        // Lv 5 First Mega Clutter Fiesta (~62 items, +35% Golden Gauge + Piggy + 1.5x coins!)
         powerStripGroups = 2;
-        clotheslineGroups = 2;
+        clotheslineGroups = 1;
         magnetGroups = 2;
         trayGroups = 1;
         ribbonBundleGroups = 0;
         tapeSealCount = 1;
         frostSealCount = 0;
-        looseMetalCount = 6;
-        looseOtherCount = 11;
+        looseMetalCount = 7;
+        looseOtherCount = 34;
     } else {
-        // Sawtooth Chapter Scaling (Lv 6..∞ + Daily Challenge):
-        // Breather dips down for relief; Hard & Elite push tactical depth (Cross-Tape, Rush Orders, Layered Buries)!
-        const chBoost = Math.min(3, Math.floor(chapter / 2)); // gradual mastery growth across Ch 1..8+
+        // Infinite Sawtooth 5-Category Mountain Scaling (Lv 6..∞ + Daily Challenge):
+        // Rich, full 54..76 item clutter mounds with 2-of-5 box scarcity & 7-slot Hold Bar tension!
+        const chBoost = Math.min(5, Math.floor(chapter / 2));
         const isBreather = difficultyTier === 'breather';
         const isElite = difficultyTier === 'elite';
         const isHard = difficultyTier === 'hard';
 
-        powerStripGroups = isBreather ? 2 : isElite ? 3 : Math.min(3, 2 + (lv >= 13 ? 1 : 0));
-        clotheslineGroups = isBreather ? 1 : Math.min(2, 1 + (isHard || isElite || isFiesta || lv >= 7 ? 1 : 0));
-        magnetGroups = isBreather ? 1 : Math.min(2, 1 + (isElite || isFiesta || eventKind === 'magnet_overdrive' ? 1 : 0));
+        powerStripGroups = isBreather ? 1 : isElite ? 2 : 2;
+        clotheslineGroups = isBreather ? 1 : isHard || isElite || isFiesta ? 2 : 1;
+        magnetGroups = isBreather ? 1 : isElite || isFiesta || eventKind === 'magnet_overdrive' ? 2 : 1;
         trayGroups = isElite && lv >= 14 ? 2 : isFiesta && lv >= 10 ? 2 : 1;
         ribbonBundleGroups = lv >= 6 ? 1 : 0;
 
@@ -1101,15 +1247,14 @@ export function computeLevelBlueprint(level: number, mode: TidyGameMode = 'campa
               : isHard
                 ? Math.min(2, 1 + (chapter >= 2 ? 1 : 0))
                 : 1;
-        // Elite Ch 2+ introduces Reinforced X-Cross Heavy Tape (hp=3) on the strongest anchors!
         crossTapeCount = isElite ? Math.min(tapeSealCount, chapter >= 4 ? 2 : 1) : 0;
         frostSealCount = eventKind === 'frost_chill' ? (isElite ? 3 : 2) : 0;
 
-        looseMetalCount = Math.min(6, (isBreather ? 4 : 5) + (eventKind === 'magnet_overdrive' ? 1 : 0));
+        looseMetalCount = Math.min(7, (isBreather ? 5 : 6) + (eventKind === 'magnet_overdrive' ? 1 : 0));
         const trayLooseOffset = trayGroups >= 2 ? 4 : 0;
         looseOtherCount = Math.max(
-            6,
-            Math.min(13, (isBreather ? 7 : isElite ? 11 : 10) + chBoost) - trayLooseOffset
+            26,
+            Math.min(42, (isBreather ? 28 : isElite ? 37 : 33) + chBoost * 2) - trayLooseOffset
         );
     }
 
@@ -1118,77 +1263,70 @@ export function computeLevelBlueprint(level: number, mode: TidyGameMode = 'campa
         difficultyTier === 'hard' ||
         difficultyTier === 'elite';
 
-    // Physics-Calibrated Human Baseline Clear Duration & Expected Board Item Count
+    // Physics-Calibrated Human Baseline Clear Duration & Expected Board Item Count (3.3 items/chain treasure pull!)
     const chainCount = powerStripGroups + clotheslineGroups + magnetGroups + ribbonBundleGroups;
     const avgChainItems =
-        powerStripGroups * 4.5 +
-        clotheslineGroups * 4.5 +
-        magnetGroups * 3.5 +
-        ribbonBundleGroups * 4.5;
-    const trayItems = trayGroups * 4.5; // 1 tray + ~3.5 riders
+        powerStripGroups * 3.4 +
+        clotheslineGroups * 3.4 +
+        magnetGroups * 3.1 +
+        ribbonBundleGroups * 3.4;
+    const trayItems = trayGroups * 4.5;
     const eventExtraItems = eventKind === 'magnet_overdrive' ? 3 : eventKind === 'time_rush_clock' ? 1 : 0;
     const estimatedItems = Math.round(avgChainItems + trayItems + looseMetalCount + looseOtherCount + eventExtraItems);
 
-    // Realistic skilled-player physics timings (including 1–2 Fever Vacuum sweeps per stage!):
-    // - Pulling a chain clears ~4.3 items in ~2.15s and feeds ~38% Fever
-    // - Pulling a tray spills riders in ~2.4s
-    // - Loose items (looseMetal + looseOther + tray riders + event extras), ~40% swept fast via Fever Vacuum -> avg ~0.76s/item
-    // - Tape / Frost seals take ~1.3s swipe each (+0.65s extra per X-Cross Heavy Tape)
     const effectiveLoose = looseMetalCount + looseOtherCount + trayGroups * 3.5 + eventExtraItems;
     const obstacleCount = tapeSealCount + frostSealCount;
-    const feverTimeCredit = isFiesta ? 3.8 : 0; // Fiesta starts at +35% Fever!
-    const clockTimeCredit = eventKind === 'time_rush_clock' ? 5.5 : 0; // Player rescues the single +8s golden alarm clock!
+    const clockTimeCredit = eventKind === 'time_rush_clock' ? 5.0 : 0;
     const rawHumanSec =
-        4.2 +
-        chainCount * 2.15 +
+        6.0 +
+        chainCount * 2.2 +
         trayGroups * 2.4 +
-        effectiveLoose * 0.76 +
-        obstacleCount * 1.3 +
-        crossTapeCount * 0.65 -
-        feverTimeCredit -
+        effectiveLoose * 1.15 +
+        obstacleCount * 1.4 +
+        crossTapeCount * 0.7 -
         clockTimeCredit;
-    const estimatedHumanSec = Math.max(18, Math.round(rawHumanSec * 10) / 10);
+    const estimatedHumanSec = Math.max(26, Math.round(rawHumanSec * 10) / 10);
 
-    // Apply curated onboarding ramp (Lv 1..6) + physics-calibrated tension curve (Lv 7..∞)
-    // Guarantees crisp sawtooth: Breather & Fiesta (3★ celebratory!) > Normal > Hard (2★ Avg / 3★ Master) > Elite!
+    // Relaxed Strategy Timer (85s..125s): puts 7-slot Hold Bar & 2-of-5 Box Planning front-and-center!
     let maxTimeSec: number;
     if (mode === 'daily') {
-        maxTimeSec = 47;
+        maxTimeSec = 100;
     } else if (lv === 1) {
-        maxTimeSec = 54;
+        maxTimeSec = 85;
     } else if (lv === 2) {
-        maxTimeSec = 52;
+        maxTimeSec = 95;
     } else if (lv === 3) {
-        maxTimeSec = 49;
+        maxTimeSec = 100;
     } else if (lv === 4) {
-        maxTimeSec = 41;
+        maxTimeSec = 98;
     } else if (lv === 5) {
-        maxTimeSec = 50;
+        maxTimeSec = 110;
     } else if (lv === 6) {
-        maxTimeSec = 50;
+        maxTimeSec = 104;
     } else {
         const floorSec =
             difficultyTier === 'breather'
-                ? 49
+                ? 104
                 : difficultyTier === 'fiesta'
-                  ? 51
+                  ? 110
                   : difficultyTier === 'elite'
-                    ? 40
-                    : 42;
+                    ? 88
+                    : 94;
         const ceilSec =
             difficultyTier === 'elite'
-                ? 45
+                ? 106
                 : difficultyTier === 'hard'
-                  ? 46
+                  ? 110
                   : difficultyTier === 'fiesta'
-                    ? 55
-                    : 53;
-        maxTimeSec = Math.max(floorSec, Math.min(ceilSec, Math.round(estimatedHumanSec * tierSpec.timeSlackRatio)));
+                    ? 124
+                    : 118;
+        maxTimeSec = Math.max(floorSec, Math.min(ceilSec, Math.round(estimatedHumanSec * tierSpec.timeSlackRatio * 1.25)));
     }
 
     return {
         level: lv,
         maxTimeSec,
+        activeCategoryCount,
         powerStripGroups,
         clotheslineGroups,
         magnetGroups,
@@ -1241,6 +1379,7 @@ export function computeStarRating(
 }
 
 export function getComboTierBanner(combo: number): { label: string; color: string } | null {
+    if (combo === 20) return { label: '天选整理王!', color: '#A855F7' };
     if (combo === 15) return { label: '收纳之神!', color: '#F43F5E' };
     if (combo === 10) return { label: '强迫症狂喜!', color: '#FACC15' };
     if (combo === 6) return { label: '停不下来!', color: '#38BDF8' };
