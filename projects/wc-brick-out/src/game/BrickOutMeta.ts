@@ -359,7 +359,7 @@ export function createDefaultProfile(): BrickOutProfileV1 {
         totalChokepointBursts: 0,
         muted: false,
         bgmEnabled: true,
-        hapticsEnabled: true,
+        hapticsEnabled: false,
         tutorialDone: false,
         equippedTheme: 'lego_midnight',
         unlockedThemes: ['lego_midnight', 'walnut_brass'],
@@ -439,7 +439,7 @@ export function migrateBrickProfile(raw: unknown): BrickOutProfileV1 {
         totalChokepointBursts: num(src.totalChokepointBursts, 0),
         muted: typeof src.muted === 'boolean' ? src.muted : false,
         bgmEnabled: typeof src.bgmEnabled === 'boolean' ? src.bgmEnabled : true,
-        hapticsEnabled: typeof src.hapticsEnabled === 'boolean' ? src.hapticsEnabled : true,
+        hapticsEnabled: typeof src.hapticsEnabled === 'boolean' ? src.hapticsEnabled : false,
         tutorialDone: typeof src.tutorialDone === 'boolean' ? src.tutorialDone : false,
         equippedTheme: validTheme(src.equippedTheme) && unlockedThemes.includes(src.equippedTheme)
             ? src.equippedTheme

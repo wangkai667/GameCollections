@@ -139,6 +139,7 @@ export type BrickDomainEvent =
           cx: number;
           cy: number;
           combo: number;
+          rapidChain: number;
           scoreGain: number;
           unlockBurst: number;
           viaBooster: boolean;
@@ -259,6 +260,8 @@ interface UndoSnapshot {
     score: number;
     combo: number;
     comboTimerSec: number;
+    rapidChain: number;
+    rapidChainTimerSec: number;
     flow: number;
     flowTimerSec: number;
 }
@@ -316,6 +319,8 @@ export class BrickOutModel {
     public combo = 0;
     public maxCombo = 0;
     public comboTimerSec = 0;
+    public rapidChain = 0;
+    public rapidChainTimerSec = 0;
     public flow = 0;
     public flowTimerSec = 0;
 
@@ -443,6 +448,8 @@ export class BrickOutModel {
         this.combo = 0;
         this.maxCombo = 0;
         this.comboTimerSec = 0;
+        this.rapidChain = 0;
+        this.rapidChainTimerSec = 0;
 
         this.unlockedLockIds.clear();
         this.hammerArmed = false;
@@ -799,9 +806,11 @@ export class BrickOutModel {
             this.movesUsed++;
         }
 
-        // Break combo streak gently on blocked collision
+        // Break combo & rapid-chain streak gently on blocked collision
         this.combo = 0;
         this.comboTimerSec = 0;
+        this.rapidChain = 0;
+        this.rapidChainTimerSec = 0;
 
         brick.animState = 'bumping';
         brick.animTimer = 0;
@@ -896,6 +905,7 @@ export class BrickOutModel {
         brick.animTimer = 0;
         brick.velPx = BRICK_FEEL.SLIDE_INIT_SPEED_PX;
         brick.stretchScale = 1;
+        brick.flashTimer = 0.065;
         brick.shredActive = false;
         brick.shredProgress = 0;
         brick.studsShredded = 0;
@@ -984,9 +994,15 @@ export class BrickOutModel {
             }
         });
 
-        // 4. Combo, Score & Flow Gauge Escalation
+        // 4. Combo, Rapid-Chain (<0.95s speed streak!), Score & Flow Gauge Escalation
         this.combo++;
         this.comboTimerSec = BRICK_RULES.comboWindowSec;
+        if (this.rapidChainTimerSec > 0) {
+            this.rapidChain++;
+        } else {
+            this.rapidChain = 1;
+        }
+        this.rapidChainTimerSec = BRICK_FEEL.RAPID_CHAIN_WINDOW_SEC;
         if (this.combo > this.maxCombo) this.maxCombo = this.combo;
         if (this.combo > this.profile.bestCombo) this.profile.bestCombo = this.combo;
 
@@ -1032,6 +1048,7 @@ export class BrickOutModel {
                 cx,
                 cy,
                 combo: this.combo,
+                rapidChain: this.rapidChain,
                 scoreGain,
                 unlockBurst,
                 viaBooster,
@@ -1148,6 +1165,8 @@ export class BrickOutModel {
         this.score = snap.score;
         this.combo = snap.combo;
         this.comboTimerSec = snap.comboTimerSec;
+        this.rapidChain = snap.rapidChain;
+        this.rapidChainTimerSec = snap.rapidChainTimerSec;
         this.flow = snap.flow;
         this.flowTimerSec = snap.flowTimerSec;
         this.hammerArmed = false;
@@ -1243,12 +1262,19 @@ export class BrickOutModel {
 
         if (this.phase !== 'play') return;
 
-        // Combo & Golden Flow timers
+        // Combo, Rapid-Chain & Golden Flow timers
         if (this.combo > 0) {
             this.comboTimerSec -= dt;
             if (this.comboTimerSec <= 0) {
                 this.combo = 0;
                 this.comboTimerSec = 0;
+            }
+        }
+        if (this.rapidChain > 0) {
+            this.rapidChainTimerSec -= dt;
+            if (this.rapidChainTimerSec <= 0) {
+                this.rapidChain = 0;
+                this.rapidChainTimerSec = 0;
             }
         }
         if (this.flowTimerSec > 0) {
@@ -1668,6 +1694,8 @@ export class BrickOutModel {
             score: this.score,
             combo: this.combo,
             comboTimerSec: this.comboTimerSec,
+            rapidChain: this.rapidChain,
+            rapidChainTimerSec: this.rapidChainTimerSec,
             flow: this.flow,
             flowTimerSec: this.flowTimerSec,
         });

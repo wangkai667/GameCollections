@@ -168,6 +168,34 @@ export interface WakeSparkVfx {
     dur: number;
 }
 
+/** Expanding Luminous Shockwave Ring at brick launch & shredder gate impact */
+export interface ShockwaveVfx {
+    active: boolean;
+    x: number;
+    y: number;
+    startR: number;
+    endR: number;
+    color: string;
+    ringWidth: number;
+    t: number;
+    dur: number;
+}
+
+/** Bouncy Non-Blocking 3D Arcade Combo / Speed-Chain Pop Stamp (zero full-width horizontal banner!) */
+export interface ComboStampVfx {
+    active: boolean;
+    x: number;
+    y: number;
+    text: string;
+    subText: string;
+    fillTop: string;
+    fillBot: string;
+    strokeHex: string;
+    scaleMul: number;
+    t: number;
+    dur: number;
+}
+
 export interface BrickUiJuice {
     modalAnimT: number;
     displayCoins: number;
@@ -177,6 +205,11 @@ export interface BrickUiJuice {
     comboBannerLabel: string;
     comboBannerColor: string;
     comboBannerT: number;
+    comboBadgePopT: number;
+    boardRimFlashT: number;
+    boardRimColor: string;
+    speedLinesT: number;
+    speedLinesColor: string;
 }
 
 export interface BrickRenderContext {
@@ -184,6 +217,7 @@ export interface BrickRenderContext {
     interpAlpha: number;
     isSteamPremium: boolean;
     qualityTier: 'high' | 'medium' | 'low';
+    richVfxEnabled: boolean;
     activeModal: BrickOverlayModal;
     workshopTab: WorkshopTab;
     codexPage: number;
@@ -204,6 +238,8 @@ export interface BrickRenderContext {
     shredCubes: readonly ShredCubeVfx[];
     laserWakes: readonly LaserWakeVfx[];
     wakeSparks: readonly WakeSparkVfx[];
+    shockwaves: readonly ShockwaveVfx[];
+    comboStamps: readonly ComboStampVfx[];
     registerHit: (id: string, x: number, y: number, w: number, h: number, onClick: () => void) => void;
     onStartCampaign: (headstart: boolean) => void;
     onStartDaily: () => void;
@@ -1429,6 +1465,9 @@ export class BrickOutRenderer {
         // 9c. 3D Tumbling LEGO Cubelet Confetti Fountain spraying OUTSIDE the Shredder Gates!
         this._renderShredCubeFountain(g, ctx.shredCubes);
 
+        // 9d. Expanding Luminous Shockwave Rings (Launch & Shredder Impact!)
+        this._renderShockwaves(g, ctx.shockwaves);
+
         // 10. Flying Brass Keys (Key -> Padlock Arc)
         const keyTex = this.art.getKeyBadge();
         for (let i = 0; i < ctx.flyingKeys.length; i++) {
@@ -1454,8 +1493,14 @@ export class BrickOutRenderer {
             this._renderTutorialPrompt(g, model, chrome, time);
         }
 
-        // 12. Particles & Clean Numeric Floating Score Popups (ZERO horizontal text banners over the board!)
+        // 12. Particles, Juicy Bouncy 3D Score Popups & Timed Combo Stamps
         this._renderParticlesAndFloats(g, ctx.particles, ctx.floatTexts, chrome);
+        this._renderComboStamps(g, ctx.comboStamps, time);
+
+        // 12b. Non-Blocking Outer-Margin Adrenaline Speed Lines on Rapid Chains (>= 3)!
+        if (ctx.richVfxEnabled && ctx.uiJuice.speedLinesT > 0.01 && ctx.qualityTier !== 'low') {
+            this._renderSpeedLines(g, ctx.uiJuice.speedLinesT, ctx.uiJuice.speedLinesColor, time);
+        }
 
         // 14. Bottom Sculpted Tactical Booster Dock (safely above #hub-back!)
         this._renderBottomBoosterDock(g, ctx, chrome);
@@ -1790,6 +1835,72 @@ export class BrickOutRenderer {
         if (gaugeIcon) {
             g.drawTexture(gaugeIcon, barX - 15, y + 2, 28, 28);
         }
+
+        // 3. LIVE TIMED-COMBO COUNTDOWN FUSE BADGE on Right End of Flow Bar (balancing left medallion!)
+        // Shows real-time shrinking 2.6s countdown ring + elastic-popping `×N` badge so timed rapid-sliding feels electric!
+        if (model.combo >= 2 && model.comboTimerSec > 0) {
+            const fuseFrac = Math.max(0, Math.min(1, model.comboTimerSec / BRICK_RULES.comboWindowSec));
+            const bCx = barX + barW + 22;
+            const bCy = y + barH * 0.5;
+            const tierColor =
+                model.combo >= 7
+                    ? '#E879F9'
+                    : model.combo >= 5
+                      ? '#FF4769'
+                      : model.combo >= 3
+                        ? '#FF9F1C'
+                        : '#FFE054';
+            const tierBot =
+                model.combo >= 7
+                    ? '#9333EA'
+                    : model.combo >= 5
+                      ? '#C81034'
+                      : model.combo >= 3
+                        ? '#D96200'
+                        : '#E09200';
+            const urgentBlink = fuseFrac < 0.28 ? 0.68 + 0.32 * Math.sin(ctx.time * 24) : 1;
+            const popScale = 1 + ctx.uiJuice.comboBadgePopT * 0.38;
+
+            g.save();
+            if (Math.abs(popScale - 1) > 0.002) {
+                g.scale(popScale, popScale, bCx, bCy);
+            }
+            VfxDraw.drawGlowCircle(g, bCx, bCy, 34, tierColor, (0.45 + Math.min(0.35, model.combo * 0.04)) * urgentBlink);
+
+            // Live circular countdown fuse track + active golden/coral arc!
+            const ringR = 26.5;
+            g.drawCircle(bCx, bCy, ringR + 2.5, '#081B4D');
+            g.drawCircle(bCx, bCy, ringR, '#143178');
+            const segs = 28;
+            const litSegs = Math.max(1, Math.ceil(segs * fuseFrac));
+            const arcPts: number[] = [];
+            for (let s = 0; s <= litSegs; s++) {
+                const a = -Math.PI * 0.5 + (s / segs) * Math.PI * 2;
+                arcPts.push(bCx + Math.cos(a) * ringR, bCy + Math.sin(a) * ringR);
+            }
+            if (arcPts.length >= 4) {
+                g.drawLines(0, 0, arcPts, '#FFFFFF', 6.2);
+                g.drawLines(0, 0, arcPts, tierColor, 3.8);
+            }
+
+            // Inner glossy combo orb
+            g.drawCircle(bCx, bCy, 21, tierBot, '#FFFFFF', 2.2);
+            g.drawCircle(bCx, bCy - 2, 18, tierColor);
+            this._drawDisplayText(
+                g,
+                `×${model.combo}`,
+                bCx,
+                bCy,
+                model.combo >= 10 ? 18 : 21,
+                '#FFFFFF',
+                '#FFFBE0',
+                '#4A0818',
+                '#29030B',
+                4.2,
+                1.8
+            );
+            g.restore();
+        }
         void chrome;
     }
 
@@ -1809,8 +1920,48 @@ export class BrickOutRenderer {
             });
         }
 
-        // Precision-Molded 3D Matte-Satin Toy Board Housing with Theme-Harmonious Bevel!
+        // Escalating Outer Combo & Launch Impact Halo around the Puzzle Board Frame!
         const flowActive = model.isFlowActive();
+        const comboAuraAlpha =
+            ctx.richVfxEnabled && (flowActive || model.combo >= 3 || ctx.uiJuice.boardRimFlashT > 0.01)
+                ? Math.min(
+                      0.85,
+                      (flowActive ? 0.55 + 0.18 * Math.sin(time * 7) : model.combo >= 3 ? Math.min(0.42, (model.combo - 2) * 0.09) : 0) +
+                          (ctx.uiJuice.boardRimFlashT / BRICK_FEEL.BOARD_RIM_FLASH_SEC) * 0.52
+                  )
+                : 0;
+        if (comboAuraAlpha > 0.03) {
+            const haloCol =
+                ctx.uiJuice.boardRimFlashT > 0.04
+                    ? ctx.uiJuice.boardRimColor
+                    : flowActive
+                      ? '#FFD84D'
+                      : model.combo >= 7
+                        ? '#E879F9'
+                        : model.combo >= 5
+                          ? '#FF4769'
+                          : '#FFBD2E';
+            VfxDraw.withAlpha(g, comboAuraAlpha * 0.34, () => {
+                g.drawPath(
+                    bl.frameLeft - 10,
+                    bl.frameTop - 10,
+                    roundRectPath(bl.frameW + 20, bl.frameH + 20, 38),
+                    undefined,
+                    { strokeStyle: haloCol, lineWidth: 12 }
+                );
+            });
+            VfxDraw.withAlpha(g, comboAuraAlpha * 0.82, () => {
+                g.drawPath(
+                    bl.frameLeft - 3,
+                    bl.frameTop - 3,
+                    roundRectPath(bl.frameW + 6, bl.frameH + 6, 33),
+                    undefined,
+                    { strokeStyle: '#FFFFFF', lineWidth: 3.5 }
+                );
+            });
+        }
+
+        // Precision-Molded 3D Matte-Satin Toy Board Housing with Theme-Harmonious Bevel!
         this._draw3DCushion(
             g,
             bl.frameLeft,
@@ -3768,7 +3919,7 @@ export class BrickOutRenderer {
         const toggles: Array<{ id: string; icon: UiIconKind; label: string; on: boolean; state: string; fn: () => void }> = [
             { id: 'p_sfx', icon: p.muted ? 'audio_off' : 'audio_on', label: '音效', on: !p.muted, state: p.muted ? 'OFF' : 'ON', fn: ctx.onToggleMute },
             { id: 'p_bgm', icon: 'music', label: '音乐', on: p.bgmEnabled, state: p.bgmEnabled ? 'ON' : 'OFF', fn: ctx.onToggleBgm },
-            { id: 'p_vib', icon: 'vibrate', label: '震动', on: p.hapticsEnabled, state: p.hapticsEnabled ? 'ON' : 'OFF', fn: ctx.onToggleHaptics },
+            { id: 'p_vfx', icon: 'bolt', label: '特效', on: ctx.richVfxEnabled, state: ctx.richVfxEnabled ? '强效' : '简约', fn: ctx.onToggleHaptics },
             {
                 id: 'p_qlt',
                 icon: 'quality',
@@ -4182,26 +4333,145 @@ export class BrickOutRenderer {
             });
         }
 
-        // Sleek High-Contrast Obsidian Pill Callouts so floating text NEVER washes out over bright bricks!
+        // Juicy Bouncy 3D Sticker Score Popups (elastic scale pop + crisp dark outline — ZERO dull boxy pills!)
         for (let i = 0; i < floats.length; i++) {
             const f = floats[i];
             if (!f.active) continue;
             const p = f.t / f.dur;
-            const alpha = p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1;
+            const alpha = p > 0.62 ? Math.max(0, 1 - (p - 0.62) / 0.38) : 1;
             if (alpha <= 0.01) continue;
+            const popIn = p < 0.18 ? easeOutBack(p / 0.18) : 1;
+            const sc = Math.max(0.4, popIn * (1 + (p < 0.18 ? 0.16 : 0)));
+            const isHot = f.size >= 24;
+            g.save();
+            if (Math.abs(sc - 1) > 0.01) {
+                g.scale(sc, sc, f.x, f.y);
+            }
             VfxDraw.withAlpha(g, alpha, () => {
-                const pw = Math.max(76, f.text.length * (f.size * 0.78) + 26);
-                const ph = Math.max(28, f.size + 12);
-                const px = Math.max(16, Math.min(DESIGN_W - pw - 16, f.x - pw * 0.5));
-                const py = f.y - ph * 0.5;
-                g.drawPath(px, py, roundRectPath(pw, ph, ph * 0.5), { fillStyle: 'rgba(14, 38, 98, 0.92)' }, {
-                    strokeStyle: f.color,
-                    lineWidth: 2.0,
-                });
-                this._drawTierText(g, f.text, px + pw * 0.5, f.y, Math.min(20, f.size + 3), 'T2', f.color, 'center');
+                this._drawDisplayText(
+                    g,
+                    f.text,
+                    f.x,
+                    f.y,
+                    Math.max(20, Math.min(34, f.size)),
+                    '#FFFFFF',
+                    f.color,
+                    isHot ? '#6E1400' : '#0A1E56',
+                    isHot ? '#420A00' : '#051036',
+                    isHot ? 5.8 : 4.6,
+                    isHot ? 3.2 : 2.4
+                );
             });
+            g.restore();
         }
         void chrome;
+    }
+
+    /** Expanding Luminous Shockwave Rings at Brick Launch & Shredder Gate Impact */
+    private _renderShockwaves(g: Laya.Graphics, waves: readonly ShockwaveVfx[]): void {
+        for (let i = 0; i < waves.length; i++) {
+            const sw = waves[i];
+            if (!sw.active) continue;
+            const u = Math.max(0, Math.min(1, sw.t / sw.dur));
+            const ease = 1 - Math.pow(1 - u, 3);
+            const r = sw.startR + (sw.endR - sw.startR) * ease;
+            const alpha = Math.pow(1 - u, 1.35);
+            if (alpha <= 0.02) continue;
+            const lw = Math.max(1.5, sw.ringWidth * (1 - u * 0.65));
+
+            VfxDraw.withAlpha(g, alpha * 0.52, () => {
+                g.drawCircle(sw.x, sw.y, r, undefined, sw.color, lw * 2.1);
+            });
+            VfxDraw.withAlpha(g, alpha * 0.92, () => {
+                g.drawCircle(sw.x, sw.y, r, undefined, '#FFFFFF', Math.max(1.5, lw * 0.72));
+            });
+        }
+    }
+
+    /** Non-Blocking Bouncy 3D Comic Combo / Rapid-Chain Pop Stamps (`连消 ×3`, `极速 ×4`, `暴走 ×7`!) */
+    private _renderComboStamps(g: Laya.Graphics, stamps: readonly ComboStampVfx[], time: number): void {
+        for (let i = 0; i < stamps.length; i++) {
+            const st = stamps[i];
+            if (!st.active) continue;
+            const u = Math.max(0, Math.min(1, st.t / st.dur));
+            const popIn = u < 0.2 ? easeOutBack(u / 0.2) : 1;
+            const fadeOut = u > 0.72 ? Math.max(0, 1 - (u - 0.72) / 0.28) : 1;
+            if (fadeOut <= 0.02) continue;
+            const liftY = st.y - u * 26;
+            const sc = Math.max(0.25, popIn * st.scaleMul);
+
+            g.save();
+            g.scale(sc, sc, st.x, liftY);
+            VfxDraw.withAlpha(g, fadeOut, () => {
+                // Soft celebratory starburst aura behind stamp
+                VfxDraw.drawGlowCircle(g, st.x, liftY, 76, st.fillBot, 0.36);
+
+                // Twinkling 4-point comic stars flanking stamp
+                const spR = 8 + Math.sin(time * 22 + i) * 2;
+                for (const [ox, oy] of [
+                    [-92, -16],
+                    [92, -12],
+                    [-74, 22],
+                    [78, 20],
+                ]) {
+                    g.drawPoly(
+                        st.x + ox,
+                        liftY + oy,
+                        [0, -spR, spR * 0.28, -spR * 0.28, spR, 0, spR * 0.28, spR * 0.28, 0, spR, -spR * 0.28, spR * 0.28, -spR, 0, -spR * 0.28, -spR * 0.28],
+                        '#FFFCE0'
+                    );
+                }
+
+                this._drawDisplayText(
+                    g,
+                    st.text,
+                    st.x,
+                    liftY,
+                    38,
+                    st.fillTop,
+                    st.fillBot,
+                    st.strokeHex,
+                    '#091536',
+                    7.5,
+                    4.4
+                );
+                if (st.subText) {
+                    this._drawDisplayText(
+                        g,
+                        st.subText,
+                        st.x,
+                        liftY + 32,
+                        20,
+                        '#FFFFFF',
+                        '#FFF6CC',
+                        st.strokeHex,
+                        '#091536',
+                        4.4,
+                        2.2
+                    );
+                }
+            });
+            g.restore();
+        }
+    }
+
+    /** Outer-Margin Luminous Speed Lines flashing softly on Rapid-Slide Chains (ZERO board obstruction!) */
+    private _renderSpeedLines(g: Laya.Graphics, timer: number, color: string, time: number): void {
+        const u = Math.max(0, Math.min(1, timer / BRICK_FEEL.SPEED_LINES_SEC));
+        const alpha = u * 0.42;
+        if (alpha <= 0.02) return;
+        const streakYs = [220, 320, 440, 560, 680, 800, 920, 1010];
+        for (let i = 0; i < streakYs.length; i++) {
+            const sy = streakYs[i] + Math.sin(time * 36 + i * 2.1) * 14;
+            const len = 34 + ((i * 19) % 28);
+            const thick = 3.2 + (i % 3) * 1.4;
+            VfxDraw.withAlpha(g, alpha * (0.55 + (i % 2) * 0.4), () => {
+                g.drawLine(0, sy, len, sy + (sy - 640) * 0.04, color, thick);
+                g.drawLine(0, sy, len * 0.65, sy + (sy - 640) * 0.025, '#FFFFFF', thick * 0.5);
+                g.drawLine(DESIGN_W, sy, DESIGN_W - len, sy + (sy - 640) * 0.04, color, thick);
+                g.drawLine(DESIGN_W, sy, DESIGN_W - len * 0.65, sy + (sy - 640) * 0.025, '#FFFFFF', thick * 0.5);
+            });
+        }
     }
 
     private _renderFlyingCoins(g: Laya.Graphics, coins: readonly FlyingCoinVfx[]): void {

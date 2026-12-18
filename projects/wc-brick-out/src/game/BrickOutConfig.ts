@@ -407,12 +407,19 @@ export const BRICK_FEEL = {
     SHEEN_PERIOD_SEC: 2.6,
     SHEEN_PASS_SEC: 0.65,
     /** Pre-allocated zero-GC VFX pool hard caps */
-    MAX_PARTICLES: 160,
+    MAX_PARTICLES: 180,
     MAX_FLOAT_TEXTS: 24,
     MAX_GATE_FLARES: 16,
     MAX_FLYING_KEYS: 10,
     MAX_FLYING_COINS: 20,
     MAX_TAP_RIPPLES: 10,
+    /** Timed rapid-slide chain feedback & kinetic pure-VFX constants (ZERO phone vibration!) */
+    RAPID_CHAIN_WINDOW_SEC: 0.95,
+    MAX_SHOCKWAVES: 24,
+    MAX_COMBO_STAMPS: 6,
+    SPEED_LINES_SEC: 0.34,
+    BOARD_KICK_DECAY: 18,
+    BOARD_RIM_FLASH_SEC: 0.38,
 } as const;
 
 /** Core Gameplay, Economy, Flow Fever & Player-Favored DDA Rules */
@@ -958,12 +965,13 @@ export function computeStarRating(movesUsed: number, minMoves: number, moveLimit
     return 1;
 }
 
-/** Non-blocking Combo Tier Callout Spec */
+/** Non-blocking Punchy Arcade Combo Milestone Stamp Spec */
 export function getComboTierBanner(combo: number): { label: string; color: string } | null {
-    if (combo === 4) return { label: '顺滑连消 ×4', color: '#38BDF8' };
-    if (combo === 7) return { label: '行云流水 ×7', color: '#34D399' };
-    if (combo === 10) return { label: '庖丁解牛 ×10', color: '#FBBF24' };
-    if (combo >= 14 && combo % 4 === 2) return { label: `无双破局 ×${combo}`, color: '#F472B6' };
+    if (combo === 3) return { label: '连消 ×3', color: '#FFE054' };
+    if (combo === 5) return { label: '超爽 ×5', color: '#FF9F1C' };
+    if (combo === 7) return { label: '暴走 ×7', color: '#FF4769' };
+    if (combo === 10) return { label: '无双 ×10', color: '#C084FC' };
+    if (combo >= 13 && (combo - 10) % 3 === 0) return { label: `神连 ×${combo}`, color: '#38BDF8' };
     return null;
 }
 

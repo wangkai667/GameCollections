@@ -995,4 +995,45 @@ await suite('27. Quantitative Proof: Lv.1~4 Rule Onboarding Runway vs Lv.5+ Stee
   assert.equal(verifyLevelWithUnifiedSolver(lv9, 6000).solvable, true, 'Lv.9 0-margin Super-Hard must still be 100% solver-certified');
 });
 
-console.log(`\n[test-brick-out] ALL ${passed}/27 COMMERCIAL SUITES PASSED!`);
+// -----------------------------------------------------------------------------
+// SUITE 28: Timed Rapid-Slide Chain Escalation & Zero Phone Vibration Contract
+// -----------------------------------------------------------------------------
+await suite('28. Timed Rapid-Slide Chain Window, Combo Milestones & Zero Vibration Default', () => {
+  const defProfile = createDefaultProfile();
+  assert.equal(defProfile.hapticsEnabled, false, 'Phone vibration must default OFF in favor of audio+VFX feedback');
+
+  const model = new BrickOutModel();
+  model.startLevel(1);
+
+  // Chain 3 rapid slide-outs spaced 0.25s apart (< 0.95s rapid-chain window!)
+  const allEvents = [];
+  for (let i = 0; i < 3; i++) {
+    const target = model.getTutorialTargetBrick();
+    assert.ok(target, `Lv.1 must have an exitable brick for rapid chain step ${i + 1}`);
+    model.tapBrickById(target.id);
+    allEvents.push(...model.drainEvents());
+    model.step(0.25);
+    allEvents.push(...model.drainEvents());
+  }
+  assert.equal(model.combo, 3, '3 rapid exits must build combo to 3');
+  assert.equal(model.rapidChain, 3, '3 exits within 0.95s must build rapidChain to 3');
+  assert.ok(model.comboTimerSec > 2.0, 'Timed combo countdown window must refresh on every exit');
+
+  const exitEvs = allEvents.filter((e) => e.type === 'brick_exit');
+  assert.equal(exitEvs.length, 3);
+  assert.equal(exitEvs[2].rapidChain, 3, '3rd rapid brick_exit event must carry rapidChain = 3');
+
+  const tierEv = allEvents.find((e) => e.type === 'combo_tier');
+  assert.ok(tierEv && tierEv.combo === 3, '3-chain must emit combo_tier milestone for audio+stamp fanfare');
+
+  // Wait 1.1s (> 0.95s rapid window, < 2.6s combo window): rapidChain expires while combo stays alive!
+  model.step(1.1);
+  assert.equal(model.rapidChain, 0, 'rapidChain must reset after 0.95s idle');
+  assert.equal(model.combo, 3, 'combo must remain active inside 2.6s window');
+
+  // Wait another 2.0s (> 2.6s total): combo fuse expires cleanly!
+  model.step(2.0);
+  assert.equal(model.combo, 0, 'combo must reset cleanly when timed fuse expires');
+});
+
+console.log(`\n[test-brick-out] ALL ${passed}/28 COMMERCIAL SUITES PASSED!`);

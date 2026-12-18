@@ -49,10 +49,12 @@ import {
     BrickOverlayModal,
     BrickParticle,
     BrickUiJuice,
+    ComboStampVfx,
     FlyingCoinVfx,
     FlyingKeyVfx,
     GateFlareVfx,
     LaserWakeVfx,
+    ShockwaveVfx,
     ShredCubeVfx,
     TapRippleVfx,
     WakeSparkVfx,
@@ -81,6 +83,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
     private readonly _shredCubes: ShredCubeVfx[] = [];
     private readonly _laserWakes: LaserWakeVfx[] = [];
     private readonly _wakeSparks: WakeSparkVfx[] = [];
+    private readonly _shockwaves: ShockwaveVfx[] = [];
+    private readonly _comboStamps: ComboStampVfx[] = [];
     private readonly _hitRegions: BrickHitRegion[] = [];
 
     private _particleCursor = 0;
@@ -92,6 +96,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
     private _shredCubeCursor = 0;
     private _laserWakeCursor = 0;
     private _wakeSparkCursor = 0;
+    private _shockwaveCursor = 0;
+    private _comboStampCursor = 0;
     private _shredSprayAccum = 0;
 
     private readonly _uiJuice: BrickUiJuice = {
@@ -103,7 +109,16 @@ export class BrickOutGameEntry extends BaseGameEntry {
         comboBannerLabel: '',
         comboBannerColor: '#FACC15',
         comboBannerT: 0,
+        comboBadgePopT: 0,
+        boardRimFlashT: 0,
+        boardRimColor: '#FFE054',
+        speedLinesT: 0,
+        speedLinesColor: '#FFE054',
     };
+
+    private _richVfxEnabled = true;
+    private _kickX = 0;
+    private _kickY = 0;
 
     private _activeModal: BrickOverlayModal = 'none';
     private _workshopTab: WorkshopTab = 'themes';
@@ -211,7 +226,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 this._victoryRevealSec >= 0.14 + this._victoryStarsChimed * 0.16
             ) {
                 this._audio.playStarPop(this._victoryStarsChimed);
-                this._vibrate();
                 this._victoryStarsChimed++;
             }
         }
@@ -246,17 +260,21 @@ export class BrickOutGameEntry extends BaseGameEntry {
         this._stepVfxPools(frameDt);
         this._stepUiJuice(frameDt);
 
-        // Damped camera micro-shake
+        // Damped directional kinetic recoil kick + micro-shake (pure visual momentum — ZERO phone vibration!)
+        const kickDecay = Math.exp(-BRICK_FEEL.BOARD_KICK_DECAY * frameDt);
+        this._kickX = Math.abs(this._kickX) > 0.08 ? this._kickX * kickDecay : 0;
+        this._kickY = Math.abs(this._kickY) > 0.08 ? this._kickY * kickDecay : 0;
+
+        let jitterX = 0;
+        let jitterY = 0;
         if (this._shakeMag > 0.12) {
             this._shakeMag *= Math.exp(-18 * frameDt);
-            this._vp.setShake(
-                (Math.random() - 0.5) * 2 * this._shakeMag,
-                (Math.random() - 0.5) * 2 * this._shakeMag
-            );
+            jitterX = (Math.random() - 0.5) * 2 * this._shakeMag;
+            jitterY = (Math.random() - 0.5) * 2 * this._shakeMag;
         } else {
             this._shakeMag = 0;
-            this._vp.setShake(0, 0);
         }
+        this._vp.setShake(this._kickX + jitterX, this._kickY + jitterY);
 
         // Render complete frame into single batched Laya.Graphics
         this._hitRegions.length = 0;
@@ -265,6 +283,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
             interpAlpha,
             isSteamPremium: this._ads.isSteamPremium,
             qualityTier: this._qualityTier,
+            richVfxEnabled: this._richVfxEnabled,
             activeModal: this._activeModal,
             workshopTab: this._workshopTab,
             codexPage: this._codexPage,
@@ -285,6 +304,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
             shredCubes: this._shredCubes,
             laserWakes: this._laserWakes,
             wakeSparks: this._wakeSparks,
+            shockwaves: this._shockwaves,
+            comboStamps: this._comboStamps,
             registerHit: (id, x, y, w, h, onClick) => {
                 this._hitRegions.push({ id, x, y, w, h, onClick });
             },
@@ -324,10 +345,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 this._saveProfile();
             },
             onToggleHaptics: () => {
-                this._model.profile.hapticsEnabled = !this._model.profile.hapticsEnabled;
+                this._richVfxEnabled = !this._richVfxEnabled;
                 this._audio.playUiClick(true);
-                this._vibrate();
-                this._saveProfile();
             },
             onCycleQuality: () => {
                 this._qualityManualLocked = true;
@@ -380,25 +399,95 @@ export class BrickOutGameEntry extends BaseGameEntry {
         const events = this._model.drainEvents();
         if (events.length === 0) return;
 
+        let milestoneStampedThisTick = false;
         for (let i = 0; i < events.length; i++) {
             const ev = events[i];
             switch (ev.type) {
                 case 'brick_press': {
                     this._audio.playBrickPress();
-                    this._vibrate();
+                    const pal = BRICK_PALETTE[ev.color];
+                    this._spawnTapRipple(ev.cx, ev.cy, pal.cubeLight);
                     break;
                 }
                 case 'brick_exit': {
-                    this._audio.playBrickSlideOut(ev.combo, ev.originCells.length);
-                    this._vibrate();
+                    const pal = BRICK_PALETTE[ev.color];
+                    const { dr, dc } = DIR_VECTORS[ev.dir];
+                    this._audio.playBrickSlideOut(ev.combo, ev.originCells.length, ev.rapidChain);
+
+                    // Directional kinetic board punch along slide direction (visceral feel without phone buzz!)
+                    const kickAmp = this._richVfxEnabled
+                        ? Math.min(7.5, 3.0 + ev.combo * 0.45 + (ev.rapidChain >= 2 ? 1.5 : 0))
+                        : 2.0;
+                    this._kickX = Math.max(-10, Math.min(10, this._kickX + dc * kickAmp));
+                    this._kickY = Math.max(-10, Math.min(10, this._kickY + dr * kickAmp));
+
                     this._spawnLaserWakeAndStardust(ev.color, ev.dir, ev.originCells, ev.gateIndices);
+                    // Launch Shockwave Ring + Crisp Launch Spark Burst right where the brick pops off!
+                    this._spawnShockwave(ev.cx, ev.cy, 16, 86 + Math.min(48, ev.combo * 7), pal.gateGlow, 5.5, 0.30);
+                    this._spawnParticleBurst(
+                        ev.cx,
+                        ev.cy,
+                        8 + Math.min(12, ev.combo * 2),
+                        ev.combo >= 5 ? '#FFE054' : pal.particleHex,
+                        190 + ev.combo * 16,
+                        true
+                    );
+
+                    // Elastic Combo Fuse Badge Pop + Board Rim Energy Flash!
+                    this._uiJuice.comboBadgePopT = 1;
+                    if (ev.combo >= 2 || ev.rapidChain >= 2) {
+                        this._uiJuice.boardRimFlashT = BRICK_FEEL.BOARD_RIM_FLASH_SEC;
+                        this._uiJuice.boardRimColor =
+                            ev.combo >= 7
+                                ? '#E879F9'
+                                : ev.combo >= 5
+                                  ? '#FF4769'
+                                  : ev.combo >= 3 || ev.rapidChain >= 3
+                                    ? '#FFD43B'
+                                    : pal.gateGlow;
+                    }
+
+                    // Escalating Juicy 3D Floating Score Popup!
+                    const scoreColor =
+                        ev.combo >= 7
+                            ? '#F0ABFC'
+                            : ev.combo >= 5
+                              ? '#FF8FA3'
+                              : ev.combo >= 3
+                                ? '#FFE054'
+                                : '#FFFCE0';
+                    const scoreSize = ev.combo >= 7 ? 31 : ev.combo >= 5 ? 28 : ev.combo >= 3 ? 25 : 22;
                     this._spawnFloatText(
                         ev.cx,
-                        ev.cy - 14,
+                        ev.cy - 18,
                         ev.combo >= 2 ? `+${ev.scoreGain} ×${ev.combo}` : `+${ev.scoreGain}`,
-                        ev.combo >= 5 ? '#FEF08A' : '#FFF8EA',
-                        ev.combo >= 5 ? 21 : 18
+                        scoreColor,
+                        scoreSize
                     );
+
+                    // Timed Rapid-Chain (<0.95s) Adrenaline Escalation: Double Ring + Edge Speed Lines + Stamp!
+                    if (this._richVfxEnabled && ev.rapidChain >= 2) {
+                        this._spawnShockwave(ev.cx, ev.cy, 22, 128, '#FFE054', 4.0, 0.36);
+                    }
+                    if (this._richVfxEnabled && ev.rapidChain >= 3) {
+                        this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC;
+                        this._uiJuice.speedLinesColor = ev.rapidChain >= 5 ? '#FF6B81' : '#FFE054';
+                        if (!milestoneStampedThisTick && ev.combo !== 3 && ev.combo !== 5 && ev.combo !== 7 && ev.combo !== 10) {
+                            const stampY = Math.max(196, this._model.boardLayout.frameTop - 44);
+                            const label = ev.rapidChain >= 5 ? `光速 ×${ev.rapidChain}!` : `极速 ×${ev.rapidChain}!`;
+                            this._spawnComboStamp(
+                                DESIGN_W * 0.5,
+                                stampY,
+                                label,
+                                '',
+                                '#FFFFFF',
+                                ev.rapidChain >= 5 ? '#FF758F' : '#FFE054',
+                                ev.rapidChain >= 5 ? '#7A0A22' : '#783600',
+                                0.96
+                            );
+                        }
+                    }
+
                     const side = DIR_TO_SIDE[ev.dir];
                     for (let k = 0; k < ev.gateIndices.length; k++) {
                         this._spawnGateFlare(side, ev.gateIndices[k], ev.color);
@@ -406,72 +495,157 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     break;
                 }
                 case 'shred_stud_tick': {
+                    const pal = BRICK_PALETTE[ev.color];
+                    const { dr, dc } = DIR_VECTORS[ev.dir];
                     this._audio.playShredStudCrunch(ev.studIndex, ev.totalStuds, ev.combo);
-                    this._vibrate();
-                    this._shakeMag = Math.max(this._shakeMag, 2.2);
+                    // Crisp directional shredder gate kick + micro-shake (ZERO phone buzz!)
+                    const shredKick = this._richVfxEnabled ? Math.min(5.2, 2.4 + ev.combo * 0.3) : 1.5;
+                    this._kickX = Math.max(-10, Math.min(10, this._kickX + dc * shredKick));
+                    this._kickY = Math.max(-10, Math.min(10, this._kickY + dr * shredKick));
+                    this._shakeMag = Math.max(this._shakeMag, this._richVfxEnabled ? 2.8 + Math.min(2.2, ev.combo * 0.25) : 1.5);
+
                     const side = DIR_TO_SIDE[ev.dir];
                     for (let k = 0; k < ev.gateIndices.length; k++) {
                         this._spawnGateFlare(side, ev.gateIndices[k], ev.color);
                     }
-                    this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, 9);
+                    // Gate-Mouth Impact Shockwave on first/last stud
+                    if (ev.studIndex === 1 || ev.studIndex >= ev.totalStuds) {
+                        const gp = this._getGateLaneCenter(ev.dir, ev.gateIndices[Math.floor(ev.gateIndices.length * 0.5)]);
+                        this._spawnShockwave(gp.x, gp.y, 12, 74 + Math.min(36, ev.combo * 5), pal.gateGlow, 4.8, 0.26);
+                    }
+                    const cubeCount = 10 + Math.min(8, ev.combo);
+                    this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, cubeCount);
                     break;
                 }
                 case 'shred_complete': {
-                    this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, 12);
+                    const pal = BRICK_PALETTE[ev.color];
+                    const comboBoost = Math.min(10, this._model.combo);
+                    this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, 14 + comboBoost);
+                    if (ev.gateIndices.length > 0) {
+                        const gp = this._getGateLaneCenter(ev.dir, ev.gateIndices[Math.floor(ev.gateIndices.length * 0.5)]);
+                        this._spawnShockwave(gp.x, gp.y, 14, 96 + comboBoost * 5, '#FFF5B8', 4.5, 0.30);
+                        this._spawnParticleBurst(gp.x, gp.y, 8 + comboBoost, pal.cubeLight, 230, true);
+                    }
                     break;
                 }
                 case 'brick_slide_stop': {
                     const pal = BRICK_PALETTE[ev.color];
                     this._audio.playSlideStopDock(ev.advanceSteps);
-                    this._vibrate();
-                    this._spawnParticleBurst(ev.cx, ev.cy, 6, pal.particleHex, 130, false);
+                    this._spawnShockwave(ev.cx, ev.cy, 12, 58, pal.gateGlow, 3.8, 0.22);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 9, pal.particleHex, 150, true);
                     break;
                 }
                 case 'brick_blocked': {
                     this._audio.playBlockedBump(ev.hitObstacle, ev.hitClosedGate);
-                    this._vibrate();
-                    this._shakeMag = Math.max(this._shakeMag, 4.2);
-                    this._spawnParticleBurst(ev.impactX, ev.impactY, 7, '#FB7185', 150, true);
+                    const { dr, dc } = DIR_VECTORS[ev.dir];
+                    this._kickX -= dc * 4.5;
+                    this._kickY -= dr * 4.5;
+                    this._shakeMag = Math.max(this._shakeMag, 4.5);
+                    this._spawnShockwave(ev.impactX, ev.impactY, 10, 62, '#FB7185', 4.2, 0.24);
+                    this._spawnParticleBurst(ev.impactX, ev.impactY, 10, '#FB7185', 165, true);
                     if (!ev.mercyFree) {
-                        this._spawnFloatText(ev.impactX, ev.impactY - 12, '-1', '#FECDD3', 17);
+                        this._spawnFloatText(ev.impactX, ev.impactY - 14, '-1', '#FECDD3', 22);
                     }
                     break;
                 }
                 case 'brick_locked_rattle': {
                     this._audio.playLockedRattle(ev.reason);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 5, ev.reason === 'ice' ? '#BAE6FD' : '#FFE054', 110, true);
                     break;
                 }
                 case 'brick_smashed': {
                     const pal = BRICK_PALETTE[ev.color];
                     this._audio.playHammerSmash();
-                    this._vibrate();
                     this._shakeMag = Math.max(this._shakeMag, 8.5);
-                    this._spawnParticleBurst(ev.cx, ev.cy, 22, pal.particleHex, 310, true);
+                    this._spawnShockwave(ev.cx, ev.cy, 18, 138, pal.gateGlow, 6.5, 0.34);
+                    this._spawnShockwave(ev.cx, ev.cy, 10, 96, '#FFFFFF', 4.0, 0.26);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 26, pal.particleHex, 330, true);
                     break;
                 }
                 case 'chokepoint_burst': {
                     this._audio.playChokepointBurst(ev.unlockBurst);
                     this._shakeMag = Math.max(this._shakeMag, 5.5);
-                    this._spawnParticleBurst(ev.cx, ev.cy, 16, '#FACC15', 260, true);
+                    this._uiJuice.boardRimFlashT = BRICK_FEEL.BOARD_RIM_FLASH_SEC;
+                    this._uiJuice.boardRimColor = '#FFE054';
+                    if (this._richVfxEnabled) {
+                        this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC;
+                        this._uiJuice.speedLinesColor = '#FFE054';
+                    }
+                    this._spawnShockwave(ev.cx, ev.cy, 18, 152, '#FFE054', 6.5, 0.38);
+                    this._spawnShockwave(ev.cx, ev.cy, 10, 102, '#FFFFFF', 3.8, 0.28);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 20, '#FFE054', 280, true);
+                    this._spawnComboStamp(
+                        ev.cx,
+                        Math.max(220, ev.cy - 28),
+                        '破局!',
+                        `+${ev.unlockBurst} 解锁`,
+                        '#FFFFFF',
+                        '#FFE054',
+                        '#783600',
+                        0.96
+                    );
                     break;
                 }
                 case 'ice_shatter': {
                     this._audio.playIceShatter();
-                    this._spawnParticleBurst(ev.cx, ev.cy, 12, '#BAE6FD', 220, true);
+                    this._spawnShockwave(ev.cx, ev.cy, 12, 74, '#BAE6FD', 4.2, 0.26);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 14, '#BAE6FD', 235, true);
                     break;
                 }
                 case 'key_launch': {
                     this._audio.playKeyUnlock();
+                    this._spawnShockwave(ev.fromX, ev.fromY, 12, 68, '#FFE054', 4.0, 0.25);
                     this._spawnFlyingKey(ev.fromX, ev.fromY, ev.toX, ev.toY);
                     break;
                 }
                 case 'flow_activated': {
                     this._audio.playFlowActivated();
                     this._uiJuice.movesPopT = 1;
-                    this._spawnFloatText(DESIGN_W * 0.5, Math.max(92, this._safeTop + 76), `+${ev.bonusMoves}`, '#FDE047', 20);
+                    this._uiJuice.boardRimFlashT = BRICK_FEEL.BOARD_RIM_FLASH_SEC * 1.4;
+                    this._uiJuice.boardRimColor = '#FFD84D';
+                    if (this._richVfxEnabled) {
+                        this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC * 1.3;
+                        this._uiJuice.speedLinesColor = '#FFD84D';
+                    }
+                    const bl = this._model.boardLayout;
+                    this._spawnShockwave(DESIGN_W * 0.5, bl.gridTop + bl.gridH * 0.5, 30, 260, '#FFD84D', 8.0, 0.44);
+                    this._spawnComboStamp(
+                        DESIGN_W * 0.5,
+                        Math.max(196, bl.frameTop - 44),
+                        '暴走 2×!',
+                        `+${ev.bonusMoves} 步`,
+                        '#FFFFFF',
+                        '#FFD84D',
+                        '#783600',
+                        1.08
+                    );
+                    this._spawnFloatText(DESIGN_W * 0.5, Math.max(96, this._safeTop + 82), `+${ev.bonusMoves}`, '#FFE054', 28);
                     break;
                 }
                 case 'combo_tier': {
+                    milestoneStampedThisTick = true;
+                    this._audio.playComboMilestone(ev.combo, this._model.rapidChain);
+                    this._uiJuice.comboBadgePopT = 1;
+                    this._uiJuice.boardRimFlashT = BRICK_FEEL.BOARD_RIM_FLASH_SEC;
+                    this._uiJuice.boardRimColor = ev.color;
+                    if (this._richVfxEnabled) {
+                        this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC;
+                        this._uiJuice.speedLinesColor = ev.color;
+                    }
+                    const stampY = Math.max(196, this._model.boardLayout.frameTop - 44);
+                    const strokeC = ev.combo >= 10 ? '#4C1D95' : ev.combo >= 7 ? '#7A0A22' : '#783600';
+                    const sub = this._model.rapidChain >= 3 ? `极速连滑!` : '';
+                    this._spawnComboStamp(
+                        DESIGN_W * 0.5,
+                        stampY,
+                        ev.label,
+                        sub,
+                        '#FFFFFF',
+                        ev.color,
+                        strokeC,
+                        ev.combo >= 7 ? 1.12 : 1.0
+                    );
+                    this._spawnParticleBurst(DESIGN_W * 0.5, stampY, 16, ev.color, 250, true);
                     break;
                 }
                 case 'hint_highlighted': {
@@ -839,6 +1013,15 @@ export class BrickOutGameEntry extends BaseGameEntry {
         if (this._uiJuice.comboBannerT > 0) {
             this._uiJuice.comboBannerT = Math.max(0, this._uiJuice.comboBannerT - dt);
         }
+        if (this._uiJuice.comboBadgePopT > 0) {
+            this._uiJuice.comboBadgePopT = Math.max(0, this._uiJuice.comboBadgePopT - dt * 5.2);
+        }
+        if (this._uiJuice.boardRimFlashT > 0) {
+            this._uiJuice.boardRimFlashT = Math.max(0, this._uiJuice.boardRimFlashT - dt);
+        }
+        if (this._uiJuice.speedLinesT > 0) {
+            this._uiJuice.speedLinesT = Math.max(0, this._uiJuice.speedLinesT - dt);
+        }
     }
 
     private _stepFpsQualityGuard(dt: number): void {
@@ -929,6 +1112,34 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 dur: 0.36,
             });
         }
+        for (let i = 0; i < BRICK_FEEL.MAX_SHOCKWAVES; i++) {
+            this._shockwaves.push({
+                active: false,
+                x: 0,
+                y: 0,
+                startR: 12,
+                endR: 80,
+                color: '#FFE054',
+                ringWidth: 4,
+                t: 0,
+                dur: 0.3,
+            });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_COMBO_STAMPS; i++) {
+            this._comboStamps.push({
+                active: false,
+                x: DESIGN_W * 0.5,
+                y: 220,
+                text: '',
+                subText: '',
+                fillTop: '#FFFFFF',
+                fillBot: '#FFE054',
+                strokeHex: '#783600',
+                scaleMul: 1,
+                t: 0,
+                dur: 0.9,
+            });
+        }
     }
 
     private _stepVfxPools(dt: number): void {
@@ -1012,6 +1223,18 @@ export class BrickOutGameEntry extends BaseGameEntry {
             }
             sp.x += sp.vx * dt;
             sp.y += sp.vy * dt;
+        }
+        for (let i = 0; i < this._shockwaves.length; i++) {
+            const sw = this._shockwaves[i];
+            if (!sw.active) continue;
+            sw.t += dt;
+            if (sw.t >= sw.dur) sw.active = false;
+        }
+        for (let i = 0; i < this._comboStamps.length; i++) {
+            const st = this._comboStamps[i];
+            if (!st.active) continue;
+            st.t += dt;
+            if (st.t >= st.dur) st.active = false;
         }
     }
 
@@ -1153,6 +1376,76 @@ export class BrickOutGameEntry extends BaseGameEntry {
         for (const sc of this._shredCubes) sc.active = false;
         for (const lw of this._laserWakes) lw.active = false;
         for (const ws of this._wakeSparks) ws.active = false;
+        for (const sw of this._shockwaves) sw.active = false;
+        for (const st of this._comboStamps) st.active = false;
+        this._kickX = 0;
+        this._kickY = 0;
+        this._uiJuice.boardRimFlashT = 0;
+        this._uiJuice.speedLinesT = 0;
+    }
+
+    private _getGateLaneCenter(dir: BrickDir, lane: number): { x: number; y: number } {
+        const bl = this._model.boardLayout;
+        const cs = bl.cellSize;
+        if (dir === 0) return { x: bl.gridLeft + (lane + 0.5) * cs, y: bl.gridTop - 16 };
+        if (dir === 2) return { x: bl.gridLeft + (lane + 0.5) * cs, y: bl.gridTop + bl.gridH + 16 };
+        if (dir === 3) return { x: bl.gridLeft - 16, y: bl.gridTop + (lane + 0.5) * cs };
+        return { x: bl.gridLeft + bl.gridW + 16, y: bl.gridTop + (lane + 0.5) * cs };
+    }
+
+    private _spawnShockwave(
+        x: number,
+        y: number,
+        startR: number,
+        endR: number,
+        color: string,
+        ringWidth: number,
+        dur: number
+    ): void {
+        if (!this._richVfxEnabled && this._qualityTier === 'low') return;
+        const slot = this._shockwaves[this._shockwaveCursor];
+        this._shockwaveCursor = (this._shockwaveCursor + 1) % this._shockwaves.length;
+        slot.active = true;
+        slot.x = x;
+        slot.y = y;
+        slot.startR = startR;
+        slot.endR = this._richVfxEnabled ? endR : endR * 0.72;
+        slot.color = color;
+        slot.ringWidth = ringWidth;
+        slot.t = 0;
+        slot.dur = dur;
+    }
+
+    private _spawnComboStamp(
+        x: number,
+        y: number,
+        text: string,
+        subText: string,
+        fillTop: string,
+        fillBot: string,
+        strokeHex: string,
+        scaleMul = 1.0
+    ): void {
+        // Retire older overlapping center stamps cleanly so rapid chains stay super crisp!
+        for (let i = 0; i < this._comboStamps.length; i++) {
+            const existing = this._comboStamps[i];
+            if (existing.active && Math.abs(existing.x - x) < 120 && Math.abs(existing.y - y) < 80) {
+                existing.active = false;
+            }
+        }
+        const slot = this._comboStamps[this._comboStampCursor];
+        this._comboStampCursor = (this._comboStampCursor + 1) % this._comboStamps.length;
+        slot.active = true;
+        slot.x = Math.max(150, Math.min(DESIGN_W - 150, x));
+        slot.y = y;
+        slot.text = text;
+        slot.subText = subText;
+        slot.fillTop = fillTop;
+        slot.fillBot = fillBot;
+        slot.strokeHex = strokeHex;
+        slot.scaleMul = scaleMul;
+        slot.t = 0;
+        slot.dur = 0.92;
     }
 
     private _spawnParticleBurst(
@@ -1251,11 +1544,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
     private _showToast(msg: string): void {
         this._toastText = msg;
         this._toastTimer = 1.9;
-    }
-
-    private _vibrate(): void {
-        if (!this._model.profile.hapticsEnabled) return;
-        this._adapter.vibrateShort();
     }
 
     private _detectSafeArea(): void {

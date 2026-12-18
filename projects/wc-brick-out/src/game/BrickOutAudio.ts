@@ -222,67 +222,138 @@ export class BrickOutAudio {
         this._bgmBus.gain.setTargetAtTime(0.34, now + holdSec, 0.12);
     }
 
-    /** Instant 0ms tactile ABS plastic finger-down press click (mechanical LEGO feel!) */
+    /** Instant 0ms tactile ABS plastic finger-down press click (crisp mechanical keycap switch feel!) */
     public playBrickPress(): void {
         if (!this._ready()) return;
         const now = this._ctx!.currentTime;
-        const jitter = 1 + (Math.random() - 0.5) * 0.05;
-        this._tone(1320 * jitter, 860 * jitter, 'sine', 0.085, 0.001, 0.022, now);
-        this._tone(265 * jitter, 185 * jitter, 'triangle', 0.09, 0.001, 0.032, now);
+        const jitter = 1 + (Math.random() - 0.5) * 0.04;
+        this._tone(1580 * jitter, 920 * jitter, 'sine', 0.11, 0.001, 0.022, now);
+        this._tone(340 * jitter, 205 * jitter, 'triangle', 0.13, 0.001, 0.036, now);
+        this._filteredNoise(2600 * jitter, 1800 * jitter, 'bandpass', 0.06, 0.018, now);
     }
 
     /**
-     * Signature Shredder Gate Gear-Ratchet Plastic Crunch!
+     * Signature Shredder Gate Gear-Ratchet ASMR Crunch!
      * Fires per stud row/column as the LEGO block feeds into the glowing shredder blade.
      */
     public playShredStudCrunch(studIndex: number, totalStuds: number, combo: number): void {
         if (!this._ready()) return;
         const now = this._ctx!.currentTime;
-        const jitter = 1 + (Math.random() - 0.5) * 0.06;
-        const stepLift = 1 + (studIndex - 1) * 0.08 + Math.min(0.35, combo * 0.025);
+        const jitter = 1 + (Math.random() - 0.5) * 0.05;
+        const stepLift = 1 + (studIndex - 1) * 0.095 + Math.min(0.42, combo * 0.03);
 
-        // 3 rapid micro-granular ABS plastic crunch pops ("ka-la-pa!")
+        // 3 rapid crisp ABS/ceramic crunch grains ("ka-la-pa!")
         for (let gIdx = 0; gIdx < 3; gIdx++) {
-            const t = now + gIdx * 0.013;
-            const centerHz = (2100 + gIdx * 620) * stepLift * jitter;
-            this._filteredNoise(centerHz, centerHz * 1.25, 'bandpass', 0.095, 0.026, t);
+            const t = now + gIdx * 0.012;
+            const centerHz = (2250 + gIdx * 680) * stepLift * jitter;
+            this._filteredNoise(centerHz, centerHz * 1.3, 'bandpass', 0.14, 0.028, t);
         }
-        // Tactile shredder gear tooth thump
-        this._tone(340 * stepLift * jitter, 190 * jitter, 'triangle', 0.13, 0.001, 0.045, now);
+        // Meaty tactile shredder gear tooth thump (replaces phone vibration with crisp audio punch!)
+        this._tone(380 * stepLift * jitter, 165 * jitter, 'triangle', 0.19, 0.001, 0.048, now);
+        this._tone(128 * jitter, 58 * jitter, 'sine', 0.16, 0.001, 0.052, now);
 
-        // Final tail-stud exit pop sparkle
+        // Final tail-stud exit pop + crystal glass chime sparkle
         if (studIndex >= totalStuds) {
             const scaleIdx = Math.min(PENTATONIC_HZ.length - 1, Math.max(0, combo));
             const sparkleHz = PENTATONIC_HZ[scaleIdx] * 2;
-            this._tone(sparkleHz, sparkleHz * 1.02, 'sine', 0.065, 0.002, 0.095, now + 0.02);
+            this._tone(sparkleHz, sparkleHz * 1.04, 'sine', 0.11, 0.002, 0.13, now + 0.016);
+            this._tone(sparkleHz * 1.5, sparkleHz * 1.5, 'triangle', 0.055, 0.002, 0.11, now + 0.028);
         }
     }
 
-    /** Dual-layer plastic launch snap + silky track glide + ascending pentatonic marimba chime */
-    public playBrickSlideOut(combo: number, cellCount = 2): void {
+    /**
+     * 5-Layer Juicy Slide-Out Satisfaction Engine (ZERO vibration needed!):
+     * 1. Punchy sub-bass kinetic thump
+     * 2. Addictive candy-suction "BLOOP-POP!" release chirp
+     * 3. Silky high-speed slipstream track whoosh
+     * 4. Escalating 2-octave pentatonic marimba + harmonic shimmer
+     * 5. Timed Rapid-Chain (<0.95s) rhythmic snap & sparkle overtone!
+     */
+    public playBrickSlideOut(combo: number, cellCount = 2, rapidChain = 1): void {
         if (!this._ready()) return;
         const ctx = this._ctx!;
         const now = ctx.currentTime;
 
-        const jitter = 1 + (Math.random() - 0.5) * 0.036;
+        const jitter = 1 + (Math.random() - 0.5) * 0.03;
         const scaleIdx = Math.min(PENTATONIC_HZ.length - 1, Math.max(0, combo - 1));
         const noteHz = PENTATONIC_HZ[scaleIdx] * jitter;
+        const comboBoost = Math.min(1, (combo - 1) / 8);
+        const rapidLift = Math.min(0.28, Math.max(0, rapidChain - 1) * 0.055);
 
-        // Layer 1: Warm hollow rosewood body thump (heavier for 3-cell / 4-cell blocks)
-        const bodyHz = Math.max(115, 178 - cellCount * 14) * jitter;
-        this._tone(bodyHz, bodyHz * 0.72, 'triangle', 0.15, 0.004, 0.085, now);
+        // Layer 1: Visceral Sub-Bass Launch Kick (physical punch without buzzing phone!)
+        const kickStart = Math.max(118, 152 - cellCount * 8) * jitter;
+        this._tone(kickStart, 48, 'sine', 0.27 + comboBoost * 0.07, 0.002, 0.092, now);
+        this._tone(kickStart * 1.45, kickStart * 0.72, 'triangle', 0.16, 0.002, 0.072, now);
 
-        // Layer 2: Crisp marimba pentatonic note
-        this._tone(noteHz, noteHz * 1.002, 'sine', 0.2, 0.003, 0.17, now + 0.012);
-        this._tone(noteHz * 2, noteHz * 2, 'triangle', 0.055, 0.002, 0.075, now + 0.012);
+        // Layer 2: Signature Juicy Suction "BLOOP-POP!" Chirp
+        const popStart = (240 + comboBoost * 95) * (1 + rapidLift) * jitter;
+        const popEnd = popStart * 2.45;
+        this._tone(popStart, popEnd, 'sine', 0.19, 0.002, 0.044, now + 0.005);
 
-        // Harmonic 5th sparkle at high combo (>= 7)
+        // Layer 3: Crisp Silky Track Glide Whoosh (brighter on rapid chain!)
+        this._filteredNoise(
+            820 * (1 + rapidLift),
+            (2800 + comboBoost * 900) * (1 + rapidLift),
+            'bandpass',
+            0.105 + Math.min(0.05, rapidLift * 0.2),
+            0.105,
+            now + 0.008
+        );
+
+        // Layer 4: Ascending 2-Octave Pentatonic Marimba + Progressive Harmonic Layers
+        this._tone(noteHz, noteHz * 1.003, 'sine', 0.25, 0.002, 0.19, now + 0.01);
+        this._tone(noteHz * 2, noteHz * 2, 'triangle', 0.08, 0.002, 0.09, now + 0.01);
+
+        if (combo >= 3) {
+            // Warm harmonic 5th shimmer
+            this._tone(noteHz * 1.498, noteHz * 1.502, 'sine', 0.10, 0.004, 0.22, now + 0.02);
+        }
+        if (combo >= 5) {
+            // Sparkling crystal glass-bell octave chime
+            this._tone(noteHz * 2.0, noteHz * 2.01, 'sine', 0.09, 0.003, 0.25, now + 0.028);
+        }
         if (combo >= 7) {
-            this._tone(noteHz * 1.498, noteHz * 1.5, 'sine', 0.075, 0.005, 0.2, now + 0.025);
+            // Euphoric 9th overdrive shimmer
+            this._tone(noteHz * 2.245, noteHz * 2.25, 'sine', 0.075, 0.004, 0.28, now + 0.04);
         }
 
-        // Layer 3: Silky wooden track glide whoosh
-        this._filteredNoise(900, 2200, 'bandpass', 0.07, 0.095, now + 0.01);
+        // Layer 5: Timed Rapid-Chain Rhythmic Finger-Snap & Fast Sparkle!
+        if (rapidChain >= 2) {
+            this._filteredNoise(3200 * (1 + rapidLift), 5200 * (1 + rapidLift), 'highpass', 0.11, 0.032, now + 0.015);
+            this._tone(1180 * (1 + rapidLift), 760, 'triangle', 0.10, 0.001, 0.028, now + 0.015);
+        }
+        if (rapidChain >= 4) {
+            const fastBell = Math.min(3520, noteHz * 1.5);
+            this._tone(fastBell, fastBell * 1.25, 'sine', 0.095, 0.002, 0.14, now + 0.035);
+        }
+    }
+
+    /** Dedicated Timed Combo / Rapid-Chain Milestone Fanfare (BGM ducks briefly for crisp punch!) */
+    public playComboMilestone(combo: number, rapidChain = 1): void {
+        if (!this._ready()) return;
+        this._duckBgmGain(0.46, 0.13);
+        const now = this._ctx!.currentTime;
+        const tierBoost = combo >= 10 ? 1.25 : combo >= 7 ? 1.122 : combo >= 5 ? 1.0 : 0.89;
+
+        // Warm euphoric sub-punch
+        this._tone(125, 52, 'sine', 0.26, 0.003, 0.14, now);
+
+        // Rising Major-9th sparkling harp/glockenspiel arpeggio
+        const baseChord =
+            combo >= 7 || rapidChain >= 5
+                ? [523.25, 659.25, 783.99, 987.77, 1318.51]
+                : combo >= 5 || rapidChain >= 4
+                  ? [523.25, 659.25, 783.99, 1046.5]
+                  : [523.25, 659.25, 783.99];
+
+        for (let i = 0; i < baseChord.length; i++) {
+            const hz = Math.min(2637, baseChord[i] * tierBoost);
+            const t = now + i * 0.032;
+            this._tone(hz, hz * 1.005, 'triangle', 0.13, 0.003, 0.24, t);
+            this._tone(hz * 2, hz * 2, 'sine', 0.06, 0.002, 0.18, t + 0.006);
+        }
+        // Crisp celebratory air-sparkle
+        this._filteredNoise(3800, 6200, 'highpass', 0.09, 0.12, now + 0.04);
     }
 
     /** Crisp woody clack + metallic ping if hitting stone pillar or brass gate wall */
