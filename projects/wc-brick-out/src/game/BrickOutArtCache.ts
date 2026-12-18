@@ -2126,9 +2126,9 @@ export class BrickOutArtCache {
             (ctx) => {
                 ctx.scale(scale, scale);
 
-                const gap = 2.6;
-                const lipH = Math.max(5.5, Math.min(8.5, cellSize * 0.1));
-                const outerR = Math.max(10, Math.min(15, cellSize * 0.175));
+                const gap = Math.max(1.7, Math.min(2.6, cellSize * 0.036));
+                const lipH = Math.max(4.4, Math.min(8.5, cellSize * 0.1));
+                const outerR = Math.max(7.5, Math.min(15, cellSize * 0.175));
 
                 const traceUnion = (yOffset: number, inset: number): void => {
                     for (let i = 0; i < localCells.length; i++) {
@@ -2186,8 +2186,8 @@ export class BrickOutArtCache {
 
                 // 5A. Plump 3D Injection-Molded LEGO Cylindrical Studs on EVERY Cell!
                 if (finish.hasLegoStuds) {
-                    const studR = Math.max(10, cellSize * 0.245);
-                    const skirtDrop = Math.max(2.6, cellSize * 0.048);
+                    const studR = Math.max(7.5, cellSize * 0.242);
+                    const skirtDrop = Math.max(2.0, cellSize * 0.046);
                     for (let i = 0; i < localCells.length; i++) {
                         const { r, c } = localCells[i];
                         const scx = (c + 0.5) * cellSize;

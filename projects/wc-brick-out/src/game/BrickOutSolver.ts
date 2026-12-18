@@ -452,8 +452,10 @@ export function findTarjanCycleSccs(adj: ReadonlyMap<number, ReadonlySet<number>
 }
 
 /**
- * Tier-2 Solver: BigInt Bitmask Heuristic DFS for levels with Ice Countdowns (`iceCount > 0`) & Key/Locks.
- * Verifies that ice bricks thaw in time without starving available moves.
+ * Tier-2 Solver: Exact Confluent Priority-Kahn Solver for Ice Countdowns (`iceCount > 0`) & Key/Locks.
+ * Theorem (Church-Rosser Monotonicity): Without Slide-Stop, clearing any playable brick strictly enlarges
+ * the cleared set and increments `clearedCount`, so a board is solvable iff greedy peeling succeeds (O(N^2),
+ * zero exponential blowup even on 100+ brick high-density boards!).
  */
 export function solveIceDagOrder(
     level: {
@@ -462,13 +464,16 @@ export function solveIceDagOrder(
         gates: LevelGates;
         bricks: readonly BrickConfig[];
     },
-    maxStates = 4000
+    _maxStates = 4000,
+    precomputedDag?: DagEvaluation
 ): { solvable: boolean; order: number[] } {
     const bricks = level.bricks;
     const n = bricks.length;
     if (n === 0) return { solvable: true, order: [] };
 
-    const dag = evaluateBrickDag(level.grid.rows, level.grid.cols, level.obstacles, level.gates, bricks);
+    const dag =
+        precomputedDag ??
+        evaluateBrickDag(level.grid.rows, level.grid.cols, level.obstacles, level.gates, bricks);
     if (!dag.isDag) return { solvable: false, order: [] };
 
     const hasIce = bricks.some((b) => b.iceCount > 0);
@@ -476,68 +481,132 @@ export function solveIceDagOrder(
         return { solvable: true, order: dag.topoOrder };
     }
 
-    // Map brick ID -> dense index 0..n-1
     const idToIdx = new Map<number, number>();
-    for (let i = 0; i < n; i++) idToIdx.set(bricks[i].id, i);
+    const remInDeg = new Int32Array(n);
+    const cleared = new Uint8Array(n);
+    const outIndices: number[][] = new Array(n);
 
-    // Precompute blocker bitmask for each brick i (from DAG incoming edges)
-    const blockerMasks = new Array<bigint>(n).fill(0n);
+    for (let i = 0; i < n; i++) {
+        idToIdx.set(bricks[i].id, i);
+        remInDeg[i] = dag.inDegree.get(bricks[i].id) ?? 0;
+        outIndices[i] = [];
+    }
     dag.adj.forEach((targets, vId) => {
         const vIdx = idToIdx.get(vId);
         if (vIdx === undefined) return;
-        const vBit = 1n << BigInt(vIdx);
+        const arr = outIndices[vIdx];
         targets.forEach((uId) => {
             const uIdx = idToIdx.get(uId);
-            if (uIdx !== undefined) {
-                blockerMasks[uIdx] |= vBit;
-            }
+            if (uIdx !== undefined) arr.push(uIdx);
         });
     });
 
-    const outDegree = bricks.map((b) => dag.adj.get(b.id)?.size ?? 0);
-    const fullMask = (1n << BigInt(n)) - 1n;
-    const visited = new Set<bigint>();
-    const path: number[] = [];
-    let statesExplored = 0;
-
-    const dfs = (remainingMask: bigint, clearedCount: number): boolean => {
-        if (remainingMask === 0n) return true;
-        if (statesExplored >= maxStates || visited.has(remainingMask)) return false;
-        visited.add(remainingMask);
-        statesExplored++;
-
-        // Collect all currently playable bricks (no remaining blockers AND iceCount <= clearedCount)
-        const candidates: number[] = [];
+    const order: number[] = [];
+    for (let clearedCount = 0; clearedCount < n; clearedCount++) {
+        let bestIdx = -1;
+        let bestScore = -1;
         for (let i = 0; i < n; i++) {
-            const bit = 1n << BigInt(i);
-            if ((remainingMask & bit) === 0n) continue;
-            if ((blockerMasks[i] & remainingMask) !== 0n) continue;
+            if (cleared[i] !== 0 || remInDeg[i] !== 0) continue;
             if (bricks[i].iceCount > clearedCount) continue;
-            candidates.push(i);
-        }
-
-        if (candidates.length === 0) return false;
-
-        // Heuristic: prioritize bricks that unlock keys or have highest downstream out-degree
-        candidates.sort((a, b) => {
-            const ka = bricks[a].keyForLockId !== null ? 10 : 0;
-            const kb = bricks[b].keyForLockId !== null ? 10 : 0;
-            return kb + outDegree[b] - (ka + outDegree[a]);
-        });
-
-        for (let c = 0; c < candidates.length; c++) {
-            const idx = candidates[c];
-            path.push(bricks[idx].id);
-            if (dfs(remainingMask & ~(1n << BigInt(idx)), clearedCount + 1)) {
-                return true;
+            const sc = (bricks[i].keyForLockId !== null ? 100 : 0) + outIndices[i].length;
+            if (sc > bestScore) {
+                bestScore = sc;
+                bestIdx = i;
             }
-            path.pop();
         }
-        return false;
-    };
+        if (bestIdx < 0) {
+            return { solvable: false, order: [] };
+        }
+        cleared[bestIdx] = 1;
+        order.push(bricks[bestIdx].id);
+        const outs = outIndices[bestIdx];
+        for (let j = 0; j < outs.length; j++) {
+            remInDeg[outs[j]]--;
+        }
+    }
 
-    const ok = dfs(fullMask, 0);
-    return { solvable: ok, order: ok ? path : [] };
+    return { solvable: true, order };
+}
+
+export interface DagDifficultyProfile {
+    /** Average number of simultaneously playable bricks across the first 75% of the board (lower = tighter!) */
+    avgReadyEarly: number;
+    /** Number of steps in the first 75% where only 1~2 bricks are playable (higher = narrower bottlenecks!) */
+    bottleneckSteps: number;
+    /** Peak simultaneously playable bricks during the first 65% (lower = avoids trivial mid-game flood!) */
+    peakReadyEarly: number;
+}
+
+/**
+ * Measures true mid-game tactical narrowness in O(N^2) so the generator can reject boards that
+ * trivially open up into 10+ blind taps after move 2.
+ */
+export function analyzeDagDifficultyProfile(
+    dag: DagEvaluation,
+    bricks: readonly BrickConfig[]
+): DagDifficultyProfile {
+    const n = bricks.length;
+    if (n === 0 || !dag.isDag) {
+        return { avgReadyEarly: 0, bottleneckSteps: 0, peakReadyEarly: 0 };
+    }
+    const idToIdx = new Map<number, number>();
+    const remInDeg = new Int32Array(n);
+    const cleared = new Uint8Array(n);
+    const outIndices: number[][] = new Array(n);
+
+    for (let i = 0; i < n; i++) {
+        idToIdx.set(bricks[i].id, i);
+        remInDeg[i] = dag.inDegree.get(bricks[i].id) ?? 0;
+        outIndices[i] = [];
+    }
+    dag.adj.forEach((targets, vId) => {
+        const vIdx = idToIdx.get(vId);
+        if (vIdx === undefined) return;
+        const arr = outIndices[vIdx];
+        targets.forEach((uId) => {
+            const uIdx = idToIdx.get(uId);
+            if (uIdx !== undefined) arr.push(uIdx);
+        });
+    });
+
+    const earlyCut = Math.max(1, Math.floor(n * 0.75));
+    const peakCut = Math.max(1, Math.floor(n * 0.65));
+    let sumReady = 0;
+    let bottleneckSteps = 0;
+    let peakReadyEarly = 0;
+
+    for (let step = 0; step < earlyCut; step++) {
+        let readyCount = 0;
+        let pickIdx = -1;
+        let minOut = Infinity;
+        for (let i = 0; i < n; i++) {
+            if (cleared[i] !== 0 || remInDeg[i] !== 0) continue;
+            if (bricks[i].iceCount > step) continue;
+            readyCount++;
+            // Simulate typical player clearing an accessible outer brick (min downstream burst first)
+            const outLen = outIndices[i].length;
+            if (outLen < minOut) {
+                minOut = outLen;
+                pickIdx = i;
+            }
+        }
+        if (pickIdx < 0) break;
+        sumReady += readyCount;
+        if (readyCount <= 2) bottleneckSteps++;
+        if (step < peakCut && readyCount > peakReadyEarly) peakReadyEarly = readyCount;
+
+        cleared[pickIdx] = 1;
+        const outs = outIndices[pickIdx];
+        for (let j = 0; j < outs.length; j++) {
+            remInDeg[outs[j]]--;
+        }
+    }
+
+    return {
+        avgReadyEarly: sumReady / earlyCut,
+        bottleneckSteps,
+        peakReadyEarly,
+    };
 }
 
 export interface SolverMoveAction {
@@ -553,8 +622,8 @@ export interface StateSpaceSolveResult {
     exploredStates: number;
 }
 
-const MAX_ZOBRIST_BRICKS = 64;
-const MAX_ZOBRIST_OFFSETS = 20; // 0..18 board offsets, 19 = exited
+const MAX_ZOBRIST_BRICKS = 160;
+const MAX_ZOBRIST_OFFSETS = 24; // 0..22 board offsets, 23 = exited
 const ZOBRIST_TABLE: bigint[][] = (() => {
     let seed = 0x9e3779b9;
     const next64 = (): bigint => {
@@ -579,7 +648,8 @@ const ZOBRIST_TABLE: bigint[][] = (() => {
     return tbl;
 })();
 
-const EXITED_OFFSET = 19;
+const EXITED_OFFSET = 23;
+const MAX_SLIDE_OFFSET = 22;
 
 /**
  * Tier-3 Solver: Zobrist-Hashed Best-First / A* State-Space Solver for Dynamic Slide-Stop boards.
@@ -600,13 +670,12 @@ export function solveStateSpace(
         return { solvable: true, minMoves: 0, firstAction: null, exploredStates: 0 };
     }
 
-    // Fast path when no brick uses Slide-Stop
+    // Fast path: Check exact pure-exit solvability first (O(N^2)).
+    // Because every brick MUST exit, `minMoves >= n` ALWAYS; thus if pure exits succeed,
+    // `minMoves === n` is mathematically proven optimal even when Slide-Stop bricks exist!
     const hasSlideStop = bricks.some((b) => Boolean(b.slideStop));
-    if (!hasSlideStop) {
-        const dag = evaluateBrickDag(rows, cols, obstacles, gates, bricks, unlockedLockIds);
-        if (!dag.isDag) {
-            return { solvable: false, minMoves: Infinity, firstAction: null, exploredStates: 1 };
-        }
+    const dag = evaluateBrickDag(rows, cols, obstacles, gates, bricks, unlockedLockIds);
+    if (dag.isDag) {
         const hasRemainingIce = bricks.some((b) => Math.max(0, b.iceCount - alreadyClearedCount) > 0);
         if (!hasRemainingIce) {
             const bestId = pickBestDagHintBrick(dag, bricks, alreadyClearedCount, unlockedLockIds);
@@ -617,59 +686,63 @@ export function solveStateSpace(
                 exploredStates: 1,
             };
         }
-        // Adjust remaining ice and run fast Tier-2 Bitmask DFS
         const adjBricks = bricks.map((b) => ({
             ...b,
             iceCount: Math.max(0, b.iceCount - alreadyClearedCount),
             lockId: b.lockId !== null && unlockedLockIds?.has(b.lockId) ? null : b.lockId,
         }));
         const res = solveIceDagOrder({ grid: { rows, cols }, obstacles, gates, bricks: adjBricks }, maxStates);
-        return {
-            solvable: res.solvable,
-            minMoves: res.solvable ? n : Infinity,
-            firstAction:
-                res.solvable && res.order.length > 0
-                    ? { brickId: res.order[0], kind: 'exit', advanceSteps: Infinity }
-                    : null,
-            exploredStates: 2,
-        };
+        if (res.solvable) {
+            return {
+                solvable: true,
+                minMoves: n,
+                firstAction:
+                    res.order.length > 0 ? { brickId: res.order[0], kind: 'exit', advanceSteps: Infinity } : null,
+                exploredStates: 2,
+            };
+        }
+        if (!hasSlideStop) {
+            return { solvable: false, minMoves: Infinity, firstAction: null, exploredStates: 2 };
+        }
+    } else if (!hasSlideStop) {
+        return { solvable: false, minMoves: Infinity, firstAction: null, exploredStates: 1 };
     }
 
-    // Full Tier-3 State-Space Search for boards containing Slide-Stop bricks
+    // Full Tier-3 State-Space Search for boards where Slide-Stop maneuvers are actually needed!
     interface SearchNode {
         offsets: Uint8Array;
         clearedInSearch: number;
-        unlockedMask: number;
+        unlockedMask: bigint;
         g: number;
         f: number;
         hash: bigint;
         firstAction: SolverMoveAction | null;
     }
 
-    // Map distinct lockIds to bit positions 0..15
-    const lockIdToBit = new Map<number, number>();
-    let nextLockBit = 0;
+    // Map distinct lockIds to BigInt bit positions (zero 32-bit overflow risk!)
+    const lockIdToBit = new Map<number, bigint>();
+    let nextLockBit = 0n;
     for (let i = 0; i < n; i++) {
         const lid = bricks[i].lockId;
         if (lid !== null && !lockIdToBit.has(lid)) {
-            lockIdToBit.set(lid, nextLockBit++);
+            lockIdToBit.set(lid, 1n << nextLockBit++);
         }
         const kid = bricks[i].keyForLockId;
         if (kid !== null && !lockIdToBit.has(kid)) {
-            lockIdToBit.set(kid, nextLockBit++);
+            lockIdToBit.set(kid, 1n << nextLockBit++);
         }
     }
 
-    let initUnlockedMask = 0;
+    let initUnlockedMask = 0n;
     if (unlockedLockIds) {
         unlockedLockIds.forEach((lid) => {
             const bit = lockIdToBit.get(lid);
-            if (bit !== undefined) initUnlockedMask |= 1 << bit;
+            if (bit !== undefined) initUnlockedMask |= bit;
         });
     }
 
     const initOffsets = new Uint8Array(n);
-    let initHash = BigInt(initUnlockedMask) * 0x9e3779b97f4a7c15n;
+    let initHash = initUnlockedMask * 0x9e3779b97f4a7c15n;
     for (let i = 0; i < n; i++) {
         initHash ^= ZOBRIST_TABLE[i % MAX_ZOBRIST_BRICKS][0];
     }
@@ -677,7 +750,8 @@ export function solveStateSpace(
     const bestG = new Map<bigint, number>();
     bestG.set(initHash, 0);
 
-    // Binary min-heap ordered by f = g + remainingBricks (admissible heuristic since each move clears at most 1 brick!)
+    // Binary min-heap ordered by (f ascending, clearedInSearch descending) so equal-f exit chains
+    // dive straight to goal in O(N) pops while preserving 100% A* optimality!
     const open: SearchNode[] = [
         {
             offsets: initOffsets,
@@ -690,12 +764,17 @@ export function solveStateSpace(
         },
     ];
 
+    const isHigherPriority = (a: SearchNode, b: SearchNode): boolean => {
+        if (a.f !== b.f) return a.f < b.f;
+        return a.clearedInSearch > b.clearedInSearch;
+    };
+
     const pushHeap = (node: SearchNode): void => {
         open.push(node);
         let idx = open.length - 1;
         while (idx > 0) {
             const parent = (idx - 1) >> 1;
-            if (open[parent].f <= open[idx].f) break;
+            if (!isHigherPriority(open[idx], open[parent])) break;
             const tmp = open[parent];
             open[parent] = open[idx];
             open[idx] = tmp;
@@ -715,8 +794,8 @@ export function solveStateSpace(
                 const l = idx * 2 + 1;
                 const r = l + 1;
                 let smallest = idx;
-                if (l < len && open[l].f < open[smallest].f) smallest = l;
-                if (r < len && open[r].f < open[smallest].f) smallest = r;
+                if (l < len && isHigherPriority(open[l], open[smallest])) smallest = l;
+                if (r < len && isHigherPriority(open[r], open[smallest])) smallest = r;
                 if (smallest === idx) break;
                 const tmp = open[idx];
                 open[idx] = open[smallest];
@@ -781,7 +860,7 @@ export function solveStateSpace(
             if (b.iceCount > totalClearedNow) continue;
             if (b.lockId !== null) {
                 const lBit = lockIdToBit.get(b.lockId);
-                if (lBit !== undefined && (cur.unlockedMask & (1 << lBit)) === 0) continue;
+                if (lBit !== undefined && (cur.unlockedMask & lBit) === 0n) continue;
             }
 
             const { dr, dc } = DIR_VECTORS[b.dir];
@@ -806,13 +885,13 @@ export function solveStateSpace(
                 let nextUnlock = cur.unlockedMask;
                 if (b.keyForLockId !== null) {
                     const kBit = lockIdToBit.get(b.keyForLockId);
-                    if (kBit !== undefined) nextUnlock |= 1 << kBit;
+                    if (kBit !== undefined) nextUnlock |= kBit;
                 }
-                let nextHash = cur.hash ^ ZOBRIST_TABLE[i % MAX_ZOBRIST_BRICKS][Math.min(18, off)];
+                let nextHash = cur.hash ^ ZOBRIST_TABLE[i % MAX_ZOBRIST_BRICKS][Math.min(MAX_SLIDE_OFFSET, off)];
                 nextHash ^= ZOBRIST_TABLE[i % MAX_ZOBRIST_BRICKS][EXITED_OFFSET];
                 if (nextUnlock !== cur.unlockedMask) {
-                    nextHash ^= BigInt(cur.unlockedMask) * 0x9e3779b97f4a7c15n;
-                    nextHash ^= BigInt(nextUnlock) * 0x9e3779b97f4a7c15n;
+                    nextHash ^= cur.unlockedMask * 0x9e3779b97f4a7c15n;
+                    nextHash ^= nextUnlock * 0x9e3779b97f4a7c15n;
                 }
                 const nextG = cur.g + 1;
                 const prevBest = bestG.get(nextHash);
@@ -835,11 +914,11 @@ export function solveStateSpace(
                     });
                 }
             } else if (b.slideStop && sw.maxAdvanceSteps >= 1) {
-                const newOff = Math.min(18, off + sw.maxAdvanceSteps);
+                const newOff = Math.min(MAX_SLIDE_OFFSET, off + sw.maxAdvanceSteps);
                 if (newOff !== off) {
                     const nextOffsets = cur.offsets.slice();
                     nextOffsets[i] = newOff;
-                    let nextHash = cur.hash ^ ZOBRIST_TABLE[i % MAX_ZOBRIST_BRICKS][Math.min(18, off)];
+                    let nextHash = cur.hash ^ ZOBRIST_TABLE[i % MAX_ZOBRIST_BRICKS][Math.min(MAX_SLIDE_OFFSET, off)];
                     nextHash ^= ZOBRIST_TABLE[i % MAX_ZOBRIST_BRICKS][newOff];
                     const nextG = cur.g + 1;
                     const prevBest = bestG.get(nextHash);

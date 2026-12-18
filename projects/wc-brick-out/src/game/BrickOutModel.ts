@@ -264,6 +264,7 @@ interface UndoSnapshot {
     rapidChainTimerSec: number;
     flow: number;
     flowTimerSec: number;
+    flowBonusMovesGranted: number;
 }
 
 export function computeBoardLayout(rows: number, cols: number): BoardLayoutMetrics {
@@ -337,6 +338,7 @@ export class BrickOutModel {
     public doubleCoinsClaimedThisRun = false;
     public onboardingMercyUsed = false;
     public hasSlideStopBricks = false;
+    private _flowBonusMovesGrantedThisLevel = 0;
 
     public lastStars: 1 | 2 | 3 = 3;
     public lastBaseCoinsEarned = 0;
@@ -443,6 +445,7 @@ export class BrickOutModel {
         );
         this.flow = Math.min(95, baseFlow + themeSpec.bonusStartFlow);
         this.flowTimerSec = 0;
+        this._flowBonusMovesGrantedThisLevel = 0;
 
         this.score = 0;
         this.combo = 0;
@@ -533,7 +536,8 @@ export class BrickOutModel {
      */
     public pickBrickAtVirtualPos(px: number, py: number): LiveBrick | null {
         const { gridLeft, gridTop, gridW, gridH, cellSize } = this.boardLayout;
-        const margin = BRICK_FEEL.TOUCH_FORGIVE_PX;
+        // Scale edge forgiveness proportionally on dense 10x10..12x11 boards so adjacent mini-bricks stay crisp!
+        const margin = Math.min(BRICK_FEEL.TOUCH_FORGIVE_PX, Math.max(8, cellSize * 0.22));
         if (
             px < gridLeft - margin ||
             px > gridLeft + gridW + margin ||
@@ -1015,15 +1019,23 @@ export class BrickOutModel {
         }
 
         if (!this.isFlowActive()) {
-            this.flow = Math.min(
-                BRICK_RULES.flowMax,
-                this.flow + computeFlowGain(this.combo, unlockBurst, brick.cells.length)
-            );
+            const rawGain = computeFlowGain(this.combo, unlockBurst, brick.cells.length);
+            // On large high-brick boards (>28 bricks), pace Flow fill so fever feels earned across long chains
+            const paceScale = this.totalInitialBricks > 28 ? Math.max(0.55, 28 / this.totalInitialBricks) : 1;
+            this.flow = Math.min(BRICK_RULES.flowMax, this.flow + Math.max(4, Math.round(rawGain * paceScale)));
             if (this.flow >= BRICK_RULES.flowMax) {
                 this.flow = BRICK_RULES.flowMax;
                 this.flowTimerSec = BRICK_RULES.flowDurationSec;
-                this.movesLeft += BRICK_RULES.flowBonusMoves;
-                this._events.push({ type: 'flow_activated', bonusMoves: BRICK_RULES.flowBonusMoves });
+                // Cap Flow bonus moves: 0 on zero-tolerance SUPER_HARD peaks, at most +1 once per level elsewhere!
+                const grantBonus =
+                    this.difficulty !== 'SUPER_HARD' && this._flowBonusMovesGrantedThisLevel === 0
+                        ? BRICK_RULES.flowBonusMoves
+                        : 0;
+                if (grantBonus > 0) {
+                    this.movesLeft += grantBonus;
+                    this._flowBonusMovesGrantedThisLevel += grantBonus;
+                }
+                this._events.push({ type: 'flow_activated', bonusMoves: grantBonus });
             }
         }
 
@@ -1169,6 +1181,7 @@ export class BrickOutModel {
         this.rapidChainTimerSec = snap.rapidChainTimerSec;
         this.flow = snap.flow;
         this.flowTimerSec = snap.flowTimerSec;
+        this._flowBonusMovesGrantedThisLevel = snap.flowBonusMovesGranted;
         this.hammerArmed = false;
         this.blockedRay.active = false;
         this.phase = 'play';
@@ -1698,6 +1711,7 @@ export class BrickOutModel {
             rapidChainTimerSec: this.rapidChainTimerSec,
             flow: this.flow,
             flowTimerSec: this.flowTimerSec,
+            flowBonusMovesGranted: this._flowBonusMovesGrantedThisLevel,
         });
     }
 

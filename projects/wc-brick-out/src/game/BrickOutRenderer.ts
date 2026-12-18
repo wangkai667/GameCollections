@@ -2466,47 +2466,65 @@ export class BrickOutRenderer {
         // Crystal-Clear Vector Frost Rim & Corner Ice Shards + Offset Counter K
         if (!isExiting && b.iceCount > 0) {
             const cs = bl.cellSize;
+            const cellScale = Math.max(0.66, Math.min(1.0, cs / 76));
+            const shardA = Math.round(14 * cellScale);
+            const shardB = Math.round(13 * cellScale);
             for (let i = 0; i < b.cells.length; i++) {
-                const cx = bl.gridLeft + b.cells[i].c * cs + ox + 3;
+                const cx = bl.gridLeft + b.cells[i].c * cs + ox + 2.5;
                 const cy = bl.gridTop + b.cells[i].r * cs + oy + 2;
-                const cw = cs - 6;
-                const ch = cs - 9;
+                const cw = cs - 5;
+                const ch = cs - Math.max(6.5, cs * 0.11);
+                const cr = Math.max(7, Math.min(10, cs * 0.14));
                 VfxDraw.withAlpha(g, 0.16, () => {
-                    g.drawPath(cx, cy, roundRectPath(cw, ch, 10), { fillStyle: '#0369A1' });
+                    g.drawPath(cx, cy, roundRectPath(cw, ch, cr), { fillStyle: '#0369A1' });
                 });
                 VfxDraw.withAlpha(g, 0.92, () => {
-                    g.drawPath(cx + 1, cy + 1, roundRectPath(cw - 2, ch - 2, 10), undefined, {
+                    g.drawPath(cx + 1, cy + 1, roundRectPath(cw - 2, ch - 2, cr), undefined, {
                         strokeStyle: '#E0F2FE',
-                        lineWidth: 3.2,
+                        lineWidth: Math.max(2.2, 3.2 * cellScale),
                     });
                 });
                 VfxDraw.withAlpha(g, 0.65, () => {
-                    g.drawPath(cx + 3.5, cy + 3.5, roundRectPath(cw - 7, ch - 7, 8), undefined, {
+                    g.drawPath(cx + 3, cy + 3, roundRectPath(cw - 6, ch - 6, Math.max(5, cr - 2)), undefined, {
                         strokeStyle: '#38BDF8',
-                        lineWidth: 1.5,
+                        lineWidth: 1.4,
                     });
-                    g.drawPoly(cx + 2, cy + 2, [0, 0, 14, 0, 0, 14], '#F0F9FF');
-                    g.drawPoly(cx + cw - 2, cy + ch - 2, [0, 0, -13, 0, 0, -13], '#BAE6FD');
+                    g.drawPoly(cx + 2, cy + 2, [0, 0, shardA, 0, 0, shardA], '#F0F9FF');
+                    g.drawPoly(cx + cw - 2, cy + ch - 2, [0, 0, -shardB, 0, 0, -shardB], '#BAE6FD');
                 });
             }
-            this._drawDirectionalChevronInlay(g, hub.x, hub.y - 2, b.dir, '#F0F9FF', '#083344', b.slideStop);
+            this._drawDirectionalChevronInlay(
+                g,
+                hub.x,
+                hub.y - 2 * cellScale,
+                b.dir,
+                '#F0F9FF',
+                '#083344',
+                b.slideStop,
+                0.9 * cellScale
+            );
 
             const badgeX = hub.x + cs * 0.24;
             const badgeY = hub.y + cs * 0.23;
-            g.drawCircle(badgeX, badgeY, 14.5, '#083344', '#E0F2FE', 2.2);
-            this._drawTierText(g, `${b.iceCount}`, badgeX, badgeY, 14.5, 'T2', '#F0F9FF', 'center');
+            const iceR = Math.max(10.5, Math.min(14.5, cs * 0.205));
+            const isTwoDigit = b.iceCount >= 10;
+            const iceFont = Math.max(10.0, Math.min(14.5, cs * (isTwoDigit ? 0.175 : 0.21)));
+            g.drawCircle(badgeX, badgeY, iceR, '#083344', '#E0F2FE', Math.max(1.8, 2.2 * cellScale));
+            this._drawTierText(g, `${b.iceCount}`, badgeX, badgeY, iceFont, 'T2', '#F0F9FF', 'center');
         }
 
-        // 3D Golden Skeleton Key Medallion (Zero Emoji!)
+        // 3D Golden Skeleton Key Medallion (Zero Emoji! Scales cleanly on dense 10x10..12x11 boards!)
         if (!isExiting && b.keyForLockId !== null) {
+            const cs = bl.cellSize;
+            const keySize = Math.round(Math.max(30, Math.min(46, cs * 0.60)));
             const keyTex = this.art.getKeyBadge();
-            const bob = Math.sin(ctx.time * 4.5 + b.id) * 2;
-            const kx = b.iceCount > 0 ? hub.x + 18 : hub.x;
-            const ky = (b.iceCount > 0 ? hub.y - 16 : hub.y) + bob;
+            const bob = Math.sin(ctx.time * 4.5 + b.id) * 1.8;
+            const kx = b.iceCount > 0 ? hub.x + cs * 0.22 : hub.x;
+            const ky = (b.iceCount > 0 ? hub.y - cs * 0.20 : hub.y) + bob;
             if (keyTex) {
-                g.drawTexture(keyTex, kx - 23, ky - 23, 46, 46);
+                g.drawTexture(keyTex, kx - keySize * 0.5, ky - keySize * 0.5, keySize, keySize);
             } else {
-                g.drawCircle(kx, ky, 13, '#FACC15', '#78350F', 2);
+                g.drawCircle(kx, ky, keySize * 0.28, '#FACC15', '#78350F', 2);
             }
         }
 
@@ -2514,26 +2532,29 @@ export class BrickOutRenderer {
         const isLocked = b.lockId !== null && !ctx.model.unlockedLockIds.has(b.lockId);
         if (!isExiting && isLocked) {
             const cs = bl.cellSize;
-            const span = cs * 0.35;
+            const cellScale = Math.max(0.66, Math.min(1.0, cs / 76));
+            const span = cs * 0.34;
             VfxDraw.withAlpha(g, 0.90, () => {
-                g.drawLine(hub.x - span, hub.y - span, hub.x + span, hub.y + span, '#4A2F20', 6.5);
-                g.drawLine(hub.x + span, hub.y - span, hub.x - span, hub.y + span, '#4A2F20', 6.5);
-                g.drawLine(hub.x - span, hub.y - span, hub.x + span, hub.y + span, '#F5D8A8', 2.0);
-                g.drawLine(hub.x + span, hub.y - span, hub.x - span, hub.y + span, '#F5D8A8', 2.0);
+                g.drawLine(hub.x - span, hub.y - span, hub.x + span, hub.y + span, '#4A2F20', 6.2 * cellScale);
+                g.drawLine(hub.x + span, hub.y - span, hub.x - span, hub.y + span, '#4A2F20', 6.2 * cellScale);
+                g.drawLine(hub.x - span, hub.y - span, hub.x + span, hub.y + span, '#F5D8A8', Math.max(1.5, 2.0 * cellScale));
+                g.drawLine(hub.x + span, hub.y - span, hub.x - span, hub.y + span, '#F5D8A8', Math.max(1.5, 2.0 * cellScale));
+                const rivetR = Math.max(2.0, 2.8 * cellScale);
                 for (const [rx, ry] of [
                     [hub.x - span, hub.y - span],
                     [hub.x + span, hub.y - span],
                     [hub.x - span, hub.y + span],
                     [hub.x + span, hub.y + span],
                 ]) {
-                    g.drawCircle(rx, ry, 2.8, '#FCECC4', '#141824', 1.1);
+                    g.drawCircle(rx, ry, rivetR, '#FCECC4', '#141824', 1.0);
                 }
             });
+            const lockSize = Math.round(Math.max(32, Math.min(48, cs * 0.62)));
             const lockTex = this.art.getLockBadge();
             if (lockTex) {
-                g.drawTexture(lockTex, hub.x - 24, hub.y - 25, 48, 48);
+                g.drawTexture(lockTex, hub.x - lockSize * 0.5, hub.y - lockSize * 0.52, lockSize, lockSize);
             } else {
-                g.drawCircle(hub.x, hub.y, 15, '#D4A552', '#141824', 1.5);
+                g.drawCircle(hub.x, hub.y, lockSize * 0.31, '#D4A552', '#141824', 1.5);
             }
         }
 
@@ -2625,6 +2646,7 @@ export class BrickOutRenderer {
 
         const hub = this._getPolyominoHubPixel(bl, cells, ox, oy);
         const studOffsetY = finish.hasLegoStuds ? -cs * 0.045 : -2;
+        const cellScale = Math.max(0.68, Math.min(1.0, cs / 76));
         this._drawDirectionalChevronInlay(
             g,
             hub.x,
@@ -2633,7 +2655,7 @@ export class BrickOutRenderer {
             finish.giltInlay ? '#FEF08A' : pal.inlayLight,
             pal.inlayShadow,
             isSlideStop,
-            finish.hasLegoStuds ? 0.84 : 1.0
+            (finish.hasLegoStuds ? 0.84 : 1.0) * cellScale
         );
     }
 

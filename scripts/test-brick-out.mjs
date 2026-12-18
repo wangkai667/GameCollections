@@ -1036,4 +1036,63 @@ await suite('28. Timed Rapid-Slide Chain Window, Combo Milestones & Zero Vibrati
   assert.equal(model.combo, 0, 'combo must reset cleanly when timed fuse expires');
 });
 
-console.log(`\n[test-brick-out] ALL ${passed}/28 COMMERCIAL SUITES PASSED!`);
+// -----------------------------------------------------------------------------
+// SUITE 29: Continuous Multi-Axis Difficulty Escalation (Lv.5 -> Lv.15 -> Lv.20 -> Lv.30+)
+// Proves grids expand, brick count climbs sharply, average brick size shrinks,
+// bottlenecks stay narrow, and Flow never leaks infinite bailout moves!
+// -----------------------------------------------------------------------------
+await suite('29. Continuous Difficulty Escalation (Lv.5 -> Lv.15 -> Lv.20 -> Lv.30+: Grid, Brick Count, Smaller Blocks & Zero Leakage)', () => {
+  const bandStats = (levels) => {
+    let bricks = 0;
+    let avgSz = 0;
+    let cells = 0;
+    let free = 0;
+    let depth = 0;
+    for (const lv of levels) {
+      const c = generateLevelConfig(lv);
+      const n = c.bricks.length;
+      const totCells = c.bricks.reduce((s, b) => s + b.cells.length, 0);
+      bricks += n;
+      avgSz += totCells / n;
+      cells += c.grid.rows * c.grid.cols;
+      free += c.metrics.initialFreeCount;
+      depth += c.metrics.criticalPathDepth;
+      assert.equal(verifyLevelWithUnifiedSolver(c, 6000).solvable, true, `Escalated Lv.${lv} must be 100% solver-certified`);
+    }
+    const k = levels.length;
+    return { bricks: bricks / k, avgSz: avgSz / k, cells: cells / k, free: free / k, depth: depth / k };
+  };
+
+  const bEarly = bandStats([5, 7, 8]);          // Ch.1 Hard (7x7..8x7)
+  const bMid1 = bandStats([12, 14, 15]);        // Ch.2 Mid (8x8..9x9)
+  const bMid2 = bandStats([17, 18, 19]);        // Ch.2 Peak (10x9..10x10)
+  const bLate = bandStats([24, 25, 27, 28, 29]); // Ch.3 Peak (11x10..12x10)
+
+  assert.ok(bMid1.cells > bEarly.cells, `Ch.2 Mid grid area (${bMid1.cells.toFixed(0)}) must exceed Ch.1 (${bEarly.cells.toFixed(0)})`);
+  assert.ok(bMid2.cells > bMid1.cells, `Ch.2 Peak grid area (${bMid2.cells.toFixed(0)}) must exceed Ch.2 Mid (${bMid1.cells.toFixed(0)})`);
+  assert.ok(bLate.cells > bMid2.cells, `Ch.3 Peak grid area (${bLate.cells.toFixed(0)}) must exceed Ch.2 Peak (${bMid2.cells.toFixed(0)})`);
+
+  assert.ok(bMid1.bricks >= bEarly.bricks + 8, `Brick count must climb sharply into Lv.12-15 (${bMid1.bricks.toFixed(1)} vs ${bEarly.bricks.toFixed(1)})`);
+  assert.ok(bMid2.bricks >= bMid1.bricks + 8, `Brick count must climb further into Lv.17-19 (${bMid2.bricks.toFixed(1)} vs ${bMid1.bricks.toFixed(1)})`);
+  assert.ok(bLate.bricks >= bMid2.bricks + 10, `Brick count must climb further into Lv.24-29 (${bLate.bricks.toFixed(1)} vs ${bMid2.bricks.toFixed(1)})`);
+  assert.ok(bLate.bricks >= 60, `Ch.3 Hard/Super-Hard must pack >= 60 bricks on avg (got ${bLate.bricks.toFixed(1)})`);
+
+  assert.ok(bMid2.avgSz < bEarly.avgSz, `Average brick size must shrink from early (${bEarly.avgSz.toFixed(2)}) to Lv.17-19 (${bMid2.avgSz.toFixed(2)})`);
+  assert.ok(bLate.avgSz <= 1.75, `High-chapter bricks must stay compact <= 1.75 cells/brick (got ${bLate.avgSz.toFixed(2)})`);
+  assert.ok(bMid2.free <= 2.0 && bLate.free <= 2.0, `Opening bottleneck must stay razor-tight <= 2 free bricks (got ${bMid2.free.toFixed(2)} / ${bLate.free.toFixed(2)})`);
+
+  // Verify Golden Flow grants 0 bailout moves on SUPER_HARD peaks and at most +1 once on standard levels
+  const sh = new BrickOutModel();
+  sh.startLevel(19);
+  assert.equal(sh.difficulty, 'SUPER_HARD');
+  assert.equal(sh.moveLimit, sh.levelConfig.metrics.minMoves, 'Lv.19 Super-Hard must enforce 0 spare moves');
+  sh.flow = 98;
+  const shMoves0 = sh.movesLeft;
+  const shTarget = sh.getTutorialTargetBrick();
+  assert.ok(shTarget, 'Lv.19 must have an exitable starter brick');
+  sh.tapBrickById(shTarget.id);
+  assert.equal(sh.isFlowActive(), true);
+  assert.equal(sh.movesLeft, shMoves0 - 1, 'SUPER_HARD Flow fever must grant 2x score ONLY (0 extra bailout moves!)');
+});
+
+console.log(`\n[test-brick-out] ALL ${passed}/29 COMMERCIAL SUITES PASSED!`);

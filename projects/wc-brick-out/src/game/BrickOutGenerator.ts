@@ -29,6 +29,7 @@ import {
     MAX_INFINITE_LEVEL,
 } from './BrickOutConfig';
 import {
+    analyzeDagDifficultyProfile,
     buildOccupancyGrid,
     evaluateBrickDag,
     findTarjanCycleSccs,
@@ -400,10 +401,21 @@ export function buildBoardMask(rows: number, cols: number, kind: BoardMaskKind):
     };
 
     const pat = patterns7x7[kind];
-    if (pat && rows === 7 && cols === 7) {
-        for (let r = 0; r < 7; r++) {
-            for (let c = 0; c < 7; c++) {
-                mask[r][c] = pat[r][c] === '1' ? 1 : 0;
+    if (pat) {
+        if (rows === 7 && cols === 7) {
+            for (let r = 0; r < 7; r++) {
+                for (let c = 0; c < 7; c++) {
+                    mask[r][c] = pat[r][c] === '1' ? 1 : 0;
+                }
+            }
+        } else if (rows >= 7 && cols >= 7) {
+            // Smoothly upsample ceremonial reward silhouette onto 9x9 / 10x10 high-chapter boards!
+            for (let r = 0; r < rows; r++) {
+                const sr = Math.min(6, Math.round((r / Math.max(1, rows - 1)) * 6));
+                for (let c = 0; c < cols; c++) {
+                    const sc = Math.min(6, Math.round((c / Math.max(1, cols - 1)) * 6));
+                    mask[r][c] = pat[sr][sc] === '1' ? 1 : 0;
+                }
             }
         }
     }
@@ -537,7 +549,8 @@ export function generateLevelConfig(
 
     // Stage 1: Full-mechanics procedural candidates, each strictly certified by unified solver!
     const isSteepPhase = lv >= 5 && mode === 'campaign';
-    const maxStage1Attempts = isSteepPhase ? 8 : 6;
+    const isDenseGrid = bp.rows * bp.cols >= 81;
+    const maxStage1Attempts = isDenseGrid ? 3 : isSteepPhase ? 6 : 5;
     for (let attempt = 0; attempt < maxStage1Attempts; attempt++) {
         const subSeed = (baseSeed + Math.imul(attempt, 0x85ebca6b)) >>> 0;
         const rng = new DeterministicRng(subSeed);
@@ -557,24 +570,40 @@ export function generateLevelConfig(
         // For Level 1 onboarding, reward boards featuring all 4 directional colors so player learns all 4 gates!
         const distinctColors = new Set(candidate.bricks.map((b) => b.color)).size;
         const m = candidate.metrics;
+        const candDag = evaluateBrickDag(
+            candidate.grid.rows,
+            candidate.grid.cols,
+            candidate.obstacles,
+            candidate.gates,
+            candidate.bricks
+        );
+        const diffProf = analyzeDagDifficultyProfile(candDag, candidate.bricks);
         let fit = lv === 1 ? distinctColors * 18 : 0;
 
         if (m.initialFreeCount >= bp.targetFreeMin && m.initialFreeCount <= bp.targetFreeMax) {
-            fit += isSteepPhase ? 55 : 30;
+            fit += isSteepPhase ? 68 : 30;
         } else {
             const dist =
                 m.initialFreeCount < bp.targetFreeMin
                     ? bp.targetFreeMin - m.initialFreeCount
                     : m.initialFreeCount - bp.targetFreeMax;
             // On Lv.5+, heavily penalize boards with too many easy opening bricks!
-            fit -= dist * (isSteepPhase && m.initialFreeCount > bp.targetFreeMax ? 34 : 10);
+            fit -= dist * (isSteepPhase && m.initialFreeCount > bp.targetFreeMax ? 42 : 10);
         }
-        fit += Math.min(bp.targetMinDepth + 4, m.criticalPathDepth) * (isSteepPhase ? 7.5 : 5);
-        fit += Math.min(6, m.maxUnlockBurst) * 4;
+        fit += Math.min(bp.targetMinDepth + 6, m.criticalPathDepth) * (isSteepPhase ? 7.5 : 5);
+        fit += Math.min(8, m.maxUnlockBurst) * 3.5;
         if (isSteepPhase || bp.difficulty === 'HARD' || bp.difficulty === 'SUPER_HARD') {
-            fit += Math.min(8, m.nearMissCount) * 6.5;
-            const multiRatio = candidate.bricks.filter((b) => b.cells.length >= 2).length / Math.max(1, candidate.bricks.length);
-            fit += multiRatio * 28;
+            fit += Math.min(14, m.nearMissCount) * 6.0;
+            // Reward narrow mid-game bottlenecks and penalize boards that flood wide open!
+            fit += Math.min(18, diffProf.bottleneckSteps) * 4.5;
+            fit -= Math.max(0, diffProf.avgReadyEarly - 3.6) * 14;
+            if (lv === 5) {
+                const multiRatio = candidate.bricks.filter((b) => b.cells.length >= 2).length / Math.max(1, candidate.bricks.length);
+                fit += multiRatio * 34;
+            } else if (bp.smallBlockBias >= 0.45) {
+                // On Lv.7+, reward denser higher-count compact brick packing!
+                fit += Math.min(72, candidate.bricks.length) * 1.4;
+            }
         }
 
         if (fit > bestFitness) {
@@ -583,8 +612,10 @@ export function generateLevelConfig(
         }
         const lv1ColorOk = lv !== 1 || distinctColors === 4;
         const depthGoal = isSteepPhase ? bp.targetMinDepth : bp.targetMinDepth - 1;
+        const tightEnough = !isSteepPhase || bp.difficulty === 'RELIEF' || bp.difficulty === 'REWARD' || diffProf.avgReadyEarly <= 5.2;
         if (
             lv1ColorOk &&
+            tightEnough &&
             m.initialFreeCount >= bp.targetFreeMin &&
             m.initialFreeCount <= bp.targetFreeMax &&
             m.criticalPathDepth >= depthGoal
@@ -685,7 +716,7 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
     const mask = buildBoardMask(rows, cols, bp.maskKind);
     const gates = buildFullOpenGates(rows, cols);
 
-    // Step 1A: Configure Segmented Color Gates (if unlocked for this level)
+    // Step 1A: Configure Segmented Color Gates (progressively narrower slots as `gateTightness` rises!)
     if (bp.segmentedGateSides > 0) {
         const sides: GateSide[] = rng.shuffle(['top', 'right', 'bottom', 'left']);
         let appliedSides = 0;
@@ -693,19 +724,30 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
             const side = sides[s];
             const span = side === 'top' || side === 'bottom' ? cols : rows;
             if (span < 5) continue;
-            // Close 1 cell at each end (or 1 corner + 1 offset) while leaving a generous 3..5 cell center/dual gate
-            const openCells: number[] = [];
+            const targetClosed = Math.min(
+                span - 3,
+                Math.max(2, Math.round(span * (0.24 + bp.gateTightness * 0.28)))
+            );
+            const allIndices = Array.from({ length: span }, (_, idx) => idx);
+            // Prefer closing corners & interior dividers so wide blocks & misaligned corridors get trapped!
+            const closedSet = new Set<number>();
             const pattern = rng.int(0, 2);
-            for (let idx = 0; idx < span; idx++) {
-                if (pattern === 0) {
-                    if (idx >= 1 && idx <= span - 2) openCells.push(idx);
-                } else if (pattern === 1) {
-                    if (idx !== 0 && idx !== Math.floor(span / 2)) openCells.push(idx);
-                } else {
-                    if (idx !== span - 1 && idx !== 1) openCells.push(idx);
-                }
+            if (pattern === 0) {
+                closedSet.add(0);
+                closedSet.add(span - 1);
+            } else if (pattern === 1) {
+                closedSet.add(0);
+                closedSet.add(Math.floor(span / 2));
+            } else {
+                closedSet.add(span - 1);
+                closedSet.add(1);
             }
-            if (openCells.length >= Math.max(3, span - 2)) {
+            const extraPool = rng.shuffle(allIndices.filter((i) => !closedSet.has(i)));
+            for (let e = 0; e < extraPool.length && closedSet.size < targetClosed; e++) {
+                closedSet.add(extraPool[e]);
+            }
+            const openCells = allIndices.filter((i) => !closedSet.has(i));
+            if (openCells.length >= 3) {
                 const prev = gates[side].openCells.slice();
                 gates[side].openCells = openCells;
                 gates[side].range = [openCells[0], openCells[openCells.length - 1]];
@@ -757,17 +799,17 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
         occ.push(row);
     }
 
-    // Sharp Density Cliff: Lv.1~4 spacious rule-learning (68%~75%) vs Lv.5+ dense interlocking tangle (92%~96%)!
+    // Sharp Density Cliff: Lv.1~4 spacious rule-learning (68%~75%) vs Lv.5+ dense wall-to-wall packing (94%~98%)!
     const isOnboarding = bp.levelId <= 4;
     const fillRatio = isOnboarding
         ? bp.levelId <= 2
             ? 0.68
             : 0.75
         : bp.difficulty === 'SUPER_HARD'
-          ? 0.96
+          ? 0.98
           : bp.difficulty === 'HARD'
-            ? 0.95
-            : 0.92;
+            ? 0.97
+            : 0.95;
     const targetFilledCells = Math.max(8, Math.round(playableCells * fillRatio));
 
     const cellOrder: GridCoord[] = [];
@@ -805,12 +847,17 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
                 if (tpl.category === 'long' && bp.levelId <= 3) continue;
                 if (tpl.category === 'lshape' && bp.levelId <= 2) continue;
             } else {
-                // Lv.5+ unlocks full multi-cell arsenal (1x3, L-3, T-4, L-4, 2x2) immediately!
-                if (tpl.category === 'quad' && rng.next() > 0.30) continue;
+                // Lv.5+ scales smoothly from interlocking medium-polyominoes (Lv.5) toward ultra-dense
+                // high-count compact blocks (1x1, 1x2, 2x1 + sharp L3/1x3 hooks) as `smallBlockBias` climbs!
+                const sb = bp.smallBlockBias;
+                if (tpl.offsets.length >= 4) {
+                    const keepQuadProb = sb >= 0.7 ? 0.05 : sb >= 0.45 ? 0.14 : 0.28;
+                    if (rng.next() > keepQuadProb) continue;
+                }
                 if (tpl.category === 'lshape' && bp.lShapeWeight <= 0.01) continue;
             }
 
-            // Try anchoring `anchor` on any cell of `tpl.offsets` so left/up 2-cell & L-3 pockets fuse into multi-cell blocks!
+            // Try anchoring `anchor` on any cell of `tpl.offsets` so left/up 2-cell & L-3 pockets fuse cleanly!
             let placedCells: GridCoord[] | null = null;
             const maxAnchorShifts = isOnboarding ? 1 : tpl.offsets.length;
             for (let sIdx = 0; sIdx < maxAnchorShifts; sIdx++) {
@@ -833,19 +880,60 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
             }
             if (!placedCells) continue;
 
+            const sb = bp.smallBlockBias;
             let w = 0.22;
-            if (tpl.category === 'long') w = bp.longBarWeight * (isOnboarding ? 1.2 : 1.55);
-            else if (tpl.category === 'lshape') w = bp.lShapeWeight * (isOnboarding ? 1.2 : 1.55);
-            else if (tpl.category === 'short') w = isOnboarding ? 0.52 : 0.38;
-            else if (tpl.category === 'quad') w = 0.22;
-            else w = isOnboarding ? 0.30 : 0.025; // Lv.5+ drastically suppresses 1x1 singles so multi-cell blocks interlock!
+            if (isOnboarding) {
+                if (tpl.category === 'long') w = bp.longBarWeight * 1.2;
+                else if (tpl.category === 'lshape') w = bp.lShapeWeight * 1.2;
+                else if (tpl.category === 'short') w = 0.52;
+                else if (tpl.category === 'quad') w = 0.22;
+                else w = 0.30;
+            } else if (bp.levelId === 5) {
+                // Lv.5 Cliff: pack dense interlocking 1x2/2x1 + L3 + 1x3 blocks (>=80% multi-cell, ~19-23 bricks!)
+                if (tpl.category === 'short') w = 1.45;
+                else if (tpl.category === 'long') w = 0.65;
+                else if (tpl.category === 'lshape') w = tpl.offsets.length === 3 ? 0.55 : 0.14;
+                else if (tpl.category === 'quad') w = 0.06;
+                else w = 0.12;
+            } else {
+                // Lv.6..∞: Weighted roulette sampling mixes compact 1x1 + 1x2/2x1 (bulk brick count)
+                // with 15%..30% interlocking L3 corners & 1x3 bars that lock down perimeter edges!
+                if (tpl.category === 'single') {
+                    // Single template appears once in POLY_TEMPLATES (vs 2 shorts, 2 longs, 4 L3s)
+                    w = 0.35 + sb * 2.15;
+                } else if (tpl.category === 'short') {
+                    // 2 templates (1x2, 2x1) -> combined weight ~ 2.4..3.5 (backbone of high-count grids!)
+                    w = 1.15 + sb * 0.62;
+                } else if (tpl.category === 'long') {
+                    // 2 templates (1x3, 3x1) -> keeps strategic 3-cell blockers active at every level!
+                    w = Math.max(0.24, 0.72 * (1 - sb * 0.56));
+                } else if (tpl.category === 'lshape') {
+                    // 4 L3 templates + 6 4-cell templates -> keep L3 hooks strong, suppress bulky 4-cell!
+                    w =
+                        tpl.offsets.length >= 4
+                            ? Math.max(0.02, 0.14 * (1 - sb * 0.85))
+                            : Math.max(0.16, 0.44 * (1 - sb * 0.52));
+                } else {
+                    w = Math.max(0.02, 0.12 * (1 - sb * 0.88));
+                }
+            }
 
-            weightedPool.push({ tpl, w: w * (0.75 + rng.next() * 0.5), cells: placedCells });
+            weightedPool.push({ tpl, w, cells: placedCells });
         }
 
         if (weightedPool.length === 0) continue;
-        weightedPool.sort((a, b) => b.w - a.w);
-        const chosen = weightedPool[0];
+        // True weighted roulette sampling (guarantees rich mix of 1x1, 1x2, L3 hooks & 1x3 bars!)
+        let totalW = 0;
+        for (let i = 0; i < weightedPool.length; i++) totalW += weightedPool[i].w;
+        let pickR = rng.next() * totalW;
+        let chosen = weightedPool[weightedPool.length - 1];
+        for (let i = 0; i < weightedPool.length; i++) {
+            pickR -= weightedPool[i].w;
+            if (pickR <= 0) {
+                chosen = weightedPool[i];
+                break;
+            }
+        }
         for (let k = 0; k < chosen.cells.length; k++) {
             occ[chosen.cells[k].r][chosen.cells[k].c] = nextId;
         }
@@ -867,17 +955,38 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
     for (let r = 0; r < rows; r++) peeledStepGrid.push(new Array<number>(cols).fill(0));
 
     const remaining = new Map<number, RawBrick>();
-    for (let i = 0; i < rawBricks.length; i++) remaining.set(rawBricks[i].id, rawBricks[i]);
+    // Pre-cache static valid directions & initial-board free status per brick (cuts peeling sweep work > 60%!)
+    const staticDirsCache = new Map<number, BrickDir[]>();
+    const initFreeCache = new Map<number, boolean[]>();
+    const cacheBrickMeta = (rb: RawBrick): void => {
+        const sDirs = getStaticValidDirs(rows, cols, staticGrid, gates, rb.cells);
+        staticDirsCache.set(rb.id, sDirs);
+        const freeFlags = [false, false, false, false];
+        for (let i = 0; i < sDirs.length; i++) {
+            const d = sDirs[i];
+            freeFlags[d] = sweepBrickOnGrid(rows, cols, initialFullGrid, gates, {
+                id: rb.id,
+                color: DIR_TO_COLOR[d],
+                dir: d,
+                cells: rb.cells,
+            }).canExit;
+        }
+        initFreeCache.set(rb.id, freeFlags);
+    };
+    for (let i = 0; i < rawBricks.length; i++) {
+        remaining.set(rawBricks[i].id, rawBricks[i]);
+        cacheBrickMeta(rawBricks[i]);
+    }
 
     const assignedBricks: BrickConfig[] = [];
     let peelStep = 1;
     let initialFreeAssigned = 0;
     let guard = 0;
+    const workGrid = buildOccupancyGrid(rows, cols, obstacles, rawBricks);
 
-    while (remaining.size > 0 && guard < 300) {
+    while (remaining.size > 0 && guard < 420) {
         guard++;
         const remList = Array.from(remaining.values());
-        const workGrid = buildOccupancyGrid(rows, cols, obstacles, remList);
 
         interface PeelCandidate {
             brick: RawBrick;
@@ -889,7 +998,10 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
 
         for (let i = 0; i < remList.length; i++) {
             const b = remList[i];
-            for (let d = 0 as BrickDir; d < 4; d = (d + 1) as BrickDir) {
+            const sDirs = staticDirsCache.get(b.id) ?? [];
+            const initFree = initFreeCache.get(b.id);
+            for (let di = 0; di < sDirs.length; di++) {
+                const d = sDirs[di];
                 const color = DIR_TO_COLOR[d];
                 const swNow = sweepBrickOnGrid(rows, cols, workGrid, gates, {
                     id: b.id,
@@ -899,14 +1011,7 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
                 });
                 if (!swNow.canExit) continue;
 
-                // Check whether this (brick, dir) was ALREADY clear on the initial full board
-                const swInit = sweepBrickOnGrid(rows, cols, initialFullGrid, gates, {
-                    id: b.id,
-                    color,
-                    dir: d,
-                    cells: b.cells,
-                });
-                const wasInitiallyFree = swInit.canExit;
+                const wasInitiallyFree = initFree ? initFree[d] : false;
 
                 // Measure how strongly this direction sweeps across recently peeled cells (deepens DAG!)
                 const { dr, dc } = DIR_VECTORS[d];
@@ -947,14 +1052,17 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
                 } else {
                     // On Lv.5+, ruthlessly lock down extra outer bricks so only 1~2 true entry points exist!
                     if (wasInitiallyFree && initialFreeAssigned >= bp.targetFreeMax) {
-                        score -= isOnboarding ? 22 : 54;
+                        score -= isOnboarding ? 22 : 72;
                     } else if (!wasInitiallyFree) {
-                        score += (isOnboarding ? 16 : 24) + historyHits * (isOnboarding ? 4.0 : 5.8) + latestHistoryStep * (isOnboarding ? 1.2 : 2.1);
+                        score +=
+                            (isOnboarding ? 16 : 26) +
+                            historyHits * (isOnboarding ? 4.0 : 5.4) +
+                            latestHistoryStep * (isOnboarding ? 1.2 : 2.6);
                     }
                 }
-                score += Math.min(5, adjacentGraze) * (isOnboarding ? 0.8 : 2.4);
-                if (b.cells.length >= 3 && peelStep <= 4) {
-                    score += isOnboarding ? 3.5 : 6.0;
+                score += Math.min(6, adjacentGraze) * (isOnboarding ? 0.8 : 2.6);
+                if (b.cells.length >= 2 && peelStep <= 4) {
+                    score += isOnboarding ? 3.5 : 5.5;
                 }
 
                 candidates.push({ brick: b, dir: d, score, wasInitiallyFree });
@@ -1017,9 +1125,15 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
             };
             remaining.set(bA.id, bA);
             remaining.set(bB.id, bB);
-            // Update initialFullGrid so initialFree estimation stays coherent
+            // Update initialFullGrid, workGrid & meta cache so peeling stays O(1) incremental
             initialFullGrid[firstCell[0].r][firstCell[0].c] = bA.id;
-            for (const c of restCells) initialFullGrid[c.r][c.c] = bB.id;
+            workGrid[firstCell[0].r][firstCell[0].c] = bA.id;
+            for (const c of restCells) {
+                initialFullGrid[c.r][c.c] = bB.id;
+                workGrid[c.r][c.c] = bB.id;
+            }
+            cacheBrickMeta(bA);
+            cacheBrickMeta(bB);
             continue;
         }
 
@@ -1032,7 +1146,9 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
 
         if (chosen.wasInitiallyFree) initialFreeAssigned++;
         for (let k = 0; k < b.cells.length; k++) {
-            peeledStepGrid[b.cells[k].r][b.cells[k].c] = peelStep;
+            const cc = b.cells[k];
+            peeledStepGrid[cc.r][cc.c] = peelStep;
+            workGrid[cc.r][cc.c] = -1;
         }
         peelStep++;
         remaining.delete(b.id);
@@ -1051,41 +1167,105 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
 
     if (remaining.size > 0) return null;
 
-    // Step 4A: Hill-Climbing Local Perturbation to sharpen Sawtooth Difficulty Target
+    // Step 4A: Targeted Bottleneck Squeeze + Fast Hill-Climbing Perturbation
     let curDag = evaluateBrickDag(rows, cols, obstacles, gates, assignedBricks);
     if (!curDag.isDag) return null;
+
+    // Pre-cache static valid dirs for each assigned brick (zero redundant static raycasts!)
+    const assignedStaticDirs: BrickDir[][] = assignedBricks.map((br) =>
+        getStaticValidDirs(rows, cols, staticGrid, gates, br.cells)
+    );
 
     const scoreMetrics = (m: LevelConfig['metrics']): number => {
         let s = 0;
         if (m.initialFreeCount >= bp.targetFreeMin && m.initialFreeCount <= bp.targetFreeMax) {
-            s += isOnboarding ? 36 : 60;
+            s += isOnboarding ? 36 : 82;
         } else {
             const diff =
                 m.initialFreeCount < bp.targetFreeMin
                     ? bp.targetFreeMin - m.initialFreeCount
                     : m.initialFreeCount - bp.targetFreeMax;
-            s -= diff * (!isOnboarding && m.initialFreeCount > bp.targetFreeMax ? 42 : 14);
+            s -= diff * (!isOnboarding && m.initialFreeCount > bp.targetFreeMax ? 56 : 14);
         }
-        s += Math.min(bp.targetMinDepth + 4, m.criticalPathDepth) * (isOnboarding ? 5 : 8.5);
-        s += Math.min(6, m.maxUnlockBurst) * 4.5;
+        s += Math.min(bp.targetMinDepth + 6, m.criticalPathDepth) * (isOnboarding ? 5 : 8.0);
+        s += Math.min(8, m.maxUnlockBurst) * 3.8;
         if (!isOnboarding || bp.cyclePos === 4) {
-            s += Math.min(8, m.nearMissCount) * (isOnboarding ? 3 : 7.5);
+            s += Math.min(16, m.nearMissCount) * (isOnboarding ? 3 : 6.8);
         }
         return s;
     };
 
     let curScore = scoreMetrics(curDag.metrics);
-    const hillIters = isOnboarding ? 16 : 110;
+
+    // Phase 4A-1: Explicitly squeeze excess `inDegree === 0` perimeter bricks inward so even 75-brick boards
+    // open with ONLY 1~2 true breakthrough moves!
+    if (!isOnboarding && curDag.metrics.initialFreeCount > bp.targetFreeMax) {
+        const maxSqueezePasses = assignedBricks.length > 50 ? 1 : 2;
+        for (let pass = 0; pass < maxSqueezePasses && curDag.metrics.initialFreeCount > bp.targetFreeMax; pass++) {
+            const freeIndices: number[] = [];
+            for (let i = 0; i < assignedBricks.length; i++) {
+                if ((curDag.inDegree.get(assignedBricks[i].id) ?? 1) === 0) {
+                    freeIndices.push(i);
+                }
+            }
+            rng.shuffle(freeIndices);
+            for (let fi = 0; fi < freeIndices.length && curDag.metrics.initialFreeCount > bp.targetFreeMax; fi++) {
+                const idx = freeIndices[fi];
+                const br = assignedBricks[idx];
+                const sDirs = assignedStaticDirs[idx];
+                if (sDirs.length <= 1) continue;
+                const oldDir = br.dir;
+                const oldColor = br.color;
+                let bestDir: BrickDir = oldDir;
+                let bestDag = curDag;
+                let bestSc = curScore;
+
+                for (let di = 0; di < sDirs.length; di++) {
+                    const nextDir = sDirs[di];
+                    if (nextDir === oldDir) continue;
+                    br.dir = nextDir;
+                    br.color = DIR_TO_COLOR[nextDir];
+                    const testDag = evaluateBrickDag(rows, cols, obstacles, gates, assignedBricks);
+                    if (testDag.isDag) {
+                        const sc = scoreMetrics(testDag.metrics);
+                        if (sc > bestSc) {
+                            bestSc = sc;
+                            bestDir = nextDir;
+                            bestDag = testDag;
+                        }
+                    }
+                }
+                br.dir = bestDir;
+                br.color = DIR_TO_COLOR[bestDir];
+                curDag = bestDag;
+                curScore = bestSc;
+            }
+        }
+    }
+
+    // Phase 4A-2: Local hill-climbing to deepen `criticalPathDepth` & increase `nearMissCount`
+    const hillIters = isOnboarding
+        ? 14
+        : assignedBricks.length <= 28
+          ? 64
+          : assignedBricks.length <= 50
+            ? 38
+            : 20;
 
     for (let it = 0; it < hillIters; it++) {
         const idx = rng.int(0, assignedBricks.length - 1);
         const br = assignedBricks[idx];
-        const validDirs = getStaticValidDirs(rows, cols, staticGrid, gates, br.cells).filter((d) => d !== br.dir);
-        if (validDirs.length === 0) continue;
+        const sDirs = assignedStaticDirs[idx];
+        if (sDirs.length <= 1) continue;
 
         const oldDir = br.dir;
         const oldColor = br.color;
-        const nextDir = rng.pick(validDirs);
+        let nextDir = oldDir;
+        for (let tries = 0; tries < 3 && nextDir === oldDir; tries++) {
+            nextDir = rng.pick(sDirs);
+        }
+        if (nextDir === oldDir) continue;
+
         br.dir = nextDir;
         br.color = DIR_TO_COLOR[nextDir];
 
@@ -1113,19 +1293,78 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
     const byId = new Map<number, BrickConfig>();
     for (const b of assignedBricks) byId.set(b.id, b);
 
-    // Step 4B: Inject Key & Lock Pairs strictly respecting topological rank (rank(key) + 2 <= rank(lock))
+    // Step 4B: Inject Chained Key & Lock Pairs strictly respecting topological rank (rank(key) + 2 <= rank(lock))
+    // When excess `inDegree === 0` perimeter bricks exist on large boards, prioritize padlocking them behind
+    // an independent key brick verified via fast O(V+E) reachability (zero redundant raycasts!).
     if (bp.keyLockPairs > 0 && curDag.topoOrder.length >= 6) {
         const order = curDag.topoOrder;
         const usedIds = new Set<number>();
         let lockSeq = 1;
+        let currentFreeCount = curDag.metrics.initialFreeCount;
+
+        const isReachableInAdj = (startId: number, targetId: number): boolean => {
+            const seen = new Set<number>([startId]);
+            const q: number[] = [startId];
+            for (let qi = 0; qi < q.length; qi++) {
+                const cur = q[qi];
+                const outs = curDag.adj.get(cur);
+                if (!outs) continue;
+                for (const nxt of outs) {
+                    if (nxt === targetId) return true;
+                    if (!seen.has(nxt)) {
+                        seen.add(nxt);
+                        q.push(nxt);
+                    }
+                }
+            }
+            return false;
+        };
+
         for (let p = 0; p < bp.keyLockPairs; p++) {
-            const keyRankMin = order.length >= 10 ? 2 : 1;
-            const keyRankMax = Math.max(keyRankMin, Math.floor(order.length * 0.48));
-            const lockRankMin = Math.min(order.length - 2, Math.max(keyRankMax + 2, Math.floor(order.length * 0.58)));
+            const fracStart = Math.min(0.55, 0.12 + p * 0.14);
+            const fracEnd = Math.min(0.72, fracStart + 0.28);
+            const keyRankMin = Math.max(1, Math.floor(order.length * fracStart));
+            const keyRankMax = Math.max(keyRankMin, Math.floor(order.length * fracEnd));
+            const lockRankMin = Math.min(order.length - 2, Math.max(keyRankMax + 2, Math.floor(order.length * (fracEnd + 0.1))));
             let keyBrick: BrickConfig | undefined;
             let lockBrick: BrickConfig | undefined;
 
-            for (let t = 0; t < 14; t++) {
+            // If we have excess initially-free bricks, try padlocking one of them with an independent key!
+            if (currentFreeCount > bp.targetFreeMax && currentFreeCount - 1 >= bp.targetFreeMin) {
+                const freePool = assignedBricks.filter(
+                    (b) => (curDag.inDegree.get(b.id) ?? 1) === 0 && !usedIds.has(b.id) && b.lockId === null
+                );
+                rng.shuffle(freePool);
+                for (let fi = 0; fi < freePool.length && !lockBrick; fi++) {
+                    const candLock = freePool[fi];
+                    for (let t = 0; t < 12; t++) {
+                        const kr = rng.int(0, Math.min(order.length - 1, Math.max(2, Math.floor(order.length * 0.55))));
+                        const candKey = byId.get(order[kr]);
+                        if (!candKey || usedIds.has(candKey.id) || candKey.id === candLock.id) continue;
+                        // Adding edge candKey -> candLock preserves DAG iff candKey is NOT reachable from candLock!
+                        if (!isReachableInAdj(candLock.id, candKey.id)) {
+                            candKey.keyForLockId = lockSeq;
+                            candLock.lockId = lockSeq;
+                            const outSet = curDag.adj.get(candKey.id);
+                            if (outSet) outSet.add(candLock.id);
+                            curDag.inDegree.set(candLock.id, (curDag.inDegree.get(candLock.id) ?? 0) + 1);
+                            currentFreeCount--;
+                            keyBrick = candKey;
+                            lockBrick = candLock;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (keyBrick && lockBrick) {
+                usedIds.add(keyBrick.id);
+                usedIds.add(lockBrick.id);
+                lockSeq++;
+                continue;
+            }
+
+            for (let t = 0; t < 18; t++) {
                 const kr = rng.int(keyRankMin, keyRankMax);
                 const cand = byId.get(order[kr]);
                 if (cand && !usedIds.has(cand.id)) {
@@ -1133,7 +1372,7 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
                     break;
                 }
             }
-            for (let t = 0; t < 12; t++) {
+            for (let t = 0; t < 16; t++) {
                 const lr = rng.int(lockRankMin, order.length - 1);
                 const cand = byId.get(order[lr]);
                 if (cand && !usedIds.has(cand.id) && (!keyBrick || cand.id !== keyBrick.id)) {
@@ -1142,9 +1381,12 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
                 }
             }
 
-            if (keyBrick && lockBrick) {
+            if (keyBrick && lockBrick && !isReachableInAdj(lockBrick.id, keyBrick.id)) {
                 keyBrick.keyForLockId = lockSeq;
                 lockBrick.lockId = lockSeq;
+                const outSet = curDag.adj.get(keyBrick.id);
+                if (outSet) outSet.add(lockBrick.id);
+                curDag.inDegree.set(lockBrick.id, (curDag.inDegree.get(lockBrick.id) ?? 0) + 1);
                 usedIds.add(keyBrick.id);
                 usedIds.add(lockBrick.id);
                 lockSeq++;
@@ -1153,24 +1395,66 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
         curDag = evaluateBrickDag(rows, cols, obstacles, gates, assignedBricks);
     }
 
-    // Step 4C: Inject Ice Countdowns (`iceCount`) & validate with Tier-2 Bitmask DFS Solver!
+    // Step 4C: Inject Deep Multi-Layer Ice Countdowns (`iceCount`) & validate in O(N^2) using precomputed `curDag`!
+    // First freeze excess `inDegree === 0` perimeter bricks so players can't spam outer edges on big boards!
     if (bp.iceBrickCount > 0 && curDag.topoOrder.length >= 6) {
         const order = curDag.topoOrder;
         let injected = 0;
-        for (let attempt = 0; attempt < 18 && injected < bp.iceBrickCount; attempt++) {
-            const rank = rng.int(Math.min(3, order.length - 1), order.length - 1);
-            const target = byId.get(order[rank]);
-            if (!target || target.iceCount > 0 || target.keyForLockId !== null) continue;
+        let currentFreeCount = curDag.metrics.initialFreeCount;
 
-            let layers = Math.min(bp.maxIceLayers, Math.max(3, Math.floor(rank * 0.85)));
+        if (currentFreeCount > bp.targetFreeMax) {
+            const freePool = assignedBricks.filter(
+                (b) =>
+                    (curDag.inDegree.get(b.id) ?? 1) === 0 &&
+                    b.iceCount === 0 &&
+                    b.keyForLockId === null &&
+                    b.lockId === null
+            );
+            rng.shuffle(freePool);
+            for (let fi = 0; fi < freePool.length && injected < bp.iceBrickCount && currentFreeCount > bp.targetFreeMax; fi++) {
+                const target = freePool[fi];
+                let layers = Math.min(bp.maxIceLayers, Math.max(3, rng.int(3, Math.min(12, Math.floor(order.length * 0.35)))));
+                while (layers >= 2) {
+                    target.iceCount = layers;
+                    const check = solveIceDagOrder(
+                        { grid: { rows, cols }, obstacles, gates, bricks: assignedBricks },
+                        3500,
+                        curDag
+                    );
+                    if (check.solvable) {
+                        injected++;
+                        currentFreeCount--;
+                        break;
+                    }
+                    layers = layers > 6 ? layers - 2 : layers - 1;
+                }
+                if (target.iceCount < 2) {
+                    target.iceCount = 0;
+                }
+            }
+        }
+
+        const maxAttempts = Math.max(24, bp.iceBrickCount * 5);
+        for (let attempt = 0; attempt < maxAttempts && injected < bp.iceBrickCount; attempt++) {
+            const minRank = Math.min(order.length - 2, Math.max(3, Math.floor(order.length * 0.16)));
+            const rank = rng.int(minRank, order.length - 1);
+            const target = byId.get(order[rank]);
+            if (!target || target.iceCount > 0 || target.keyForLockId !== null || target.lockId !== null) continue;
+
+            // Scale thaw count deeply across large high-brick boards (e.g. 6..26 layers!)
+            let layers = Math.min(bp.maxIceLayers, Math.max(3, Math.floor(rank * 0.86)));
             while (layers >= 2) {
                 target.iceCount = layers;
-                const check = solveIceDagOrder({ grid: { rows, cols }, obstacles, gates, bricks: assignedBricks }, 3500);
+                const check = solveIceDagOrder(
+                    { grid: { rows, cols }, obstacles, gates, bricks: assignedBricks },
+                    3500,
+                    curDag
+                );
                 if (check.solvable) {
                     injected++;
                     break;
                 }
-                layers--;
+                layers = layers > 8 ? layers - 2 : layers - 1;
             }
             if (target.iceCount < 2) {
                 target.iceCount = 0;
@@ -1184,7 +1468,7 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
     if (bp.slideStopCount > 0) {
         const occNow = buildOccupancyGrid(rows, cols, obstacles, assignedBricks);
         const candidates = assignedBricks.filter(
-            (b) => b.cells.length >= 2 && b.iceCount === 0 && b.lockId === null && (curDag.inDegree.get(b.id) ?? 0) >= 1
+            (b) => b.iceCount === 0 && b.lockId === null && (curDag.inDegree.get(b.id) ?? 0) >= 1
         );
         rng.shuffle(candidates);
         // Prefer bricks that have >= 1 empty cell ahead of their blocker so rail-glide is immediately tangible!

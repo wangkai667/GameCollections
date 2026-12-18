@@ -16,10 +16,10 @@ export const LAYOUT = {
     boardAreaBottom: 1068,
     boardCenterX: 360,
     boardCenterY: 612,
-    maxBoardOuterW: 652,
-    maxBoardOuterH: 856,
-    gateThickness: 28,
-    framePadding: 18,
+    maxBoardOuterW: 680,
+    maxBoardOuterH: 876,
+    gateThickness: 26,
+    framePadding: 14,
     dockY: 1100,
     dockH: 114,
 } as const;
@@ -506,6 +506,10 @@ export interface LevelBlueprint {
     slideStopCount: number;
     longBarWeight: number;
     lShapeWeight: number;
+    /** 0..1: Shifts tiling toward compact high-count bricks (1x1, 1x2, 2x1) on denser grids */
+    smallBlockBias: number;
+    /** 0..1: Controls how tightly segmented border gates pinch available exit lanes */
+    gateTightness: number;
     startFlowPct: number;
     introMechanicTag: string | null;
     introMechanicDesc: string | null;
@@ -571,23 +575,25 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
             chapter,
             cyclePos: 5,
             chapterArchetype: '每日精选全机制',
-            rows: 8,
-            cols: 7,
+            rows: 9,
+            cols: 9,
             maskKind: 'COURTYARD',
             difficulty: 'HARD',
-            moveDelta: 2,
-            targetFreeMin: 2,
-            targetFreeMax: 4,
-            targetMinDepth: 7,
-            obstacleCount: 2,
-            iceBrickCount: 2,
-            maxIceLayers: 5,
-            keyLockPairs: 1,
+            moveDelta: 1,
+            targetFreeMin: 1,
+            targetFreeMax: 2,
+            targetMinDepth: 15,
+            obstacleCount: 4,
+            iceBrickCount: 4,
+            maxIceLayers: 14,
+            keyLockPairs: 2,
             segmentedGateSides: 2,
-            slideStopCount: 1,
-            longBarWeight: 0.34,
+            slideStopCount: 2,
+            longBarWeight: 0.22,
             lShapeWeight: 0.24,
-            startFlowPct: 20,
+            smallBlockBias: 0.72,
+            gateTightness: 0.48,
+            startFlowPct: 15,
             introMechanicTag: '每日同题棋局',
             introMechanicDesc: '石柱 · 冰封 · 铜钥 · 分段门全机制同台竞技',
         };
@@ -618,6 +624,8 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
             slideStopCount: 0,
             longBarWeight: 0.08,
             lShapeWeight: 0,
+            smallBlockBias: 0,
+            gateTightness: 0,
             startFlowPct: 0,
             introMechanicTag: '规则教学 (1/4) · 四色粉碎门',
             introMechanicDesc: '轻点或轻扫积木，沿箭头方向滑入同色粉碎口',
@@ -646,6 +654,8 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
             slideStopCount: 0,
             longBarWeight: 0.16,
             lShapeWeight: 0,
+            smallBlockBias: 0,
+            gateTightness: 0,
             startFlowPct: 0,
             introMechanicTag: '规则教学 (2/4) · 前后遮挡',
             introMechanicDesc: '先滑出外侧挡路积木，为内层积木腾出直线通道',
@@ -674,6 +684,8 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
             slideStopCount: 0,
             longBarWeight: 0.18,
             lShapeWeight: 0.16,
+            smallBlockBias: 0,
+            gateTightness: 0,
             startFlowPct: 0,
             introMechanicTag: '规则教学 (3/4) · 拐角砖与连消',
             introMechanicDesc: 'L 型积木整块同步扫掠，连续消除可激活顶部流光槽',
@@ -702,6 +714,8 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
             slideStopCount: 0,
             longBarWeight: 0.24,
             lShapeWeight: 0.18,
+            smallBlockBias: 0,
+            gateTightness: 0,
             startFlowPct: 0,
             introMechanicTag: '规则教学 (4/4) · 咽喉长砖',
             introMechanicDesc: '拔除横跨多列的咽喉长砖，下一关起正式进入高难挑战！',
@@ -709,7 +723,10 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
     }
 
     // =========================================================================
-    // PHASE 2 (Lv.5 .. ∞): STEEP DIFFICULTY CLIFF & HIGH-DENSITY TACTICAL PUZZLES!
+    // PHASE 2 (Lv.5 .. ∞): STEEP CLIFF AT Lv.5 + RELENTLESS CONTINUOUS ESCALATION!
+    // Continuously expands grid (7x7 -> 8x8 -> 9x9 -> 10x10 -> 11x10 -> 12x10 -> 13x11),
+    // shrinks average brick size, multiplies brick count (18 -> 32 -> 46 -> 60 -> 80+),
+    // narrows opening bottlenecks to 1 brick, cuts move margin to 0, and stacks all 5 mechanics!
     // =========================================================================
     const archHash = deriveLevelSeed32(chapter * 131 + 17);
     const archEntry =
@@ -718,12 +735,14 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
             : INFINITE_ARCHETYPES[(chapter - 3 + (archHash % 3)) % INFINITE_ARCHETYPES.length];
     const archId = archEntry.id;
 
-    // Steep difficulty baseline starting immediately at Lv.5!
+    // Continuous escalation progress `tierStep` (0 at Lv.5 -> 15 at Lv.20 -> 25 at Lv.30 -> 45+ at Lv.50+)
+    const tierStep = lv - 5;
+
     let difficulty: DifficultyTier = 'HARD';
-    let moveDelta = 1; // Razor-sharp default margin (at most 1 mistake!)
+    let moveDelta = lv >= 15 ? 0 : 1;
     let targetFreeMin = 1;
-    let targetFreeMax = 2; // 90%+ of board locked behind deep topological chains!
-    let targetMinDepth = Math.min(15, 10 + Math.floor(chapter * 0.8));
+    let targetFreeMax = lv >= 15 ? 1 : 2;
+    let targetMinDepth = Math.min(34, Math.round(11 + tierStep * 0.62));
     let maskKind: BoardMaskKind =
         chapter === 1
             ? cyclePos === 8
@@ -735,140 +754,213 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
     let startFlowPct = 0;
 
     if (cyclePos === 1 || cyclePos === 2) {
-        // Post-Chapter-1 opening levels (Lv.11, Lv.12, Lv.21...) stay tense & brain-burning!
         difficulty = cyclePos === 1 ? 'NORMAL' : 'HARD';
-        moveDelta = cyclePos === 1 ? 2 : 1;
+        moveDelta = cyclePos === 1 ? (lv >= 31 ? 0 : 1) : lv >= 12 ? 0 : 1;
         targetFreeMin = 1;
-        targetFreeMax = 2;
+        targetFreeMax = lv >= 12 && cyclePos === 2 ? 1 : lv >= 21 ? 1 : 2;
     } else if (cyclePos === 3 || cyclePos === 4) {
         difficulty = cyclePos === 4 ? 'HARD' : 'NORMAL';
-        moveDelta = cyclePos === 4 ? 1 : 2;
+        moveDelta = cyclePos === 4 ? (lv >= 14 ? 0 : 1) : lv >= 21 ? 0 : 1;
         targetFreeMin = 1;
-        targetFreeMax = 2;
+        targetFreeMax = lv >= 14 && cyclePos === 4 ? 1 : lv >= 21 ? 1 : 2;
         targetMinDepth += 1;
     } else if (cyclePos === 5) {
-        // Lv.5 First Steep Cliff & every X5 Mid-Chapter Wall!
+        // Lv.5 First Steep Cliff (+1 margin) & every X5 Mid-Chapter Wall (0 margin from Lv.15+)!
         difficulty = 'HARD';
-        moveDelta = 1;
+        moveDelta = lv === 5 ? 1 : 0;
         targetFreeMin = 1;
-        targetFreeMax = 2;
+        targetFreeMax = lv === 5 ? 2 : 1;
         targetMinDepth += 2;
     } else if (cyclePos === 6) {
-        // Tactical Relief after X5 wall: grants flow headstart & +3 moves, but keeps 7x7/8x7 dense interlocking topology!
+        // Brief tactical breather after X5 wall: keeps expanded high-density grid & small blocks, adds +2 margin & 40% flow!
         difficulty = 'RELIEF';
-        moveDelta = 3;
+        moveDelta = 2;
         targetFreeMin = 2;
         targetFreeMax = 3;
-        targetMinDepth = Math.max(7, targetMinDepth - 2);
+        targetMinDepth = Math.max(9, targetMinDepth - 3);
         startFlowPct = 40;
     } else if (cyclePos === 7 || cyclePos === 8) {
         difficulty = 'HARD';
-        moveDelta = 1;
+        moveDelta = lv <= 8 ? 1 : 0;
         targetFreeMin = 1;
-        targetFreeMax = 2;
+        targetFreeMax = lv <= 8 ? 2 : 1;
         targetMinDepth += 2;
     } else if (cyclePos === 9) {
-        // X9 Zero-Tolerance Grandmaster Peak: 0 extra moves allowed, single entry brick!
+        // X9 Zero-Tolerance Grandmaster Peak: 0 extra moves, 0 Flow bonus moves, single opening brick!
         difficulty = 'SUPER_HARD';
         moveDelta = 0;
         targetFreeMin = 1;
         targetFreeMax = 1;
-        targetMinDepth += 3;
+        targetMinDepth += 4;
     } else if (cyclePos === 10) {
         difficulty = 'REWARD';
-        moveDelta = 3;
+        moveDelta = 2;
         targetFreeMin = 3;
-        targetFreeMax = 5;
-        targetMinDepth = 6;
+        targetFreeMax = 4;
+        targetMinDepth = Math.min(18, 8 + chapter * 2);
         maskKind = REWARD_MASKS[(chapter - 1) % REWARD_MASKS.length];
         startFlowPct = 35;
     }
 
-    // Immediate 7x7 jump at Lv.5, 8x7 at Lv.7+, and 8x8 / 9x7 on high-intensity peaks!
-    let baseCols = cyclePos === 10 ? 7 : 7;
-    let baseRows = cyclePos === 10 ? 7 : lv >= 7 ? 8 : 7;
-    if (chapter >= 3 && cyclePos !== 10 && cyclePos !== 6) {
-        if ((archId === 'GRAND_POLYOMINO' || archId === 'GRANDMASTER_SYMPHONY') && (cyclePos === 5 || cyclePos === 9)) {
-            baseCols = 8;
-            baseRows = 8;
-        } else if (archId === 'PLAZA_COURTYARD' && cyclePos >= 7) {
+    // Continuous Grid Escalation: 7x7 (Lv.5) -> 8x7 (Lv.7) -> 8x8 (Lv.9..12) -> 9x8 (Lv.13..14) ->
+    // 9x9 (Lv.15..16) -> 10x9 (Lv.17..18) -> 10x10 (Lv.19..22) -> 11x10 (Lv.23..26) -> 12x10 (Lv.27..34) ->
+    // 12x11 / 13x11 (Lv.35+ infinite grandmaster scale!)
+    let baseRows = 7;
+    let baseCols = 7;
+    if (cyclePos === 10) {
+        // Sculpted mosaic rewards also scale up from 7x7 (Ch.1) -> 9x9 (Ch.2) -> 10x10 (Ch.3+)!
+        if (chapter === 1) {
+            baseRows = 7;
             baseCols = 7;
+        } else if (chapter === 2) {
             baseRows = 9;
+            baseCols = 9;
+        } else {
+            baseRows = 10;
+            baseCols = 10;
         }
+    } else if (lv <= 6) {
+        baseRows = 7;
+        baseCols = 7;
+    } else if (lv <= 8) {
+        baseRows = 8;
+        baseCols = 7;
+    } else if (lv <= 12) {
+        baseRows = 8;
+        baseCols = 8;
+    } else if (lv <= 14) {
+        baseRows = 9;
+        baseCols = 8;
+    } else if (lv <= 16) {
+        baseRows = cyclePos === 6 ? 9 : 9;
+        baseCols = cyclePos === 6 ? 8 : 9;
+    } else if (lv <= 18) {
+        baseRows = 10;
+        baseCols = 9;
+    } else if (lv <= 22) {
+        baseRows = 10;
+        baseCols = 10;
+    } else if (lv <= 26) {
+        baseRows = cyclePos === 6 ? 10 : 11;
+        baseCols = cyclePos === 6 ? 9 : 10;
+    } else if (lv <= 39) {
+        baseRows = cyclePos === 6 ? 11 : 12;
+        baseCols = 10;
+    } else {
+        baseRows = cyclePos === 6 ? 11 : 12;
+        baseCols = cyclePos === 5 || cyclePos === 8 || cyclePos === 9 ? 11 : 10;
     }
 
-    // Accelerated & Compounding Mechanic Pressure from Lv.5 Onward!
-    // Lv.5: Twin Caution Pillars | Lv.7: Multi-Layer Ice | Lv.8: Segmented Gates | Lv.11: Key & Lock | Lv.12: Slide-Stop Rails
+    // Small-Block Density Bias (0..1): Progressively shrinks average block size & skyrockets brick count
+    // while preserving 15%..28% interlocking L3 / 1x3 hooks so outer edges stay tightly choked!
+    let smallBlockBias = 0.20;
+    if (lv === 5) {
+        smallBlockBias = 0.20;
+    } else if (lv === 6) {
+        smallBlockBias = 0.34;
+    } else if (lv <= 10) {
+        smallBlockBias = Math.min(0.58, 0.36 + (lv - 6) * 0.055);
+    } else if (lv <= 20) {
+        smallBlockBias = Math.min(0.82, 0.58 + (lv - 10) * 0.024);
+    } else if (lv <= 35) {
+        smallBlockBias = Math.min(0.90, 0.82 + (lv - 20) * 0.0055);
+    } else {
+        smallBlockBias = 0.92;
+    }
+    if (cyclePos === 10) {
+        smallBlockBias = Math.min(0.90, 0.55 + chapter * 0.12);
+    }
+
+    // Continuous Compounding Mechanic Pressure from Lv.5 -> Lv.20 -> Lv.30+!
+    // Fixed Stone Pillars scale with board area (2 on 7x7 -> 4..6 on 10x10 -> 6..10 on 12x10/13x11)
     let obstacleCount =
         cyclePos === 10
             ? 0
             : lv === 5
               ? 2
               : cyclePos === 6
-                ? 1
-                : cyclePos === 5 || cyclePos === 9
-                  ? Math.min(3, 2 + Math.floor(chapter / 3))
-                  : 1 + (lv % 2);
+                ? Math.min(4, 1 + Math.floor(chapter * 0.8))
+                : Math.min(10, 2 + Math.floor(tierStep / 4) + (cyclePos === 5 || cyclePos === 9 ? 1 : 0));
     if (archId === 'CAUTION_FORTRESS' && cyclePos !== 6 && cyclePos !== 10) {
-        obstacleCount = Math.min(4, obstacleCount + 1);
+        obstacleCount = Math.min(12, obstacleCount + 2);
     }
 
+    // Multi-Layer Ice scales both brick count (2 -> 10) AND thaw depth proportionally to board size!
     let iceBrickCount =
         cyclePos === 10 || cyclePos === 6
             ? 0
             : lv >= 7
-              ? cyclePos === 9
-                  ? Math.min(4, 3 + Math.floor(chapter / 3))
-                  : 2
+              ? Math.min(10, 2 + Math.floor((lv - 7) / 3) + (cyclePos === 9 ? 2 : cyclePos === 5 ? 1 : 0))
               : 0;
-    if (archId === 'GLACIER_MATRIX' && cyclePos !== 6 && cyclePos !== 10) {
-        iceBrickCount = Math.min(5, iceBrickCount + 1);
+    if (archId === 'GLACIER_MATRIX' && lv >= 7 && cyclePos !== 6 && cyclePos !== 10) {
+        iceBrickCount = Math.min(12, iceBrickCount + 2);
     }
-    const maxIceLayers = iceBrickCount > 0 ? Math.min(8, 4 + Math.floor(chapter * 0.7)) : 0;
+    const estBricks = Math.round(baseRows * baseCols * (0.42 + smallBlockBias * 0.22));
+    const maxIceLayers =
+        iceBrickCount > 0
+            ? Math.min(Math.max(8, Math.floor(estBricks * 0.58)), 6 + Math.floor((lv - 7) * 1.15))
+            : 0;
 
+    // Key & Lock Chained Pairs (1 at Lv.11 -> 2 at Lv.14 -> 3 at Lv.18 -> 4..5 at Lv.25+)
     let keyLockPairs =
         cyclePos === 10 || cyclePos === 6
             ? 0
             : lv >= 11
-              ? cyclePos === 5 || cyclePos === 9 || lv === 14
-                  ? Math.min(2, 1 + (lv >= 19 ? 1 : 0))
-                  : cyclePos !== 2
-                    ? 1
-                    : 0
+              ? Math.min(5, 1 + Math.floor((lv - 11) / 4) + (cyclePos === 5 || cyclePos === 9 ? 1 : 0))
               : 0;
     if ((archId === 'TWIN_KEY_CHAIN' || archId === 'GRANDMASTER_SYMPHONY') && lv >= 11 && cyclePos !== 6 && cyclePos !== 10) {
-        keyLockPairs = Math.max(keyLockPairs, cyclePos >= 5 ? 2 : 1);
+        keyLockPairs = Math.min(5, Math.max(keyLockPairs, lv >= 17 ? 3 : 2));
     }
 
+    // Segmented Color Gates (narrower & more sides as levels climb!)
     let segmentedGateSides =
         cyclePos === 10 || cyclePos === 6
             ? 0
             : lv >= 8
               ? cyclePos === 9
-                  ? 3
-                  : cyclePos === 5 || lv === 8 || lv === 19
-                    ? 2
-                    : 1
+                  ? lv >= 19
+                      ? 4
+                      : 3
+                  : lv >= 18
+                    ? 3
+                    : lv >= 12 || cyclePos === 5 || lv === 8
+                      ? 2
+                      : 1
               : 0;
     if (archId === 'PRECISION_GATES' && lv >= 8 && cyclePos !== 6 && cyclePos !== 10) {
-        segmentedGateSides = Math.min(3, Math.max(2, segmentedGateSides));
+        segmentedGateSides = Math.min(4, Math.max(3, segmentedGateSides));
     }
+    const gateTightness =
+        segmentedGateSides === 0
+            ? 0
+            : Math.min(0.68, 0.26 + Math.max(0, lv - 8) * 0.022 + (cyclePos === 9 ? 0.1 : 0));
 
+    // Slide-Stop Dynamic Rail Bricks (1 at Lv.12 -> 2 at Lv.15 -> 3 at Lv.19 -> 4..5 at Lv.25+)
     let slideStopCount =
         cyclePos === 10 || cyclePos === 6
             ? 0
             : lv >= 12
-              ? lv === 12 || lv === 25 || cyclePos === 4 || cyclePos === 5 || cyclePos === 8 || cyclePos === 9
-                  ? Math.min(2, 1 + (cyclePos === 9 ? 1 : 0))
-                  : 0
+              ? lv === 12 ||
+                lv === 25 ||
+                cyclePos === 2 ||
+                cyclePos === 4 ||
+                cyclePos === 5 ||
+                cyclePos === 7 ||
+                cyclePos === 8 ||
+                cyclePos === 9
+                  ? Math.min(5, 1 + Math.floor((lv - 12) / 4) + (cyclePos === 9 ? 1 : 0))
+                  : lv >= 21
+                    ? 2
+                    : 0
               : 0;
     if ((archId === 'RAIL_TACTICIAN' || archId === 'GRANDMASTER_SYMPHONY') && lv >= 12 && cyclePos !== 6 && cyclePos !== 10) {
-        slideStopCount = Math.min(2, Math.max(1, slideStopCount));
+        slideStopCount = Math.min(5, Math.max(slideStopCount, lv >= 18 ? 3 : 2));
     }
 
     const isHeavyTangle = difficulty === 'HARD' || difficulty === 'SUPER_HARD' || archId === 'GRAND_POLYOMINO';
-    const longBarWeight = cyclePos === 10 ? 0.24 : isHeavyTangle ? 0.44 : 0.34;
-    const lShapeWeight = cyclePos === 10 ? 0.18 : isHeavyTangle ? 0.36 : 0.26;
+    const shrinkFactor = 1 - smallBlockBias * 0.58;
+    const longBarWeight = cyclePos === 10 ? 0.16 : (isHeavyTangle ? 0.42 : 0.32) * shrinkFactor;
+    const lShapeWeight = cyclePos === 10 ? 0.16 : (isHeavyTangle ? 0.40 : 0.28) * (1 - smallBlockBias * 0.42);
 
     let introMechanicTag: string | null = null;
     let introMechanicDesc: string | null = null;
@@ -928,6 +1020,8 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
         slideStopCount,
         longBarWeight,
         lShapeWeight,
+        smallBlockBias,
+        gateTightness,
         startFlowPct,
         introMechanicTag,
         introMechanicDesc,
