@@ -1,5 +1,5 @@
 /**
- * 《积木滑出局：Brick Out》 — Commercial v2.0 Main Game Entry Controller.
+ * 《块块滑出去：Brick Out》 — Commercial v2.9 Main Game Entry Controller.
  * Connects:
  * - Fixed 60Hz Simulation + High-Refresh Render Interpolation (`120Hz/144Hz` micro-stutter free)
  * - Zero-GC Pre-Allocated Particle, FloatText, GateFlare, FlyingKey, FlyingCoin & TapRipple Pools
@@ -151,13 +151,18 @@ export class BrickOutGameEntry extends BaseGameEntry {
         );
 
         this._detectSafeArea();
-        this._vp = new VerticalViewport(this.root, '#07091B');
+        this._vp = new VerticalViewport(this.root, '#362319');
         this._canvasSprite = new Laya.Sprite();
         this._canvasSprite.name = 'BrickOutCanvas';
         this._canvasSprite.size(DESIGN_W, DESIGN_H);
         this._vp.content.addChild(this._canvasSprite);
 
         this._renderer.warmup(this._model.profile.equippedTheme);
+        if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(() => {
+                this._renderer.invalidateFonts();
+            }).catch(() => {});
+        }
         this._bindPointerEvents();
         this._bindKeyboardShortcuts();
 
@@ -420,7 +425,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     this._audio.playSlideStopDock(ev.advanceSteps);
                     this._vibrate();
                     this._spawnParticleBurst(ev.cx, ev.cy, 6, pal.particleHex, 130, false);
-                    this._spawnFloatText(ev.cx, ev.cy - 16, `滑移 ${ev.advanceSteps} 格`, '#BAE6FD', 16);
                     break;
                 }
                 case 'brick_blocked': {
@@ -428,25 +432,13 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     this._vibrate();
                     this._shakeMag = Math.max(this._shakeMag, 4.2);
                     this._spawnParticleBurst(ev.impactX, ev.impactY, 7, '#FB7185', 150, true);
-                    const msg = ev.mercyFree
-                        ? '路径受阻 (教学免扣步)'
-                        : ev.hitClosedGate
-                          ? '黄铜门挡住'
-                          : ev.hitObstacle
-                            ? '石柱阻挡'
-                            : '前方受阻 -1步';
-                    this._spawnFloatText(ev.impactX, ev.impactY - 12, msg, '#FECDD3', 15);
+                    if (!ev.mercyFree) {
+                        this._spawnFloatText(ev.impactX, ev.impactY - 12, '-1', '#FECDD3', 17);
+                    }
                     break;
                 }
                 case 'brick_locked_rattle': {
                     this._audio.playLockedRattle(ev.reason);
-                    this._spawnFloatText(
-                        ev.cx,
-                        ev.cy - 14,
-                        ev.reason === 'ice' ? '寒晶未融 (不扣步)' : '需先取铜钥 (不扣步)',
-                        ev.reason === 'ice' ? '#BAE6FD' : '#FDE68A',
-                        15
-                    );
                     break;
                 }
                 case 'brick_smashed': {
@@ -455,20 +447,17 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     this._vibrate();
                     this._shakeMag = Math.max(this._shakeMag, 8.5);
                     this._spawnParticleBurst(ev.cx, ev.cy, 22, pal.particleHex, 310, true);
-                    this._spawnFloatText(ev.cx, ev.cy - 18, '🔨 破障粉碎！', '#FEF08A', 22);
                     break;
                 }
                 case 'chokepoint_burst': {
                     this._audio.playChokepointBurst(ev.unlockBurst);
                     this._shakeMag = Math.max(this._shakeMag, 5.5);
                     this._spawnParticleBurst(ev.cx, ev.cy, 16, '#FACC15', 260, true);
-                    this._spawnFloatText(ev.cx, ev.cy - 36, `⚡ 破局! 解锁 ×${ev.unlockBurst}`, '#FEF08A', 22);
                     break;
                 }
                 case 'ice_shatter': {
                     this._audio.playIceShatter();
                     this._spawnParticleBurst(ev.cx, ev.cy, 12, '#BAE6FD', 220, true);
-                    this._spawnFloatText(ev.cx, ev.cy - 14, '❄️ 破冰解锁', '#E0F2FE', 16);
                     break;
                 }
                 case 'key_launch': {
@@ -478,13 +467,11 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 }
                 case 'flow_activated': {
                     this._audio.playFlowActivated();
-                    this._showToast(`◆ 流光时刻开启！得分 ×2 · 奖励 +${ev.bonusMoves} 步`);
+                    this._uiJuice.movesPopT = 1;
+                    this._spawnFloatText(DESIGN_W * 0.5, Math.max(92, this._safeTop + 76), `+${ev.bonusMoves}`, '#FDE047', 20);
                     break;
                 }
                 case 'combo_tier': {
-                    this._uiJuice.comboBannerLabel = ev.label;
-                    this._uiJuice.comboBannerColor = ev.color;
-                    this._uiJuice.comboBannerT = 1.25;
                     break;
                 }
                 case 'hint_highlighted': {
@@ -1372,7 +1359,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
     private _syncShareContext(): void {
         const g = globalThis as { __BRICK_OUT_SHARE_CONTEXT__?: { title: string; query: string } };
         g.__BRICK_OUT_SHARE_CONTEXT__ = {
-            title: `🪵 我在《积木滑出局》已闯到第 ${this._model.profile.currentLevel} 关！单指滑出连消太解压了！`,
+            title: `我在《块块滑出去》已闯到第 ${this._model.profile.currentLevel} 关！单指滑出连消超解压！`,
             query: `level=${this._model.profile.currentLevel}`,
         };
     }

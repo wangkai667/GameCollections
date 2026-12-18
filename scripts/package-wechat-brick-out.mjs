@@ -148,6 +148,20 @@ export async function packageWeChatBrickOut() {
     fs.copyFileSync(SHARE_CARD_SRC, path.join(OUT_DIR, 'assets', 'share_card.jpg'));
   }
 
+  // Copy subsetted SIL OFL luxury display fonts (BrickOutSerif.ttf + BrickOutCinzel.ttf)
+  const fontsSrcDir = path.join(ROOT, 'projects', 'wc-brick-out', 'assets', 'fonts');
+  const fontsDstDir = path.join(OUT_DIR, 'assets', 'fonts');
+  let hasCustomFonts = false;
+  if (fs.existsSync(fontsSrcDir)) {
+    fs.mkdirSync(fontsDstDir, { recursive: true });
+    for (const f of fs.readdirSync(fontsSrcDir)) {
+      if (f.endsWith('.ttf') || f.endsWith('.otf') || f.endsWith('.woff2')) {
+        fs.copyFileSync(path.join(fontsSrcDir, f), path.join(fontsDstDir, f));
+        hasCustomFonts = true;
+      }
+    }
+  }
+
   const gameJson = {
     deviceOrientation: 'portrait',
     showStatusBar: false,
@@ -160,9 +174,9 @@ export async function packageWeChatBrickOut() {
   };
   fs.writeFileSync(path.join(OUT_DIR, 'game.json'), JSON.stringify(gameJson, null, 2), 'utf8');
 
-  const appid = process.env.WECHAT_APPID_BRICK_OUT || 'touristappid';
+  const appid = process.env.WECHAT_APPID_BRICK_OUT || 'wxfc9ef0c9211e46bb';
   const projectConfig = {
-    description: '积木滑出局 (Brick Out) — 四向色门拓扑解谜与多米诺连锁清空微信小游戏',
+    description: '块块滑出去 (Brick Out) — 温润治愈单指解压积木滑出与无限解算益智微信小游戏',
     setting: {
       urlCheck: false,
       es6: true,
@@ -183,7 +197,7 @@ export async function packageWeChatBrickOut() {
   fs.writeFileSync(path.join(OUT_DIR, 'project.config.json'), JSON.stringify(projectConfig, null, 2), 'utf8');
 
   const shareImageLine = hasShareCard ? `        imageUrl: 'assets/share_card.jpg',\n` : '';
-  const gameJs = `// WeChat Mini-Game Portrait Bootstrap for 《积木滑出局：Brick Out》 (AppID: ${appid})
+  const gameJs = `// WeChat Mini-Game Portrait Bootstrap for 《块块滑出去：Brick Out》 (AppID: ${appid})
 require('./weapp-adapter.js');
 require('./libs/laya.core.js');
 require('./libs/laya.webgl_2D.js');
@@ -197,7 +211,7 @@ if (typeof wx !== 'undefined') {
     }
     var buildSharePayload = function (forTimeline) {
       var ctx = globalThis.__BRICK_OUT_SHARE_CONTEXT__ || {};
-      var title = ctx.title || '🪵 单指滑出连消太解压了！来挑战《积木滑出局》四向色门棋匣！';
+      var title = ctx.title || '单指滑出咔嚓粉碎超解压！来玩《块块滑出去》闯过第 5 关！';
       var query = 'from=' + (forTimeline ? 'timeline' : 'card') + (ctx.query ? '&' + ctx.query : '');
       return {
         title: title,
@@ -239,9 +253,23 @@ try {
   }
 } catch (_) {}
 
+var loadedSerifFont = '';
+var loadedNumFont = '';
+if (${hasCustomFonts ? 'true' : 'false'} && typeof wx !== 'undefined' && typeof wx.loadFont === 'function') {
+  try {
+    loadedSerifFont = wx.loadFont('assets/fonts/BrickOutSerif.ttf') || '';
+    loadedNumFont = wx.loadFont('assets/fonts/BrickOutCinzel.ttf') || '';
+    if (loadedSerifFont) globalThis.__BRICK_OUT_FONT_SERIF__ = loadedSerifFont;
+    if (loadedNumFont) globalThis.__BRICK_OUT_FONT_NUM__ = loadedNumFont;
+  } catch (_) {}
+}
+
 Laya.Config.useRetinalCanvas = true;
 Laya.Config.isAntialias = true;
 Laya.Config.useWebGL2 = true;
+if (loadedSerifFont) {
+  Laya.Config.defaultFont = loadedSerifFont;
+}
 if (Laya.TextRenderConfig) {
   Laya.TextRenderConfig.maxFontScale = 4;
   Laya.TextRenderConfig.scaleFontWithCtx = true;
@@ -254,7 +282,7 @@ Laya.init({
   alignH: Laya.Stage.ALIGN_CENTER,
   alignV: Laya.Stage.ALIGN_MIDDLE,
   screenMode: Laya.Stage.SCREEN_VERTICAL,
-  backgroundColor: '#120B08',
+  backgroundColor: '#362319',
 }).then(function () {
   try {
     if (Laya.PAL && Laya.PAL.browser && Laya.PAL.browser._pixelRatio) {
@@ -278,7 +306,7 @@ Laya.init({
 `;
   fs.writeFileSync(path.join(OUT_DIR, 'game.js'), gameJs, 'utf8');
 
-  const readme = `# 《积木滑出局：Brick Out》 — 微信竖屏小游戏上架包
+  const readme = `# 《块块滑出去：Brick Out》 — 微信竖屏小游戏上架包
 
 - **当前配置 AppID**：\`${appid}\`（正式创建 AppID 后执行 \`WECHAT_APPID_BRICK_OUT=wx你的AppID npm run package:wechat:brick-out\` 即可绑定）
 - **导入路径**：\`release/wechat/brick-out/\`

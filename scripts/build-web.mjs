@@ -85,7 +85,7 @@ const SECTIONS = [
     key: 'runway2048',
     pill: `竖屏微信小游戏 · ${wechatRes.games.length} 款`,
     pillBg: '#4ADE80',
-    sub: '《积木滑出局：Brick Out》四向色门拓扑解谜 +《果冻分裂跑道 2048》+《解开耳机线》2.5D 软绳解结 +《一抽带一串》连锁收纳',
+    sub: '《块块滑出去：Brick Out》暖木四向色门解压解谜 +《果冻分裂跑道 2048》+《解开耳机线》2.5D 软绳解结 +《一抽带一串》连锁收纳',
   },
 ];
 

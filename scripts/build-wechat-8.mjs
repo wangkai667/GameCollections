@@ -57,19 +57,59 @@ export const WECHAT_GAMES = [
   {
     id: 'wc-brick-out',
     tier: '竖屏四向色门滑出 · 拓扑连消',
-    title: '积木滑出局 (Brick Out)',
-    tag: '匠心胡桃木匣 × L型多联咬合 × 石柱/寒晶/铜钥/分段门/滑停导轨 × 五声音阶木琴 ASMR',
-    desc: '摒弃拖拽误触的单指滑出拓扑解谜！轻点彩木积木朝同色出口槽加速冲出，拔除咽喉长梁瞬间触发多米诺破局泄洪；融合黑曜石柱、寒晶倒数、飞钥开锁、黄铜分段门与滑停导轨砖五大机关，含木工坊主题、机关图鉴与每日同题棋局！',
+    title: '块块滑出去 (Brick Out)',
+    tag: '暖阳原木棋匣 × 3D圆凸粒连消 × 寒晶/锁钥/导轨/分段门 × 无限解算关卡 × 木琴ASMR',
+    desc: '《块块滑出去》是一款温润治愈的单指解压益智游戏。轻点彩色积木滑向同色出口，瞬间咔嚓粉碎，畅享连消与清脆木琴音效！前四关轻松上手，第5关起烧脑反转，融合寒晶、锁钥、导轨与无限解算关卡，搭配六大暖心木作主题！',
     controls: '单指点击或轻滑积木冲入同色粉碎门 · 快捷键 H提示 / B破障木槌 / S旋风连消 / Z撤回 / R重开 / P暂停',
-    bg: '#080A1F',
-    accent: '#34D399',
-    cardBg: '#151B42',
+    bg: '#362319',
+    accent: '#3BB884',
+    cardBg: '#543A2C',
     previewImg: 'cover-brick-out.jpg',
     coverImg: 'cover-brick-out.jpg',
   },
 ];
 
-function makeVerticalGameHtml(game) {
+function makeVerticalGameHtml(game, hasCustomFonts) {
+  const fontFaceCss = hasCustomFonts
+    ? `
+    @font-face {
+      font-family: 'BrickOutSerif';
+      src: url('./assets/fonts/BrickOutSerif.ttf') format('truetype');
+      font-weight: 700 800;
+      font-style: normal;
+      font-display: block;
+    }
+    @font-face {
+      font-family: 'BrickOutCinzel';
+      src: url('./assets/fonts/BrickOutCinzel.ttf') format('truetype');
+      font-weight: 700 800;
+      font-style: normal;
+      font-display: block;
+    }`
+    : '';
+  const defaultFontExpr = hasCustomFonts
+    ? `'BrickOutSerif'`
+    : `/Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif'`;
+  const fontWaitExpr = hasCustomFonts
+    ? `
+      var fontBoot = (document.fonts && document.fonts.load)
+        ? Promise.race([
+            Promise.all([
+              document.fonts.load('700 28px BrickOutSerif'),
+              document.fonts.load('700 28px BrickOutCinzel')
+            ]).catch(function () {}),
+            new Promise(function (resolve) { setTimeout(resolve, 1500); })
+          ])
+        : Promise.resolve();
+      return fontBoot.then(function () {
+        if (typeof window.__BOOT_LAYA_GAME__ === 'function') {
+          window.__BOOT_LAYA_GAME__();
+        }
+      });`
+    : `
+      if (typeof window.__BOOT_LAYA_GAME__ === 'function') {
+        window.__BOOT_LAYA_GAME__();
+      }`;
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -77,12 +117,12 @@ function makeVerticalGameHtml(game) {
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230F172A'/><circle cx='16' cy='16' r='9' fill='%234ADE80'/></svg>" />
   <title>${game.tier} · ${game.title} — 微信竖屏小游戏 MVP</title>
-  <style>
+  <style>${fontFaceCss}
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%; height: 100%; overflow: hidden;
       background: ${game.bg};
-      font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      font-family: ${hasCustomFonts ? "'BrickOutSerif', " : ''}system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
       touch-action: none; user-select: none;
     }
     #hub-back {
@@ -107,7 +147,7 @@ function makeVerticalGameHtml(game) {
   <script>
     Laya.Config.useRetinalCanvas = true;
     Laya.Config.isAntialias = true;
-    Laya.Config.defaultFont = /Windows/i.test(navigator.userAgent) ? 'Microsoft YaHei' : /(Macintosh|Mac OS|iPhone|iPad|iPod)/i.test(navigator.userAgent) ? 'PingFang SC' : 'sans-serif';
+    Laya.Config.defaultFont = ${defaultFontExpr};
     if (Laya.TextRenderConfig) {
       Laya.TextRenderConfig.maxFontScale = 4;
       Laya.TextRenderConfig.scaleFontWithCtx = true;
@@ -127,10 +167,7 @@ function makeVerticalGameHtml(game) {
       if (Laya.TextRenderConfig && Laya.TextRenderConfig.fontScale < 2) {
         Laya.TextRenderConfig.scaleFontWithCtx = false;
         Laya.TextRenderConfig.fontScale = 2;
-      }
-      if (typeof window.__BOOT_LAYA_GAME__ === 'function') {
-        window.__BOOT_LAYA_GAME__();
-      }
+      }${fontWaitExpr}
     }).catch(function (err) {
       console.error('LayaAir boot error:', err);
     });
@@ -192,11 +229,14 @@ export async function buildWechat8() {
       preserveSymlinks: false,
     });
 
-    fs.writeFileSync(path.join(outDir, 'index.html'), makeVerticalGameHtml(game), 'utf8');
+    const hasCustomFonts = fs.existsSync(
+      path.join(ROOT, 'projects', game.id, 'assets', 'fonts', 'BrickOutSerif.ttf')
+    );
+    fs.writeFileSync(path.join(outDir, 'index.html'), makeVerticalGameHtml(game, hasCustomFonts), 'utf8');
 
     let texBytes = 0;
     let texCount = 0;
-    for (const sub of ['textures', 'audio']) {
+    for (const sub of ['textures', 'audio', 'fonts']) {
       const assetSrcDir = path.join(ROOT, 'projects', game.id, 'assets', sub);
       const assetDstDir = path.join(outDir, 'assets', sub);
       if (fs.existsSync(assetSrcDir)) {

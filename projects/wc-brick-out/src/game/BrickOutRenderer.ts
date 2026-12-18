@@ -1,5 +1,5 @@
 /**
- * 《积木滑出局：Brick Out》 — Commercial Flagship 2.5D LEGO-Stud & 3D Sculpted Royal UI Renderer (v2.4 Interface-In-Game Edition).
+ * 《块块滑出去：Brick Out》 — Commercial Flagship 2.5D LEGO-Stud & Cozy Sunlit UI Renderer (v2.9).
  * Strictly implements top-tier mobile puzzle UI patterns (Royal Match / Clash Royale / Color Block Jam / Brawl Stars):
  * 1. Plump 3D Sculpted Cushion Cards, 3D Molded Dialog Shells & Sunken Enamel Slots (ZERO single-line wireframe boxes!)
  * 2. Floating 3D Winged Swallowtail Royal Ribbon Crown Banners & 3D Gold-Rimmed Heraldic Shield Moves Counter
@@ -10,7 +10,7 @@
  */
 
 import { VfxDraw } from '../framework/mvp/VfxDraw';
-import { BrickOutArtCache, UiIconKind } from './BrickOutArtCache';
+import { BrickOutArtCache, resolveBrickFontFor, UiIconKind } from './BrickOutArtCache';
 import {
     BOOSTER_CATALOG,
     BoosterKind,
@@ -264,127 +264,128 @@ interface UiChromeTokens {
 }
 
 function resolveUiChrome(theme: WorkshopThemeSpec): UiChromeTokens {
-    if (theme.id === 'lego_midnight' || theme.id === 'obsidian_star') {
+    if (theme.id === 'obsidian_star') {
         return {
-            modalTop: '#1A2442',
-            modalBot: '#0B1020',
-            cardTop: '#223159',
-            cardBot: '#121A36',
-            cardLip: '#070B1A',
-            cardContour: '#050814',
-            subRimTop: '#9EB4DC',
-            subRimBot: '#394D78',
-            wellBg: '#090F24',
-            wellBot: '#111B3D',
-            wellBounce: 'rgba(158, 182, 226, 0.28)',
-            pillBg: '#0B1024',
-            dockTop: '#151E3B',
-            dockBot: '#080C1A',
-            ghostTop: '#25335C',
-            ghostMid: '#1B2647',
-            ghostBot: '#121A33',
-            ghostLip: '#080C1A',
-            ghostBorder: 'rgba(196, 212, 248, 0.32)',
-            ghostText: '#E8EEFC',
-            subText: '#C2CEE8',
-            mutedText: '#7E8FB2',
-            goldRim: '#B88940',
-            goldBright: '#F8E4B8',
-            textStroke: '#09122B',
-            textExtrude: '#050918',
-            hairline: 'rgba(248, 228, 184, 0.22)',
+            modalTop: '#32436B',
+            modalBot: '#1F2B47',
+            cardTop: '#3B4F7D',
+            cardBot: '#263459',
+            cardLip: '#151E36',
+            cardContour: '#0F1629',
+            subRimTop: '#C4D4F5',
+            subRimBot: '#6B82B3',
+            wellBg: '#1D2847',
+            wellBot: '#2B3A63',
+            wellBounce: 'rgba(196, 214, 248, 0.30)',
+            pillBg: '#1D2845',
+            dockTop: '#2E3E66',
+            dockBot: '#1A243D',
+            ghostTop: '#475A85',
+            ghostMid: '#37476B',
+            ghostBot: '#283552',
+            ghostLip: '#172033',
+            ghostBorder: 'rgba(216, 228, 255, 0.36)',
+            ghostText: '#F2F6FF',
+            subText: '#DCE6FA',
+            mutedText: '#9EB0D4',
+            goldRim: '#D6A860',
+            goldBright: '#FFF2D6',
+            textStroke: '#17203B',
+            textExtrude: '#0E1529',
+            hairline: 'rgba(255, 240, 208, 0.24)',
         };
     }
     if (theme.id === 'emerald_atelier') {
         return {
-            modalTop: '#17362D',
-            modalBot: '#0A1A15',
-            cardTop: '#215445',
-            cardBot: '#123329',
-            cardLip: '#071B15',
-            cardContour: '#04120D',
-            subRimTop: '#8CE0C5',
-            subRimBot: '#1F5444',
-            wellBg: '#091E17',
-            wellBot: '#113026',
-            wellBounce: 'rgba(134, 224, 192, 0.30)',
-            pillBg: '#091914',
-            dockTop: '#132D25',
-            dockBot: '#07120F',
-            ghostTop: '#21483C',
-            ghostMid: '#18372E',
-            ghostBot: '#10261F',
-            ghostLip: '#071310',
-            ghostBorder: 'rgba(213, 184, 118, 0.42)',
-            ghostText: '#E7F5EF',
-            subText: '#C2E5D8',
-            mutedText: '#789E90',
+            modalTop: '#31594B',
+            modalBot: '#1E3B31',
+            cardTop: '#396958',
+            cardBot: '#24473B',
+            cardLip: '#142B23',
+            cardContour: '#0E201A',
+            subRimTop: '#B5E8D5',
+            subRimBot: '#4F8773',
+            wellBg: '#1C382E',
+            wellBot: '#294F41',
+            wellBounce: 'rgba(182, 238, 218, 0.32)',
+            pillBg: '#1B362C',
+            dockTop: '#2B5244',
+            dockBot: '#183027',
+            ghostTop: '#3D6959',
+            ghostMid: '#2E5245',
+            ghostBot: '#213D33',
+            ghostLip: '#13261F',
+            ghostBorder: 'rgba(232, 206, 148, 0.44)',
+            ghostText: '#EFFAF5',
+            subText: '#D6F0E6',
+            mutedText: '#99BFAF',
             goldRim: theme.brassAccent,
             goldBright: theme.brassLight,
-            textStroke: '#07241B',
-            textExtrude: '#04140F',
-            hairline: 'rgba(246, 224, 174, 0.24)',
+            textStroke: '#143025',
+            textExtrude: '#0C2018',
+            hairline: 'rgba(252, 238, 202, 0.24)',
         };
     }
     if (theme.id === 'sakura_hinoki') {
         return {
-            modalTop: theme.panelTop,
-            modalBot: theme.panelBot,
-            cardTop: '#6C3D4D',
-            cardBot: '#42222D',
-            cardLip: '#1E0D13',
-            cardContour: '#13070B',
-            subRimTop: '#F4BACB',
-            subRimBot: '#7B4254',
-            wellBg: '#1D0F15',
-            wellBot: '#2D1821',
-            wellBounce: 'rgba(255, 208, 222, 0.28)',
-            pillBg: '#1A0E13',
-            dockTop: '#2E1A22',
-            dockBot: '#140B0E',
-            ghostTop: '#4A2B36',
-            ghostMid: '#382029',
-            ghostBot: '#26151C',
-            ghostLip: '#12080C',
-            ghostBorder: 'rgba(244, 186, 203, 0.42)',
-            ghostText: '#FCECF0',
-            subText: '#F2D2DC',
-            mutedText: '#B28A97',
-            goldRim: '#D69274',
-            goldBright: '#FFE6D4',
-            textStroke: '#2E101B',
-            textExtrude: '#18070D',
-            hairline: 'rgba(255, 228, 214, 0.24)',
+            modalTop: '#754857',
+            modalBot: '#4D2C37',
+            cardTop: '#875465',
+            cardBot: '#5E3643',
+            cardLip: '#361B24',
+            cardContour: '#261118',
+            subRimTop: '#FAD2DE',
+            subRimBot: '#AD7184',
+            wellBg: '#42252F',
+            wellBot: '#593440',
+            wellBounce: 'rgba(255, 224, 234, 0.32)',
+            pillBg: '#3D222B',
+            dockTop: '#663D4B',
+            dockBot: '#3D222B',
+            ghostTop: '#7D4E5E',
+            ghostMid: '#633C49',
+            ghostBot: '#4A2B36',
+            ghostLip: '#2E1820',
+            ghostBorder: 'rgba(252, 212, 224, 0.45)',
+            ghostText: '#FFF2F6',
+            subText: '#FAE0E8',
+            mutedText: '#D4B0BC',
+            goldRim: '#E6AE95',
+            goldBright: '#FFF0E6',
+            textStroke: '#421C29',
+            textExtrude: '#2B1019',
+            hairline: 'rgba(255, 236, 226, 0.26)',
         };
     }
+    // Default Cozy Sunlit Honey-Wood & Warm Latte Chrome (`lego_midnight`, `walnut_brass`, `nordic_oak`)!
     return {
         modalTop: theme.panelTop,
         modalBot: theme.panelBot,
-        cardTop: theme.boardFrameInner,
-        cardBot: theme.boardFrameOuter,
-        cardLip: '#160C07',
-        cardContour: '#0E0704',
-        subRimTop: '#D4A874',
-        subRimBot: '#754B2A',
-        wellBg: '#180E09',
-        wellBot: '#26170F',
-        wellBounce: 'rgba(245, 208, 142, 0.30)',
-        pillBg: '#160E0A',
-        dockTop: '#241711',
-        dockBot: '#100A07',
-        ghostTop: '#36241B',
-        ghostMid: '#291B14',
-        ghostBot: '#1D120D',
-        ghostLip: '#0E0806',
-        ghostBorder: 'rgba(226, 186, 110, 0.42)',
-        ghostText: '#EFE0CE',
-        subText: '#E5CFB6',
-        mutedText: '#A38C75',
-        goldRim: '#CF9226',
-        goldBright: '#FFF0B8',
-        textStroke: '#2B1406',
-        textExtrude: '#170A02',
-        hairline: 'rgba(255, 236, 192, 0.24)',
+        cardTop: '#785642',
+        cardBot: '#573B2B',
+        cardLip: '#362217',
+        cardContour: '#26160E',
+        subRimTop: '#F5D8B3',
+        subRimBot: '#B3875D',
+        wellBg: '#402B1F',
+        wellBot: '#54392A',
+        wellBounce: 'rgba(255, 234, 200, 0.34)',
+        pillBg: '#3D281D',
+        dockTop: '#664736',
+        dockBot: '#422C20',
+        ghostTop: '#735849',
+        ghostMid: '#594236',
+        ghostBot: '#423027',
+        ghostLip: '#2B1E17',
+        ghostBorder: 'rgba(246, 216, 174, 0.44)',
+        ghostText: '#FAF0E4',
+        subText: '#F2E0CC',
+        mutedText: '#C9B199',
+        goldRim: theme.brassAccent,
+        goldBright: theme.brassLight,
+        textStroke: '#402210',
+        textExtrude: '#291408',
+        hairline: 'rgba(255, 240, 212, 0.26)',
     };
 }
 
@@ -426,6 +427,10 @@ export class BrickOutRenderer {
         this.art.stepWarmup();
     }
 
+    public invalidateFonts(): void {
+        this.art.invalidateFonts();
+    }
+
     public render(g: Laya.Graphics, ctx: BrickRenderContext): void {
         g.clear();
         this._clippedTexCursor = 0;
@@ -449,18 +454,6 @@ export class BrickOutRenderer {
             this._renderGameplayScene(g, ctx, theme, chrome);
         }
 
-        // Non-blocking 3D Cushion Toast Ribbon (zero wireframe!)
-        if (ctx.toastTimer > 0 && ctx.toastText) {
-            const alpha = Math.min(1, ctx.toastTimer * 3.2);
-            VfxDraw.withAlpha(g, alpha, () => {
-                const tw = Math.min(560, Math.max(250, ctx.toastText.length * 16.5 + 72));
-                const tx = (DESIGN_W - tw) * 0.5;
-                const ty = Math.max(150, ctx.safeTop + 122);
-                this._draw3DCushion(g, tx, ty, tw, 44, 22, '#2B4EA2', '#172C69', '#0A1538', '#78A9FF', '#2A4FA8', 5, 3, false);
-                this._drawTierText(g, ctx.toastText, DESIGN_W * 0.5, ty + 22, 14, 'T2', '#FFFDF7', 'center');
-            });
-        }
-
         // Modal Scrim & Spring-Animated Overlays
         const showModal =
             ctx.activeModal !== 'none' ||
@@ -471,9 +464,9 @@ export class BrickOutRenderer {
             model.phase === 'fail';
 
         if (showModal) {
-            const scrimA = 0.78 * Math.min(1, ctx.uiJuice.modalAnimT * 2.5);
+            const scrimA = 0.60 * Math.min(1, ctx.uiJuice.modalAnimT * 2.5);
             VfxDraw.withAlpha(g, scrimA, () => {
-                g.drawRect(0, 0, DESIGN_W, DESIGN_H, '#040611');
+                g.drawRect(0, 0, DESIGN_W, DESIGN_H, '#1F120A');
             });
 
             if (ctx.activeModal === 'none' && model.phase === 'victory' && ctx.qualityTier !== 'low') {
@@ -627,19 +620,19 @@ export class BrickOutRenderer {
         this._drawDisplayText(g, '+', plusCx, railY + pillH * 0.5 - 0.5, 14.5, '#FFFFFF', '#E6FFFA', '#064E25', '#042F16', 1.0, 1.0);
         g.restore();
 
-        // 1B. Win-Streak Capsule (Dead-centered at x = 360 on Web/Hub, identical 190x48 size!)
+        // 1B. Win-Streak Capsule (Dead-centered at x = 360 on Web/Hub — pure icon + Cinzel numeral!)
         const streakX = GRID_X + pillW + topGutter;
         drawChromeCard(streakX, railY, pillW, pillH, 24, true, 4, 2.8);
         const flameTex = this.art.getUiIcon('flame');
         if (flameTex) {
-            g.drawTexture(flameTex, streakX + 10, railY + 7, 34, 34);
+            g.drawTexture(flameTex, streakX + pillW * 0.5 - 36, railY + 7, 34, 34);
         }
         this._drawDisplayText(
             g,
-            `连胜 ${p.winStreak}`,
+            `${p.winStreak}`,
             streakX + pillW * 0.5 + 14,
             railY + pillH * 0.5,
-            16.5,
+            20,
             '#FFFFFF',
             p.winStreak > 0 ? '#FDE047' : '#F1F5F9',
             chrome.textStroke,
@@ -648,13 +641,14 @@ export class BrickOutRenderer {
             1.8
         );
 
-        // 1C. Audio Status Capsule (3rd identical 190x48 capsule on Web/Hub -> 470..660; compact 48x48 on WeChat!)
+        // 1C. Audio Status Capsule (Twin Pure Icon + Jewel Status Dots — ZERO verbose audio prose!)
         const audioW = isWeChatRuntime ? 48 : pillW;
         const muteX = streakX + pillW + topGutter;
         const audioPressed = ctx.pressedId === 'lobby_audio';
         const ay = railY + (audioPressed ? 2 : 0);
         drawChromeCard(muteX, ay, audioW, pillH, 24, true, audioPressed ? 2 : 4, 2.8);
         const audioTex = this.art.getUiIcon(p.muted ? 'audio_off' : 'audio_on');
+        const musicTex = this.art.getUiIcon('music');
         if (isWeChatRuntime) {
             if (audioTex) {
                 VfxDraw.withAlpha(g, p.muted ? 0.65 : 1, () => {
@@ -662,24 +656,36 @@ export class BrickOutRenderer {
                 });
             }
         } else {
+            const sfxActive = !p.muted;
+            const bgmActive = !p.muted && p.bgmEnabled;
             if (audioTex) {
-                VfxDraw.withAlpha(g, p.muted ? 0.68 : 1, () => {
-                    g.drawTexture(audioTex, muteX + 11, ay + 9, 30, 30);
+                VfxDraw.withAlpha(g, sfxActive ? 1 : 0.45, () => {
+                    g.drawTexture(audioTex, muteX + 26, ay + 9, 30, 30);
                 });
             }
-            const audioLabel = p.muted ? '已静音' : p.bgmEnabled ? '音效 开启' : '仅限音效';
-            this._drawDisplayText(
-                g,
-                audioLabel,
-                muteX + audioW * 0.5 + 14,
+            g.drawCircle(
+                muteX + 68,
                 ay + pillH * 0.5,
-                15.5,
-                '#FFFFFF',
-                p.muted ? '#CBD5E1' : '#FFF3C4',
-                chrome.textStroke,
-                chrome.textExtrude,
-                3.2,
-                1.8
+                4.5,
+                sfxActive ? '#34D399' : '#64748B',
+                sfxActive ? '#D1FAE5' : '#94A3B8',
+                1.2
+            );
+            VfxDraw.withAlpha(g, 0.25, () => {
+                g.drawLine(muteX + audioW * 0.5, ay + 12, muteX + audioW * 0.5, ay + pillH - 12, chrome.goldBright, 1);
+            });
+            if (musicTex) {
+                VfxDraw.withAlpha(g, bgmActive ? 1 : 0.36, () => {
+                    g.drawTexture(musicTex, muteX + 108, ay + 9, 30, 30);
+                });
+            }
+            g.drawCircle(
+                muteX + 150,
+                ay + pillH * 0.5,
+                4.5,
+                bgmActive ? '#34D399' : '#64748B',
+                bgmActive ? '#D1FAE5' : '#94A3B8',
+                1.2
             );
         }
         if (allowHits) {
@@ -701,7 +707,7 @@ export class BrickOutRenderer {
         if (logoTex) {
             g.drawTexture(logoTex, (DESIGN_W - 552) * 0.5, crestY, 552, logoH);
         } else {
-            this._drawDisplayText(g, '积木滑出局', DESIGN_W * 0.5, crestY + 56, 48, '#FFFFFF', '#FFB800', '#2B1002', '#5C2403', 6, 4);
+            this._drawDisplayText(g, '块块滑出去', DESIGN_W * 0.5, crestY + 56, 48, '#FFFFFF', '#FFB800', '#2B1002', '#5C2403', 6, 4);
         }
 
         // ---------------------------------------------------------------------
@@ -722,7 +728,7 @@ export class BrickOutRenderer {
         const stripY = journeyY + journeyH + g4;
         const cardW = (GRID_W - GUTTER) * 0.5; // Exact 292px!
 
-        // 5A. Left Card: Daily Puzzle (`每日棋局`, x = 60 .. 352)
+        // 5A. Left Card: Daily Puzzle (`每日棋局`, x = 60 .. 352 — icon-first trophy/star readout!)
         const dailyX = GRID_X;
         const dailyBest = p.dailyBestByDate[getTodayDateKey()] ?? 0;
         const dailyPressed = ctx.pressedId === 'btn_daily';
@@ -737,8 +743,8 @@ export class BrickOutRenderer {
             g,
             '每日棋局',
             dailyX + 86,
-            dy + 31,
-            18,
+            dy + 30,
+            18.5,
             '#FFFFFF',
             '#FFF8E7',
             chrome.textStroke,
@@ -747,24 +753,32 @@ export class BrickOutRenderer {
             1.8,
             'left'
         );
-        this._drawTierText(
+        const trophyTex = this.art.getUiIcon('trophy');
+        if (trophyTex) {
+            g.drawTexture(trophyTex, dailyX + 84, dy + 47, 22, 22);
+        }
+        this._drawDisplayText(
             g,
-            dailyBest > 0 ? `今日最高 ${dailyBest} 分` : '每日同题 · 赢印章',
-            dailyX + 86,
+            dailyBest > 0 ? `${dailyBest}` : '★ ★ ★',
+            dailyX + 111,
             dy + 58,
-            12.5,
-            'T3',
-            chrome.subText,
+            dailyBest > 0 ? 15 : 13,
+            '#FFFFFF',
+            chrome.goldBright,
+            chrome.textStroke,
+            chrome.textExtrude,
+            2.2,
+            1.2,
             'left'
         );
         const dArrowX = dailyX + cardW - 28;
-        g.drawCircle(dArrowX, dy + cardH * 0.5, 13.5, chrome.wellBg, chrome.subRimTop, 1.5);
-        this._drawTierText(g, '▶', dArrowX + 1, dy + cardH * 0.5, 11.5, 'T2', '#FFFFFF', 'center');
+        g.drawCircle(dArrowX, dy + cardH * 0.5, 13, chrome.wellBg, chrome.subRimTop, 1.3);
+        this._drawTierText(g, '▶', dArrowX + 1, dy + cardH * 0.5, 11, 'T2', '#F8E8C4', 'center');
         if (allowHits) {
             ctx.registerHit('btn_daily', dailyX, stripY, cardW, cardH + 8, ctx.onStartDaily);
         }
 
-        // 5B. Right Card: Daily Treasure Gift (`每日宝匣`, x = 368 .. 660, IDENTICAL 292 x 88 size & layout!)
+        // 5B. Right Card: Daily Treasure Gift (`每日宝匣`, x = 368 .. 660 — pure coin chip!)
         const giftX = GRID_X + cardW + GUTTER;
         const giftReady = claims.dailyGift;
         const giftPressed = ctx.pressedId === 'btn_daily_gift';
@@ -778,31 +792,42 @@ export class BrickOutRenderer {
         }
         this._drawDisplayText(
             g,
-            giftReady ? '每日宝匣' : '明日再来',
+            '每日宝匣',
             giftX + 86,
-            gy + 31,
-            18,
+            gy + 30,
+            18.5,
             '#FFFFFF',
-            giftReady ? '#FEF08A' : '#E2E8F0',
+            giftReady ? '#FEF08A' : '#CBD5E1',
             chrome.textStroke,
             chrome.textExtrude,
             3.4,
             1.8,
             'left'
         );
-        this._drawTierText(
-            g,
-            giftReady ? `免费领 +${DAILY_FREE_GIFT_COINS} 金币` : '今日礼匣已开启',
-            giftX + 86,
-            gy + 58,
-            12.5,
-            'T3',
-            giftReady ? chrome.goldBright : chrome.mutedText,
-            'left'
-        );
+        if (giftReady) {
+            if (coinTex) {
+                g.drawTexture(coinTex, giftX + 84, gy + 47, 22, 22);
+            }
+            this._drawDisplayText(
+                g,
+                `+${DAILY_FREE_GIFT_COINS}`,
+                giftX + 111,
+                gy + 58,
+                15.5,
+                '#FFFFFF',
+                chrome.goldBright,
+                chrome.textStroke,
+                chrome.textExtrude,
+                2.2,
+                1.2,
+                'left'
+            );
+        } else {
+            this._drawTierText(g, '✓', giftX + 94, gy + 58, 15, 'T2', chrome.mutedText, 'left');
+        }
         const gBadgeX = giftX + cardW - 28;
         if (giftReady) {
-            g.drawCircle(gBadgeX, gy + cardH * 0.5, 12.5, '#157A4F', '#D8F3E5', 1.3);
+            g.drawCircle(gBadgeX, gy + cardH * 0.5, 13, '#157A4F', '#FCECC4', 1.3);
             this._drawDisplayText(g, '+', gBadgeX, gy + cardH * 0.5 - 0.5, 14, '#FFFFFF', '#E6FFFA', '#064E25', '#042F16', 1.0, 1.0);
         } else {
             g.drawCircle(gBadgeX, gy + cardH * 0.5, 13, chrome.wellBg, chrome.subRimBot, 1.1);
@@ -813,7 +838,7 @@ export class BrickOutRenderer {
         }
 
         // ---------------------------------------------------------------------
-        // ROW 6: SINGLE FULL-WIDTH HERO PLAY CTA (x = 60 .. 660, w = 600, h = 96, dead-center x = 360!)
+        // ROW 6: SINGLE FULL-WIDTH HERO PLAY CTA (x = 60 .. 660 — clean sculpted lockup, zero sub-prose!)
         // ---------------------------------------------------------------------
         const ctaY = stripY + cardH + g5;
         const curBp = model.blueprint;
@@ -825,8 +850,8 @@ export class BrickOutRenderer {
             GRID_W,
             ctaH,
             'primary',
-            `开始第 ${p.currentLevel} 关`,
-            `第 ${Math.floor((p.currentLevel - 1) / 10) + 1} 章 · ${diffSpec.badgeZh}`,
+            `第 ${p.currentLevel} 关`,
+            undefined,
             ctx.pressedId === 'btn_play_main',
             time,
             true,
@@ -834,7 +859,7 @@ export class BrickOutRenderer {
         );
         if (curBp.difficulty === 'HARD' || curBp.difficulty === 'SUPER_HARD') {
             const isSup = curBp.difficulty === 'SUPER_HARD';
-            const tagW = 116;
+            const tagW = 92;
             const tagX = DESIGN_W * 0.5 - tagW * 0.5;
             this._draw3DCushion(
                 g,
@@ -854,7 +879,7 @@ export class BrickOutRenderer {
             );
             this._drawDisplayText(
                 g,
-                diffSpec.badgeZh,
+                isSup ? '★ 宗师' : '★ 困难',
                 DESIGN_W * 0.5,
                 ctaY - 0.5,
                 11.5,
@@ -865,39 +890,38 @@ export class BrickOutRenderer {
                 1.0,
                 1.0
             );
+            void diffSpec;
         }
         if (allowHits) {
             ctx.registerHit('btn_play_main', GRID_X, ctaY, GRID_W, ctaH + 6, () => ctx.onStartCampaign(false));
         }
 
-        // Subordinate Centered Stream Headstart Pill (center = 360 — tight icon+text optical lockup!)
+        // Subordinate Centered Stream Headstart Pill (Pure Iconic Formula: [🎬] | [⚡]+40% · [»»]+2)
         if (hasHeadstart) {
-            const hsW = 352;
+            const hsW = 286;
             const hsX = (DESIGN_W - hsW) * 0.5;
             const hsY = ctaY + ctaH + g6;
             const hsPressed = ctx.pressedId === 'btn_play_headstart';
-            drawChromeCard(hsX, hsY + (hsPressed ? 2 : 0), hsW, hsH, 22, true, hsPressed ? 2 : 4, 2.5);
+            const hy = hsY + (hsPressed ? 2 : 0);
+            drawChromeCard(hsX, hy, hsW, hsH, 22, true, hsPressed ? 2 : 4, 2.5);
+            const vidTex = this.art.getUiIcon('video');
             const boltTex = this.art.getUiIcon('bolt');
-            if (boltTex) {
-                g.drawTexture(boltTex, hsX + 34, hsY + 10 + (hsPressed ? 2 : 0), 24, 24);
-            }
-            this._drawTierText(
-                g,
-                '流光开局 · 视频免费 +2步 & 40%充能',
-                DESIGN_W * 0.5 + 15,
-                hsY + hsH * 0.5 + (hsPressed ? 2 : 0),
-                13,
-                'T2',
-                chrome.goldBright,
-                'center'
-            );
+            const stepsTex = this.art.getUiIcon('steps');
+            if (vidTex) g.drawTexture(vidTex, hsX + 24, hy + 10, 24, 24);
+            VfxDraw.withAlpha(g, 0.3, () => {
+                g.drawLine(hsX + 60, hy + 11, hsX + 60, hy + hsH - 11, chrome.goldBright, 1);
+            });
+            if (boltTex) g.drawTexture(boltTex, hsX + 74, hy + 10, 24, 24);
+            this._drawDisplayText(g, '+40%', hsX + 126, hy + hsH * 0.5, 14.5, '#FFFFFF', chrome.goldBright, chrome.textStroke, chrome.textExtrude, 1.8, 1.0);
+            if (stepsTex) g.drawTexture(stepsTex, hsX + 178, hy + 10, 24, 24);
+            this._drawDisplayText(g, '+2', hsX + 224, hy + hsH * 0.5, 14.5, '#FFFFFF', '#A7F3D0', chrome.textStroke, chrome.textExtrude, 1.8, 1.0);
             if (allowHits) {
                 ctx.registerHit('btn_play_headstart', hsX, hsY, hsW, hsH + 6, () => ctx.onStartCampaign(true));
             }
         }
 
         // ---------------------------------------------------------------------
-        // ROW 7: SYMMETRIC 3-COLUMN BOTTOM NAVIGATION DOCK (x = 60 .. 660, w = 600, h = 88, center = 360!)
+        // ROW 7: SYMMETRIC 3-COLUMN BOTTOM NAVIGATION DOCK (Bigger Icons + Ultra-Crisp 2-Char Labels!)
         // ---------------------------------------------------------------------
         drawChromeCard(GRID_X, barY, GRID_W, barH, 24, true, 6, 3.4);
 
@@ -910,19 +934,19 @@ export class BrickOutRenderer {
             {
                 id: 'workshop',
                 icon: 'workshop',
-                title: '装扮工坊',
+                title: '工坊',
                 dot: p.coins >= 180 && p.unlockedThemes.length <= 2,
             },
             {
                 id: 'codex',
                 icon: 'codex',
-                title: '机关图鉴',
+                title: '图鉴',
                 dot: claims.codex,
             },
             {
                 id: 'quests',
                 icon: 'quests',
-                title: '每日委托',
+                title: '委托',
                 dot: claims.quests,
             },
         ];
@@ -966,9 +990,9 @@ export class BrickOutRenderer {
             if (it.dot) {
                 const dcx = tabCx + 22;
                 const dcy = barY + 14 + yPush;
-                g.drawCircle(dcx, dcy + 1.2, 9.5, '#3B0412');
-                g.drawCircle(dcx, dcy, 8.5, '#FF3B5C', '#FFF6C2', 1.8);
-                this._drawDisplayText(g, '!', dcx, dcy, 10.5, '#FFFFFF', '#FFFBEB', '#59071D', '#2E020C', 2.0, 0.8);
+                g.drawCircle(dcx, dcy + 1.0, 8.8, 'rgba(0, 0, 0, 0.45)');
+                g.drawCircle(dcx, dcy, 8.2, '#B81D3D', '#FCECC4', 1.3);
+                this._drawDisplayText(g, '!', dcx, dcy, 10, '#FFFFFF', '#FFFBEB', '#4A0818', '#24030B', 0.8, 0.8);
             }
             if (allowHits) {
                 ctx.registerHit(hitId, sx, barY - 4, segW, barH + 10, () => ctx.onOpenModal(it.id));
@@ -1145,7 +1169,7 @@ export class BrickOutRenderer {
             g.drawTexture(cardTex, x, y, w, h + 9);
         }
 
-        // Symmetrical Top Header Row: Left = Crown + Chapter Title (x + 22), Right = Progress Tag (x + w - 22)
+        // Symmetrical Top Header Row: Left = Crown + Chapter (x + 22), Right = Mini Chest + Cinzel Ratio (x + w - 22)
         const crownTex = this.art.getUiIcon('crown');
         if (crownTex) {
             g.drawTexture(crownTex, x + 22, y + 11, 24, 24);
@@ -1155,7 +1179,7 @@ export class BrickOutRenderer {
             chLabel,
             x + 54,
             y + 23,
-            15,
+            15.5,
             '#FFFFFF',
             '#FFF3C4',
             chrome.textStroke,
@@ -1164,14 +1188,22 @@ export class BrickOutRenderer {
             1.6,
             'left'
         );
-        this._drawTierText(
+        const miniChest = this.art.getUiIcon('chest');
+        if (miniChest) {
+            g.drawTexture(miniChest, x + w - 98, y + 11, 24, 24);
+        }
+        this._drawDisplayText(
             g,
-            `宝匣进度 ${curPos} / 10`,
+            `${curPos} / 10`,
             x + w - 24,
             y + 23,
-            12.5,
-            'T2',
+            14,
+            '#FFFFFF',
             chrome.goldBright,
+            chrome.textStroke,
+            chrome.textExtrude,
+            2.2,
+            1.2,
             'right'
         );
 
@@ -1380,101 +1412,8 @@ export class BrickOutRenderer {
             this._renderTutorialPrompt(g, model, chrome, time);
         }
 
-        // 12. Hammer Armed 3D Cushion Banner or New-Mechanic 3D Royal Ribbon Banner
-        if (model.phase === 'play' && model.hammerArmed) {
-            const hy = Math.max(148, bl.frameTop - 52);
-            this._draw3DCushion(
-                g,
-                104,
-                hy,
-                512,
-                42,
-                21,
-                '#F43F5E',
-                '#9F1239',
-                '#4C0519',
-                '#FECDD3',
-                '#BE123C',
-                5,
-                3.2,
-                false
-            );
-            const hmTex = this.art.getUiIcon('hammer');
-            if (hmTex) g.drawTexture(hmTex, 122, hy + 7, 28, 28);
-            this._drawTierText(
-                g,
-                '破障木槌已就绪：点击任意积木直接击碎（再点取消）',
-                DESIGN_W * 0.5 + 14,
-                hy + 21,
-                13,
-                'T2',
-                '#FFF5F7',
-                'center'
-            );
-        } else if (
-            model.phase === 'play' &&
-            model.levelIntroTimerSec > 0 &&
-            model.blueprint.introMechanicTag &&
-            ctx.activeModal === 'none'
-        ) {
-            const a = Math.min(1, model.levelIntroTimerSec * 2.2);
-            VfxDraw.withAlpha(g, a, () => {
-                const iy = Math.max(146, bl.frameTop - 56);
-                const ribTex = this.art.get3DRibbonBannerTex(572, 48, 'azure');
-                if (ribTex) {
-                    g.drawTexture(ribTex, (DESIGN_W - 572) * 0.5, iy, 572, 60);
-                } else {
-                    this._draw3DCushion(g, 84, iy, 552, 46, 22, '#2563EB', '#1E3A8A', '#0F1D4A', '#93C5FD', '#2563EB', 5, 3, false);
-                }
-                this._drawTierText(
-                    g,
-                    `${model.blueprint.introMechanicTag} · ${model.blueprint.introMechanicDesc ?? ''}`,
-                    DESIGN_W * 0.5,
-                    iy + 25,
-                    12.5,
-                    'T2',
-                    '#FFFFFF',
-                    'center'
-                );
-            });
-        }
-
-        // 13. Particles, High-Contrast Floating Callout Pills & Non-Blocking 3D Combo Cushion
+        // 12. Particles & Clean Numeric Floating Score Popups (ZERO horizontal text banners over the board!)
         this._renderParticlesAndFloats(g, ctx.particles, ctx.floatTexts, chrome);
-        if (ctx.uiJuice.comboBannerT > 0 && ctx.uiJuice.comboBannerLabel) {
-            const ca = Math.min(1, ctx.uiJuice.comboBannerT * 2.8);
-            const cy = bl.frameTop + 26 - (1 - ca) * 12;
-            VfxDraw.withAlpha(g, ca, () => {
-                this._draw3DCushion(
-                    g,
-                    206,
-                    cy - 21,
-                    308,
-                    42,
-                    21,
-                    '#D97706',
-                    '#78350F',
-                    '#3B1603',
-                    '#FFF08A',
-                    '#D97706',
-                    5,
-                    3.2,
-                    false
-                );
-                const flTex = this.art.getUiIcon('flame');
-                if (flTex) g.drawTexture(flTex, 222, cy - 14, 28, 28);
-                this._drawTierText(
-                    g,
-                    ctx.uiJuice.comboBannerLabel,
-                    DESIGN_W * 0.5 + 12,
-                    cy,
-                    16.5,
-                    'T1',
-                    '#FFFBEB',
-                    'center'
-                );
-            });
-        }
 
         // 14. Bottom Sculpted Tactical Booster Dock (safely above #hub-back!)
         this._renderBottomBoosterDock(g, ctx, chrome);
@@ -1485,17 +1424,32 @@ export class BrickOutRenderer {
 
     private _renderTopHud(g: Laya.Graphics, ctx: BrickRenderContext, chrome: UiChromeTokens): void {
         const { model, safeTop } = ctx;
+        const p = model.profile;
         const allowHits = ctx.activeModal === 'none' && model.phase === 'play';
         const topY = Math.max(20, safeTop + 10);
+        const isWeChatRuntime =
+            typeof globalThis !== 'undefined' &&
+            typeof (globalThis as { wx?: { getMenuButtonBoundingClientRect?: unknown } }).wx
+                ?.getMenuButtonBoundingClientRect === 'function';
 
-        // 1. Left: Theme-Harmonious Boutique Satin Pause Button (54x50 >= 48pt touch rule!)
+        // On Web/Hub: Mirror-Symmetric 48..672 Top HUD with Hero Moves Shield DEAD-CENTER at X = 360!
+        // On WeChat Mini-Game: Compact Left-Anchored Layout (22..500 <= 506) safely clear of wx capsule!
+        const pauseX = isWeChatRuntime ? 22 : 48;
+        const pauseW = isWeChatRuntime ? 54 : 50;
+        const levelX = isWeChatRuntime ? 86 : 110;
+        const levelW = isWeChatRuntime ? 142 : 158;
+        const shieldCx = isWeChatRuntime ? 316 : DESIGN_W * 0.5; // Exact 360.0 on Web!
+        const undoX = isWeChatRuntime ? 402 : 452;
+        const undoW = isWeChatRuntime ? 98 : 158;
+
+        // 1. Left: Theme-Harmonious Boutique Satin Pause Button (>= 48pt touch rule!)
         const pausePressed = ctx.pressedId === 'hud_pause';
         const py = topY + 2 + (pausePressed ? 2 : 0);
         this._draw3DCushion(
             g,
-            22,
+            pauseX,
             py,
-            54,
+            pauseW,
             50,
             16,
             chrome.cardTop,
@@ -1507,36 +1461,38 @@ export class BrickOutRenderer {
             2.4,
             false
         );
-        g.drawPath(41.5, py + 15, roundRectPath(4.8, 20, 2.4), { fillStyle: '#FCECC4' });
-        g.drawPath(51.5, py + 15, roundRectPath(4.8, 20, 2.4), { fillStyle: '#FCECC4' });
+        const pMidX = pauseX + pauseW * 0.5;
+        g.drawPath(pMidX - 7.5, py + 15, roundRectPath(4.5, 20, 2.2), { fillStyle: '#FCECC4' });
+        g.drawPath(pMidX + 3.0, py + 15, roundRectPath(4.5, 20, 2.2), { fillStyle: '#FCECC4' });
         if (allowHits) {
-            ctx.registerHit('hud_pause', 16, topY - 4, 66, 64, ctx.onTogglePause);
+            ctx.registerHit('hud_pause', pauseX - 6, topY - 4, pauseW + 12, 64, ctx.onTogglePause);
         }
 
-        // 2. Left-Center: Theme-Harmonious Level Plaque with Subtle Difficulty Accent Rim
-        const diffMeta = DIFFICULTY_META[model.difficulty];
-        const lvTitle = model.mode === 'daily' ? '每日棋局' : `第 ${model.levelConfig.levelId} 关`;
-        const lvFontSize = lvTitle.length >= 9 ? 12.5 : lvTitle.length >= 7 ? 14 : 15.5;
+        // 2. Left-Center: Theme-Harmonious Cinzel Level Plaque + Difficulty Diamond Pips (ZERO verbose subtitle!)
+        const lvTitle = model.mode === 'daily' ? '每日' : `Lv.${model.levelConfig.levelId}`;
+        const lvFontSize = model.mode === 'daily' ? 17 : lvTitle.length >= 6 ? 16.5 : 19;
         const diffPal =
             model.difficulty === 'SUPER_HARD'
-                ? { top: '#4D227A', bot: '#2A1047', lip: '#160629', rTop: '#E9D5FF', rBot: '#9333EA' }
+                ? { top: '#4D227A', bot: '#2A1047', lip: '#160629', rTop: '#E9D5FF', rBot: '#9333EA', pips: 3, pipCol: '#E9D5FF' }
                 : model.difficulty === 'HARD'
-                  ? { top: '#7D1B35', bot: '#4A0D1E', lip: '#24040C', rTop: '#FECDD3', rBot: '#BE123C' }
+                  ? { top: '#7D1B35', bot: '#4A0D1E', lip: '#24040C', rTop: '#FECDD3', rBot: '#BE123C', pips: 2, pipCol: '#FDA4AF' }
                   : model.difficulty === 'REWARD'
-                    ? { top: '#784A12', bot: '#452807', lip: '#211202', rTop: '#FEF08A', rBot: '#CA8A04' }
+                    ? { top: '#784A12', bot: '#452807', lip: '#211202', rTop: '#FEF08A', rBot: '#CA8A04', pips: 3, pipCol: '#FDE047' }
                     : {
                           top: chrome.cardTop,
                           bot: chrome.cardBot,
                           lip: chrome.cardLip,
                           rTop: chrome.subRimTop,
                           rBot: chrome.subRimBot,
+                          pips: 1,
+                          pipCol: chrome.goldBright,
                       };
 
         this._draw3DCushion(
             g,
-            86,
+            levelX,
             topY + 2,
-            142,
+            levelW,
             50,
             16,
             diffPal.top,
@@ -1548,26 +1504,33 @@ export class BrickOutRenderer {
             2.4,
             false
         );
+        const lvMidX = levelX + levelW * 0.5;
         this._drawDisplayText(
             g,
             lvTitle,
-            157,
-            topY + 18,
+            lvMidX,
+            topY + 21,
             lvFontSize,
             '#FFFFFF',
             '#F5E8C8',
             chrome.textStroke,
             chrome.textExtrude,
-            1.2,
+            1.4,
             1.2
         );
-        this._draw3DSunkenSlot(g, 106, topY + 30, 102, 16, 8, 'rgba(4, 7, 18, 0.42)', 'rgba(8, 14, 32, 0.58)', chrome.wellBounce);
-        this._drawTierText(g, diffMeta.badgeZh, 157, topY + 38, 10, 'T3', chrome.goldBright, 'center');
+        // 3 Precision Difficulty Diamond Pips cleanly indicating tier at a glance!
+        const pipY = topY + 41;
+        for (let pi = 0; pi < 3; pi++) {
+            const px = lvMidX + (pi - 1) * 14;
+            const lit = pi < diffPal.pips;
+            VfxDraw.withAlpha(g, lit ? 0.96 : 0.25, () => {
+                g.drawPoly(px, pipY, [0, -4, 4, 0, 0, 4, -4, 0], lit ? diffPal.pipCol : chrome.mutedText);
+            });
+        }
 
-        // 3. Center Hero: Theme-Harmonious Boutique Horology Crest Moves Shield (`步数`)
+        // 3. Center Hero: Theme-Harmonious Boutique Horology Crest Moves Shield (Icon + Giant Cinzel Numeral!)
         const lowMoves = model.movesLeft <= 3;
         const mScale = 1 + ctx.uiJuice.movesPopT * 0.14;
-        const shieldCx = 316;
         const shieldTop = topY - 6;
         const shieldW = 148;
         const shieldH = 86;
@@ -1587,22 +1550,16 @@ export class BrickOutRenderer {
         if (shieldTex) {
             g.drawTexture(shieldTex, shieldCx - shieldW * 0.5, shieldTop, shieldW, shieldH + 10);
         }
-        this._drawTierText(
-            g,
-            '剩余步数',
-            shieldCx,
-            shieldTop + 19,
-            11,
-            'T2',
-            lowMoves ? '#FFE4E6' : chrome.goldBright,
-            'center'
-        );
+        const stepsIcon = this.art.getUiIcon('steps');
+        if (stepsIcon) {
+            g.drawTexture(stepsIcon, shieldCx - 11, shieldTop + 8, 22, 22);
+        }
         this._drawDisplayText(
             g,
             `${model.movesLeft}`,
             shieldCx,
             shieldTop + 53,
-            34,
+            36,
             '#FFFFFF',
             lowMoves ? '#FFE4E6' : '#F8E8C4',
             lowMoves ? '#4A0818' : chrome.textStroke,
@@ -1612,16 +1569,16 @@ export class BrickOutRenderer {
         );
         g.restore();
 
-        // 4. Right-Safe: Theme-Harmonious Boutique Undo Button (x = 402..500 <= 506 WeChat safe!)
+        // 4. Right-Center: Theme-Harmonious Boutique Undo Button (mirrors Level Plaque width on Web!)
         const canUndo = model.canUndo();
         const undoPressed = ctx.pressedId === 'hud_undo';
         VfxDraw.withAlpha(g, canUndo ? 1 : 0.45, () => {
             const uy = topY + 2 + (undoPressed ? 2 : 0);
             this._draw3DCushion(
                 g,
-                402,
+                undoX,
                 uy,
-                98,
+                undoW,
                 50,
                 16,
                 chrome.cardTop,
@@ -1634,13 +1591,55 @@ export class BrickOutRenderer {
                 false
             );
             const undoTex = this.art.getUiIcon('undo');
-            if (undoTex) {
-                g.drawTexture(undoTex, 412, uy + 12, 26, 26);
+            if (isWeChatRuntime) {
+                if (undoTex) g.drawTexture(undoTex, undoX + (undoW - 28) * 0.5, uy + 11, 28, 28);
+            } else {
+                if (undoTex) g.drawTexture(undoTex, undoX + 42, uy + 11, 28, 28);
+                this._drawDisplayText(g, '撤回', undoX + 94, uy + 25, 16, '#FFFFFF', '#F5E8C8', chrome.textStroke, chrome.textExtrude, 1.2, 1.2);
             }
-            this._drawDisplayText(g, '撤回', 465, uy + 25, 14.5, '#FFFFFF', '#F5E8C8', chrome.textStroke, chrome.textExtrude, 1.2, 1.2);
         });
         if (allowHits && canUndo) {
-            ctx.registerHit('hud_undo', 398, topY - 2, 106, 62, ctx.onUndoMove);
+            ctx.registerHit('hud_undo', undoX - 4, topY - 2, undoW + 8, 62, ctx.onUndoMove);
+        }
+
+        // 5. Far-Right (Web/Hub only): Mirror-Symmetric Quick-Audio Button (622..672, mirrors 48..98 Pause!)
+        if (!isWeChatRuntime) {
+            const audX = 622;
+            const audW = 50;
+            const audPressed = ctx.pressedId === 'hud_audio';
+            const ay = topY + 2 + (audPressed ? 2 : 0);
+            this._draw3DCushion(
+                g,
+                audX,
+                ay,
+                audW,
+                50,
+                16,
+                chrome.cardTop,
+                chrome.cardBot,
+                chrome.cardLip,
+                chrome.goldBright,
+                chrome.goldRim,
+                audPressed ? 1.5 : 3.5,
+                2.4,
+                false
+            );
+            const audTex = this.art.getUiIcon(p.muted ? 'audio_off' : 'audio_on');
+            if (audTex) {
+                VfxDraw.withAlpha(g, p.muted ? 0.65 : 1, () => {
+                    g.drawTexture(audTex, audX + 11, ay + 11, 28, 28);
+                });
+            }
+            if (allowHits) {
+                ctx.registerHit('hud_audio', audX - 6, topY - 4, audW + 12, 64, () => {
+                    if (!p.muted && p.bgmEnabled) ctx.onToggleBgm();
+                    else if (!p.muted && !p.bgmEnabled) ctx.onToggleMute();
+                    else {
+                        ctx.onToggleMute();
+                        if (!p.bgmEnabled) ctx.onToggleBgm();
+                    }
+                });
+            }
         }
     }
 
@@ -1693,23 +1692,23 @@ export class BrickOutRenderer {
             });
         }
 
-        // Inline crisp status readout right inside the sapphire crystal tube
+        // Pure Horology Cinzel numeric readout inside the crystal tube (ZERO prose!)
         const tagText = flowActive
-            ? `流光 2× (${model.flowTimerSec.toFixed(1)}s)`
+            ? `2×  ·  ${model.flowTimerSec.toFixed(1)}s`
             : model.combo >= 2
-              ? `连消 ×${model.combo}  ·  流光 ${Math.round(model.flow)}%`
-              : `流光充能 ${Math.round(model.flow)}%`;
+              ? `×${model.combo}  ·  ${Math.round(model.flow)}%`
+              : `${Math.round(model.flow)}%`;
         this._drawDisplayText(
             g,
             tagText,
             barX + barW * 0.5 + 8,
             y + barH * 0.5,
-            12,
+            13,
             '#FFFFFF',
-            flowActive ? '#FEF08A' : '#E0F2FE',
+            flowActive ? '#FEF08A' : '#F8E8C4',
             '#07143B',
             '#040B24',
-            2.8,
+            2.4,
             1.2
         );
 
@@ -1794,21 +1793,21 @@ export class BrickOutRenderer {
                     VfxDraw.withAlpha(g, 0.10, () => {
                         g.drawRect(tx + 7, ty + 3, cs - 14, 1.5, '#FFFFFF');
                     });
-                    // Recessed circular LEGO baseplate socket in cell center
+                    // Soft recessed circular baseplate socket matching active warm theme
                     const sockR = Math.max(7, cs * 0.175);
-                    VfxDraw.withAlpha(g, 0.24, () => {
+                    VfxDraw.withAlpha(g, 0.22, () => {
                         g.drawCircle(
                             tx + cs * 0.5,
                             ty + cs * 0.5,
                             sockR,
-                            '#040714',
-                            'rgba(148, 178, 255, 0.26)',
+                            chrome.cardContour,
+                            chrome.wellBounce,
                             1.2
                         );
                     });
                 } else {
                     VfxDraw.withAlpha(g, 0.16, () => {
-                        g.drawCircle(tx + cs * 0.5, ty + cs * 0.5, 3.2, '#7E96EC');
+                        g.drawCircle(tx + cs * 0.5, ty + cs * 0.5, 3.2, chrome.subRimTop);
                     });
                 }
             }
@@ -1939,22 +1938,22 @@ export class BrickOutRenderer {
                     });
                 }
             } else {
-                // Smooth 3D Molded Bumper Cap on closed border segments (zero thin yellow outline!)
-                g.drawPath(rx, ry + 1.5, roundRectPath(rw, rh, 6), { fillStyle: '#0A102B' });
-                g.drawPath(rx, ry, roundRectPath(rw, rh - 1, 6), { fillStyle: theme.boardFrameOuter });
-                VfxDraw.withAlpha(g, 0.24, () => {
-                    g.drawPath(rx + 2, ry + 1.5, roundRectPath(Math.max(4, rw - 4), Math.max(3, rh * 0.35), 4), {
-                        fillStyle: '#9DB4FF',
+                // Smooth warm rounded wooden bumper cap on closed border segments
+                g.drawPath(rx, ry + 1.5, roundRectPath(rw, rh, 8), { fillStyle: chrome.cardLip });
+                g.drawPath(rx, ry, roundRectPath(rw, rh - 1, 8), { fillStyle: theme.boardFrameOuter });
+                VfxDraw.withAlpha(g, 0.26, () => {
+                    g.drawPath(rx + 3, ry + 1.5, roundRectPath(Math.max(4, rw - 6), Math.max(3, rh * 0.35), 4), {
+                        fillStyle: chrome.subRimTop,
                     });
                 });
                 const c1x = side === 'top' || side === 'bottom' ? rx + 10 : rx + rw * 0.5;
                 const c1y = side === 'top' || side === 'bottom' ? ry + rh * 0.5 : ry + 10;
                 const c2x = side === 'top' || side === 'bottom' ? rx + rw - 10 : rx + rw * 0.5;
                 const c2y = side === 'top' || side === 'bottom' ? ry + rh * 0.5 : ry + rh - 10;
-                g.drawCircle(c1x, c1y + 1, 2.4, '#080D24');
-                g.drawCircle(c1x, c1y, 2.2, '#7D95EC');
-                g.drawCircle(c2x, c2y + 1, 2.4, '#080D24');
-                g.drawCircle(c2x, c2y, 2.2, '#7D95EC');
+                g.drawCircle(c1x, c1y + 1, 2.4, chrome.cardLip);
+                g.drawCircle(c1x, c1y, 2.2, chrome.goldBright);
+                g.drawCircle(c2x, c2y + 1, 2.4, chrome.cardLip);
+                g.drawCircle(c2x, c2y, 2.2, chrome.goldBright);
             }
         }
     }
@@ -2225,21 +2224,30 @@ export class BrickOutRenderer {
             }
         }
 
-        // 3D Forged Brass Padlock & Crossed Steel Chains Overlay (Zero Emoji!)
+        // Obsidian & Brushed-Brass Precision Cross-Straps + Boutique Vault Padlock Overlay
         const isLocked = b.lockId !== null && !ctx.model.unlockedLockIds.has(b.lockId);
         if (!isExiting && isLocked) {
             const cs = bl.cellSize;
-            VfxDraw.withAlpha(g, 0.78, () => {
-                g.drawLine(hub.x - cs * 0.36, hub.y - cs * 0.34, hub.x + cs * 0.36, hub.y + cs * 0.34, '#1E293B', 6.5);
-                g.drawLine(hub.x + cs * 0.36, hub.y - cs * 0.34, hub.x - cs * 0.36, hub.y + cs * 0.34, '#1E293B', 6.5);
-                g.drawLine(hub.x - cs * 0.36, hub.y - cs * 0.34, hub.x + cs * 0.36, hub.y + cs * 0.34, '#94A3B8', 2.5);
-                g.drawLine(hub.x + cs * 0.36, hub.y - cs * 0.34, hub.x - cs * 0.36, hub.y + cs * 0.34, '#94A3B8', 2.5);
+            const span = cs * 0.35;
+            VfxDraw.withAlpha(g, 0.90, () => {
+                g.drawLine(hub.x - span, hub.y - span, hub.x + span, hub.y + span, '#4A2F20', 6.5);
+                g.drawLine(hub.x + span, hub.y - span, hub.x - span, hub.y + span, '#4A2F20', 6.5);
+                g.drawLine(hub.x - span, hub.y - span, hub.x + span, hub.y + span, '#F5D8A8', 2.0);
+                g.drawLine(hub.x + span, hub.y - span, hub.x - span, hub.y + span, '#F5D8A8', 2.0);
+                for (const [rx, ry] of [
+                    [hub.x - span, hub.y - span],
+                    [hub.x + span, hub.y - span],
+                    [hub.x - span, hub.y + span],
+                    [hub.x + span, hub.y + span],
+                ]) {
+                    g.drawCircle(rx, ry, 2.8, '#FCECC4', '#141824', 1.1);
+                }
             });
             const lockTex = this.art.getLockBadge();
             if (lockTex) {
                 g.drawTexture(lockTex, hub.x - 24, hub.y - 25, 48, 48);
             } else {
-                g.drawCircle(hub.x, hub.y, 15, '#EAB308', '#422006', 2);
+                g.drawCircle(hub.x, hub.y, 15, '#D4A552', '#141824', 1.5);
             }
         }
 
@@ -2819,6 +2827,7 @@ export class BrickOutRenderer {
         }
     }
 
+    /** Pure Animated Visual Gesture Guide on Lv.1 — ZERO instructional text wall! */
     private _renderTutorialPrompt(
         g: Laya.Graphics,
         model: BrickOutModel,
@@ -2827,41 +2836,72 @@ export class BrickOutRenderer {
     ): void {
         const target = model.getTutorialTargetBrick();
         if (!target) return;
-        const hub = this._getPolyominoHubPixel(model.boardLayout, target.cells, 0, 0);
-        const bob = Math.sin(time * 5.2) * 7;
-        const pal = BRICK_PALETTE[target.color];
+        const bl = model.boardLayout;
+        const hub = this._getPolyominoHubPixel(bl, target.cells, 0, 0);
+        const { dr, dc } = DIR_VECTORS[target.dir];
+        const cs = bl.cellSize;
 
-        this._drawHintBracketsOnBrick(g, model.boardLayout, target.cells, 0, 0);
+        // 1. Pulsing champagne-gold selection brackets on the exact target brick
+        const brPulse = 0.72 + 0.28 * Math.sin(time * 6.5);
+        VfxDraw.withAlpha(g, brPulse, () => {
+            this._drawHintBracketsOnBrick(g, bl, target.cells, 0, 0);
+        });
 
-        const pillW = 258;
-        const pillX = Math.max(24, Math.min(DESIGN_W - pillW - 24, hub.x - pillW * 0.5));
-        const pillY = hub.y + 38 + bob;
-        this._draw3DCushion(
-            g,
-            pillX,
-            pillY,
-            pillW,
-            40,
-            20,
-            '#2B57C0',
-            '#162F73',
-            '#091438',
-            '#FFF08A',
-            '#F59E0B',
-            5,
-            3.2,
-            false
-        );
-        this._drawTierText(
-            g,
-            `轻点或轻扫滑向${pal.labelZh}粉碎口`,
-            pillX + pillW * 0.5,
-            pillY + 20,
-            13,
-            'T2',
-            '#FFFBEB',
-            'center'
-        );
+        // 2. Compute slide corridor distance straight toward the matching color gate
+        const maxDist = Math.min(cs * 1.85, 138);
+        const rot = target.dir === 0 ? 0 : target.dir === 1 ? Math.PI * 0.5 : target.dir === 2 ? Math.PI : -Math.PI * 0.5;
+        const cos = Math.cos(rot);
+        const sin = Math.sin(rot);
+
+        // 3. Cascading luminous golden directional chevrons pointing toward matching gate
+        const chevRaw = [-10, 5, 0, -6, 10, 5];
+        for (let k = 0; k < 3; k++) {
+            const dist = cs * 0.48 + k * 28;
+            const cx = hub.x + dc * dist;
+            const cy = hub.y + dr * dist;
+            const wave = 0.25 + 0.75 * Math.pow(Math.max(0, Math.sin(time * 4.8 - k * 0.85)), 1.6);
+            const pts: number[] = [];
+            for (let p = 0; p < chevRaw.length; p += 2) {
+                pts.push(cx + chevRaw[p] * cos - chevRaw[p + 1] * sin);
+                pts.push(cy + chevRaw[p] * sin + chevRaw[p + 1] * cos);
+            }
+            VfxDraw.withAlpha(g, wave, () => {
+                g.drawLines(0, 0, pts, '#1C1003', 6.5);
+                g.drawLines(0, 0, pts, '#FFF3B0', 3.4);
+            });
+        }
+
+        // 4. Smoothly Gliding Luminous Touch-Bead + Concentric Tap-Down Ripple
+        const cycle = (time * 0.82) % 1;
+        const tapPhase = Math.min(1, cycle / 0.25);
+        const slideT = cycle < 0.22 ? 0 : Math.min(1, (cycle - 0.22) / 0.58);
+        const easeSlide = 1 - Math.pow(1 - slideT, 2.4);
+        const fadeOut = cycle > 0.82 ? Math.max(0, 1 - (cycle - 0.82) / 0.18) : Math.min(1, cycle / 0.12);
+
+        // Concentric tap ripple at brick hub
+        if (cycle < 0.45) {
+            const ripU = cycle / 0.45;
+            VfxDraw.withAlpha(g, (1 - ripU) * 0.75, () => {
+                g.drawCircle(hub.x, hub.y, 12 + ripU * 26, undefined, '#FFF3B0', 2.6);
+            });
+        }
+
+        const fx = hub.x + dc * maxDist * easeSlide;
+        const fy = hub.y + dr * maxDist * easeSlide;
+        VfxDraw.withAlpha(g, fadeOut, () => {
+            // Soft golden glide wake behind fingertip bead
+            if (easeSlide > 0.05) {
+                VfxDraw.withAlpha(g, 0.35, () => {
+                    g.drawLine(hub.x, hub.y, fx, fy, '#FDE047', 12);
+                });
+            }
+            // Sculpted champagne-gold touch medallion bead
+            const r = 16 - tapPhase * 2.5 + easeSlide * 2;
+            VfxDraw.drawGlowCircle(g, fx, fy, r + 10, '#FACC15', 0.42);
+            g.drawCircle(fx, fy + 2.5, r, 'rgba(6, 10, 22, 0.48)');
+            g.drawCircle(fx, fy, r, '#FFFDF5', '#D4A552', 2.8);
+            g.drawCircle(fx, fy, r * 0.45, '#F59E0B');
+        });
     }
 
     // =========================================================================
@@ -2907,14 +2947,14 @@ export class BrickOutRenderer {
                 g.drawTexture(pedTex, bx, by, pedW, pedH + 8);
             }
 
-            // 2. Subtle Sunken Icon Socket + Precision Brushed-Gold & Enamel Icon
-            VfxDraw.withAlpha(g, locked ? 0.24 : 0.42, () => {
-                g.drawCircle(bx + pedW * 0.5, by + pedH * 0.43, 28, armed ? '#3B0613' : chrome.wellBg);
+            // 2. Subtle Sunken Icon Socket + Large Sculpted Jewel Booster Icon (Clean Icon-Pure Pedestal!)
+            VfxDraw.withAlpha(g, locked ? 0.24 : 0.44, () => {
+                g.drawCircle(bx + pedW * 0.5, by + pedH * 0.5, 31, armed ? '#3B0613' : chrome.wellBg);
             });
             const icTex = this.art.getUiIcon(kind);
             if (icTex) {
-                VfxDraw.withAlpha(g, locked ? 0.42 : 1, () => {
-                    g.drawTexture(icTex, bx + (pedW - 58) * 0.5, by + 11, 58, 58);
+                VfxDraw.withAlpha(g, locked ? 0.36 : 1, () => {
+                    g.drawTexture(icTex, bx + (pedW - 64) * 0.5, by + (pedH - 64) * 0.5, 64, 64);
                 });
             }
 
@@ -2953,39 +2993,59 @@ export class BrickOutRenderer {
                 );
             }
 
-            // 4. Integrated Theme-Harmonious Nameplate Pill
-            const pillW = 102;
-            const pillX = bx + (pedW - pillW) * 0.5;
-            const pillY = by + pedH - 11;
-            this._draw3DCushion(
-                g,
-                pillX,
-                pillY,
-                pillW,
-                24,
-                12,
-                armed ? '#8F1D38' : locked ? '#1C2230' : chrome.wellBot,
-                armed ? '#4D0B1C' : locked ? '#121620' : chrome.wellBg,
-                chrome.cardLip,
-                armed ? '#FECDD3' : locked ? '#525D73' : chrome.subRimTop,
-                armed ? '#9F1239' : locked ? '#323A4A' : chrome.subRimBot,
-                2.5,
-                1.8,
-                false
-            );
-            this._drawDisplayText(
-                g,
-                locked ? `Lv.${spec.unlockLevel}解锁` : armed ? '取消瞄准' : spec.nameZh,
-                bx + pedW * 0.5,
-                pillY + 12,
-                11,
-                locked ? '#94A3B8' : '#FFFFFF',
-                locked ? '#94A3B8' : '#F5E8C8',
-                chrome.textStroke,
-                chrome.textExtrude,
-                1.0,
-                1.0
-            );
+            // 4. Minimalist Status Chip ONLY when Locked (`[🔒] Lv.N`) or Armed (`✕ 取消`) — ZERO idle text clutter!
+            if (locked || armed) {
+                const pillW = 86;
+                const pillX = bx + (pedW - pillW) * 0.5;
+                const pillY = by + pedH - 13;
+                this._draw3DCushion(
+                    g,
+                    pillX,
+                    pillY,
+                    pillW,
+                    24,
+                    12,
+                    armed ? '#BA4B5C' : '#594439',
+                    armed ? '#7D2837' : '#3E2E26',
+                    chrome.cardLip,
+                    armed ? '#FFE0E6' : '#B89E8B',
+                    armed ? '#A8384A' : '#7D6759',
+                    2.0,
+                    1.6,
+                    false
+                );
+                if (locked) {
+                    const lockIc = this.art.getUiIcon('lock');
+                    if (lockIc) g.drawTexture(lockIc, pillX + 10, pillY + 3, 18, 18);
+                    this._drawDisplayText(
+                        g,
+                        `Lv.${spec.unlockLevel}`,
+                        pillX + pillW * 0.5 + 9,
+                        pillY + 12,
+                        11.5,
+                        '#CBD5E1',
+                        '#94A3B8',
+                        chrome.textStroke,
+                        chrome.textExtrude,
+                        1.0,
+                        1.0
+                    );
+                } else {
+                    this._drawDisplayText(
+                        g,
+                        '× 取消',
+                        bx + pedW * 0.5,
+                        pillY + 12,
+                        11.5,
+                        '#FFFFFF',
+                        '#FFE4E6',
+                        '#420715',
+                        '#24030B',
+                        1.0,
+                        1.0
+                    );
+                }
+            }
 
             if (allowHits && !locked) {
                 ctx.registerHit(hitId, bx - 14, dockY - 4, pedW + 28, pedH + 30, () => ctx.onUseBooster(kind));
@@ -3011,18 +3071,18 @@ export class BrickOutRenderer {
         const themeSpec = WORKSHOP_THEME_MAP[ctx.model.profile.equippedTheme] ?? WORKSHOP_THEME_MAP.lego_midnight;
         const casing =
             ribbonVariant === 'crimson'
-                ? { top: '#591628', bot: '#300A14', lip: '#170308' }
-                : { top: themeSpec.boardFrameInner, bot: themeSpec.panelBot, lip: '#090910' };
+                ? { top: '#8C3B48', bot: '#61232E', lip: '#381219' }
+                : { top: themeSpec.boardFrameInner, bot: themeSpec.boardFrameOuter, lip: '#2E1C12' };
 
-        // Boutique Satin Obsidian/Theme Frame + Champagne-Gold Filigree + Warm Archival Vellum Sheet!
+        // Cozy Warm Sunlit Wood Frame + Soft Honey-Cream Trim + Milk-Linen Inner Sheet!
         const shellTex = this.art.get3DModalShellTex(
             mw,
             mh,
             casing.top,
             casing.bot,
             casing.lip,
-            '#FAF5EB',
-            '#EDE0C7'
+            '#FFFBF2',
+            '#F5E8D3'
         );
         if (shellTex) {
             g.drawTexture(shellTex, mx, my, mw, mh + 14);
@@ -3054,12 +3114,12 @@ export class BrickOutRenderer {
         if (onClose) {
             const cx = mx + mw - 40;
             const cy = my - 11;
-            this._drawCommercialButton(g, cx, cy, 46, 44, 'danger', '✕', undefined, ctx.pressedId === 'modal_close', ctx.time, false);
+            this._drawCommercialButton(g, cx, cy, 46, 44, 'danger', '×', undefined, ctx.pressedId === 'modal_close', ctx.time, false);
             ctx.registerHit('modal_close', cx - 8, cy - 8, 62, 60, onClose);
         }
     }
 
-    /** Warm Cream / Mint-Jade / Sunny-Gold 3D Card inside Royal Match Ivory Modal Sheet! */
+    /** Archival Vellum / Celadon-Jade / Warm Champagne-Parchment Card inside Boutique Modal Sheet! */
     private _drawCreamCard(
         g: Laya.Graphics,
         x: number,
@@ -3071,10 +3131,10 @@ export class BrickOutRenderer {
     ): void {
         const p =
             tone === 'mint'
-                ? { top: '#EDFFF2', bot: '#C6F6D5', lip: '#2F9E5E', rTop: '#FFFFFF', rBot: '#68D391', contour: '#1A5E37' }
+                ? { top: '#F4FCF7', bot: '#D5EFE0', lip: '#5FA882', rTop: '#9CD9B9', rBot: '#5CA680', contour: '#246644' }
                 : tone === 'gold'
-                  ? { top: '#FFFDF0', bot: '#FDE68A', lip: '#C97A08', rTop: '#FFFFFF', rBot: '#FBBF24', contour: '#6B3604' }
-                  : { top: '#FFFFFF', bot: '#F8ECD4', lip: '#C8A979', rTop: '#FFFFFF', rBot: '#E6CFA8', contour: '#7A5428' };
+                  ? { top: '#FFFDF7', bot: '#F3DFB0', lip: '#B89048', rTop: '#E8C986', rBot: '#BA9044', contour: '#6B4816' }
+                  : { top: '#FFFFFF', bot: '#F7EFE0', lip: '#C4AB82', rTop: '#DFCBA8', rBot: '#BFA274', contour: '#7A5B32' };
 
         const tex = this.art.get3DCushionCardTex(
             w,
@@ -3085,13 +3145,13 @@ export class BrickOutRenderer {
             p.lip,
             p.rTop,
             p.rBot,
-            5,
-            3.0,
+            3,
+            2.4,
             false,
             p.contour
         );
         if (tex) {
-            g.drawTexture(tex, x, y, Math.round(w), Math.round(h) + 9);
+            g.drawTexture(tex, x, y, Math.round(w), Math.round(h) + 7);
         }
     }
 
@@ -3118,7 +3178,7 @@ export class BrickOutRenderer {
         }
     }
 
-    /** Crisp Espresso / Umber / Jade Native Text on Warm Ivory-Cream Cards (11:1 Contrast, Zero Muddy Outline!) */
+    /** Crisp Espresso / Umber / Jade Luxury Serif Typography on Warm Ivory-Cream Cards (Zero System Font!) */
     private _drawCreamText(
         g: Laya.Graphics,
         text: string,
@@ -3130,7 +3190,7 @@ export class BrickOutRenderer {
     ): void {
         const px = Math.max(10, Math.round(size));
         const ty = cy - px * 0.54;
-        const font = `bold ${px}px ${VfxDraw.getSystemFontFamily()}`;
+        const font = `700 ${px}px ${resolveBrickFontFor(text)}`;
         VfxDraw.withAlpha(g, 0.55, () => {
             g.fillText(text, x, ty + 1, font, '#FFFFFF', align);
         });
@@ -3148,12 +3208,14 @@ export class BrickOutRenderer {
         const mx = (DESIGN_W - mw) * 0.5;
         const my = (DESIGN_H - mh) * 0.5;
         const p = ctx.model.profile;
+        const coinTex = this.art.getCoinIcon();
+        const boltTex = this.art.getUiIcon('bolt');
 
-        this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, '装扮工坊', 'gold', () =>
+        this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, '工坊', 'gold', () =>
             ctx.onOpenModal('none')
         );
 
-        // Warm Caramel Segmented Sub-Tab Tray: 棋匣主题 | 积木材质
+        // Warm Caramel Segmented Sub-Tab Tray: [🎨] 棋匣 | [🧱] 材质
         const tabY = my + 54;
         const isThemes = ctx.workshopTab === 'themes';
         this._drawCreamInsetWell(g, mx + 36, tabY - 6, mw - 72, 62, 22);
@@ -3164,7 +3226,7 @@ export class BrickOutRenderer {
             272,
             48,
             isThemes ? 'amber' : 'ghost',
-            '棋匣底座主题',
+            '棋匣',
             undefined,
             false,
             ctx.time,
@@ -3178,11 +3240,12 @@ export class BrickOutRenderer {
             272,
             48,
             !isThemes ? 'amber' : 'ghost',
-            '凸粒与釉面材质',
+            '材质',
             undefined,
             false,
             ctx.time,
-            false
+            false,
+            'cube'
         );
         ctx.registerHit('ws_tab_themes', mx + 44, tabY, 272, 52, () => ctx.onSetWorkshopTab('themes'));
         ctx.registerHit('ws_tab_finishes', mx + 332, tabY, 272, 52, () => ctx.onSetWorkshopTab('finishes'));
@@ -3212,11 +3275,28 @@ export class BrickOutRenderer {
                 g.drawPath(swX + 23, swY + 23, roundRectPath(30, 30, 7), { fillStyle: BRICK_PALETTE[miniCol].faceTop });
                 g.drawCircle(swX + 38, swY + 37, 7.5, BRICK_PALETTE[miniCol].studTop, 'rgba(255,255,255,0.6)', 1.2);
 
-                this._drawCreamText(g, sp.nameZh, mx + 142, ry + 26, 17.5, '#2C1806', 'left');
-                this._drawCreamText(g, sp.subtitleZh, mx + 142, ry + 52, 12, '#6E4E2E', 'left');
-                this._drawCreamText(g, `★ ${sp.perkZh}`, mx + 142, ry + 77, 12, '#0D7A49', 'left');
+                // Clean Editorial Title + Pure Icon Perk Chips (ZERO 2-line marketing copy!)
+                this._drawCreamText(g, sp.nameZh, mx + 144, ry + 32, 18.5, '#2C1806', 'left');
+                let chipX = mx + 144;
+                const chipY = ry + 56;
+                if (sp.bonusStartFlow > 0) {
+                    g.drawPath(chipX, chipY, roundRectPath(86, 26, 13), { fillStyle: '#D1FAE5' }, { strokeStyle: '#6EE7B7', lineWidth: 1 });
+                    if (boltTex) g.drawTexture(boltTex, chipX + 7, chipY + 4, 18, 18);
+                    this._drawCreamText(g, `+${sp.bonusStartFlow}%`, chipX + 54, chipY + 13, 12.5, '#065F46', 'center');
+                    chipX += 94;
+                }
+                if (sp.bonusCoinPct > 0) {
+                    g.drawPath(chipX, chipY, roundRectPath(86, 26, 13), { fillStyle: '#FEF3C7' }, { strokeStyle: '#FCD34D', lineWidth: 1 });
+                    if (coinTex) g.drawTexture(coinTex, chipX + 7, chipY + 4, 18, 18);
+                    this._drawCreamText(g, `+${sp.bonusCoinPct}%`, chipX + 54, chipY + 13, 12.5, '#92400E', 'center');
+                    chipX += 94;
+                }
+                if (sp.bonusStartFlow === 0 && sp.bonusCoinPct === 0) {
+                    g.drawPath(chipX, chipY, roundRectPath(78, 26, 13), { fillStyle: '#EFE4CE' }, { strokeStyle: '#D4B88A', lineWidth: 1 });
+                    this._drawCreamText(g, '★ 典藏', chipX + 39, chipY + 13, 12, '#6E4E2E', 'center');
+                }
 
-                const btnX = mx + mw - 178;
+                const btnX = mx + mw - 170;
                 const variant: ButtonVariant = equipped
                     ? 'primary'
                     : unlocked
@@ -3224,9 +3304,22 @@ export class BrickOutRenderer {
                       : p.coins >= sp.priceCoins
                         ? 'amber'
                         : 'ghost';
-                const btnLabel = equipped ? '使用中' : unlocked ? '装 备' : `${sp.priceCoins} 金币`;
-                this._drawCommercialButton(g, btnX, ry + 23, 126, 50, variant, btnLabel, undefined, false, ctx.time, false);
-                ctx.registerHit(`theme_${sp.id}`, btnX, ry + 18, 126, 60, () => ctx.onSelectTheme(sp.id));
+                const btnLabel = equipped ? '✓' : unlocked ? '装备' : `${sp.priceCoins}`;
+                this._drawCommercialButton(
+                    g,
+                    btnX,
+                    ry + 23,
+                    118,
+                    50,
+                    variant,
+                    btnLabel,
+                    undefined,
+                    false,
+                    ctx.time,
+                    false,
+                    !equipped && !unlocked ? 'coin' : undefined
+                );
+                ctx.registerHit(`theme_${sp.id}`, btnX, ry + 18, 118, 60, () => ctx.onSelectTheme(sp.id));
             }
         } else {
             for (let i = 0; i < BRICK_FINISHES.length; i++) {
@@ -3237,8 +3330,7 @@ export class BrickOutRenderer {
 
                 this._drawCreamCard(g, mx + 32, ry, mw - 64, 118, 22, equipped ? 'mint' : 'cream');
 
-                // Dark jewel display cushion inside swatch so colorful 3D LEGO block pops brightly!
-                this._draw3DSunkenSlot(g, mx + 48, ry + 17, 84, 84, 18, '#121E4A', '#1B2D6B', 'rgba(255,255,255,0.75)');
+                this._draw3DSunkenSlot(g, mx + 48, ry + 17, 84, 84, 20, '#5E4030', '#4A3123', 'rgba(255,248,236,0.85)');
                 const sampleBl: BoardLayoutMetrics = {
                     rows: 1,
                     cols: 1,
@@ -3267,10 +3359,21 @@ export class BrickOutRenderer {
                     false
                 );
 
-                this._drawCreamText(g, fp.nameZh, mx + 150, ry + 41, 18, '#2C1806', 'left');
-                this._drawCreamText(g, fp.descZh, mx + 150, ry + 74, 12.5, '#6E4E2E', 'left');
+                this._drawCreamText(g, fp.nameZh, mx + 150, ry + 39, 18.5, '#2C1806', 'left');
+                // Pure Visual Material Feature Chips (ZERO prose descriptions!)
+                const tags: Array<{ text: string; bg: string; stroke: string; col: string }> = [];
+                if (fp.hasLegoStuds) tags.push({ text: '● 凸粒', bg: '#E0F2FE', stroke: '#7DD3FC', col: '#0369A1' });
+                if (fp.woodGrainAlpha > 0) tags.push({ text: '◆ 木纹', bg: '#FEF3C7', stroke: '#FCD34D', col: '#92400E' });
+                if (fp.giltInlay) tags.push({ text: '★ 鎏金', bg: '#FEF3C7', stroke: '#F59E0B', col: '#92400E' });
+                if (fp.glossAlpha >= 0.4) tags.push({ text: '◆ 高透', bg: '#EDE9FE', stroke: '#C4B5FD', col: '#5B21B6' });
+                let tx = mx + 150;
+                for (const tg of tags.slice(0, 3)) {
+                    g.drawPath(tx, ry + 64, roundRectPath(74, 26, 13), { fillStyle: tg.bg }, { strokeStyle: tg.stroke, lineWidth: 1 });
+                    this._drawCreamText(g, tg.text, tx + 37, ry + 77, 12, tg.col, 'center');
+                    tx += 82;
+                }
 
-                const btnX = mx + mw - 178;
+                const btnX = mx + mw - 170;
                 const variant: ButtonVariant = equipped
                     ? 'primary'
                     : unlocked
@@ -3278,35 +3381,39 @@ export class BrickOutRenderer {
                       : p.coins >= fp.priceCoins
                         ? 'amber'
                         : 'ghost';
-                const btnLabel = equipped ? '使用中' : unlocked ? '装 备' : `${fp.priceCoins} 金币`;
-                this._drawCommercialButton(g, btnX, ry + 32, 126, 52, variant, btnLabel, undefined, false, ctx.time, false);
-                ctx.registerHit(`finish_${fp.id}`, btnX, ry + 26, 126, 64, () => ctx.onSelectFinish(fp.id));
+                const btnLabel = equipped ? '✓' : unlocked ? '装备' : `${fp.priceCoins}`;
+                this._drawCommercialButton(
+                    g,
+                    btnX,
+                    ry + 32,
+                    118,
+                    52,
+                    variant,
+                    btnLabel,
+                    undefined,
+                    false,
+                    ctx.time,
+                    false,
+                    !equipped && !unlocked ? 'coin' : undefined
+                );
+                ctx.registerHit(`finish_${fp.id}`, btnX, ry + 26, 118, 64, () => ctx.onSelectFinish(fp.id));
             }
         }
 
-        // Wallet Footer Gold-Trimmed Pill + Overlapping 46x46 3D Coin Icon
-        const footW = 236;
+        // Compact Wallet Footer Pill: [🪙] 217 (ZERO "持有金币：" label!)
+        const footW = 162;
         const footX = DESIGN_W * 0.5 - footW * 0.5;
         const footY = my + mh - 68;
         this._drawCreamInsetWell(g, footX, footY, footW, 40, 20);
-        const coinTex = this.art.getCoinIcon();
-        if (coinTex) g.drawTexture(coinTex, footX - 8, footY - 3, 46, 46);
-        this._drawCreamText(
-            g,
-            `持有金币：${p.coins}`,
-            footX + footW * 0.5 + 12,
-            footY + 20,
-            15,
-            '#4A2806',
-            'center'
-        );
+        if (coinTex) g.drawTexture(coinTex, footX - 6, footY - 3, 46, 46);
+        this._drawCreamText(g, `${p.coins}`, footX + footW * 0.5 + 14, footY + 20, 18, '#4A2806', 'center');
     }
 
     private _renderCodexModal(
         g: Laya.Graphics,
         ctx: BrickRenderContext,
         _theme: WorkshopThemeSpec,
-        _chrome: UiChromeTokens
+        chrome: UiChromeTokens
     ): void {
         const mw = 648;
         const mh = 876;
@@ -3314,6 +3421,8 @@ export class BrickOutRenderer {
         const my = (DESIGN_H - mh) * 0.5;
         const p = ctx.model.profile;
         const unlockedCount = getUnlockedCodexCount(p);
+        const coinTex = this.art.getCoinIcon();
+        const lockTex = this.art.getUiIcon('lock');
 
         this._drawRoyalModalShell(
             g,
@@ -3322,98 +3431,128 @@ export class BrickOutRenderer {
             my,
             mw,
             mh,
-            `机关图鉴 (${unlockedCount}/${CODEX_ENTRIES.length})`,
+            `图鉴  ${unlockedCount}/${CODEX_ENTRIES.length}`,
             'azure',
             () => ctx.onOpenModal('none')
         );
 
-        // 3 Plump 3D Milestone Reward Chest Cards (Gold when claimable, Mint when claimed, Cream otherwise)
+        // 3 Compact Icon-First Milestone Chest Cards (584 = 3*186 + 2*13!)
         const msY = my + 56;
         const msW = 186;
         const chestTex = this.art.getUiIcon('chest');
         for (let i = 0; i < CODEX_MILESTONES.length; i++) {
             const ms = CODEX_MILESTONES[i];
-            const bx = mx + 30 + i * (msW + 15);
+            const bx = mx + 32 + i * (msW + 13);
             const claimed = p.claimedCodexMilestones.includes(ms.id);
             const claimable = !claimed && unlockedCount >= ms.requiredCount;
             this._drawCreamCard(g, bx, msY, msW, 82, 18, claimable ? 'gold' : claimed ? 'mint' : 'cream');
             if (chestTex) {
                 VfxDraw.withAlpha(g, claimed ? 0.65 : 1, () => {
-                    g.drawTexture(chestTex, bx + 8, msY + 18, 44, 44);
+                    g.drawTexture(chestTex, bx + 12, msY + 18, 44, 44);
                 });
             }
-            this._drawCreamText(g, ms.titleZh, bx + 56, msY + 28, 13, '#2C1806', 'left');
-            this._drawCreamText(
-                g,
-                claimed ? '✓ 已领取' : claimable ? `点击领 +${ms.rewardCoins}` : `赏金 +${ms.rewardCoins}`,
-                bx + 56,
-                msY + 55,
-                12,
-                claimed ? '#0D7A49' : claimable ? '#B45309' : '#6E4E2E',
-                'left'
-            );
+            this._drawCreamText(g, `${ms.requiredCount} / ${CODEX_ENTRIES.length}`, bx + 64, msY + 28, 15, '#2C1806', 'left');
+            if (claimed) {
+                this._drawCreamText(g, '✓', bx + 66, msY + 55, 16, '#0D7A49', 'left');
+            } else {
+                if (coinTex) g.drawTexture(coinTex, bx + 62, msY + 44, 20, 20);
+                this._drawCreamText(
+                    g,
+                    `+${ms.rewardCoins}`,
+                    bx + 86,
+                    msY + 54,
+                    14,
+                    claimable ? '#B45309' : '#6E4E2E',
+                    'left'
+                );
+            }
             if (claimable) {
                 ctx.registerHit(`ms_${ms.id}`, bx, msY, msW, 84, () => ctx.onClaimCodexMilestone(ms.id));
             }
         }
 
+        // 2 + 2 + 1 Visual Museum Specimen Gallery (ZERO 25-character prose essays!)
         const page = ctx.codexPage === 1 ? 1 : 0;
         const slice = CODEX_ENTRIES.slice(page * 5, page * 5 + 5);
-        const startY = msY + 98;
+        const startY = msY + 100;
+        const cellW = 284;
+        const cellH = 186;
 
         for (let i = 0; i < slice.length; i++) {
             const entry = slice[i];
             const count = p.codexCounts[entry.id] ?? 0;
             const seen = count > 0;
-            const ry = startY + i * 112;
+            const isSpotlight = i === 4;
 
-            this._drawCreamCard(g, mx + 32, ry, mw - 64, 96, 20, seen ? 'cream' : 'cream');
+            if (!isSpotlight) {
+                const col = i % 2;
+                const row = Math.floor(i / 2);
+                const cx = mx + 32 + col * (cellW + 16);
+                const cy = startY + row * (cellH + 16);
+                this._drawCreamCard(g, cx, cy, cellW, cellH, 22, seen ? 'cream' : 'cream');
 
-            // Royal Navy Jewel Icon Socket so colorful LEGO mini-icons pop cleanly!
-            const wellX = mx + 48;
-            const wellY = ry + 16;
-            this._draw3DSunkenSlot(
-                g,
-                wellX,
-                wellY,
-                64,
-                64,
-                16,
-                seen ? '#172E70' : '#C9B38C',
-                seen ? '#24459E' : '#D9C6A3',
-                'rgba(255,255,255,0.8)'
-            );
-            if (seen) {
-                this._drawCodexEntryIcon(g, entry.id, wellX + 32, wellY + 32, entry.accentHex);
+                const wellS = 90;
+                const wellX = cx + (cellW - wellS) * 0.5;
+                const wellY = cy + 26;
+                if (seen) {
+                    this._draw3DSunkenSlot(g, wellX, wellY, wellS, wellS, 22, '#634433', '#4D3325', 'rgba(255,248,236,0.85)');
+                    this._drawCodexEntryIcon(g, entry.id, wellX + wellS * 0.5, wellY + wellS * 0.5, entry.accentHex);
+                    g.drawPath(cx + cellW - 72, cy + 14, roundRectPath(58, 24, 12), { fillStyle: '#D1FAE5' });
+                    this._drawCreamText(g, `×${count}`, cx + cellW - 43, cy + 26, 12.5, '#065F46', 'center');
+                } else {
+                    this._drawCreamInsetWell(g, wellX, wellY, wellS, wellS, 22);
+                    if (lockTex) {
+                        VfxDraw.withAlpha(g, 0.45, () => {
+                            g.drawTexture(lockTex, wellX + 21, wellY + 21, 48, 48);
+                        });
+                    }
+                }
+                this._drawCreamText(
+                    g,
+                    seen ? entry.nameZh : '???',
+                    cx + cellW * 0.5,
+                    cy + 148,
+                    16.5,
+                    seen ? '#2C1806' : '#9C7E54',
+                    'center'
+                );
             } else {
-                this._drawCreamText(g, '?', wellX + 32, wellY + 32, 26, '#7A5A32', 'center');
-            }
+                // 5th Entry: Full-Width Flagship Museum Spotlight Card
+                const sx = mx + 32;
+                const sy = startY + 2 * (cellH + 16);
+                const sw = mw - 64;
+                const sh = 148;
+                this._drawCreamCard(g, sx, sy, sw, sh, 22, seen ? 'gold' : 'cream');
 
-            this._drawCreamText(
-                g,
-                seen ? entry.nameZh : `${entry.categoryZh} · 待发现`,
-                mx + 128,
-                ry + 32,
-                16.5,
-                seen ? '#2C1806' : '#7A5A32',
-                'left'
-            );
-            this._drawCreamText(
-                g,
-                seen ? entry.descZh : '继续推进主线闯关即可自动解锁并收录此机关。',
-                mx + 128,
-                ry + 64,
-                12,
-                seen ? '#6E4E2E' : '#8C6D46',
-                'left'
-            );
-            if (seen) {
-                g.drawPath(mx + mw - 134, ry + 15, roundRectPath(84, 24, 12), { fillStyle: '#D1FAE5' });
-                this._drawCreamText(g, `已解 ${count}`, mx + mw - 92, ry + 27, 11.5, '#065F46', 'center');
+                const wellS = 96;
+                const wellX = sx + 26;
+                const wellY = sy + (sh - wellS) * 0.5;
+                if (seen) {
+                    this._draw3DSunkenSlot(g, wellX, wellY, wellS, wellS, 24, '#634433', '#4D3325', 'rgba(255,248,236,0.85)');
+                    this._drawCodexEntryIcon(g, entry.id, wellX + wellS * 0.5, wellY + wellS * 0.5, entry.accentHex);
+                    g.drawPath(sx + sw - 92, sy + (sh - 32) * 0.5, roundRectPath(70, 32, 16), { fillStyle: '#D1FAE5' });
+                    this._drawCreamText(g, `×${count}`, sx + sw - 57, sy + sh * 0.5, 14.5, '#065F46', 'center');
+                } else {
+                    this._drawCreamInsetWell(g, wellX, wellY, wellS, wellS, 22);
+                    if (lockTex) {
+                        VfxDraw.withAlpha(g, 0.45, () => {
+                            g.drawTexture(lockTex, wellX + 24, wellY + 24, 48, 48);
+                        });
+                    }
+                }
+                this._drawCreamText(
+                    g,
+                    seen ? entry.nameZh : '???',
+                    sx + 148,
+                    sy + sh * 0.5,
+                    20,
+                    seen ? '#2C1806' : '#9C7E54',
+                    'left'
+                );
             }
         }
 
-        const pgY = my + mh - 82;
+        const pgY = my + mh - 80;
         this._drawCommercialButton(
             g,
             mx + 92,
@@ -3421,11 +3560,12 @@ export class BrickOutRenderer {
             216,
             50,
             page === 0 ? 'amber' : 'ghost',
-            '1 · 多联积木篇',
+            '积木',
             undefined,
             false,
             ctx.time,
-            false
+            false,
+            'cube'
         );
         this._drawCommercialButton(
             g,
@@ -3434,11 +3574,12 @@ export class BrickOutRenderer {
             216,
             50,
             page === 1 ? 'amber' : 'ghost',
-            '2 · 进阶机关篇',
+            '机关',
             undefined,
             false,
             ctx.time,
-            false
+            false,
+            'settings'
         );
         ctx.registerHit('codex_p0', mx + 92, pgY, 216, 54, () => ctx.onSetCodexPage(0));
         ctx.registerHit('codex_p1', mx + 340, pgY, 216, 54, () => ctx.onSetCodexPage(1));
@@ -3506,7 +3647,7 @@ export class BrickOutRenderer {
         g: Laya.Graphics,
         ctx: BrickRenderContext,
         _theme: WorkshopThemeSpec,
-        _chrome: UiChromeTokens
+        chrome: UiChromeTokens
     ): void {
         const mw = 632;
         const mh = 622;
@@ -3514,74 +3655,90 @@ export class BrickOutRenderer {
         const my = (DESIGN_H - mh) * 0.5;
         const p = ctx.model.profile;
 
-        this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, '每日委托', 'gold', () => ctx.onOpenModal('none'));
+        this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, '委托', 'gold', () => ctx.onOpenModal('none'));
 
         const coinTex = this.art.getCoinIcon();
         const startY = my + 58;
+        const questMeta: Record<DailyQuestId, { icon: UiIconKind; shortZh: string }> = {
+            clear_bricks: { icon: 'cube', shortZh: '消块' },
+            chokepoint_bursts: { icon: 'bolt', shortZh: '破局' },
+            win_levels: { icon: 'trophy', shortZh: '通关' },
+        };
+
         for (let i = 0; i < p.dailyQuests.length; i++) {
             const q = p.dailyQuests[i];
             const ry = startY + i * 132;
             const ratio = Math.min(1, q.progress / Math.max(1, q.target));
             const ready = !q.claimed && q.progress >= q.target;
+            const qm = questMeta[q.id] ?? { icon: 'cube', shortZh: '委托' };
 
-            this._drawCreamCard(g, mx + 32, ry, mw - 64, 116, 22, ready ? 'mint' : 'cream');
-            this._drawCreamText(g, q.titleZh, mx + 52, ry + 29, 16.5, '#2C1806', 'left');
-            this._drawCreamProgressBar(g, mx + 52, ry + 56, 344, 18, ratio, '#1AC867', '#BBF7D0');
-            if (coinTex) g.drawTexture(coinTex, mx + 50, ry + 81, 24, 24);
-            this._drawCreamText(
-                g,
-                `进度 ${q.progress}/${q.target}   ·   赏金 +${q.rewardCoins} 金币`,
-                mx + 80,
-                ry + 93,
-                12.5,
-                '#6E4E2E',
-                'left'
-            );
+            this._drawCreamCard(g, mx + 32, ry, mw - 64, 114, 22, ready ? 'mint' : 'cream');
 
-            const btnX = mx + mw - 176;
+            // Left Warm Cocoa Jewel Action Cushion (soft & harmonious on cream!)
+            this._draw3DSunkenSlot(g, mx + 48, ry + 25, 64, 64, 18, '#664736', '#4F3526', 'rgba(255,248,236,0.85)');
+            const qIcon = this.art.getUiIcon(qm.icon);
+            if (qIcon) g.drawTexture(qIcon, mx + 57, ry + 34, 46, 46);
+
+            // Center: Minimalist Tag + Cinzel Ratio + Sleek Progress Tube + Inline Coin Chip
+            this._drawCreamText(g, qm.shortZh, mx + 128, ry + 32, 16.5, '#2C1806', 'left');
+            this._drawCreamText(g, `${q.progress} / ${q.target}`, mx + 414, ry + 32, 15, '#5C3A14', 'right');
+            this._drawCreamProgressBar(g, mx + 128, ry + 51, 286, 16, ratio, '#1AC867', '#BBF7D0');
+
+            g.drawPath(mx + 128, ry + 76, roundRectPath(82, 24, 12), { fillStyle: '#FEF3C7' }, { strokeStyle: '#F59E0B', lineWidth: 1 });
+            if (coinTex) g.drawTexture(coinTex, mx + 134, ry + 79, 18, 18);
+            this._drawCreamText(g, `+${q.rewardCoins}`, mx + 178, ry + 88, 13, '#92400E', 'center');
+
+            const btnX = mx + mw - 170;
             const variant: ButtonVariant = q.claimed ? 'ghost' : ready ? 'primary' : 'ghost';
-            const lbl = q.claimed ? '已领取' : ready ? '领 取' : '进行中';
-            this._drawCommercialButton(g, btnX, ry + 30, 122, 52, variant, lbl, undefined, false, ctx.time, ready);
+            const lbl = q.claimed ? '✓' : ready ? '领取' : `${Math.round(ratio * 100)}%`;
+            this._drawCommercialButton(g, btnX, ry + 31, 118, 52, variant, lbl, undefined, false, ctx.time, ready);
             if (ready) {
-                ctx.registerHit(`quest_${q.id}`, btnX, ry + 24, 122, 64, () => ctx.onClaimDailyQuest(q.id));
+                ctx.registerHit(`quest_${q.id}`, btnX, ry + 24, 118, 64, () => ctx.onClaimDailyQuest(q.id));
             }
         }
 
-        // All-Complete Featured Golden Treasure Chest Card
-        const allClaimed = p.dailyQuests.every((q) => q.claimed);
+        // All-Complete Featured Golden Treasure Chest Card (3 visual progress dots + coin chip!)
+        const claimedCount = p.dailyQuests.filter((q) => q.claimed).length;
+        const allClaimed = claimedCount === p.dailyQuests.length;
         const bonusReady = allClaimed && !p.dailyAllBonusClaimed;
         const by = startY + 3 * 132 + 8;
         this._drawCreamCard(g, mx + 32, by, mw - 64, 102, 22, 'gold');
         this._drawCreamInsetWell(g, mx + 46, by + 18, 66, 66, 18);
         const chestTex = this.art.getUiIcon('chest');
         if (chestTex) g.drawTexture(chestTex, mx + 50, by + 22, 58, 58);
-        this._drawCreamText(g, '每日全勤典藏宝箱', mx + 126, by + 35, 17.5, '#4A2404', 'left');
+
+        // 3 Completion Orbs + Cinzel `0 / 3` + Reward Coin Chip
+        for (let k = 0; k < 3; k++) {
+            const lit = k < claimedCount;
+            g.drawCircle(mx + 140 + k * 24, by + 35, 8, lit ? '#16A34A' : '#E2CCA4', lit ? '#BBF7D0' : '#B89458', 1.6);
+        }
+        this._drawCreamText(g, `${claimedCount} / 3`, mx + 226, by + 35, 16, '#4A2404', 'left');
+        if (coinTex) g.drawTexture(coinTex, mx + 128, by + 56, 26, 26);
         this._drawCreamText(
             g,
-            p.dailyAllBonusClaimed
-                ? '今日全勤宝箱大奖已入账！'
-                : `完成全部 3 项委托额外获赠 +${DAILY_ALL_QUEST_BONUS_COINS} 金币`,
-            mx + 126,
-            by + 67,
-            12.5,
-            '#784717',
+            p.dailyAllBonusClaimed ? '✓' : `+${DAILY_ALL_QUEST_BONUS_COINS}`,
+            mx + 162,
+            by + 69,
+            17,
+            p.dailyAllBonusClaimed ? '#0D7A49' : '#92400E',
             'left'
         );
+
         if (bonusReady) {
             this._drawCommercialButton(
                 g,
-                mx + mw - 178,
-                by + 23,
-                126,
+                mx + mw - 170,
+                by + 24,
+                118,
                 54,
                 'amber',
-                '开启宝箱',
+                '开启',
                 undefined,
                 false,
                 ctx.time,
                 true
             );
-            ctx.registerHit('quest_all_bonus', mx + mw - 178, by + 18, 126, 66, ctx.onClaimDailyAllBonus);
+            ctx.registerHit('quest_all_bonus', mx + mw - 170, by + 18, 118, 66, ctx.onClaimDailyAllBonus);
         }
     }
 
@@ -3589,120 +3746,104 @@ export class BrickOutRenderer {
         g: Laya.Graphics,
         ctx: BrickRenderContext,
         _theme: WorkshopThemeSpec,
-        _chrome: UiChromeTokens
+        chrome: UiChromeTokens
     ): void {
         const mw = 564;
-        const mh = 574;
+        const mh = 556;
         const mx = (DESIGN_W - mw) * 0.5;
         const my = (DESIGN_H - mh) * 0.5;
         const p = ctx.model.profile;
 
-        this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, '暂停设置', 'azure', ctx.onTogglePause);
+        this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, '设置', 'azure', ctx.onTogglePause);
 
-        const toggles: Array<{ id: string; label: string; on: boolean; state: string; fn: () => void }> = [
-            { id: 'p_sfx', label: '积木粉碎音效 (ASMR)', on: !p.muted, state: p.muted ? '关闭' : '开启', fn: ctx.onToggleMute },
-            { id: 'p_bgm', label: '工坊背景乐曲 (BGM)', on: p.bgmEnabled, state: p.bgmEnabled ? '开启' : '关闭', fn: ctx.onToggleBgm },
-            { id: 'p_vib', label: '清脆触感震动', on: p.hapticsEnabled, state: p.hapticsEnabled ? '开启' : '关闭', fn: ctx.onToggleHaptics },
+        // 2x2 Visual Icon Toggle Card Grid (Replaces 4 verbose text lines!)
+        const toggles: Array<{ id: string; icon: UiIconKind; label: string; on: boolean; state: string; fn: () => void }> = [
+            { id: 'p_sfx', icon: p.muted ? 'audio_off' : 'audio_on', label: '音效', on: !p.muted, state: p.muted ? 'OFF' : 'ON', fn: ctx.onToggleMute },
+            { id: 'p_bgm', icon: 'music', label: '音乐', on: p.bgmEnabled, state: p.bgmEnabled ? 'ON' : 'OFF', fn: ctx.onToggleBgm },
+            { id: 'p_vib', icon: 'vibrate', label: '震动', on: p.hapticsEnabled, state: p.hapticsEnabled ? 'ON' : 'OFF', fn: ctx.onToggleHaptics },
             {
                 id: 'p_qlt',
-                label: '画面稳帧档位',
+                icon: 'quality',
+                label: '画质',
                 on: ctx.qualityTier !== 'low',
-                state: ctx.qualityTier === 'high' ? '高画质' : ctx.qualityTier === 'medium' ? '均衡' : '稳帧',
+                state: ctx.qualityTier === 'high' ? '高' : ctx.qualityTier === 'medium' ? '中' : '低',
                 fn: ctx.onCycleQuality,
             },
         ];
 
+        const cardW = 236;
+        const cardH = 118;
         for (let i = 0; i < toggles.length; i++) {
             const t = toggles[i];
-            const ry = my + 60 + i * 74;
-            this._drawCreamCard(g, mx + 36, ry, mw - 72, 60, 20, 'cream');
-            this._drawCreamText(g, t.label, mx + 58, ry + 30, 15.5, '#2C1806', 'left');
+            const col = i % 2;
+            const row = Math.floor(i / 2);
+            const cx = mx + 38 + col * (cardW + 16);
+            const cy = my + 60 + row * (cardH + 16);
 
-            // Tactile 3D Candy Pill Slider Switch with 3D White Knob!
-            const swX = mx + mw - 174;
-            const swY = ry + 11;
-            const swW = 116;
-            const swH = 38;
+            this._drawCreamCard(g, cx, cy, cardW, cardH, 24, t.on ? 'mint' : 'cream');
+            this._draw3DSunkenSlot(g, cx + 18, cy + 25, 68, 68, 20, '#664736', '#4F3526', 'rgba(255,248,236,0.85)');
+            const icTex = this.art.getUiIcon(t.icon);
+            if (icTex) {
+                VfxDraw.withAlpha(g, t.on ? 1 : 0.45, () => {
+                    g.drawTexture(icTex, cx + 28, cy + 35, 48, 48);
+                });
+            }
+
+            this._drawCreamText(g, t.label, cx + 154, cy + 38, 18, '#42281A', 'center');
+            const swX = cx + 106;
+            const swY = cy + 62;
+            const swW = 96;
+            const swH = 34;
             const swBtn = this.art.getGlossyButtonTex(
                 swW,
                 swH,
-                t.on ? '#4ADE80' : '#94A3B8',
-                t.on ? '#16A34A' : '#64748B',
-                t.on ? '#15803D' : '#475569',
-                t.on ? '#064E25' : '#334155',
-                0.26,
-                false,
-                t.on ? '#064E25' : '#334155'
+                t.on ? '#39B883' : '#8C7466',
+                t.on ? '#259668' : '#735D50',
+                t.on ? '#197550' : '#5C493E',
+                t.on ? '#0F4D34' : '#3D2F27',
+                0.18,
+                false
             );
             if (swBtn) {
-                g.drawTexture(swBtn, swX, swY - 1, swW, swH + 9);
+                g.drawTexture(swBtn, swX, swY, swW, swH + 8);
             }
-            const knobCx = t.on ? swX + swW - 20 : swX + 20;
-            g.drawCircle(knobCx, swY + 20, 13.5, 'rgba(15, 23, 42, 0.28)');
-            g.drawCircle(knobCx, swY + 18.5, 12.8, '#FFFFFF', t.on ? '#BBF7D0' : '#E2E8F0', 1.5);
             this._drawDisplayText(
                 g,
                 t.state,
-                t.on ? swX + 46 : swX + 70,
-                swY + 19,
-                12.5,
+                swX + swW * 0.5,
+                swY + swH * 0.5,
+                13.5,
                 '#FFFFFF',
-                '#FFFBEB',
-                t.on ? '#064E25' : '#334155',
-                t.on ? '#042F16' : '#1E293B',
-                2.6,
-                1.2
+                '#F8EED6',
+                '#082418',
+                '#051810',
+                1.2,
+                1.0
             );
-            ctx.registerHit(t.id, mx + 36, ry, mw - 72, 62, t.fn);
+            ctx.registerHit(t.id, cx, cy, cardW, cardH + 4, t.fn);
         }
 
-        const btnY = my + 370;
+        const btnY = my + 344;
         this._drawCommercialButton(
             g,
             mx + 42,
             btnY,
             mw - 84,
-            74,
+            76,
             'primary',
-            '继续破局',
+            '继续',
             undefined,
             ctx.pressedId === 'p_resume',
             ctx.time,
             true,
             'play'
         );
-        ctx.registerHit('p_resume', mx + 42, btnY, mw - 84, 78, ctx.onTogglePause);
+        ctx.registerHit('p_resume', mx + 42, btnY, mw - 84, 80, ctx.onTogglePause);
 
-        const subY = btnY + 90;
+        const subY = btnY + 92;
         const halfW = (mw - 100) * 0.5;
-        this._drawCommercialButton(
-            g,
-            mx + 42,
-            subY,
-            halfW,
-            58,
-            'ghost',
-            '重新挑战',
-            undefined,
-            false,
-            ctx.time,
-            false,
-            'undo'
-        );
-        this._drawCommercialButton(
-            g,
-            mx + 58 + halfW,
-            subY,
-            halfW,
-            58,
-            'ghost',
-            '返回大厅',
-            undefined,
-            false,
-            ctx.time,
-            false,
-            'home'
-        );
+        this._drawCommercialButton(g, mx + 42, subY, halfW, 58, 'ghost', '重开', undefined, false, ctx.time, false, 'undo');
+        this._drawCommercialButton(g, mx + 58 + halfW, subY, halfW, 58, 'ghost', '大厅', undefined, false, ctx.time, false, 'home');
         ctx.registerHit('p_restart', mx + 42, subY, halfW, 62, ctx.onRestartLevel);
         ctx.registerHit('p_home', mx + 58 + halfW, subY, halfW, 62, ctx.onReturnTitle);
     }
@@ -3715,8 +3856,8 @@ export class BrickOutRenderer {
     ): void {
         const { model } = ctx;
         const isDeadlock = model.phase === 'deadlock';
-        const mw = 588;
-        const mh = 460;
+        const mw = 564;
+        const mh = 424;
         const mx = (DESIGN_W - mw) * 0.5;
         const my = (DESIGN_H - mh) * 0.5;
 
@@ -3727,54 +3868,36 @@ export class BrickOutRenderer {
             my,
             mw,
             mh,
-            isDeadlock ? '导轨锁死 · 救援' : '差一点就清空了!',
+            isDeadlock ? '解锁救援' : '续步救援',
             'crimson'
         );
 
-        // Warm Cream Summary Showcase Card inside Ruby-Gold Rescue Dialog!
-        this._drawCreamCard(g, mx + 40, my + 60, mw - 80, 152, 22, 'gold');
-        this._drawDisplayText(
-            g,
-            `场上仅剩 ${model.bricks.length} 块积木!`,
-            DESIGN_W * 0.5,
-            my + 108,
-            24,
-            '#FFFFFF',
-            '#FFF3C4',
-            '#7C2D12',
-            '#451A03',
-            4.2,
-            2.4
-        );
-        this._drawCreamInsetWell(g, mx + 64, my + 144, mw - 128, 44, 22);
-        this._drawCreamText(
-            g,
-            isDeadlock
-                ? `立即复位挡路滑块并补充 +${BRICK_RULES.reviveBonusMoves} 步！`
-                : `立即补充 +${BRICK_RULES.reviveBonusMoves} 步，并消融全场冰晶 1 层！`,
-            DESIGN_W * 0.5,
-            my + 166,
-            13.5,
-            '#5C2D06',
-            'center'
-        );
+        // Icon-First Remaining Count + Visual Reward Formula Card (ZERO prose essay!)
+        this._drawCreamCard(g, mx + 40, my + 58, mw - 80, 146, 22, 'gold');
+        const cubeTex = this.art.getUiIcon('cube');
+        if (cubeTex) g.drawTexture(cubeTex, DESIGN_W * 0.5 - 64, my + 74, 48, 48);
+        this._drawCreamText(g, `×${model.bricks.length}`, DESIGN_W * 0.5 + 22, my + 98, 32, '#6E1228', 'center');
 
-        const ctaY = my + 236;
-        const ctaTitle = ctx.isSteamPremium
-            ? `匠心续步 (+${BRICK_RULES.reviveBonusMoves} 步)`
-            : `免费续 +${BRICK_RULES.reviveBonusMoves} 步继续`;
-        const ctaSub = ctx.isSteamPremium
-            ? model.profile.coins >= BRICK_RULES.steamContinueCoinCost
-                ? `消耗 ${BRICK_RULES.steamContinueCoinCost} 金币 · 附赠破冰 1 层`
-                : '本局免费星徽救援'
-            : '观看激励视频 · 保留连胜与当前盘面';
+        this._drawCreamInsetWell(g, mx + 82, my + 140, mw - 164, 44, 22);
+        const stepsTex = this.art.getUiIcon('steps');
+        const auxTex = this.art.getUiIcon(isDeadlock ? 'undo' : 'ice');
+        if (stepsTex) g.drawTexture(stepsTex, DESIGN_W * 0.5 - 108, my + 148, 28, 28);
+        this._drawCreamText(g, `+${BRICK_RULES.reviveBonusMoves}`, DESIGN_W * 0.5 - 54, my + 162, 18, '#5C2D06', 'center');
+        this._drawCreamText(g, '·', DESIGN_W * 0.5, my + 162, 18, '#A67C46', 'center');
+        if (auxTex) g.drawTexture(auxTex, DESIGN_W * 0.5 + 28, my + 148, 28, 28);
+        this._drawCreamText(g, isDeadlock ? '复位' : '-1', DESIGN_W * 0.5 + 84, my + 162, isDeadlock ? 15 : 18, '#0369A1', 'center');
+
+        const ctaY = my + 226;
+        const steamPaid = ctx.isSteamPremium && model.profile.coins >= BRICK_RULES.steamContinueCoinCost;
+        const ctaTitle = `+${BRICK_RULES.reviveBonusMoves} 步`;
+        const ctaSub = steamPaid ? `${BRICK_RULES.steamContinueCoinCost}` : undefined;
 
         this._drawCommercialButton(
             g,
             mx + 46,
             ctaY,
             mw - 92,
-            86,
+            80,
             'primary',
             ctaTitle,
             ctaSub,
@@ -3783,18 +3906,18 @@ export class BrickOutRenderer {
             true,
             ctx.isSteamPremium ? 'bolt' : 'video'
         );
-        ctx.registerHit('rev_confirm', mx + 46, ctaY, mw - 92, 90, ctx.onConfirmRevive);
+        ctx.registerHit('rev_confirm', mx + 46, ctaY, mw - 92, 84, ctx.onConfirmRevive);
 
-        const secY = ctaY + 104;
+        const secY = ctaY + 96;
         if (isDeadlock && model.canUndo()) {
             const hw = (mw - 108) * 0.5;
-            this._drawCommercialButton(g, mx + 46, secY, hw, 54, 'ghost', '撤回一步', undefined, false, ctx.time, false, 'undo');
-            this._drawCommercialButton(g, mx + 62 + hw, secY, hw, 54, 'ghost', '放弃本局', undefined, false, ctx.time, false);
+            this._drawCommercialButton(g, mx + 46, secY, hw, 54, 'ghost', '撤回', undefined, false, ctx.time, false, 'undo');
+            this._drawCommercialButton(g, mx + 62 + hw, secY, hw, 54, 'ghost', '放弃', undefined, false, ctx.time, false);
             ctx.registerHit('rev_undo', mx + 46, secY, hw, 58, ctx.onUndoMove);
             ctx.registerHit('rev_decline', mx + 62 + hw, secY, hw, 58, ctx.onDeclineRevive);
         } else {
-            this._drawCommercialButton(g, mx + 140, secY, mw - 280, 54, 'ghost', '放弃结算', undefined, false, ctx.time, false);
-            ctx.registerHit('rev_decline', mx + 140, secY, mw - 280, 58, ctx.onDeclineRevive);
+            this._drawCommercialButton(g, mx + 150, secY, mw - 300, 54, 'ghost', '放弃', undefined, false, ctx.time, false);
+            ctx.registerHit('rev_decline', mx + 150, secY, mw - 300, 58, ctx.onDeclineRevive);
         }
     }
 
@@ -3806,11 +3929,11 @@ export class BrickOutRenderer {
     ): void {
         const { model } = ctx;
         const mw = 608;
-        const mh = 652;
+        const mh = 626;
         const mx = (DESIGN_W - mw) * 0.5;
         const my = (DESIGN_H - mh) * 0.5;
 
-        const title = model.mode === 'daily' ? '每日棋局破解!' : `第 ${model.levelConfig.levelId} 关 · 完美通关!`;
+        const title = model.mode === 'daily' ? '每日棋局' : `Lv.${model.levelConfig.levelId}`;
         this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, title, 'gold');
 
         // Boutique Satin Velvet Star Showcase Tray matching active theme!
@@ -3831,7 +3954,7 @@ export class BrickOutRenderer {
             false
         );
 
-        // Brushed Champagne-Gold Rating Medallion (SS / S / A)
+        // Brushed Champagne-Gold Rating Medallion (SS / S / A in sculpted Cinzel!)
         const grade =
             model.mode === 'daily'
                 ? computeDailyPercentile(model.score, model.movesLeft, model.maxCombo).grade
@@ -3845,9 +3968,9 @@ export class BrickOutRenderer {
         g.drawCircle(sealX, sealY + 2, 27, 'rgba(0, 0, 0, 0.45)');
         g.drawCircle(sealX, sealY, 26, '#C89238', '#FCECC4', 1.8);
         g.drawCircle(sealX, sealY, 20.5, '#9E6D20', '#F5DFA4', 1.0);
-        this._drawDisplayText(g, grade, sealX, sealY, 18, '#FFFFFF', '#FFF6DC', '#3D2406', '#241402', 1.2, 1.2);
+        this._drawDisplayText(g, grade, sealX, sealY, 19, '#FFFFFF', '#FFF6DC', '#3D2406', '#241402', 1.2, 1.2);
 
-        // 3 Animated 10-Facet Beveled 3D Gold Stars popping over the Sapphire Star Arch!
+        // 3 Animated 10-Facet Beveled 3D Gold Stars
         const starGold = this.art.getStarIcon(true);
         const starEmpty = this.art.getStarIcon(false);
         for (let s = 0; s < 3; s++) {
@@ -3863,118 +3986,115 @@ export class BrickOutRenderer {
             }
         }
 
-        // 2x2 Plump Warm Milk-Cream 3D Stat Tiles
+        // 2x2 Pure Icon + Cinzel Number Stat Tiles (ZERO verbose label bloat!)
         const statY = my + 184;
-        const stats: Array<[string, string]> = [
-            ['总计得分', `${model.score}`],
-            ['步数表现', `${model.movesUsed} / ${model.moveLimit} 步`],
-            ['最高连消', `×${model.maxCombo}`],
-            ['当前连胜', `${model.profile.winStreak} 连胜`],
+        const stats: Array<{ icon: UiIconKind; value: string; accent: string }> = [
+            { icon: 'trophy', value: `${model.score}`, accent: '#2C1806' },
+            { icon: 'steps', value: `${model.movesUsed} / ${model.moveLimit}`, accent: '#2C1806' },
+            { icon: 'bolt', value: `×${model.maxCombo}`, accent: '#0D7A49' },
+            { icon: 'flame', value: `${model.profile.winStreak}`, accent: '#9A3412' },
         ];
-        const flameTex = this.art.getUiIcon('flame');
         const tileW = (mw - 98) * 0.5;
         for (let i = 0; i < stats.length; i++) {
+            const st = stats[i];
             const col = i % 2;
             const row = Math.floor(i / 2);
             const tx = mx + 42 + col * (tileW + 14);
-            const ty = statY + row * 78;
-            this._drawCreamCard(g, tx, ty, tileW, 66, 18, i === 3 ? 'gold' : 'cream');
-            this._drawCreamText(g, stats[i][0], tx + 18, ty + 20, 12, '#7A5428', 'left');
-            if (i === 3 && flameTex) {
-                g.drawTexture(flameTex, tx + 16, ty + 32, 26, 26);
-                this._drawCreamText(g, stats[i][1], tx + 46, ty + 45, 19, '#9A3412', 'left');
-            } else {
-                this._drawCreamText(g, stats[i][1], tx + 18, ty + 45, 19, '#2C1806', 'left');
-            }
+            const ty = statY + row * 74;
+            this._drawCreamCard(g, tx, ty, tileW, 62, 20, i === 3 ? 'gold' : 'cream');
+            this._draw3DSunkenSlot(g, tx + 12, ty + 11, 40, 40, 14, '#664736', '#4F3526', 'rgba(255,248,236,0.85)');
+            const ic = this.art.getUiIcon(st.icon);
+            if (ic) g.drawTexture(ic, tx + 17, ty + 16, 30, 30);
+            this._drawCreamText(g, st.value, tx + tileW * 0.5 + 22, ty + 31, 22, st.accent, 'center');
         }
 
-        // Plump 3D Mint-Gold Coin Payout Banner with Oversized 46x46 3D Milled Star-Coin
-        const coinY = statY + 166;
-        this._drawCreamCard(g, mx + 42, coinY, mw - 84, 56, 22, 'mint');
+        // Compact Iconic Coin Payout Banner: [🪙] +52  (+ [🔥] +12 streak bonus if active)
+        const coinY = statY + 158;
+        this._drawCreamCard(g, mx + 42, coinY, mw - 84, 54, 22, 'mint');
         const coinTex = this.art.getCoinIcon();
-        if (coinTex) g.drawTexture(coinTex, mx + 54, coinY + 5, 46, 46);
-        const coinDesc =
-            model.lastStreakBonusCoins > 0
-                ? `通关赏金 +${model.lastBaseCoinsEarned}  (连胜加成 +${model.lastStreakBonusCoins})`
-                : `通关赏金 +${model.lastTotalCoinsEarned} 金币`;
-        this._drawCreamText(
-            g,
-            model.doubleCoinsClaimedThisRun ? `${coinDesc} · 已翻倍！` : coinDesc,
-            DESIGN_W * 0.5 + 18,
-            coinY + 28,
-            15,
-            '#065F46',
-            'center'
-        );
+        const flameTex = this.art.getUiIcon('flame');
+        if (model.lastStreakBonusCoins > 0) {
+            if (coinTex) g.drawTexture(coinTex, DESIGN_W * 0.5 - 126, coinY + 7, 40, 40);
+            this._drawCreamText(g, `+${model.lastBaseCoinsEarned}`, DESIGN_W * 0.5 - 52, coinY + 27, 21, '#065F46', 'center');
+            if (flameTex) g.drawTexture(flameTex, DESIGN_W * 0.5 + 14, coinY + 11, 32, 32);
+            this._drawCreamText(g, `+${model.lastStreakBonusCoins}`, DESIGN_W * 0.5 + 76, coinY + 27, 19, '#9A3412', 'center');
+        } else {
+            if (coinTex) g.drawTexture(coinTex, DESIGN_W * 0.5 - 58, coinY + 7, 40, 40);
+            this._drawCreamText(g, `+${model.lastTotalCoinsEarned}`, DESIGN_W * 0.5 + 22, coinY + 27, 22, '#065F46', 'center');
+        }
+        if (model.doubleCoinsClaimedThisRun) {
+            g.drawPath(mx + mw - 112, coinY + 14, roundRectPath(56, 26, 13), { fillStyle: '#16A34A' });
+            this._drawDisplayText(g, '×2', mx + mw - 84, coinY + 27, 13, '#FFFFFF', '#ECFDF5', '#064E25', '#042F16', 1.0, 1.0);
+        }
 
-        // Bottom CTAs: Juicy 3D Candy-Emerald Next Level CTA + Sunny-Gold 2x Coin + Royal Home Button
-        const ctaY = coinY + 74;
+        // Bottom CTAs (Clean Single-Line Iconic Buttons — ZERO subtitle prose!)
+        const ctaY = coinY + 72;
         const canDouble = !ctx.isSteamPremium && !model.doubleCoinsClaimedThisRun;
         if (canDouble) {
             this._drawCommercialButton(
                 g,
                 mx + 42,
                 ctaY,
-                222,
-                84,
+                210,
+                78,
                 'amber',
-                '赏金 ×2',
-                `再领 +${model.lastTotalCoinsEarned} 金币`,
+                `×2`,
+                `+${model.lastTotalCoinsEarned}`,
                 ctx.pressedId === 'vic_double',
                 ctx.time,
                 false,
                 'video'
             );
-            ctx.registerHit('vic_double', mx + 42, ctaY, 222, 88, ctx.onClaimDoubleCoins);
+            ctx.registerHit('vic_double', mx + 42, ctaY, 210, 82, ctx.onClaimDoubleCoins);
 
             this._drawCommercialButton(
                 g,
-                mx + 278,
+                mx + 266,
                 ctaY,
-                mw - 320,
-                84,
+                mw - 308,
+                78,
                 'primary',
-                model.mode === 'daily' ? '完成挑战' : `下一关 (Lv.${model.levelConfig.levelId + 1})`,
-                '继续冲击连胜赏金',
+                model.mode === 'daily' ? '完成' : `Lv.${model.levelConfig.levelId + 1}`,
+                undefined,
                 ctx.pressedId === 'vic_next',
                 ctx.time,
                 true,
                 'play'
             );
-            ctx.registerHit('vic_next', mx + 278, ctaY, mw - 320, 88, ctx.onNextLevel);
+            ctx.registerHit('vic_next', mx + 266, ctaY, mw - 308, 82, ctx.onNextLevel);
         } else {
             this._drawCommercialButton(
                 g,
                 mx + 42,
                 ctaY,
                 mw - 84,
-                84,
+                78,
                 'primary',
-                model.mode === 'daily' ? '返回大厅' : `下一关 (第 ${model.levelConfig.levelId + 1} 关)`,
-                '一鼓作气延续连胜火种',
+                model.mode === 'daily' ? '大厅' : `Lv.${model.levelConfig.levelId + 1}`,
+                undefined,
                 ctx.pressedId === 'vic_next',
                 ctx.time,
                 true,
                 'play'
             );
-            ctx.registerHit('vic_next', mx + 42, ctaY, mw - 84, 88, ctx.onNextLevel);
+            ctx.registerHit('vic_next', mx + 42, ctaY, mw - 84, 82, ctx.onNextLevel);
         }
 
         this._drawCommercialButton(
             g,
-            mx + 164,
-            ctaY + 98,
-            mw - 328,
+            mx + 184,
+            ctaY + 94,
+            mw - 368,
             50,
             'ghost',
-            '返回大厅',
+            '大厅',
             undefined,
             false,
             ctx.time,
             false,
             'home'
         );
-        ctx.registerHit('vic_home', mx + 164, ctaY + 98, mw - 328, 54, ctx.onReturnTitle);
+        ctx.registerHit('vic_home', mx + 184, ctaY + 94, mw - 368, 54, ctx.onReturnTitle);
     }
 
     private _renderFailModal(
@@ -3984,58 +4104,49 @@ export class BrickOutRenderer {
         _chrome: UiChromeTokens
     ): void {
         const { model } = ctx;
-        const mw = 564;
-        const mh = 456;
+        const mw = 544;
+        const mh = 414;
         const mx = (DESIGN_W - mw) * 0.5;
         const my = (DESIGN_H - mh) * 0.5;
 
         this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, '步数耗尽', 'crimson');
 
         const pct = Math.round(model.getClearProgress() * 100);
-        this._drawCreamCard(g, mx + 38, my + 60, mw - 76, 162, 22, 'cream');
-        this._drawCreamText(g, `本局已粉碎 ${pct}% 盘面积木`, DESIGN_W * 0.5, my + 100, 21, '#2C1806', 'center');
-        this._drawCreamProgressBar(g, mx + 72, my + 132, mw - 144, 20, pct / 100, '#EE224A', '#FECDD3');
-        this._drawCreamText(
-            g,
-            '破局锦囊：优先拔除横跨多列的 1×3 长梁与带钥匙积木',
-            DESIGN_W * 0.5,
-            my + 186,
-            12.5,
-            '#6E4E2E',
-            'center'
-        );
+        this._drawCreamCard(g, mx + 38, my + 58, mw - 76, 132, 22, 'cream');
+        this._drawCreamText(g, `${pct}%`, DESIGN_W * 0.5, my + 100, 36, '#6E1228', 'center');
+        this._drawCreamProgressBar(g, mx + 74, my + 142, mw - 148, 22, pct / 100, '#EE224A', '#FECDD3');
 
         this._drawCommercialButton(
             g,
             mx + 46,
-            my + 246,
+            my + 214,
             mw - 92,
-            80,
+            78,
             'primary',
-            '重新挑战',
+            '重试',
             undefined,
             ctx.pressedId === 'fail_retry',
             ctx.time,
             true,
             'play'
         );
-        ctx.registerHit('fail_retry', mx + 46, my + 246, mw - 92, 84, ctx.onRestartLevel);
+        ctx.registerHit('fail_retry', mx + 46, my + 214, mw - 92, 82, ctx.onRestartLevel);
 
         this._drawCommercialButton(
             g,
-            mx + 148,
-            my + 344,
-            mw - 296,
+            mx + 162,
+            my + 310,
+            mw - 324,
             52,
             'ghost',
-            '返回大厅',
+            '大厅',
             undefined,
             false,
             ctx.time,
             false,
             'home'
         );
-        ctx.registerHit('fail_home', mx + 148, my + 344, mw - 296, 56, ctx.onReturnTitle);
+        ctx.registerHit('fail_home', mx + 162, my + 310, mw - 324, 56, ctx.onReturnTitle);
     }
 
     // =========================================================================
@@ -4075,7 +4186,7 @@ export class BrickOutRenderer {
                 const ph = Math.max(28, f.size + 12);
                 const px = Math.max(16, Math.min(DESIGN_W - pw - 16, f.x - pw * 0.5));
                 const py = f.y - ph * 0.5;
-                g.drawPath(px, py, roundRectPath(pw, ph, ph * 0.5), { fillStyle: 'rgba(8, 12, 28, 0.88)' }, {
+                g.drawPath(px, py, roundRectPath(pw, ph, ph * 0.5), { fillStyle: 'rgba(62, 38, 25, 0.90)' }, {
                     strokeStyle: f.color,
                     lineWidth: 1.5,
                 });
@@ -4215,7 +4326,7 @@ export class BrickOutRenderer {
         pressed: boolean,
         time: number,
         sheenEnabled: boolean,
-        iconKind?: UiIconKind
+        iconKind?: UiIconKind | 'coin'
     ): void {
         const styles: Record<
             ButtonVariant,
@@ -4233,64 +4344,64 @@ export class BrickOutRenderer {
             }
         > = {
             primary: {
-                top: '#249E6B',
-                mid: '#167A50',
-                bot: '#0E5436',
-                lip: '#072E1D',
-                contour: '#041C11',
-                textBot: '#EBFDF5',
-                textStroke: '#063621',
-                textExtrude: '#041F13',
-                sub: '#D4F7E6',
-                gloss: 0.20,
+                top: '#3BB884',
+                mid: '#26996A',
+                bot: '#1A7A53',
+                lip: '#105237',
+                contour: '#0B3B27',
+                textBot: '#F2FFF9',
+                textStroke: '#104D33',
+                textExtrude: '#0A3623',
+                sub: '#DFFAEF',
+                gloss: 0.24,
             },
             amber: {
-                top: '#D49A3B',
-                mid: '#AD741C',
-                bot: '#7D4E0B',
-                lip: '#452804',
-                contour: '#241402',
-                textBot: '#FFF6DC',
-                textStroke: '#422503',
-                textExtrude: '#261401',
-                sub: '#FCECC8',
-                gloss: 0.20,
+                top: '#F0AE52',
+                mid: '#D98C2B',
+                bot: '#B86E18',
+                lip: '#7D470C',
+                contour: '#542D06',
+                textBot: '#FFF9EC',
+                textStroke: '#663808',
+                textExtrude: '#472504',
+                sub: '#FFF1D4',
+                gloss: 0.24,
             },
             accent: {
-                top: '#3262BA',
-                mid: '#20458F',
-                bot: '#142D63',
-                lip: '#0A1838',
-                contour: '#060E24',
-                textBot: '#EAF2FF',
-                textStroke: '#0B1F4A',
-                textExtrude: '#06122E',
-                sub: '#D4E4FF',
-                gloss: 0.18,
+                top: '#5C91CC',
+                mid: '#4275B0',
+                bot: '#2F598C',
+                lip: '#1E3C63',
+                contour: '#142A47',
+                textBot: '#F0F6FF',
+                textStroke: '#1E3C63',
+                textExtrude: '#142A47',
+                sub: '#E0EDFF',
+                gloss: 0.22,
             },
             danger: {
-                top: '#B82B49',
-                mid: '#8F1B35',
-                bot: '#631023',
-                lip: '#360611',
-                contour: '#1F0309',
-                textBot: '#FFEBF0',
-                textStroke: '#420715',
-                textExtrude: '#24030B',
-                sub: '#FCD6DF',
-                gloss: 0.16,
+                top: '#D4576B',
+                mid: '#B53D51',
+                bot: '#91293B',
+                lip: '#611825',
+                contour: '#450F18',
+                textBot: '#FFF2F4',
+                textStroke: '#5E1824',
+                textExtrude: '#420F18',
+                sub: '#FFE0E6',
+                gloss: 0.20,
             },
             ghost: {
-                top: '#3A455E',
-                mid: '#283145',
-                bot: '#1B2230',
-                lip: '#0E121C',
-                contour: '#080B12',
-                textBot: '#E8EEF8',
-                textStroke: '#101624',
-                textExtrude: '#090D16',
-                sub: '#CBD5E1',
-                gloss: 0.12,
+                top: '#785F51',
+                mid: '#5E483C',
+                bot: '#47352C',
+                lip: '#2E211A',
+                contour: '#211712',
+                textBot: '#FAF0E6',
+                textStroke: '#33231A',
+                textExtrude: '#211610',
+                sub: '#EBD9C8',
+                gloss: 0.16,
             },
         };
 
@@ -4328,7 +4439,11 @@ export class BrickOutRenderer {
             }
         }
 
-        const iconTex = iconKind ? this.art.getUiIcon(iconKind) : null;
+        const iconTex = iconKind
+            ? iconKind === 'coin'
+                ? this.art.getCoinIcon()
+                : this.art.getUiIcon(iconKind)
+            : null;
         const measureBtnTextW = (str: string, sz: number): number => {
             let tw = 0;
             for (let i = 0; i < str.length; i++) {
@@ -4338,7 +4453,7 @@ export class BrickOutRenderer {
         };
 
         if (subLabel) {
-            const mainSize = h >= 86 ? (w < 210 ? 18.5 : 23.5) : h >= 76 ? (w < 210 ? 17.5 : 21) : 17.5;
+            const mainSize = h >= 86 ? (w < 210 ? 18.5 : 23.5) : h >= 76 ? (w < 210 ? 18 : 21) : 17.5;
             const strokePx = mainSize >= 20 ? 4.2 : 3.5;
             const extrudePx = mainSize >= 20 ? 2.4 : 1.8;
             const labelTex = this.art.getDisplayLabelTex(
@@ -4352,8 +4467,8 @@ export class BrickOutRenderer {
                 extrudePx
             );
             const padCompensation = Math.ceil(strokePx + 6) * 2;
-            const textW = labelTex ? Math.max(20, labelTex.w - padCompensation) : measureBtnTextW(label, mainSize);
-            const iconSize = Math.round(mainSize * 1.12);
+            const textW = labelTex ? Math.max(18, labelTex.w - padCompensation) : measureBtnTextW(label, mainSize);
+            const iconSize = Math.max(22, Math.round(mainSize * 1.32));
             const gap = 8;
             const totalW = iconTex ? iconSize + gap + textW : textW;
             const startLeft = x + (w - totalW) * 0.5;
@@ -4380,7 +4495,7 @@ export class BrickOutRenderer {
                 subLabel,
                 x + w * 0.5,
                 y + yPush + h * 0.74,
-                12,
+                13,
                 st.sub,
                 '#FFFFFF',
                 st.textStroke,
@@ -4389,10 +4504,23 @@ export class BrickOutRenderer {
                 1.2
             );
         } else {
-            const mainSize = h >= 70 ? 21.5 : h >= 52 ? 16.5 : 15;
-            const iconSize = Math.round(mainSize * 1.2);
-            const gap = 7;
-            const textW = measureBtnTextW(label, mainSize);
+            const mainSize = h >= 86 ? 25.5 : h >= 70 ? 22 : h >= 52 ? 17 : 15.5;
+            const strokePx = mainSize >= 19 ? 4.0 : 3.3;
+            const extrudePx = mainSize >= 19 ? 2.2 : 1.7;
+            const labelTex = this.art.getDisplayLabelTex(
+                label,
+                mainSize,
+                '#FFFFFF',
+                st.textBot,
+                st.textStroke,
+                st.textExtrude,
+                strokePx,
+                extrudePx
+            );
+            const padCompensation = Math.ceil(strokePx + 6) * 2;
+            const textW = labelTex ? Math.max(18, labelTex.w - padCompensation) : measureBtnTextW(label, mainSize);
+            const iconSize = Math.max(22, Math.round(mainSize * 1.32));
+            const gap = 8;
             const totalW = iconTex ? iconSize + gap + textW : textW;
             const startLeft = x + (w - totalW) * 0.5;
             const mainCy = y + yPush + h * 0.5;
@@ -4410,8 +4538,8 @@ export class BrickOutRenderer {
                 st.textBot,
                 st.textStroke,
                 st.textExtrude,
-                mainSize >= 19 ? 4.0 : 3.3,
-                mainSize >= 19 ? 2.2 : 1.7
+                strokePx,
+                extrudePx
             );
         }
     }
@@ -4496,7 +4624,7 @@ export class BrickOutRenderer {
     ): void {
         const px = Math.max(10, Math.round(size));
         const ty = cy - px * 0.54;
-        const font = `bold ${px}px ${VfxDraw.getSystemFontFamily()}`;
+        const font = `700 ${px}px ${resolveBrickFontFor(text)}`;
         if (tier === 'T1' || (tier === 'T2' && px >= 18)) {
             VfxDraw.drawText(g, text, x, ty, font, color, '#060919', 2.2, align);
         } else {
