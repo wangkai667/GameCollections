@@ -2150,9 +2150,16 @@ export class BrickOutRenderer {
                 }
 
                 if (flareAlpha > 0.05 || isShreddingNow) {
-                    VfxDraw.withAlpha(g, isShreddingNow ? 0.52 : flareAlpha * 0.62, () => {
-                        g.drawPath(rx - 1, ry - 1, roundRectPath(rw + 2, rh + 2, rad + 2), { fillStyle: '#FFFFFF' });
+                    // Exact 1:1 original incandescent white-hot shredder gate segment flash (ZERO blurry halo!)
+                    VfxDraw.withAlpha(g, isShreddingNow ? 0.88 : flareAlpha * 0.68, () => {
+                        g.drawPath(rx, ry, roundRectPath(rw + 0.5, rh + 0.5, Math.max(0, rad)), { fillStyle: '#FFFFFF' });
                     });
+                    if (isShreddingNow) {
+                        g.drawPath(rx + 1, ry + 1, roundRectPath(Math.max(2, rw - 2), Math.max(2, rh - 2), Math.max(0, rad - 1)), undefined, {
+                            strokeStyle: pal.cubeLight,
+                            lineWidth: 2.2,
+                        });
+                    }
                 }
             } else {
                 // Smooth warm rounded wooden bumper cap on closed border segments
@@ -2690,28 +2697,21 @@ export class BrickOutRenderer {
         const ray = model.blockedRay;
         const alpha = Math.max(0, Math.min(1, ray.ttlSec / ray.maxTtlSec));
         const cs = bl.cellSize;
-        const { dr, dc } = DIR_VECTORS[ray.dir];
 
-        VfxDraw.withAlpha(g, alpha * 0.42, () => {
-            for (let i = 0; i < ray.originCells.length; i++) {
-                const st = ray.originCells[i];
-                for (let step = 1; step <= ray.maxAdvanceSteps + 1; step++) {
-                    const nr = st.r + dr * step;
-                    const nc = st.c + dc * step;
-                    if (nr < 0 || nr >= bl.rows || nc < 0 || nc >= bl.cols) break;
-                    g.drawRect(bl.gridLeft + nc * cs + 8, bl.gridTop + nr * cs + 8, cs - 16, cs - 16, '#FB7185');
-                }
-            }
-        });
-
+        // Crisp 1:1 original collision-point contour highlight on the exact blocking cell (ZERO flat pink corridor rectangles!)
         VfxDraw.withAlpha(g, alpha * 0.95, () => {
             for (let i = 0; i < ray.blockingCells.length; i++) {
                 const bc = ray.blockingCells[i];
+                if (bc.r < 0 || bc.r >= bl.rows || bc.c < 0 || bc.c >= bl.cols) continue;
                 const bx = bl.gridLeft + bc.c * cs + 3;
                 const by = bl.gridTop + bc.r * cs + 3;
                 g.drawPath(bx, by, roundRectPath(cs - 6, cs - 6, 10), undefined, {
-                    strokeStyle: '#FFE4E6',
-                    lineWidth: 3.2,
+                    strokeStyle: '#FF3B5C',
+                    lineWidth: 4.5,
+                });
+                g.drawPath(bx + 1.5, by + 1.5, roundRectPath(cs - 9, cs - 9, 8.5), undefined, {
+                    strokeStyle: '#FFFFFF',
+                    lineWidth: 2.0,
                 });
             }
         });
@@ -2773,6 +2773,32 @@ export class BrickOutRenderer {
         g.drawLines(0, 0, [x1 - arm, y1, x1, y1, x1, y1 - arm], col, lw);
     }
 
+    /** Helper: Draws the pre-baked silky directional linear-gradient wake ribbon from `(x1,y1)` (tail=0%) -> `(x2,y2)` (head=100%)! */
+    private _drawTaperedWakeRibbon(
+        g: Laya.Graphics,
+        x1: number,
+        y1: number,
+        x2: number,
+        y2: number,
+        laneWidth: number,
+        colorHex: string,
+        alpha: number
+    ): void {
+        const ribbonTex = this.art.getWakeRibbonTex();
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        if (!ribbonTex || len < 4 || alpha <= 0.02) return;
+
+        const rot = Math.atan2(dy, dx);
+        const mat = this._acquireMatrix();
+        mat.identity();
+        mat.translate(0, -laneWidth * 0.5);
+        mat.rotate(rot);
+        mat.translate(x1, y1);
+        g.drawTexture(ribbonTex, 0, 0, len, laneWidth, mat, Math.min(1, alpha), colorHex);
+    }
+
     private _renderExitingBrickTrailClamped(
         g: Laya.Graphics,
         eb: LiveBrick,
@@ -2788,47 +2814,58 @@ export class BrickOutRenderer {
         const { dr, dc } = DIR_VECTORS[eb.dir];
         const pal = BRICK_PALETTE[eb.color];
         const cs = bl.cellSize;
-        const studOff = cs * 0.21;
         const clampX = (v: number) => Math.max(minX, Math.min(maxX, v));
         const clampY = (v: number) => Math.max(minY, Math.min(maxY, v));
 
-        for (let i = 0; i < eb.cells.length; i++) {
-            const rawX0 = bl.gridLeft + (eb.cells[i].c + 0.5) * cs + iox;
-            const rawY0 = bl.gridTop + (eb.cells[i].r + 0.5) * cs + ioy;
-            const tailLen = Math.min(cs * 2.8, Math.hypot(iox, ioy) + 26);
-            const rawX1 = rawX0 - dc * tailLen;
-            const rawY1 = rawY0 - dr * tailLen;
+        // Draw one clean silky wake ribbon per perpendicular lane (avoids overlapping cell trails!)
+        for (let k = 0; k < eb.shredGateIndices.length; k++) {
+            const lane = eb.shredGateIndices[k];
+            let leadX = 0;
+            let leadY = 0;
+            if (eb.dir === 0) {
+                let maxR = 0;
+                for (const c of eb.cells) if (c.c === lane && c.r > maxR) maxR = c.r;
+                leadX = bl.gridLeft + (lane + 0.5) * cs + iox;
+                leadY = bl.gridTop + (maxR + 0.5) * cs + ioy;
+            } else if (eb.dir === 2) {
+                let minR = bl.rows - 1;
+                for (const c of eb.cells) if (c.c === lane && c.r < minR) minR = c.r;
+                leadX = bl.gridLeft + (lane + 0.5) * cs + iox;
+                leadY = bl.gridTop + (minR + 0.5) * cs + ioy;
+            } else if (eb.dir === 1) {
+                let minC = bl.cols - 1;
+                for (const c of eb.cells) if (c.r === lane && c.c < minC) minC = c.c;
+                leadX = bl.gridLeft + (minC + 0.5) * cs + iox;
+                leadY = bl.gridTop + (lane + 0.5) * cs + ioy;
+            } else {
+                let maxC = 0;
+                for (const c of eb.cells) if (c.r === lane && c.c > maxC) maxC = c.c;
+                leadX = bl.gridLeft + (maxC + 0.5) * cs + iox;
+                leadY = bl.gridTop + (lane + 0.5) * cs + ioy;
+            }
 
-            const x0 = clampX(rawX0);
-            const y0 = clampY(rawY0);
-            const x1 = clampX(rawX1);
-            const y1 = clampY(rawY1);
-            if (Math.hypot(x1 - x0, y1 - y0) < 2) continue;
-
-            const px = -dr * studOff;
-            const py = dc * studOff;
-            VfxDraw.withAlpha(g, 0.90, () => {
-                g.drawLine(clampX(x0 + px), clampY(y0 + py), clampX(x1 + px), clampY(y1 + py), pal.cubeLight, 3.8);
-                g.drawLine(clampX(x0 - px), clampY(y0 - py), clampX(x1 - px), clampY(y1 - py), pal.cubeLight, 3.8);
-                g.drawLine(clampX(x0 + px), clampY(y0 + py), clampX(x1 + px), clampY(y1 + py), '#FFFFFF', 1.8);
-                g.drawLine(clampX(x0 - px), clampY(y0 - py), clampX(x1 - px), clampY(y1 - py), '#FFFFFF', 1.8);
-            });
+            const tailLen = Math.min(cs * 4.5, Math.hypot(iox, ioy) + cs * 0.85);
+            const x2 = clampX(leadX);
+            const y2 = clampY(leadY);
+            const x1 = clampX(leadX - dc * tailLen);
+            const y1 = clampY(leadY - dr * tailLen);
+            this._drawTaperedWakeRibbon(g, x1, y1, x2, y2, cs * 0.96, pal.cubeLight, 0.86);
         }
     }
 
-    /** Persistent Twin Stud-Aligned Neon Laser Wake + Twinkling Grid Stardust across swept dark baseplate */
+    /** 1:1 Original Silky Tapered Corridor Wake Curtain + Dense Twinkling Micro-Stardust across Swept Baseplate */
     private _renderLaserWakesAndStardust(
         g: Laya.Graphics,
         ctx: BrickRenderContext,
         bl: BoardLayoutMetrics
     ): void {
         const cs = bl.cellSize;
-        const studOff = cs * 0.21;
 
         for (let i = 0; i < ctx.laserWakes.length; i++) {
             const wk = ctx.laserWakes[i];
             if (!wk.active) continue;
-            const fade = Math.max(0, 1 - wk.t / wk.dur);
+            const u = Math.max(0, Math.min(1, wk.t / wk.dur));
+            const fade = Math.pow(1 - u, 1.35);
             if (fade <= 0.02) continue;
             const pal = BRICK_PALETTE[wk.color];
 
@@ -2843,75 +2880,74 @@ export class BrickOutRenderer {
                     let maxR = 0;
                     for (const c of wk.originCells) if (c.c === lane && c.r > maxR) maxR = c.r;
                     x1 = bl.gridLeft + (lane + 0.5) * cs;
-                    y1 = bl.gridTop + (maxR + 0.65) * cs;
+                    y1 = bl.gridTop + (maxR + 0.75) * cs;
                     x2 = x1;
-                    y2 = bl.gridTop - 2;
+                    y2 = bl.gridTop;
                 } else if (wk.dir === 2) {
                     let minR = bl.rows - 1;
                     for (const c of wk.originCells) if (c.c === lane && c.r < minR) minR = c.r;
                     x1 = bl.gridLeft + (lane + 0.5) * cs;
-                    y1 = bl.gridTop + (minR + 0.35) * cs;
+                    y1 = bl.gridTop + (minR + 0.25) * cs;
                     x2 = x1;
-                    y2 = bl.gridTop + bl.gridH + 2;
+                    y2 = bl.gridTop + bl.gridH;
                 } else if (wk.dir === 1) {
                     let minC = bl.cols - 1;
                     for (const c of wk.originCells) if (c.r === lane && c.c < minC) minC = c.c;
-                    x1 = bl.gridLeft + (minC + 0.35) * cs;
+                    x1 = bl.gridLeft + (minC + 0.25) * cs;
                     y1 = bl.gridTop + (lane + 0.5) * cs;
-                    x2 = bl.gridLeft + bl.gridW + 2;
+                    x2 = bl.gridLeft + bl.gridW;
                     y2 = y1;
                 } else {
                     let maxC = 0;
                     for (const c of wk.originCells) if (c.r === lane && c.c > maxC) maxC = c.c;
-                    x1 = bl.gridLeft + (maxC + 0.65) * cs;
+                    x1 = bl.gridLeft + (maxC + 0.75) * cs;
                     y1 = bl.gridTop + (lane + 0.5) * cs;
-                    x2 = bl.gridLeft - 2;
+                    x2 = bl.gridLeft;
                     y2 = y1;
                 }
 
-                const isVert = wk.dir === 0 || wk.dir === 2;
-                const ox = isVert ? studOff : 0;
-                const oy = isVert ? 0 : studOff;
-                VfxDraw.withAlpha(g, fade * 0.72, () => {
-                    g.drawLine(x1 - ox, y1 - oy, x2 - ox, y2 - oy, pal.particleHex, 3.8);
-                    g.drawLine(x1 + ox, y1 + oy, x2 + ox, y2 + oy, pal.particleHex, 3.8);
-                });
-                VfxDraw.withAlpha(g, fade * 0.94, () => {
-                    g.drawLine(x1 - ox, y1 - oy, x2 - ox, y2 - oy, '#FFFFFF', 1.8);
-                    g.drawLine(x1 + ox, y1 + oy, x2 + ox, y2 + oy, '#FFFFFF', 1.8);
-                });
+                // Silky tapered gradient corridor wake + crisp bright inner filament (exact 1:1 original look!)
+                this._drawTaperedWakeRibbon(g, x1, y1, x2, y2, cs * 0.96, pal.cubeLight, fade * 0.72);
+                this._drawTaperedWakeRibbon(g, x1, y1, x2, y2, cs * 0.42, '#FFFFFF', fade * 0.58);
             }
         }
 
+        // Dense fine twinkling pixel-stardust lingering across swept dark baseplate (1:1 original signature!)
         for (let i = 0; i < ctx.wakeSparks.length; i++) {
             const sp = ctx.wakeSparks[i];
             if (!sp.active) continue;
             const life = Math.max(0, 1 - sp.t / sp.dur);
-            const twinkle = 0.5 + 0.5 * Math.sin(ctx.time * 28 + sp.phase);
-            const a = life * twinkle;
-            if (a <= 0.04) continue;
+            const twinkle = 0.45 + 0.55 * Math.sin(ctx.time * 24 + sp.phase);
+            const a = Math.pow(life, 0.85) * twinkle;
+            if (a <= 0.05) continue;
+            const r = sp.size * (0.55 + life * 0.55);
             VfxDraw.withAlpha(g, a, () => {
-                const r = sp.size * (0.6 + life * 0.5);
-                g.drawPoly(
-                    sp.x,
-                    sp.y,
-                    [
-                        0, -r * 1.4,
-                        r * 0.4, -r * 0.4,
-                        r * 1.4, 0,
-                        r * 0.4, r * 0.4,
-                        0, r * 1.4,
-                        -r * 0.4, r * 0.4,
-                        -r * 1.4, 0,
-                        -r * 0.4, -r * 0.4,
-                    ],
-                    sp.color
-                );
+                if (sp.size <= 2.3) {
+                    // Crisp bright stardust pinprick square/diamond (exact original glittering dust!)
+                    g.drawRect(sp.x - r * 0.55, sp.y - r * 0.55, r * 1.1, r * 1.1, sp.color);
+                } else {
+                    // Sharp miniature 4-point twinkling star
+                    g.drawPoly(
+                        sp.x,
+                        sp.y,
+                        [
+                            0, -r * 1.35,
+                            r * 0.36, -r * 0.36,
+                            r * 1.35, 0,
+                            r * 0.36, r * 0.36,
+                            0, r * 1.35,
+                            -r * 0.36, r * 0.36,
+                            -r * 1.35, 0,
+                            -r * 0.36, -r * 0.36,
+                        ],
+                        sp.color
+                    );
+                }
             });
         }
     }
 
-    /** White-Hot Plasma Grinder Slit + Frothy Energy Bubbles right along active Shredder Gate Mouths! */
+    /** Crisp Incandescent White-Hot Shredder Blade Contact Seam + Frothy Plastic Micro-Chips! */
     private _renderShredderPlasmaMouths(
         g: Laya.Graphics,
         exiting: readonly LiveBrick[],
@@ -2932,38 +2968,34 @@ export class BrickOutRenderer {
                 let y2 = 0;
 
                 if (eb.dir === 0) {
-                    x1 = bl.gridLeft + idx * cs + 2;
-                    x2 = x1 + cs - 4;
-                    y1 = y2 = bl.gridTop - 3;
+                    x1 = bl.gridLeft + idx * cs + 1;
+                    x2 = x1 + cs - 2;
+                    y1 = y2 = bl.gridTop - 2;
                 } else if (eb.dir === 2) {
-                    x1 = bl.gridLeft + idx * cs + 2;
-                    x2 = x1 + cs - 4;
-                    y1 = y2 = bl.gridTop + bl.gridH + 3;
+                    x1 = bl.gridLeft + idx * cs + 1;
+                    x2 = x1 + cs - 2;
+                    y1 = y2 = bl.gridTop + bl.gridH + 2;
                 } else if (eb.dir === 3) {
-                    y1 = bl.gridTop + idx * cs + 2;
-                    y2 = y1 + cs - 4;
-                    x1 = x2 = bl.gridLeft - 3;
+                    y1 = bl.gridTop + idx * cs + 1;
+                    y2 = y1 + cs - 2;
+                    x1 = x2 = bl.gridLeft - 2;
                 } else {
-                    y1 = bl.gridTop + idx * cs + 2;
-                    y2 = y1 + cs - 4;
-                    x1 = x2 = bl.gridLeft + bl.gridW + 3;
+                    y1 = bl.gridTop + idx * cs + 1;
+                    y2 = y1 + cs - 2;
+                    x1 = x2 = bl.gridLeft + bl.gridW + 2;
                 }
 
-                // Crisp hard-edged grinder slit flash + sharp diamond sparks (ZERO blurry neon tube!)
-                g.drawLine(x1, y1, x2, y2, pal.faceTop, 5.5);
-                g.drawLine(x1, y1, x2, y2, '#FFFFFF', 2.6);
+                // Crisp high-energy shredder cut seam (clean colored bevel + bright pure-white slice core!)
+                g.drawLine(x1, y1, x2, y2, pal.cubeLight, 7.5);
+                g.drawLine(x1, y1, x2, y2, '#FFFFFF', 4.2);
 
-                for (let bIdx = 0; bIdx < 4; bIdx++) {
-                    const u = (bIdx + 0.5) / 4 + Math.sin(time * 42 + bIdx * 2.1 + idx) * 0.08;
-                    const bx = x1 + (x2 - x1) * u + Math.cos(time * 55 + bIdx * 3.7) * 2.2;
-                    const by = y1 + (y2 - y1) * u + Math.sin(time * 55 + bIdx * 2.9) * 2.2;
-                    const sr = 3.2 + ((bIdx + Math.floor(time * 30)) % 2) * 1.4;
-                    g.drawPoly(
-                        bx,
-                        by,
-                        [0, -sr, sr * 0.65, 0, 0, sr, -sr * 0.65, 0],
-                        bIdx % 2 === 0 ? '#FFFFFF' : pal.cubeLight
-                    );
+                // Frothy plastic micro-chips dancing right along the slice edge (1:1 original frothy crunch!)
+                for (let bIdx = 0; bIdx < 6; bIdx++) {
+                    const u = (bIdx + 0.5) / 6 + Math.sin(time * 48 + bIdx * 2.1 + idx) * 0.08;
+                    const bx = x1 + (x2 - x1) * u + Math.cos(time * 58 + bIdx * 3.7) * 3.0;
+                    const by = y1 + (y2 - y1) * u + Math.sin(time * 58 + bIdx * 2.9) * 3.0;
+                    const sr = 2.6 + ((bIdx + Math.floor(time * 36)) % 3) * 1.1;
+                    g.drawRect(bx - sr * 0.5, by - sr * 0.5, sr, sr, bIdx % 2 === 0 ? '#FFFFFF' : pal.cubeLight);
                 }
             }
         }
@@ -3037,12 +3069,13 @@ export class BrickOutRenderer {
                 const s0 = Math.max(0, dist);
                 const s1 = Math.min(len, dist + dashOn);
                 if (s1 > s0 + 0.5) {
-                    g.drawLine(x1 + ux * s0, y1 + uy * s0, x1 + ux * s1, y1 + uy * s1, '#FFFBEB', 3.4);
+                    // Exact 1:1 Video 2 high-contrast gold + deep-navy caution marching ants perimeter!
+                    g.drawLine(x1 + ux * s0, y1 + uy * s0, x1 + ux * s1, y1 + uy * s1, '#FFE054', 3.8);
                 }
                 const g0 = Math.max(0, dist + dashOn);
                 const g1 = Math.min(len, dist + dashPeriod);
                 if (g1 > g0 + 0.5) {
-                    g.drawLine(x1 + ux * g0, y1 + uy * g0, x1 + ux * g1, y1 + uy * g1, '#FACC15', 2.4);
+                    g.drawLine(x1 + ux * g0, y1 + uy * g0, x1 + ux * g1, y1 + uy * g1, '#091126', 3.4);
                 }
                 dist += dashPeriod;
             }

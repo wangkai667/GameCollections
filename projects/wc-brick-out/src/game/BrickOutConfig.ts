@@ -362,10 +362,12 @@ export const BRICK_FEEL = {
     /** Player-favored touch edge forgiveness around bricks (px in 720x1280 space) */
     TOUCH_FORGIVE_PX: 14,
     /** EaseInBack micro-crouch squish before brick rockets into the color shredder gate */
-    SLIDE_ANTICIPATE_SEC: 0.028,
-    SLIDE_ANTICIPATE_PX: 4.0,
-    SLIDE_INIT_SPEED_PX: 1180,
-    SLIDE_ACCEL_PX: 8200,
+    SLIDE_ANTICIPATE_SEC: 0.024,
+    SLIDE_ANTICIPATE_PX: 3.5,
+    SLIDE_INIT_SPEED_PX: 1120,
+    SLIDE_ACCEL_PX: 5800,
+    /** Tactile shredder-blade ingestion speed so every stud visibly slices into the white-hot gate */
+    SHRED_FEED_SPEED_PX: 900,
     /** Tactile finger press-down squish & drag-flick thresholds */
     PRESS_SQUISH_SCALE: 0.92,
     PRESS_SINK_PX: 3.0,
@@ -380,13 +382,13 @@ export const BRICK_FEEL = {
     BLOCKER_SQUASH_SEC: 0.22,
     BLOCKER_FLASH_SEC: 0.095,
     BLOCKED_RAY_SEC: 0.42,
-    MARCHING_ANTS_SEC: 0.85,
-    /** Shredder gate laser wake & 3D cubelet confetti fountain */
-    LASER_WAKE_SEC: 0.34,
-    SHRED_EMIT_INTERVAL_SEC: 0.015,
-    MAX_SHRED_CUBES: 260,
+    MARCHING_ANTS_SEC: 0.95,
+    /** Shredder gate silky stardust wake & abundant 3D cubelet confetti fountain */
+    LASER_WAKE_SEC: 0.46,
+    SHRED_EMIT_INTERVAL_SEC: 0.014,
+    MAX_SHRED_CUBES: 420,
     MAX_LASER_WAKES: 16,
-    MAX_WAKE_SPARKS: 140,
+    MAX_WAKE_SPARKS: 240,
     /** Ice locked / Padlocked gentle rattle duration (zero move penalty) */
     LOCKED_RATTLE_SEC: 0.2,
     /** Micro-hitstop durations (world VFX pause only; NEVER freezes input or UI!) */

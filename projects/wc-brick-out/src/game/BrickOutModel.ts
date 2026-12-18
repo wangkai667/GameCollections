@@ -1400,10 +1400,19 @@ export class BrickOutModel {
                 continue;
             }
 
-            eb.velPx += BRICK_FEEL.SLIDE_ACCEL_PX * dt;
+            if (eb.shredActive) {
+                // Engage tactile shredder-blade ingestion pace so every stud visibly slices into the white-hot gate!
+                // Gently speeds up during rapid chains so fast tapping never feels bottlenecked.
+                const feedCap = BRICK_FEEL.SHRED_FEED_SPEED_PX + Math.min(280, Math.max(0, this.rapidChain - 1) * 70);
+                eb.velPx = Math.min(eb.velPx, feedCap);
+            } else {
+                eb.velPx += BRICK_FEEL.SLIDE_ACCEL_PX * dt;
+            }
             eb.offsetX += dc * eb.velPx * dt;
             eb.offsetY += dr * eb.velPx * dt;
-            eb.stretchScale = Math.min(1.1, 1 + (eb.velPx - BRICK_FEEL.SLIDE_INIT_SPEED_PX) / 11000);
+            eb.stretchScale = eb.shredActive
+                ? 1.0
+                : Math.min(1.08, 1 + Math.max(0, eb.velPx - BRICK_FEEL.SLIDE_INIT_SPEED_PX) / 12000);
 
             // Exact leading & trailing pixel distance remaining to inner mouth of the Color Shredder Gate!
             let minR = Infinity;

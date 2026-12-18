@@ -230,6 +230,7 @@ export class BrickOutArtCache {
     private readonly _uiIcons = new Map<UiIconKind, Laya.Texture>();
     private readonly _particleSprites = new Map<ParticleSpriteKind, Laya.Texture>();
     private _heroLogoTex: Laya.Texture | null = null;
+    private _wakeRibbonTex: Laya.Texture | null = null;
     private _softShadowTex: Laya.Texture | null = null;
     private _stonePillarTex: Laya.Texture | null = null;
     private _iceOverlayTex: Laya.Texture | null = null;
@@ -250,6 +251,7 @@ export class BrickOutArtCache {
         this.getSoftShadow();
         this.getCoinIcon();
         this.getHeroLogo();
+        this.getWakeRibbonTex();
         this.getParticleSprite('spark');
         this.getParticleSprite('streak');
         this.getParticleSprite('shard');
@@ -2473,6 +2475,62 @@ export class BrickOutArtCache {
 
         if (tex) this._particleSprites.set(kind, tex);
         return tex;
+    }
+
+    /**
+     * Pre-baked 1:1 Original Silky Directional Tapered Wake Ribbon (`160x64` horizontal linear fade).
+     * Tail (`x=0`) smoothly tapers to 0% opacity; head (`x=160`) carries saturated luminous curtain +
+     * twin crisp stud-aligned white specular streamers — ZERO hard stick cuts & ZERO circular glow blobs!
+     */
+    public getWakeRibbonTex(): Laya.Texture | null {
+        if (this._wakeRibbonTex) return this._wakeRibbonTex;
+        this._wakeRibbonTex = bakeCanvasToLayaTexture(160, 64, (ctx, w, h) => {
+            // 1. Directional linear-gradient light-curtain (transparent tail -> silky bright head)
+            const bodyGrad = ctx.createLinearGradient(0, 0, w, 0);
+            bodyGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+            bodyGrad.addColorStop(0.28, 'rgba(255, 255, 255, 0.14)');
+            bodyGrad.addColorStop(0.72, 'rgba(255, 255, 255, 0.42)');
+            bodyGrad.addColorStop(0.94, 'rgba(255, 255, 255, 0.62)');
+            bodyGrad.addColorStop(1, 'rgba(255, 255, 255, 0.72)');
+
+            // Soft top/bottom lane edge fade via vertical clip mask so neighboring lanes blend seamlessly
+            ctx.save();
+            ctx.fillStyle = bodyGrad;
+            ctx.fillRect(0, 6, w, h - 12);
+
+            // Fade top & bottom 8px edges smoothly to avoid harsh rectangular strips
+            ctx.globalCompositeOperation = 'destination-in';
+            const edgeMask = ctx.createLinearGradient(0, 0, 0, h);
+            edgeMask.addColorStop(0, 'rgba(255, 255, 255, 0)');
+            edgeMask.addColorStop(0.16, 'rgba(255, 255, 255, 1)');
+            edgeMask.addColorStop(0.84, 'rgba(255, 255, 255, 1)');
+            edgeMask.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = edgeMask;
+            ctx.fillRect(0, 0, w, h);
+            ctx.restore();
+
+            // 2. Signature Twin Stud-Aligned Tapered Specular Core Filaments (exact 1:1 original look!)
+            const filGrad = ctx.createLinearGradient(0, 0, w, 0);
+            filGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+            filGrad.addColorStop(0.22, 'rgba(255, 255, 255, 0.25)');
+            filGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.86)');
+            filGrad.addColorStop(1, 'rgba(255, 255, 255, 1)');
+            ctx.fillStyle = filGrad;
+
+            const drawTaperFilament = (cy: number, halfH: number): void => {
+                ctx.beginPath();
+                ctx.moveTo(4, cy);
+                ctx.lineTo(w, cy - halfH);
+                ctx.lineTo(w, cy + halfH);
+                ctx.closePath();
+                ctx.fill();
+            };
+            // Primary center-stud twin tracks + subtle ultra-fine center glint
+            drawTaperFilament(h * 0.30, 2.4);
+            drawTaperFilament(h * 0.70, 2.4);
+            drawTaperFilament(h * 0.50, 1.5);
+        });
+        return this._wakeRibbonTex;
     }
 
     public getSoftShadow(): Laya.Texture | null {

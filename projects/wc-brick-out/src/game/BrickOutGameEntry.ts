@@ -445,27 +445,10 @@ export class BrickOutGameEntry extends BaseGameEntry {
                                     : pal.gateGlow;
                     }
 
-                    // Escalating Juicy 3D Floating Score Popup!
-                    const scoreColor =
-                        ev.combo >= 7
-                            ? '#F0ABFC'
-                            : ev.combo >= 5
-                              ? '#FF8FA3'
-                              : ev.combo >= 3
-                                ? '#FFE054'
-                                : '#FFFCE0';
-                    const scoreSize = ev.combo >= 7 ? 31 : ev.combo >= 5 ? 28 : ev.combo >= 3 ? 25 : 22;
-                    this._spawnFloatText(
-                        ev.cx,
-                        ev.cy - 18,
-                        ev.combo >= 2 ? `+${ev.scoreGain} ×${ev.combo}` : `+${ev.scoreGain}`,
-                        scoreColor,
-                        scoreSize
-                    );
-
-                    // Timed Rapid-Chain (<0.95s) Adrenaline Escalation: Golden Streak Burst + Edge Speed Lines + Stamp!
+                    // Keep board crystal-clear like the original videos (ZERO per-tap score sticker clutter blocking bricks!)
+                    // Escalate crisp sky-margin flourish only on Timed Rapid-Chain (<0.95s) & Combo Milestones!
                     if (this._richVfxEnabled && ev.rapidChain >= 2) {
-                        this._emitCelebrationParticles(ev.cx, ev.cy, '#FFE054', 10 + ev.rapidChain * 3);
+                        this._emitCelebrationParticles(ev.cx, ev.cy, '#FFE054', 8 + ev.rapidChain * 2);
                     }
                     if (this._richVfxEnabled && ev.rapidChain >= 3) {
                         this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC;
@@ -507,15 +490,17 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     for (let k = 0; k < ev.gateIndices.length; k++) {
                         this._spawnGateFlare(side, ev.gateIndices[k], ev.color);
                     }
-                    // High-Velocity Additive Plasma Streaks & Star Sparks blasting outward from the Shredder Gate Mouth!
-                    this._emitGateImpactParticles(ev.color, ev.dir, ev.gateIndices, ev.combo, false);
-                    const cubeCount = 10 + Math.min(8, ev.combo);
+                    // Crisp outward shredder spray: lush multi-size 3D LEGO cubelets + subtle high-combo faceted shards!
+                    const cubeCount = 14 + Math.min(10, ev.combo);
                     this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, cubeCount);
+                    if (ev.combo >= 2) {
+                        this._emitGateImpactParticles(ev.color, ev.dir, ev.gateIndices, ev.combo, false);
+                    }
                     break;
                 }
                 case 'shred_complete': {
-                    const comboBoost = Math.min(10, this._model.combo);
-                    this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, 14 + comboBoost);
+                    const comboBoost = Math.min(12, this._model.combo);
+                    this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, 18 + comboBoost);
                     this._emitGateImpactParticles(ev.color, ev.dir, ev.gateIndices, this._model.combo, true);
                     break;
                 }
@@ -1287,12 +1272,13 @@ export class BrickOutGameEntry extends BaseGameEntry {
             for (let i = 0; i < this._model.exitingBricks.length; i++) {
                 const eb = this._model.exitingBricks[i];
                 if (eb.shredActive) {
-                    this._emitShredderCubes(eb.color, eb.dir, eb.shredGateIndices, 4);
+                    this._emitShredderCubes(eb.color, eb.dir, eb.shredGateIndices, 6);
                 }
             }
         }
     }
 
+    /** 1:1 Original Abundant 3-Tier Multi-Size 3D Plastic LEGO Cubelet Fountain Spraying Outward from Shredder Gate! */
     private _emitShredderCubes(
         color: BrickColor,
         dir: BrickDir,
@@ -1305,7 +1291,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
         const cs = bl.cellSize;
         const { dr, dc } = DIR_VECTORS[dir];
         const mult = this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.35;
-        const count = Math.max(2, Math.round(perLaneCount * mult));
+        const count = Math.max(3, Math.round(perLaneCount * mult));
         const baseOutAngle = Math.atan2(dr, dc);
 
         for (let gIdx = 0; gIdx < gateIndices.length; gIdx++) {
@@ -1314,40 +1300,52 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 const slot = this._shredCubes[this._shredCubeCursor];
                 this._shredCubeCursor = (this._shredCubeCursor + 1) % this._shredCubes.length;
 
-                const jitterAlongSlot = (Math.random() - 0.5) * (cs - 10);
+                const jitterAlongSlot = (Math.random() - 0.5) * (cs - 6);
                 let sx = 0;
                 let sy = 0;
                 if (dir === 0) {
                     sx = bl.gridLeft + (lane + 0.5) * cs + jitterAlongSlot;
-                    sy = bl.gridTop - 26;
+                    sy = bl.gridTop - 22;
                 } else if (dir === 2) {
                     sx = bl.gridLeft + (lane + 0.5) * cs + jitterAlongSlot;
-                    sy = bl.gridTop + bl.gridH + 26;
+                    sy = bl.gridTop + bl.gridH + 22;
                 } else if (dir === 3) {
-                    sx = bl.gridLeft - 26;
+                    sx = bl.gridLeft - 22;
                     sy = bl.gridTop + (lane + 0.5) * cs + jitterAlongSlot;
                 } else {
-                    sx = bl.gridLeft + bl.gridW + 26;
+                    sx = bl.gridLeft + bl.gridW + 22;
                     sy = bl.gridTop + (lane + 0.5) * cs + jitterAlongSlot;
                 }
 
-                const spread = (Math.random() - 0.5) * 1.38; // Wide juicy 80-deg confetti cone!
+                // 3-tier physical size mix matching exact original videos (micro-crumbs + medium chips + plump 3D cubelets!)
+                const tierRoll = Math.random();
+                const isMicroCrumb = tierRoll < 0.36;
+                const isPlumpCube = tierRoll > 0.74;
+                const spread = (Math.random() - 0.5) * (isMicroCrumb ? 1.65 : 1.38);
                 const ang = baseOutAngle + spread;
-                const speed = 150 + Math.random() * 390;
+                const speed = isMicroCrumb
+                    ? 240 + Math.random() * 320
+                    : isPlumpCube
+                      ? 145 + Math.random() * 250
+                      : 175 + Math.random() * 310;
 
                 slot.active = true;
                 slot.x = sx;
                 slot.y = sy;
                 slot.vx = Math.cos(ang) * speed;
                 slot.vy = Math.sin(ang) * speed;
-                slot.size = 5.2 + Math.random() * 5.8;
+                slot.size = isMicroCrumb
+                    ? 3.2 + Math.random() * 2.0
+                    : isPlumpCube
+                      ? 8.4 + Math.random() * 3.2
+                      : 5.4 + Math.random() * 2.8;
                 slot.angle = Math.random() * Math.PI * 2;
-                slot.spin = (Math.random() - 0.5) * 18;
-                slot.faceHex = k % 4 === 0 ? pal.cubeLight : pal.cubeMid;
-                slot.darkHex = pal.cubeDark;
+                slot.spin = (Math.random() - 0.5) * (isMicroCrumb ? 24 : 16);
+                slot.faceHex = k % 5 === 0 ? '#FFFFFF' : k % 3 === 0 ? pal.cubeLight : pal.cubeMid;
+                slot.darkHex = k % 5 === 0 ? pal.cubeLight : pal.cubeDark;
                 slot.lightHex = '#FFFFFF';
                 slot.t = 0;
-                slot.dur = 0.34 + Math.random() * 0.28;
+                slot.dur = (isMicroCrumb ? 0.36 : 0.44) + Math.random() * 0.28;
             }
         }
     }
@@ -1368,27 +1366,27 @@ export class BrickOutGameEntry extends BaseGameEntry {
         wk.t = 0;
         wk.dur = BRICK_FEEL.LASER_WAKE_SEC;
 
-        // Scatter twinkling micro-stardust across the swept wake corridor!
+        // 1:1 Original Signature Dense Fine Glittering Stardust Pinpricks lingering across swept corridor!
         const pal = BRICK_PALETTE[color];
         const bl = this._model.boardLayout;
         const cs = bl.cellSize;
         const { dr, dc } = DIR_VECTORS[dir];
-        const sparkCount = this._qualityTier === 'low' ? 6 : 16;
+        const sparkCount = this._qualityTier === 'low' ? 10 : Math.min(44, 20 + gateIndices.length * 10);
 
         for (let i = 0; i < sparkCount; i++) {
             const cell = originCells[i % originCells.length];
             const u = Math.random();
-            let sx = bl.gridLeft + (cell.c + 0.2 + Math.random() * 0.6) * cs;
-            let sy = bl.gridTop + (cell.r + 0.2 + Math.random() * 0.6) * cs;
-            if (dir === 0) sy = bl.gridTop + u * (cell.r + 0.5) * cs;
+            let sx = bl.gridLeft + (cell.c + 0.08 + Math.random() * 0.84) * cs;
+            let sy = bl.gridTop + (cell.r + 0.08 + Math.random() * 0.84) * cs;
+            if (dir === 0) sy = bl.gridTop + u * (cell.r + 0.65) * cs;
             else if (dir === 2) {
-                const startY = bl.gridTop + (cell.r + 0.5) * cs;
+                const startY = bl.gridTop + (cell.r + 0.35) * cs;
                 sy = startY + u * (bl.gridTop + bl.gridH - startY);
             } else if (dir === 1) {
-                const startX = bl.gridLeft + (cell.c + 0.5) * cs;
+                const startX = bl.gridLeft + (cell.c + 0.35) * cs;
                 sx = startX + u * (bl.gridLeft + bl.gridW - startX);
             } else {
-                sx = bl.gridLeft + u * (cell.c + 0.5) * cs;
+                sx = bl.gridLeft + u * (cell.c + 0.65) * cs;
             }
 
             const sp = this._wakeSparks[this._wakeSparkCursor];
@@ -1396,13 +1394,13 @@ export class BrickOutGameEntry extends BaseGameEntry {
             sp.active = true;
             sp.x = sx;
             sp.y = sy;
-            sp.vx = dc * 28 + (Math.random() - 0.5) * 24;
-            sp.vy = dr * 28 + (Math.random() - 0.5) * 24;
-            sp.size = 2.6 + Math.random() * 2.4;
+            sp.vx = dc * (18 + Math.random() * 24) + (Math.random() - 0.5) * 18;
+            sp.vy = dr * (18 + Math.random() * 24) + (Math.random() - 0.5) * 18;
+            sp.size = i % 4 === 0 ? 2.6 + Math.random() * 1.1 : 1.5 + Math.random() * 0.8;
             sp.color = i % 2 === 0 ? '#FFFFFF' : pal.cubeLight;
             sp.phase = Math.random() * Math.PI * 2;
             sp.t = 0;
-            sp.dur = 0.26 + Math.random() * 0.2;
+            sp.dur = 0.42 + Math.random() * 0.32;
         }
     }
 
@@ -1506,54 +1504,55 @@ export class BrickOutGameEntry extends BaseGameEntry {
         const { dr, dc } = DIR_VECTORS[dir];
         const mult = (this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.35) * (this._richVfxEnabled ? 1 : 0.6);
 
-        // 1. High-Speed Velocity-Aligned Tapered Speed Needles shooting along slide vector (ZERO blurry glow!)
-        const streakCount = Math.max(5, Math.round((9 + Math.min(10, combo * 2)) * mult));
+        // 1. Sleek Directional Tapered Speed Needles along slide vector (clean on Lv.1 tap, escalates with Combo!)
+        const streakCount = Math.max(3, Math.round((combo >= 2 ? 6 + Math.min(8, combo * 1.5) : 3) * mult));
         const forwardAng = Math.atan2(dr, dc);
         for (let i = 0; i < streakCount; i++) {
             const cell = originCells[i % originCells.length];
             const px = bl.gridLeft + (cell.c + 0.25 + Math.random() * 0.5) * cs;
             const py = bl.gridTop + (cell.r + 0.25 + Math.random() * 0.5) * cs;
-            const isForward = i % 3 !== 0;
-            const spread = (Math.random() - 0.5) * (isForward ? 0.42 : 0.9);
-            const ang = (isForward ? forwardAng : forwardAng + Math.PI) + spread;
-            const spd = (isForward ? 360 : 210) + Math.random() * 260 + combo * 18;
+            const spread = (Math.random() - 0.5) * 0.36;
+            const ang = forwardAng + spread;
+            const spd = 340 + Math.random() * 240 + combo * 16;
             this._emitParticle({
                 x: px,
                 y: py,
                 vx: Math.cos(ang) * spd,
                 vy: Math.sin(ang) * spd,
-                size: 8 + Math.random() * 4.5,
-                endScale: 0.18,
-                color: i % 4 === 0 ? '#FFFFFF' : combo >= 5 ? '#FFE054' : pal.cubeLight,
-                dur: 0.22 + Math.random() * 0.14,
-                gravity: 40,
-                drag: 3.6,
+                size: 6.5 + Math.random() * 3.5,
+                endScale: 0.16,
+                color: i % 3 === 0 ? '#FFFFFF' : combo >= 5 ? '#FFE054' : pal.cubeLight,
+                dur: 0.18 + Math.random() * 0.12,
+                gravity: 20,
+                drag: 4.0,
                 kind: 'streak',
                 additive: true,
             });
         }
 
-        // 2. Crisp Faceted 4-Point Diamond Stars & Glossy Toy Shards across vacated cells!
-        const sparkCount = Math.max(5, Math.round((8 + Math.min(10, combo + rapidChain)) * mult));
-        for (let i = 0; i < sparkCount; i++) {
-            const cell = originCells[i % originCells.length];
-            const px = bl.gridLeft + (cell.c + 0.15 + Math.random() * 0.7) * cs;
-            const py = bl.gridTop + (cell.r + 0.15 + Math.random() * 0.7) * cs;
-            const isShard = i % 3 === 0;
-            this._emitParticle({
-                x: px,
-                y: py,
-                vx: dc * (90 + Math.random() * 145) + (Math.random() - 0.5) * 145,
-                vy: dr * (90 + Math.random() * 145) + (Math.random() - 0.5) * 145 - 35,
-                size: isShard ? 6.5 + Math.random() * 4.5 : 7 + Math.random() * 5,
-                endScale: 0.15,
-                color: i % 3 === 1 ? '#FFFFFF' : rapidChain >= 2 ? '#FFE054' : pal.particleHex,
-                dur: 0.28 + Math.random() * 0.20,
-                gravity: isShard ? 260 : 90,
-                drag: 3.6,
-                kind: isShard ? 'shard' : 'spark',
-                additive: !isShard,
-            });
+        // 2. Upgraded Combo Flourish: Crisp Faceted Diamond Stars & Shards emerge cleanly on Combo >= 2 / Rapid-Chain!
+        if (combo >= 2 || rapidChain >= 2) {
+            const sparkCount = Math.max(3, Math.round((4 + Math.min(8, combo + rapidChain)) * mult));
+            for (let i = 0; i < sparkCount; i++) {
+                const cell = originCells[i % originCells.length];
+                const px = bl.gridLeft + (cell.c + 0.15 + Math.random() * 0.7) * cs;
+                const py = bl.gridTop + (cell.r + 0.15 + Math.random() * 0.7) * cs;
+                const isShard = i % 3 === 0;
+                this._emitParticle({
+                    x: px,
+                    y: py,
+                    vx: dc * (85 + Math.random() * 130) + (Math.random() - 0.5) * 120,
+                    vy: dr * (85 + Math.random() * 130) + (Math.random() - 0.5) * 120 - 30,
+                    size: isShard ? 5.5 + Math.random() * 3.8 : 6 + Math.random() * 4,
+                    endScale: 0.15,
+                    color: i % 3 === 1 ? '#FFFFFF' : rapidChain >= 2 ? '#FFE054' : pal.particleHex,
+                    dur: 0.25 + Math.random() * 0.18,
+                    gravity: isShard ? 260 : 80,
+                    drag: 3.8,
+                    kind: isShard ? 'shard' : 'spark',
+                    additive: !isShard,
+                });
+            }
         }
         void cx;
         void cy;

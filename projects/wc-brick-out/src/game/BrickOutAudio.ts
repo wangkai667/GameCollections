@@ -139,7 +139,7 @@ export class BrickOutAudio {
     public setBgmEnabled(enabled: boolean): void {
         this._bgmEnabled = enabled;
         if (this._bgmBus && this._ctx) {
-            this._bgmBus.gain.setTargetAtTime(enabled ? 0.34 : 0.0001, this._ctx.currentTime, 0.08);
+            this._bgmBus.gain.setTargetAtTime(enabled ? 0.24 : 0.0001, this._ctx.currentTime, 0.08);
         }
     }
 
@@ -180,7 +180,7 @@ export class BrickOutAudio {
                 this._bgmFilter.Q.value = 0.7;
 
                 this._bgmBus = this._ctx.createGain();
-                this._bgmBus.gain.value = this._bgmEnabled ? 0.34 : 0.0001;
+                this._bgmBus.gain.value = this._bgmEnabled ? 0.24 : 0.0001;
 
                 this._bgmBus.connect(this._bgmFilter);
                 this._bgmFilter.connect(this._master);
@@ -218,56 +218,71 @@ export class BrickOutAudio {
         if (!this._ctx || !this._bgmBus || !this._bgmEnabled) return;
         const now = this._ctx.currentTime;
         this._bgmBus.gain.cancelScheduledValues(now);
-        this._bgmBus.gain.setTargetAtTime(0.34 * factor, now, 0.012);
-        this._bgmBus.gain.setTargetAtTime(0.34, now + holdSec, 0.12);
+        this._bgmBus.gain.setTargetAtTime(0.24 * factor, now, 0.012);
+        this._bgmBus.gain.setTargetAtTime(0.24, now + holdSec, 0.12);
     }
 
-    /** Instant 0ms tactile ABS plastic finger-down press click (crisp mechanical keycap switch feel!) */
+    /** Instant 0ms authentic ABS-plastic LEGO tap-down click ("TAK-POP!") */
     public playBrickPress(): void {
         if (!this._ready()) return;
         const now = this._ctx!.currentTime;
         const jitter = 1 + (Math.random() - 0.5) * 0.04;
-        this._tone(1580 * jitter, 920 * jitter, 'sine', 0.11, 0.001, 0.022, now);
-        this._tone(340 * jitter, 205 * jitter, 'triangle', 0.13, 0.001, 0.036, now);
-        this._filteredNoise(2600 * jitter, 1800 * jitter, 'bandpass', 0.06, 0.018, now);
+        // High-Q injection-molded ABS contact transient + hollow plastic stud cavity pop
+        this._tone(2180 * jitter, 1180 * jitter, 'sine', 0.12, 0.001, 0.018, now);
+        this._tone(470 * jitter, 255 * jitter, 'triangle', 0.14, 0.001, 0.028, now);
+        this._filteredNoise(3300 * jitter, 2100 * jitter, 'bandpass', 0.075, 0.014, now, 2.8);
     }
 
     /**
-     * Signature Shredder Gate Gear-Ratchet ASMR Crunch!
-     * Fires per stud row/column as the LEGO block feeds into the glowing shredder blade.
+     * Signature 1:1 Original Viral ASMR Shredder Gate Crunch + Cubelet Shower Clatter!
+     * Fires per stud row feeding into the white-hot gate blade:
+     * 1. 4 ultra-crisp staggered ABS plastic snap grains ("ka-ka-ka-krrrk!")
+     * 2. Snappy mechanical gear-tooth ABS crunch body
+     * 3. Tiny tumbling plastic-cube clatter ticks scattering outside the gate
+     * 4. Upgraded crystalline ascending pop-ding on final tail stud exit!
      */
     public playShredStudCrunch(studIndex: number, totalStuds: number, combo: number): void {
         if (!this._ready()) return;
         const now = this._ctx!.currentTime;
         const jitter = 1 + (Math.random() - 0.5) * 0.05;
-        const stepLift = 1 + (studIndex - 1) * 0.095 + Math.min(0.42, combo * 0.03);
+        const stepLift = 1 + (studIndex - 1) * 0.105 + Math.min(0.45, combo * 0.032);
 
-        // 3 rapid crisp ABS/ceramic crunch grains ("ka-la-pa!")
-        for (let gIdx = 0; gIdx < 3; gIdx++) {
-            const t = now + gIdx * 0.012;
-            const centerHz = (2250 + gIdx * 680) * stepLift * jitter;
-            this._filteredNoise(centerHz, centerHz * 1.3, 'bandpass', 0.14, 0.028, t);
+        // 1. 4 rapid razor-crisp ABS plastic crunch grains ("ka-ka-ka-krrk!")
+        const grainHz = [2250, 3050, 4050, 5150];
+        for (let gIdx = 0; gIdx < grainHz.length; gIdx++) {
+            const t = now + gIdx * 0.0095;
+            const hz = grainHz[gIdx] * stepLift * jitter;
+            this._filteredNoise(hz, hz * 1.24, 'bandpass', 0.155, 0.017, t, 3.2);
+            this._tone(hz * 0.42, hz * 0.24, 'triangle', 0.075, 0.001, 0.015, t);
         }
-        // Meaty tactile shredder gear tooth thump (replaces phone vibration with crisp audio punch!)
-        this._tone(380 * stepLift * jitter, 165 * jitter, 'triangle', 0.19, 0.001, 0.048, now);
-        this._tone(128 * jitter, 58 * jitter, 'sine', 0.16, 0.001, 0.052, now);
 
-        // Final tail-stud exit pop + crystal glass chime sparkle
+        // 2. Tactile mechanical shredder tooth punch (crisp ABS plastic body + tight low weight)
+        this._tone(450 * stepLift * jitter, 195 * jitter, 'triangle', 0.17, 0.001, 0.036, now);
+        this._tone(152 * jitter, 68 * jitter, 'sine', 0.14, 0.001, 0.042, now);
+
+        // 3. Delicate scattered plastic cubelet shower clatter (4 tiny high-pitched ABS bead ticks!)
+        for (let cIdx = 0; cIdx < 4; cIdx++) {
+            const ct = now + 0.032 + cIdx * (0.018 + Math.random() * 0.012);
+            const chz = (3400 + Math.random() * 2400) * (1 + Math.min(0.25, combo * 0.02));
+            this._tone(chz, chz * 0.72, 'sine', 0.042 * (1 - cIdx * 0.16), 0.001, 0.014, ct);
+        }
+
+        // 4. Final tail-stud clear: sparkling ascending pentatonic pop-ding!
         if (studIndex >= totalStuds) {
             const scaleIdx = Math.min(PENTATONIC_HZ.length - 1, Math.max(0, combo));
             const sparkleHz = PENTATONIC_HZ[scaleIdx] * 2;
-            this._tone(sparkleHz, sparkleHz * 1.04, 'sine', 0.11, 0.002, 0.13, now + 0.016);
-            this._tone(sparkleHz * 1.5, sparkleHz * 1.5, 'triangle', 0.055, 0.002, 0.11, now + 0.028);
+            this._tone(sparkleHz * 0.94, sparkleHz * 1.03, 'sine', 0.13, 0.002, 0.14, now + 0.018);
+            this._tone(sparkleHz * 1.5, sparkleHz * 1.52, 'triangle', 0.06, 0.002, 0.11, now + 0.028);
         }
     }
 
     /**
-     * 5-Layer Juicy Slide-Out Satisfaction Engine (ZERO vibration needed!):
-     * 1. Punchy sub-bass kinetic thump
-     * 2. Addictive candy-suction "BLOOP-POP!" release chirp
-     * 3. Silky high-speed slipstream track whoosh
-     * 4. Escalating 2-octave pentatonic marimba + harmonic shimmer
-     * 5. Timed Rapid-Chain (<0.95s) rhythmic snap & sparkle overtone!
+     * 1:1 Original ABS-Plastic Rail Slide-Out + Upgraded Escalating Combo Harmonics:
+     * 1. Snappy hollow ABS suction-release "POP!" chirp
+     * 2. Silky high-speed plastic-on-track glide zip ("zwooop!")
+     * 3. Tight low kinetic launch weight (replaces phone buzz!)
+     * 4. Rising 2-octave glossy toy-marimba pitch scale + combo harmonic bloom (x3 / x5 / x7+)
+     * 5. Rapid-Chain (<0.95s) crisp rhythmic snap & sparkle overtone!
      */
     public playBrickSlideOut(combo: number, cellCount = 2, rapidChain = 1): void {
         if (!this._ready()) return;
@@ -278,53 +293,51 @@ export class BrickOutAudio {
         const scaleIdx = Math.min(PENTATONIC_HZ.length - 1, Math.max(0, combo - 1));
         const noteHz = PENTATONIC_HZ[scaleIdx] * jitter;
         const comboBoost = Math.min(1, (combo - 1) / 8);
-        const rapidLift = Math.min(0.28, Math.max(0, rapidChain - 1) * 0.055);
+        const rapidLift = Math.min(0.3, Math.max(0, rapidChain - 1) * 0.06);
 
-        // Layer 1: Visceral Sub-Bass Launch Kick (physical punch without buzzing phone!)
-        const kickStart = Math.max(118, 152 - cellCount * 8) * jitter;
-        this._tone(kickStart, 48, 'sine', 0.27 + comboBoost * 0.07, 0.002, 0.092, now);
-        this._tone(kickStart * 1.45, kickStart * 0.72, 'triangle', 0.16, 0.002, 0.072, now);
+        // Layer 1: Authentic Original Hollow ABS Suction "POP!" Release
+        const popStart = (290 + comboBoost * 110) * (1 + rapidLift) * jitter;
+        const popEnd = popStart * 2.35;
+        this._tone(popStart, popEnd, 'sine', 0.22, 0.0015, 0.038, now);
+        this._tone(popStart * 1.6, popEnd * 1.35, 'triangle', 0.09, 0.0015, 0.024, now + 0.003);
 
-        // Layer 2: Signature Juicy Suction "BLOOP-POP!" Chirp
-        const popStart = (240 + comboBoost * 95) * (1 + rapidLift) * jitter;
-        const popEnd = popStart * 2.45;
-        this._tone(popStart, popEnd, 'sine', 0.19, 0.002, 0.044, now + 0.005);
-
-        // Layer 3: Crisp Silky Track Glide Whoosh (brighter on rapid chain!)
+        // Layer 2: Silky Plastic-on-Track High-Speed Glide Zip ("zwooop!")
         this._filteredNoise(
-            820 * (1 + rapidLift),
-            (2800 + comboBoost * 900) * (1 + rapidLift),
+            1350 * (1 + rapidLift),
+            (4300 + comboBoost * 1100) * (1 + rapidLift),
             'bandpass',
-            0.105 + Math.min(0.05, rapidLift * 0.2),
-            0.105,
-            now + 0.008
+            0.12 + Math.min(0.05, rapidLift * 0.18),
+            0.09,
+            now + 0.005,
+            2.1
         );
 
-        // Layer 4: Ascending 2-Octave Pentatonic Marimba + Progressive Harmonic Layers
-        this._tone(noteHz, noteHz * 1.003, 'sine', 0.25, 0.002, 0.19, now + 0.01);
-        this._tone(noteHz * 2, noteHz * 2, 'triangle', 0.08, 0.002, 0.09, now + 0.01);
+        // Layer 3: Tight Kinetic Body Weight (clean punch, zero muddy boom!)
+        const kickStart = Math.max(122, 160 - cellCount * 7) * jitter;
+        this._tone(kickStart, 56, 'sine', 0.21 + comboBoost * 0.05, 0.002, 0.075, now);
+
+        // Layer 4: Escalating Glossy Toy-Pop Pitch Ladder + Progressive Harmonic Overtones
+        this._tone(noteHz, noteHz * 1.004, 'sine', 0.24, 0.002, 0.17, now + 0.008);
+        this._tone(noteHz * 2, noteHz * 2, 'triangle', 0.085, 0.002, 0.08, now + 0.008);
 
         if (combo >= 3) {
-            // Warm harmonic 5th shimmer
-            this._tone(noteHz * 1.498, noteHz * 1.502, 'sine', 0.10, 0.004, 0.22, now + 0.02);
+            this._tone(noteHz * 1.498, noteHz * 1.503, 'sine', 0.105, 0.003, 0.20, now + 0.018);
         }
         if (combo >= 5) {
-            // Sparkling crystal glass-bell octave chime
-            this._tone(noteHz * 2.0, noteHz * 2.01, 'sine', 0.09, 0.003, 0.25, now + 0.028);
+            this._tone(noteHz * 2.0, noteHz * 2.012, 'sine', 0.095, 0.003, 0.23, now + 0.026);
         }
         if (combo >= 7) {
-            // Euphoric 9th overdrive shimmer
-            this._tone(noteHz * 2.245, noteHz * 2.25, 'sine', 0.075, 0.004, 0.28, now + 0.04);
+            this._tone(noteHz * 2.245, noteHz * 2.255, 'sine', 0.08, 0.003, 0.26, now + 0.036);
         }
 
-        // Layer 5: Timed Rapid-Chain Rhythmic Finger-Snap & Fast Sparkle!
+        // Layer 5: Rapid-Chain (<0.95s) Crisp Snap & Fast Sparkle Bell!
         if (rapidChain >= 2) {
-            this._filteredNoise(3200 * (1 + rapidLift), 5200 * (1 + rapidLift), 'highpass', 0.11, 0.032, now + 0.015);
-            this._tone(1180 * (1 + rapidLift), 760, 'triangle', 0.10, 0.001, 0.028, now + 0.015);
+            this._filteredNoise(3600 * (1 + rapidLift), 5800 * (1 + rapidLift), 'highpass', 0.105, 0.026, now + 0.012, 1.8);
+            this._tone(1320 * (1 + rapidLift), 880, 'triangle', 0.095, 0.001, 0.024, now + 0.012);
         }
         if (rapidChain >= 4) {
             const fastBell = Math.min(3520, noteHz * 1.5);
-            this._tone(fastBell, fastBell * 1.25, 'sine', 0.095, 0.002, 0.14, now + 0.035);
+            this._tone(fastBell, fastBell * 1.24, 'sine', 0.095, 0.002, 0.13, now + 0.032);
         }
     }
 
@@ -356,20 +369,22 @@ export class BrickOutAudio {
         this._filteredNoise(3800, 6200, 'highpass', 0.09, 0.12, now + 0.04);
     }
 
-    /** Crisp woody clack + metallic ping if hitting stone pillar or brass gate wall */
+    /** Authentic 1:1 Hollow ABS Plastic Double-Knock Bounce ("tok-tok!") + Error Thud */
     public playBlockedBump(hitObstacle: boolean, hitClosedGate: boolean): void {
         if (!this._ready()) return;
         const now = this._ctx!.currentTime;
         const jitter = 1 + (Math.random() - 0.5) * 0.06;
 
-        // Low wood knock
-        this._tone(220 * jitter, 102 * jitter, 'triangle', 0.22, 0.002, 0.08, now);
-        // High transient wood clack
-        this._filteredNoise(1800, 1400, 'bandpass', 0.1, 0.04, now);
+        // Primary hard ABS plastic impact clack
+        this._tone(520 * jitter, 255 * jitter, 'triangle', 0.20, 0.0015, 0.045, now);
+        this._filteredNoise(2200 * jitter, 1500 * jitter, 'bandpass', 0.12, 0.028, now, 2.6);
+        // Subtle elastic rebound double-knock ("tok-tok!") + low penalty cue
+        this._tone(380 * jitter, 210 * jitter, 'triangle', 0.12, 0.0015, 0.038, now + 0.048);
+        this._tone(185 * jitter, 102 * jitter, 'sine', 0.21, 0.002, 0.088, now + 0.012);
 
         if (hitObstacle || hitClosedGate) {
-            const metalHz = hitClosedGate ? 1320 : 880;
-            this._tone(metalHz * jitter, metalHz * 0.96, 'sine', 0.09, 0.001, 0.11, now + 0.008);
+            const metalHz = hitClosedGate ? 1360 : 940;
+            this._tone(metalHz * jitter, metalHz * 0.94, 'sine', 0.095, 0.001, 0.095, now + 0.006);
         }
         this.duckBgmLowpass(560, 0.21);
     }
@@ -575,14 +590,15 @@ export class BrickOutAudio {
         filterType: BiquadFilterType,
         peakGain: number,
         durSec: number,
-        startTime: number
+        startTime: number,
+        qValue = 1.6
     ): void {
         if (!this._ctx || !this._master || !this._noiseBuffer) return;
         const src = this._ctx.createBufferSource();
         src.buffer = this._noiseBuffer;
         const flt = this._ctx.createBiquadFilter();
         flt.type = filterType;
-        flt.Q.value = 1.6;
+        flt.Q.value = qValue;
         flt.frequency.setValueAtTime(startHz, startTime);
         if (Math.abs(endHz - startHz) > 10) {
             flt.frequency.exponentialRampToValueAtTime(Math.max(80, endHz), startTime + durSec);
