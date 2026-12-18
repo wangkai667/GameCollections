@@ -213,7 +213,7 @@ export interface BakedDisplayLabel {
     h: number;
 }
 
-export type ParticleSpriteKind = 'glow' | 'spark' | 'streak' | 'shard' | 'puff';
+export type ParticleSpriteKind = 'spark' | 'streak' | 'shard';
 
 export class BrickOutArtCache {
     private readonly _backdrops = new Map<WorkshopThemeId, Laya.Texture>();
@@ -250,11 +250,9 @@ export class BrickOutArtCache {
         this.getSoftShadow();
         this.getCoinIcon();
         this.getHeroLogo();
-        this.getParticleSprite('glow');
         this.getParticleSprite('spark');
         this.getParticleSprite('streak');
         this.getParticleSprite('shard');
-        this.getParticleSprite('puff');
 
         const icons: UiIconKind[] = [
             'flame',
@@ -1151,15 +1149,7 @@ export class BrickOutArtCache {
             const cx = lw * 0.5;
             const ty = 86;
 
-            // 1. Radiant Sunny Glow Aura behind logo
-            const aura = ctx.createRadialGradient(cx, ty, 18, cx, ty, 290);
-            aura.addColorStop(0, 'rgba(255, 248, 200, 0.46)');
-            aura.addColorStop(0.52, 'rgba(130, 214, 255, 0.16)');
-            aura.addColorStop(1, 'rgba(255, 255, 255, 0)');
-            ctx.fillStyle = aura;
-            ctx.fillRect(0, 0, lw, lh);
-
-            // 2. 4 Playful Tilted 3D LEGO Mini-Bricks peeking behind the logo corners!
+            // 1. 4 Playful Tilted 3D LEGO Mini-Bricks peeking behind the logo corners (ZERO blurry aura!)
             const drawMiniBlock = (
                 bx: number,
                 by: number,
@@ -1618,15 +1608,18 @@ export class BrickOutArtCache {
                 ctx.strokeStyle = '#FCECC4';
                 ctx.stroke();
             } else if (kind === 'hint') {
-                // Faceted Crystal & Brushed-Gold Astrolabe Beacon
-                const glow = ctx.createRadialGradient(cx, 33, 3, cx, 33, 24);
-                glow.addColorStop(0, 'rgba(254, 243, 199, 0.85)');
-                glow.addColorStop(0.55, 'rgba(125, 211, 252, 0.45)');
-                glow.addColorStop(1, 'rgba(2, 132, 199, 0)');
-                ctx.fillStyle = glow;
-                ctx.beginPath();
-                ctx.arc(cx, 33, 24, 0, Math.PI * 2);
-                ctx.fill();
+                // Crisp Glossy Toy Lightbulb with Sharp Golden Rays (ZERO fuzzy radial glow!)
+                ctx.strokeStyle = '#F59E0B';
+                ctx.lineWidth = 3.0;
+                ctx.lineCap = 'round';
+                for (const ang of [-Math.PI * 0.82, -Math.PI * 0.5, -Math.PI * 0.18, Math.PI * 0.05, Math.PI * 0.95]) {
+                    const r0 = 21;
+                    const r1 = 27;
+                    ctx.beginPath();
+                    ctx.moveTo(cx + Math.cos(ang) * r0, 32 + Math.sin(ang) * r0);
+                    ctx.lineTo(cx + Math.cos(ang) * r1, 32 + Math.sin(ang) * r1);
+                    ctx.stroke();
+                }
 
                 ctx.beginPath();
                 ctx.arc(cx, 32, 15.5, Math.PI * 0.78, Math.PI * 0.22, false);
@@ -1634,13 +1627,13 @@ export class BrickOutArtCache {
                 ctx.lineTo(cx - 7.5, 51);
                 ctx.closePath();
                 const bulb = ctx.createLinearGradient(0, 16, 0, 51);
-                bulb.addColorStop(0, '#FFFFFF');
-                bulb.addColorStop(0.55, '#BAE6FD');
-                bulb.addColorStop(1, '#38BDF8');
+                bulb.addColorStop(0, '#FFFBEB');
+                bulb.addColorStop(0.55, '#7DD3FC');
+                bulb.addColorStop(1, '#0284C7');
                 ctx.fillStyle = bulb;
                 ctx.fill();
-                ctx.lineWidth = 1.3;
-                ctx.strokeStyle = '#FCECC4';
+                ctx.lineWidth = 2.0;
+                ctx.strokeStyle = '#0B357A';
                 ctx.stroke();
 
                 ctx.shadowColor = 'transparent';
@@ -2355,46 +2348,21 @@ export class BrickOutArtCache {
             }
             ctx.restore();
 
-            // 3. Radiant Center-Upper Sunlit Halo (frames logo & center stage!)
-            const sunLight = ctx.createRadialGradient(cx, h * 0.24, 30, cx, h * 0.32, w * 0.82);
-            sunLight.addColorStop(
-                0,
-                isSky ? 'rgba(214, 245, 255, 0.36)' : isNight ? 'rgba(156, 194, 255, 0.22)' : 'rgba(255, 238, 194, 0.24)'
-            );
-            sunLight.addColorStop(0.58, isSky ? 'rgba(110, 200, 255, 0.10)' : 'rgba(255, 224, 172, 0.06)');
-            sunLight.addColorStop(1, isSky ? 'rgba(10, 34, 102, 0.26)' : 'rgba(18, 8, 4, 0.32)');
-            ctx.fillStyle = sunLight;
+            // 3. Clean Vertical Depth Framing (ZERO blurry halo blobs or fuzzy bokeh circles!)
+            const depthShade = ctx.createLinearGradient(0, 0, 0, h);
+            depthShade.addColorStop(0, isSky ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 245, 220, 0.04)');
+            depthShade.addColorStop(0.65, 'rgba(0, 0, 0, 0)');
+            depthShade.addColorStop(1, isSky ? 'rgba(8, 28, 86, 0.22)' : 'rgba(14, 6, 3, 0.26)');
+            ctx.fillStyle = depthShade;
             ctx.fillRect(0, 0, w, h);
-
-            // 4. Playful Subtle Floating Glossy Toy Bokeh Bubbles along margins
-            const bubbles: Array<[number, number, number, number]> = [
-                [64, 178, 34, 0.16],
-                [658, 168, 42, 0.15],
-                [50, 560, 28, 0.13],
-                [672, 608, 36, 0.13],
-                [88, 930, 44, 0.11],
-                [636, 956, 32, 0.11],
-                [146, 260, 14, 0.18],
-                [584, 246, 16, 0.18],
-            ];
-            for (const [bx, by, br, a] of bubbles) {
-                const bg = ctx.createRadialGradient(bx - br * 0.25, by - br * 0.25, 2, bx, by, br);
-                bg.addColorStop(0, `rgba(255, 255, 255, ${(a * 1.4).toFixed(2)})`);
-                bg.addColorStop(0.7, `rgba(204, 238, 255, ${(a * 0.55).toFixed(2)})`);
-                bg.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                ctx.fillStyle = bg;
-                ctx.beginPath();
-                ctx.arc(bx, by, br, 0, Math.PI * 2);
-                ctx.fill();
-            }
         });
         if (tex) this._backdrops.set(themeId, tex);
         return tex;
     }
 
     /**
-     * 5 Smooth Shader-Grade White/Alpha GPU Particle Textures (vertex-tinted via WebGL color + `lighter` additive blend!).
-     * Zero hard circle rings — continuous Gaussian falloff, anamorphic star flares, comet streaks, crystal shards & soft puffs!
+     * 3 Razor-Sharp Hard-Edged Toy/Vector Particle Textures (`streak`, `spark`, `shard`).
+     * ZERO blurry Gaussian halos, ZERO soft glow orbs, ZERO smoky puffs — pure crisp commercial craft!
      */
     public getParticleSprite(kind: ParticleSpriteKind): Laya.Texture | null {
         const cached = this._particleSprites.get(kind);
@@ -2402,67 +2370,75 @@ export class BrickOutArtCache {
 
         const tex =
             kind === 'streak'
-                ? bakeCanvasToLayaTexture(128, 48, (ctx, w, h) => {
+                ? bakeCanvasToLayaTexture(128, 36, (ctx, w, h) => {
                       const cy = h * 0.5;
-                      // Smooth velocity-aligned plasma comet streak (head at right x=104, tail tapering smoothly to left x=6)
-                      const outer = ctx.createLinearGradient(4, cy, w - 8, cy);
-                      outer.addColorStop(0, 'rgba(255, 255, 255, 0)');
-                      outer.addColorStop(0.35, 'rgba(255, 255, 255, 0.25)');
-                      outer.addColorStop(0.78, 'rgba(255, 255, 255, 0.85)');
-                      outer.addColorStop(0.92, 'rgba(255, 255, 255, 1)');
-                      outer.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                      // Crisp tapered glossy anime/casual speed blade (hard silhouette, zero blurry halo!)
+                      const bodyG = ctx.createLinearGradient(6, cy, w - 6, cy);
+                      bodyG.addColorStop(0, 'rgba(255, 255, 255, 0)');
+                      bodyG.addColorStop(0.28, 'rgba(255, 255, 255, 0.65)');
+                      bodyG.addColorStop(0.75, 'rgba(255, 255, 255, 0.98)');
+                      bodyG.addColorStop(1, 'rgba(255, 255, 255, 1)');
 
-                      ctx.save();
                       ctx.beginPath();
                       ctx.moveTo(6, cy);
-                      ctx.quadraticCurveTo(w * 0.72, cy - h * 0.44, w - 12, cy);
-                      ctx.quadraticCurveTo(w * 0.72, cy + h * 0.44, 6, cy);
+                      ctx.lineTo(w - 22, cy - h * 0.34);
+                      ctx.lineTo(w - 4, cy);
+                      ctx.lineTo(w - 22, cy + h * 0.34);
                       ctx.closePath();
-                      ctx.fillStyle = outer;
+                      ctx.fillStyle = bodyG;
                       ctx.fill();
 
-                      // White-hot inner core needle
-                      const core = ctx.createRadialGradient(w - 28, cy, 1, w - 34, cy, 34);
-                      core.addColorStop(0, 'rgba(255, 255, 255, 1)');
-                      core.addColorStop(0.45, 'rgba(255, 255, 255, 0.72)');
-                      core.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                      ctx.fillStyle = core;
-                      ctx.fillRect(0, 0, w, h);
-                      ctx.restore();
+                      // Crisp inner specular ridge
+                      ctx.beginPath();
+                      ctx.moveTo(28, cy);
+                      ctx.lineTo(w - 20, cy - h * 0.14);
+                      ctx.lineTo(w - 7, cy);
+                      ctx.lineTo(w - 20, cy + h * 0.14);
+                      ctx.closePath();
+                      ctx.fillStyle = '#FFFFFF';
+                      ctx.fill();
                   })
                 : bakeCanvasToLayaTexture(96, 96, (ctx, w, h) => {
                       const cx = w * 0.5;
                       const cy = h * 0.5;
-                      if (kind === 'glow') {
-                          // True smooth exponential Gaussian radial bloom (ZERO step rings!)
-                          const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, w * 0.48);
-                          g.addColorStop(0, 'rgba(255, 255, 255, 1)');
-                          g.addColorStop(0.18, 'rgba(255, 255, 255, 0.82)');
-                          g.addColorStop(0.42, 'rgba(255, 255, 255, 0.36)');
-                          g.addColorStop(0.72, 'rgba(255, 255, 255, 0.08)');
-                          g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                          ctx.fillStyle = g;
-                          ctx.fillRect(0, 0, w, h);
-                      } else if (kind === 'spark') {
-                          // Anamorphic 4-point luminous diamond star flare
-                          const halo = ctx.createRadialGradient(cx, cy, 1, cx, cy, 34);
-                          halo.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-                          halo.addColorStop(0.35, 'rgba(255, 255, 255, 0.38)');
-                          halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                          ctx.fillStyle = halo;
-                          ctx.fillRect(0, 0, w, h);
-
-                          ctx.fillStyle = '#FFFFFF';
+                      if (kind === 'spark') {
+                          // Razor-sharp faceted 4-point diamond star (ZERO blurry radial halo!)
                           ctx.beginPath();
-                          ctx.moveTo(cx, 4);
-                          ctx.quadraticCurveTo(cx + 4.5, cy - 4.5, w - 4, cy);
-                          ctx.quadraticCurveTo(cx + 4.5, cy + 4.5, cx, h - 4);
-                          ctx.quadraticCurveTo(cx - 4.5, cy + 4.5, 4, cy);
-                          ctx.quadraticCurveTo(cx - 4.5, cy - 4.5, cx, 4);
+                          ctx.moveTo(cx, 6);
+                          ctx.lineTo(cx + 10, cy - 10);
+                          ctx.lineTo(w - 6, cy);
+                          ctx.lineTo(cx + 10, cy + 10);
+                          ctx.lineTo(cx, h - 6);
+                          ctx.lineTo(cx - 10, cy + 10);
+                          ctx.lineTo(6, cy);
+                          ctx.lineTo(cx - 10, cy - 10);
                           ctx.closePath();
+                          ctx.fillStyle = '#FFFFFF';
                           ctx.fill();
-                      } else if (kind === 'shard') {
-                          // Faceted glossy crystal/toy confetti shard
+                          ctx.lineWidth = 3.0;
+                          ctx.lineJoin = 'round';
+                          ctx.strokeStyle = 'rgba(12, 32, 82, 0.36)';
+                          ctx.stroke();
+
+                          // Crisp top-left / bottom-right faceted crystal bevel
+                          ctx.beginPath();
+                          ctx.moveTo(cx, 12);
+                          ctx.lineTo(cx + 7, cy - 7);
+                          ctx.lineTo(cx, cy);
+                          ctx.lineTo(cx - 7, cy - 7);
+                          ctx.closePath();
+                          ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                          ctx.fill();
+                          ctx.beginPath();
+                          ctx.moveTo(cx, h - 12);
+                          ctx.lineTo(cx + 7, cy + 7);
+                          ctx.lineTo(cx, cy);
+                          ctx.lineTo(cx - 7, cy + 7);
+                          ctx.closePath();
+                          ctx.fillStyle = 'rgba(205, 224, 255, 0.52)';
+                          ctx.fill();
+                      } else {
+                          // Crisp faceted 3D diamond/confetti shard with sharp specular edge
                           ctx.save();
                           ctx.translate(cx, cy);
                           ctx.beginPath();
@@ -2472,40 +2448,26 @@ export class BrickOutArtCache {
                           ctx.lineTo(-24, -4);
                           ctx.closePath();
                           const fg = ctx.createLinearGradient(-20, -30, 20, 30);
-                          fg.addColorStop(0, 'rgba(255, 255, 255, 1)');
-                          fg.addColorStop(0.55, 'rgba(240, 248, 255, 0.92)');
-                          fg.addColorStop(1, 'rgba(200, 224, 255, 0.78)');
+                          fg.addColorStop(0, '#FFFFFF');
+                          fg.addColorStop(0.55, '#EEF6FF');
+                          fg.addColorStop(1, '#BDD8FF');
                           ctx.fillStyle = fg;
                           ctx.fill();
+                          ctx.lineWidth = 3.2;
+                          ctx.lineJoin = 'round';
+                          ctx.strokeStyle = 'rgba(10, 26, 72, 0.38)';
+                          ctx.stroke();
 
-                          // Bright specular bevel facet
+                          // Bright upper specular facet
                           ctx.beginPath();
                           ctx.moveTo(0, -30);
                           ctx.lineTo(18, -5);
                           ctx.lineTo(0, 4);
                           ctx.lineTo(-18, -5);
                           ctx.closePath();
-                          ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+                          ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
                           ctx.fill();
                           ctx.restore();
-                      } else {
-                          // Soft volumetric multi-lobe cloud/dust puff
-                          const lobes: Array<[number, number, number, number]> = [
-                              [cx, cy, 34, 0.52],
-                              [cx - 12, cy - 6, 24, 0.44],
-                              [cx + 12, cy - 4, 23, 0.42],
-                              [cx, cy + 10, 25, 0.36],
-                          ];
-                          for (const [lx, ly, lr, la] of lobes) {
-                              const pg = ctx.createRadialGradient(lx, ly, 1, lx, ly, lr);
-                              pg.addColorStop(0, `rgba(255, 255, 255, ${la})`);
-                              pg.addColorStop(0.55, `rgba(255, 255, 255, ${(la * 0.42).toFixed(2)})`);
-                              pg.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                              ctx.fillStyle = pg;
-                              ctx.beginPath();
-                              ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-                              ctx.fill();
-                          }
                       }
                   });
 

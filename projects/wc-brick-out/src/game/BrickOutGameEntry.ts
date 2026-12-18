@@ -170,12 +170,11 @@ export class BrickOutGameEntry extends BaseGameEntry {
         this._canvasSprite.size(DESIGN_W, DESIGN_H);
         this._vp.content.addChild(this._canvasSprite);
 
-        // Dedicated WebGL GPU Additive Particle Shader Layer (`blendMode = "lighter"` -> GL_SRC_ALPHA, GL_ONE!)
+        // Dedicated Crisp Top Particle Layer (normal crisp compositing — ZERO milky additive glow washout!)
         this._vfxAddSprite = new Laya.Sprite();
         this._vfxAddSprite.name = 'BrickOutAdditiveVfx';
         this._vfxAddSprite.size(DESIGN_W, DESIGN_H);
         this._vfxAddSprite.mouseEnabled = false;
-        this._vfxAddSprite.blendMode = 'lighter';
         this._vp.content.addChild(this._vfxAddSprite);
 
         this._renderer.warmup(this._model.profile.equippedTheme);
@@ -1271,7 +1270,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 gravity: -20,
                 drag: 1.4,
                 spin: (Math.random() - 0.5) * 6,
-                kind: Math.random() < 0.7 ? 'spark' : 'glow',
+                kind: Math.random() < 0.65 ? 'spark' : 'shard',
                 additive: true,
             });
         }
@@ -1507,73 +1506,60 @@ export class BrickOutGameEntry extends BaseGameEntry {
         const { dr, dc } = DIR_VECTORS[dir];
         const mult = (this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.35) * (this._richVfxEnabled ? 1 : 0.6);
 
-        // 1. Soft Smooth Volumetric Additive Flash Puff at Launch Core
-        this._emitParticle({
-            x: cx,
-            y: cy,
-            vx: dc * 40,
-            vy: dr * 40,
-            size: 30 + Math.min(18, combo * 3),
-            endScale: 1.85,
-            color: pal.gateGlow,
-            dur: 0.22,
-            gravity: 0,
-            drag: 4,
-            kind: 'glow',
-            additive: true,
-        });
-
-        // 2. High-Speed Velocity-Aligned Additive Plasma Streaks shooting along slide vector!
-        const streakCount = Math.max(4, Math.round((8 + Math.min(10, combo * 2)) * mult));
+        // 1. High-Speed Velocity-Aligned Tapered Speed Needles shooting along slide vector (ZERO blurry glow!)
+        const streakCount = Math.max(5, Math.round((9 + Math.min(10, combo * 2)) * mult));
         const forwardAng = Math.atan2(dr, dc);
         for (let i = 0; i < streakCount; i++) {
             const cell = originCells[i % originCells.length];
             const px = bl.gridLeft + (cell.c + 0.25 + Math.random() * 0.5) * cs;
             const py = bl.gridTop + (cell.r + 0.25 + Math.random() * 0.5) * cs;
             const isForward = i % 3 !== 0;
-            const spread = (Math.random() - 0.5) * (isForward ? 0.45 : 0.95);
+            const spread = (Math.random() - 0.5) * (isForward ? 0.42 : 0.9);
             const ang = (isForward ? forwardAng : forwardAng + Math.PI) + spread;
-            const spd = (isForward ? 340 : 190) + Math.random() * 260 + combo * 18;
+            const spd = (isForward ? 360 : 210) + Math.random() * 260 + combo * 18;
             this._emitParticle({
                 x: px,
                 y: py,
                 vx: Math.cos(ang) * spd,
                 vy: Math.sin(ang) * spd,
-                size: 8 + Math.random() * 5,
-                endScale: 0.2,
+                size: 8 + Math.random() * 4.5,
+                endScale: 0.18,
                 color: i % 4 === 0 ? '#FFFFFF' : combo >= 5 ? '#FFE054' : pal.cubeLight,
-                dur: 0.24 + Math.random() * 0.16,
+                dur: 0.22 + Math.random() * 0.14,
                 gravity: 40,
-                drag: 3.4,
+                drag: 3.6,
                 kind: 'streak',
                 additive: true,
             });
         }
 
-        // 3. Twinkling 4-Point Diamond Star Flares + Subtle Launch Dust Puffs across vacated cells!
-        const sparkCount = Math.max(4, Math.round((7 + Math.min(10, combo + rapidChain)) * mult));
+        // 2. Crisp Faceted 4-Point Diamond Stars & Glossy Toy Shards across vacated cells!
+        const sparkCount = Math.max(5, Math.round((8 + Math.min(10, combo + rapidChain)) * mult));
         for (let i = 0; i < sparkCount; i++) {
             const cell = originCells[i % originCells.length];
             const px = bl.gridLeft + (cell.c + 0.15 + Math.random() * 0.7) * cs;
             const py = bl.gridTop + (cell.r + 0.15 + Math.random() * 0.7) * cs;
+            const isShard = i % 3 === 0;
             this._emitParticle({
                 x: px,
                 y: py,
-                vx: dc * (80 + Math.random() * 140) + (Math.random() - 0.5) * 140,
-                vy: dr * (80 + Math.random() * 140) + (Math.random() - 0.5) * 140 - 30,
-                size: 7 + Math.random() * 6,
+                vx: dc * (90 + Math.random() * 145) + (Math.random() - 0.5) * 145,
+                vy: dr * (90 + Math.random() * 145) + (Math.random() - 0.5) * 145 - 35,
+                size: isShard ? 6.5 + Math.random() * 4.5 : 7 + Math.random() * 5,
                 endScale: 0.15,
-                color: i % 3 === 0 ? '#FFFFFF' : rapidChain >= 2 ? '#FFE054' : pal.particleHex,
-                dur: 0.30 + Math.random() * 0.22,
-                gravity: 110,
-                drag: 3.8,
-                kind: i % 5 === 0 ? 'puff' : 'spark',
-                additive: i % 5 !== 0,
+                color: i % 3 === 1 ? '#FFFFFF' : rapidChain >= 2 ? '#FFE054' : pal.particleHex,
+                dur: 0.28 + Math.random() * 0.20,
+                gravity: isShard ? 260 : 90,
+                drag: 3.6,
+                kind: isShard ? 'shard' : 'spark',
+                additive: !isShard,
             });
         }
+        void cx;
+        void cy;
     }
 
-    /** White-Hot Additive Plasma Sparks & Glittering Shard Cone blasting out of Shredder Gate Mouth! */
+    /** Crisp Directional Speed Needles, Faceted Stars & Glossy Shards blasting out of Shredder Gate Mouth! */
     private _emitGateImpactParticles(
         color: BrickColor,
         dir: BrickDir,
@@ -1586,45 +1572,27 @@ export class BrickOutGameEntry extends BaseGameEntry {
         const { dr, dc } = DIR_VECTORS[dir];
         const baseOutAng = Math.atan2(dr, dc);
         const mult = (this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.35) * (this._richVfxEnabled ? 1 : 0.6);
-        const perLane = Math.max(3, Math.round(((isFinale ? 9 : 5) + Math.min(7, combo)) * mult));
+        const perLane = Math.max(4, Math.round(((isFinale ? 10 : 6) + Math.min(7, combo)) * mult));
 
         for (let gIdx = 0; gIdx < gateIndices.length; gIdx++) {
             const gp = this._getGateLaneCenter(dir, gateIndices[gIdx]);
 
-            // Volumetric additive bloom flash at gate mouth
-            if (isFinale) {
-                this._emitParticle({
-                    x: gp.x,
-                    y: gp.y,
-                    vx: dc * 30,
-                    vy: dr * 30,
-                    size: 36 + Math.min(20, combo * 3),
-                    endScale: 1.75,
-                    color: combo >= 5 ? '#FFE054' : pal.gateGlow,
-                    dur: 0.24,
-                    gravity: 0,
-                    drag: 5,
-                    kind: 'glow',
-                    additive: true,
-                });
-            }
-
             for (let k = 0; k < perLane; k++) {
                 const spread = (Math.random() - 0.5) * 1.45;
                 const ang = baseOutAng + spread;
-                const spd = (isFinale ? 260 : 190) + Math.random() * 340 + combo * 16;
+                const spd = (isFinale ? 280 : 200) + Math.random() * 340 + combo * 16;
                 const isStreak = k % 3 === 0;
                 const isShard = k % 3 === 1;
                 this._emitParticle({
-                    x: gp.x + (Math.random() - 0.5) * 18,
-                    y: gp.y + (Math.random() - 0.5) * 18,
+                    x: gp.x + (Math.random() - 0.5) * 16,
+                    y: gp.y + (Math.random() - 0.5) * 16,
                     vx: Math.cos(ang) * spd,
                     vy: Math.sin(ang) * spd,
-                    size: isStreak ? 8 + Math.random() * 5 : 6.5 + Math.random() * 5,
+                    size: isStreak ? 8 + Math.random() * 4.5 : 6.5 + Math.random() * 4.5,
                     endScale: 0.15,
                     color: k % 4 === 0 ? '#FFFFFF' : combo >= 5 && k % 2 === 0 ? '#FFE054' : pal.cubeLight,
-                    dur: (isFinale ? 0.34 : 0.24) + Math.random() * 0.2,
-                    gravity: isShard ? 360 : 90,
+                    dur: (isFinale ? 0.32 : 0.22) + Math.random() * 0.18,
+                    gravity: isShard ? 380 : 90,
                     drag: 3.6,
                     kind: isStreak ? 'streak' : isShard ? 'shard' : 'spark',
                     additive: !isShard,
@@ -1633,41 +1601,25 @@ export class BrickOutGameEntry extends BaseGameEntry {
         }
     }
 
-    /** Multi-Layer Fireworks Celebration Burst (Streaks + Twinkling Stars + Glossy Tumbling Shards) */
+    /** Crisp Multi-Layer Fireworks Celebration Burst (Tapered Blades + Faceted Stars + Glossy Confetti Shards) */
     private _emitCelebrationParticles(x: number, y: number, primaryColor: string, baseCount: number): void {
         const mult = (this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.4) * (this._richVfxEnabled ? 1 : 0.55);
-        const count = Math.max(6, Math.round(baseCount * mult));
+        const count = Math.max(8, Math.round((baseCount + 4) * mult));
         const palette = ['#FFFFFF', primaryColor, '#FFE054', '#5CD0FF', '#FF758F'];
-
-        // Soft volumetric core bloom flash
-        this._emitParticle({
-            x,
-            y,
-            vx: 0,
-            vy: 0,
-            size: 42,
-            endScale: 2.0,
-            color: primaryColor,
-            dur: 0.28,
-            gravity: 0,
-            drag: 4,
-            kind: 'glow',
-            additive: true,
-        });
 
         for (let i = 0; i < count; i++) {
             const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
-            const spd = 160 + Math.random() * 340;
+            const spd = 170 + Math.random() * 340;
             const kind: ParticleSpriteKind = i % 3 === 0 ? 'streak' : i % 3 === 1 ? 'spark' : 'shard';
             this._emitParticle({
                 x,
                 y,
                 vx: Math.cos(ang) * spd,
                 vy: Math.sin(ang) * spd - 65,
-                size: kind === 'streak' ? 9 + Math.random() * 5 : 7.5 + Math.random() * 5.5,
+                size: kind === 'streak' ? 9 + Math.random() * 4.5 : 7.5 + Math.random() * 5,
                 endScale: 0.15,
                 color: palette[i % palette.length],
-                dur: 0.36 + Math.random() * 0.28,
+                dur: 0.34 + Math.random() * 0.26,
                 gravity: kind === 'shard' ? 380 : 120,
                 drag: 3.1,
                 kind,
@@ -1722,19 +1674,18 @@ export class BrickOutGameEntry extends BaseGameEntry {
             const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
             const sp = speed * (0.45 + Math.random() * 0.8);
             const isStreak = diamondMix && i % 3 === 0;
-            const isPuff = !diamondMix && i % 3 === 0;
-            const kind: ParticleSpriteKind = isStreak ? 'streak' : isPuff ? 'puff' : i % 2 === 0 ? 'spark' : 'shard';
+            const kind: ParticleSpriteKind = isStreak ? 'streak' : i % 2 === 0 ? 'spark' : 'shard';
             this._emitParticle({
                 x,
                 y,
                 vx: Math.cos(ang) * sp,
                 vy: Math.sin(ang) * sp - 45,
-                size: isPuff ? 14 + Math.random() * 8 : 7 + Math.random() * 4.5,
-                endScale: isPuff ? 1.65 : 0.15,
+                size: 7 + Math.random() * 4.5,
+                endScale: 0.15,
                 color: i % 4 === 0 ? '#FFFFFF' : color,
-                dur: 0.28 + Math.random() * 0.24,
-                gravity: isPuff ? -30 : 280,
-                drag: isPuff ? 4.2 : 3.2,
+                dur: 0.28 + Math.random() * 0.22,
+                gravity: kind === 'shard' ? 320 : 110,
+                drag: 3.2,
                 kind,
                 additive: kind === 'streak' || kind === 'spark',
             });
