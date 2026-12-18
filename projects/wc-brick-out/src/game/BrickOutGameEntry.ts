@@ -1,0 +1,1379 @@
+/**
+ * 《积木滑出局：Brick Out》 — Commercial v2.0 Main Game Entry Controller.
+ * Connects:
+ * - Fixed 60Hz Simulation + High-Refresh Render Interpolation (`120Hz/144Hz` micro-stutter free)
+ * - Zero-GC Pre-Allocated Particle, FloatText, GateFlare, FlyingKey, FlyingCoin & TapRipple Pools
+ * - 3-Tier Adaptive FPS Quality Guard (`high` / `medium` / `low`)
+ * - Title-Screen Progressive Texture Warmup
+ * - Dual-End Decoupled IAA (`minigame-iaa`) vs Steam/PC (`steam-premium`) Flows & Keyboard Shortcuts
+ */
+
+import { BaseGameEntry } from '../framework/core/BaseGameEntry';
+import { IPlatformAdapter } from '../framework/interfaces/IPlatformAdapter';
+import { VerticalViewport } from '../framework/mvp/VerticalViewport';
+import { BrickOutAudio } from './BrickOutAudio';
+import {
+    BOOSTER_CATALOG,
+    BoosterKind,
+    BRICK_FEEL,
+    BRICK_PALETTE,
+    BRICK_RULES,
+    BrickColor,
+    BrickDir,
+    DESIGN_H,
+    DESIGN_W,
+    DIR_TO_SIDE,
+    DIR_VECTORS,
+    GridCoord,
+} from './BrickOutConfig';
+import {
+    BrickFinishId,
+    BrickOutAdManager,
+    buyOrEquipBrickFinish,
+    buyOrEquipWorkshopTheme,
+    claimCodexMilestone,
+    claimDailyAllQuestsBonus,
+    claimDailyFreeGift,
+    claimDailyQuestReward,
+    DailyQuestId,
+    ensureDailyQuestsFresh,
+    getTodayDateKey,
+    migrateBrickProfile,
+    WorkshopThemeId,
+} from './BrickOutMeta';
+import { BrickOutModel } from './BrickOutModel';
+import {
+    BrickFloatText,
+    BrickHitRegion,
+    BrickOutRenderer,
+    BrickOverlayModal,
+    BrickParticle,
+    BrickUiJuice,
+    FlyingCoinVfx,
+    FlyingKeyVfx,
+    GateFlareVfx,
+    LaserWakeVfx,
+    ShredCubeVfx,
+    TapRippleVfx,
+    WakeSparkVfx,
+    WorkshopTab,
+} from './BrickOutRenderer';
+
+const SAVE_KEY = 'wc_brick_out_save_v1';
+
+export class BrickOutGameEntry extends BaseGameEntry {
+    private readonly _adapter: IPlatformAdapter;
+    private readonly _model = new BrickOutModel();
+    private readonly _renderer = new BrickOutRenderer();
+    private readonly _audio = new BrickOutAudio();
+    private _ads!: BrickOutAdManager;
+
+    private _vp!: VerticalViewport;
+    private _canvasSprite!: Laya.Sprite;
+
+    // Pre-allocated Zero-GC VFX Pools
+    private readonly _particles: BrickParticle[] = [];
+    private readonly _floatTexts: BrickFloatText[] = [];
+    private readonly _gateFlares: GateFlareVfx[] = [];
+    private readonly _flyingKeys: FlyingKeyVfx[] = [];
+    private readonly _flyingCoins: FlyingCoinVfx[] = [];
+    private readonly _tapRipples: TapRippleVfx[] = [];
+    private readonly _shredCubes: ShredCubeVfx[] = [];
+    private readonly _laserWakes: LaserWakeVfx[] = [];
+    private readonly _wakeSparks: WakeSparkVfx[] = [];
+    private readonly _hitRegions: BrickHitRegion[] = [];
+
+    private _particleCursor = 0;
+    private _floatCursor = 0;
+    private _flareCursor = 0;
+    private _keyCursor = 0;
+    private _coinCursor = 0;
+    private _rippleCursor = 0;
+    private _shredCubeCursor = 0;
+    private _laserWakeCursor = 0;
+    private _wakeSparkCursor = 0;
+    private _shredSprayAccum = 0;
+
+    private readonly _uiJuice: BrickUiJuice = {
+        modalAnimT: 1,
+        displayCoins: 120,
+        coinPopT: 0,
+        movesPopT: 0,
+        trailFlowPct: 0,
+        comboBannerLabel: '',
+        comboBannerColor: '#FACC15',
+        comboBannerT: 0,
+    };
+
+    private _activeModal: BrickOverlayModal = 'none';
+    private _workshopTab: WorkshopTab = 'themes';
+    private _codexPage = 0;
+    private _lastOverlayKey = 'none|title';
+    private _lastMovesLeft = -1;
+
+    private _time = 0;
+    private _simAccum = 0;
+    private _shakeMag = 0;
+    private _toastText = '';
+    private _toastTimer = 0;
+    private _victoryRevealSec = 0;
+    private _victoryStarsChimed = 0;
+    private _pressedId: string | null = null;
+    private _safeTop = 0;
+    private _safeBottom = 0;
+
+    // 3-Tier Adaptive FPS Quality Guard
+    private _qualityTier: 'high' | 'medium' | 'low' = 'high';
+    private _qualityManualLocked = false;
+    private _fpsSampleFrames = 0;
+    private _fpsSampleTime = 0;
+    private _fpsLowStreak = 0;
+    private _fpsGuardCooldown = 0;
+
+    private _onKeyDown?: (e: KeyboardEvent) => void;
+
+    constructor(root: Laya.Sprite, adapter: IPlatformAdapter) {
+        super(root, adapter);
+        this._adapter = adapter;
+    }
+
+    protected override onInit(): void {
+        this._initPools();
+        this._loadProfile();
+        ensureDailyQuestsFresh(this._model.profile);
+
+        this._audio.setMuted(this._model.profile.muted);
+        this._audio.setBgmEnabled(this._model.profile.bgmEnabled);
+        this._ads = new BrickOutAdManager(
+            this._adapter,
+            () => this._audio.setAdPaused(true),
+            () => this._audio.setAdPaused(false)
+        );
+
+        this._detectSafeArea();
+        this._vp = new VerticalViewport(this.root, '#07091B');
+        this._canvasSprite = new Laya.Sprite();
+        this._canvasSprite.name = 'BrickOutCanvas';
+        this._canvasSprite.size(DESIGN_W, DESIGN_H);
+        this._vp.content.addChild(this._canvasSprite);
+
+        this._renderer.warmup(this._model.profile.equippedTheme);
+        this._bindPointerEvents();
+        this._bindKeyboardShortcuts();
+
+        if (!this._applyUrlQueryBoot()) {
+            this._model.startLevel(this._model.profile.currentLevel);
+            this._model.phase = 'title';
+        }
+
+        this._uiJuice.displayCoins = this._model.profile.coins;
+        this._uiJuice.trailFlowPct = this._model.flow;
+        this._lastOverlayKey = `${this._activeModal}|${this._model.phase}`;
+        this._lastMovesLeft = this._model.movesLeft;
+        this._syncShareContext();
+    }
+
+    protected override onStart(): void {
+        this.loop.register({
+            update: (dt: number) => this._onUpdate(dt),
+        });
+    }
+
+    protected override onDispose(): void {
+        if (this._onKeyDown && typeof window !== 'undefined') {
+            window.removeEventListener('keydown', this._onKeyDown);
+        }
+        this._vp?.dispose();
+    }
+
+    private _onUpdate(rawDt: number): void {
+        const frameDt = Math.min(BRICK_FEEL.MAX_DT_SEC, Math.max(0.001, rawDt));
+        this._time += frameDt;
+
+        // Progressive 1-task-per-frame GPU texture warmup
+        this._renderer.stepWarmup();
+        this._stepFpsQualityGuard(frameDt);
+
+        if (this._toastTimer > 0) {
+            this._toastTimer = Math.max(0, this._toastTimer - frameDt);
+        }
+
+        // Staggered 3-star victory chime reveal
+        if (this._model.phase === 'victory') {
+            this._victoryRevealSec += frameDt;
+            while (
+                this._victoryStarsChimed < this._model.lastStars &&
+                this._victoryRevealSec >= 0.14 + this._victoryStarsChimed * 0.16
+            ) {
+                this._audio.playStarPop(this._victoryStarsChimed);
+                this._vibrate();
+                this._victoryStarsChimed++;
+            }
+        }
+
+        // 5-Layer Adaptive Woodshop BGM
+        const lowMovesDanger =
+            this._model.phase === 'play' && this._model.movesLeft <= 2 && this._model.bricks.length > 1;
+        this._audio.stepBgm(
+            frameDt,
+            this._model.phase === 'play',
+            this._model.isFlowActive(),
+            lowMovesDanger,
+            this._model.combo,
+            this._model.getClearProgress()
+        );
+
+        // Fixed 60Hz deterministic simulation + domain event consumption
+        this._simAccum += frameDt;
+        let substeps = 0;
+        while (this._simAccum >= BRICK_FEEL.FIXED_DT_SEC && substeps < BRICK_FEEL.MAX_SUBSTEPS) {
+            this._simAccum -= BRICK_FEEL.FIXED_DT_SEC;
+            this._model.step(BRICK_FEEL.FIXED_DT_SEC);
+            this._consumeModelEvents();
+            substeps++;
+        }
+        if (substeps === BRICK_FEEL.MAX_SUBSTEPS && this._simAccum > BRICK_FEEL.FIXED_DT_SEC) {
+            this._simAccum = 0;
+        }
+
+        const interpAlpha = Math.max(0, Math.min(1, this._simAccum / BRICK_FEEL.FIXED_DT_SEC));
+        this._stepContinuousShredderSpray(frameDt);
+        this._stepVfxPools(frameDt);
+        this._stepUiJuice(frameDt);
+
+        // Damped camera micro-shake
+        if (this._shakeMag > 0.12) {
+            this._shakeMag *= Math.exp(-18 * frameDt);
+            this._vp.setShake(
+                (Math.random() - 0.5) * 2 * this._shakeMag,
+                (Math.random() - 0.5) * 2 * this._shakeMag
+            );
+        } else {
+            this._shakeMag = 0;
+            this._vp.setShake(0, 0);
+        }
+
+        // Render complete frame into single batched Laya.Graphics
+        this._hitRegions.length = 0;
+        this._renderer.render(this._canvasSprite.graphics, {
+            model: this._model,
+            interpAlpha,
+            isSteamPremium: this._ads.isSteamPremium,
+            qualityTier: this._qualityTier,
+            activeModal: this._activeModal,
+            workshopTab: this._workshopTab,
+            codexPage: this._codexPage,
+            time: this._time,
+            safeTop: this._safeTop,
+            safeBottom: this._safeBottom,
+            pressedId: this._pressedId,
+            uiJuice: this._uiJuice,
+            toastText: this._toastText,
+            toastTimer: this._toastTimer,
+            victoryRevealSec: this._victoryRevealSec,
+            particles: this._particles,
+            floatTexts: this._floatTexts,
+            gateFlares: this._gateFlares,
+            flyingKeys: this._flyingKeys,
+            flyingCoins: this._flyingCoins,
+            tapRipples: this._tapRipples,
+            shredCubes: this._shredCubes,
+            laserWakes: this._laserWakes,
+            wakeSparks: this._wakeSparks,
+            registerHit: (id, x, y, w, h, onClick) => {
+                this._hitRegions.push({ id, x, y, w, h, onClick });
+            },
+            onStartCampaign: (headstart) => void this._handleStartCampaign(headstart),
+            onStartDaily: () => this._handleStartDaily(),
+            onOpenModal: (m) => {
+                this._audio.playUiClick(m !== 'none');
+                this._activeModal = m;
+            },
+            onSetWorkshopTab: (tab) => {
+                this._audio.playUiClick(true);
+                this._workshopTab = tab;
+            },
+            onSetCodexPage: (pg) => {
+                this._audio.playUiClick(true);
+                this._codexPage = pg;
+            },
+            onSelectTheme: (id) => this._handleSelectTheme(id),
+            onSelectFinish: (id) => this._handleSelectFinish(id),
+            onClaimCodexMilestone: (id) => this._handleClaimMilestone(id),
+            onClaimDailyQuest: (id) => this._handleClaimQuest(id),
+            onClaimDailyAllBonus: () => this._handleClaimAllQuestsBonus(),
+            onClaimDailyGift: () => this._handleClaimDailyGift(),
+            onTogglePause: () => this._handleTogglePause(),
+            onUndoMove: () => this._handleUndo(),
+            onUseBooster: (kind) => void this._handleUseBooster(kind),
+            onToggleMute: () => {
+                this._model.profile.muted = !this._model.profile.muted;
+                this._audio.setMuted(this._model.profile.muted);
+                this._audio.playUiClick(true);
+                this._saveProfile();
+            },
+            onToggleBgm: () => {
+                this._model.profile.bgmEnabled = !this._model.profile.bgmEnabled;
+                this._audio.setBgmEnabled(this._model.profile.bgmEnabled);
+                this._audio.playUiClick(true);
+                this._saveProfile();
+            },
+            onToggleHaptics: () => {
+                this._model.profile.hapticsEnabled = !this._model.profile.hapticsEnabled;
+                this._audio.playUiClick(true);
+                this._vibrate();
+                this._saveProfile();
+            },
+            onCycleQuality: () => {
+                this._qualityManualLocked = true;
+                this._qualityTier =
+                    this._qualityTier === 'high' ? 'medium' : this._qualityTier === 'medium' ? 'low' : 'high';
+                this._audio.playUiClick(true);
+            },
+            onRestartLevel: () => {
+                this._audio.playUiClick(true);
+                this._clearBoardVfx();
+                this._model.startLevel(this._model.levelConfig.levelId, {
+                    mode: this._model.mode,
+                    dailyDateKey: this._model.dailyDateKey,
+                });
+            },
+            onReturnTitle: () => {
+                this._audio.playUiClick(false);
+                this._clearBoardVfx();
+                this._activeModal = 'none';
+                this._model.startLevel(this._model.profile.currentLevel);
+                this._model.phase = 'title';
+                this._saveProfile();
+            },
+            onNextLevel: () => {
+                this._audio.playUiClick(true);
+                this._clearBoardVfx();
+                if (this._model.mode === 'daily') {
+                    this._model.startLevel(this._model.profile.currentLevel);
+                    this._model.phase = 'title';
+                } else {
+                    this._model.startLevel(this._model.levelConfig.levelId + 1);
+                }
+                this._saveProfile();
+            },
+            onConfirmRevive: () => void this._handleConfirmRevive(),
+            onDeclineRevive: () => {
+                this._audio.playUiClick(false);
+                this._model.declineReviveAndFail();
+                this._saveProfile();
+            },
+            onClaimDoubleCoins: () => void this._handleClaimDoubleCoins(),
+        });
+    }
+
+    // =========================================================================
+    // DOMAIN EVENT DISPATCH -> SYNCHRONIZED AUDIO, VFX, SHAKE & HAPTICS
+    // =========================================================================
+
+    private _consumeModelEvents(): void {
+        const events = this._model.drainEvents();
+        if (events.length === 0) return;
+
+        for (let i = 0; i < events.length; i++) {
+            const ev = events[i];
+            switch (ev.type) {
+                case 'brick_press': {
+                    this._audio.playBrickPress();
+                    this._vibrate();
+                    break;
+                }
+                case 'brick_exit': {
+                    this._audio.playBrickSlideOut(ev.combo, ev.originCells.length);
+                    this._vibrate();
+                    this._spawnLaserWakeAndStardust(ev.color, ev.dir, ev.originCells, ev.gateIndices);
+                    this._spawnFloatText(
+                        ev.cx,
+                        ev.cy - 14,
+                        ev.combo >= 2 ? `+${ev.scoreGain} ×${ev.combo}` : `+${ev.scoreGain}`,
+                        ev.combo >= 5 ? '#FEF08A' : '#FFF8EA',
+                        ev.combo >= 5 ? 21 : 18
+                    );
+                    const side = DIR_TO_SIDE[ev.dir];
+                    for (let k = 0; k < ev.gateIndices.length; k++) {
+                        this._spawnGateFlare(side, ev.gateIndices[k], ev.color);
+                    }
+                    break;
+                }
+                case 'shred_stud_tick': {
+                    this._audio.playShredStudCrunch(ev.studIndex, ev.totalStuds, ev.combo);
+                    this._vibrate();
+                    this._shakeMag = Math.max(this._shakeMag, 2.2);
+                    const side = DIR_TO_SIDE[ev.dir];
+                    for (let k = 0; k < ev.gateIndices.length; k++) {
+                        this._spawnGateFlare(side, ev.gateIndices[k], ev.color);
+                    }
+                    this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, 9);
+                    break;
+                }
+                case 'shred_complete': {
+                    this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, 12);
+                    break;
+                }
+                case 'brick_slide_stop': {
+                    const pal = BRICK_PALETTE[ev.color];
+                    this._audio.playSlideStopDock(ev.advanceSteps);
+                    this._vibrate();
+                    this._spawnParticleBurst(ev.cx, ev.cy, 6, pal.particleHex, 130, false);
+                    this._spawnFloatText(ev.cx, ev.cy - 16, `滑移 ${ev.advanceSteps} 格`, '#BAE6FD', 16);
+                    break;
+                }
+                case 'brick_blocked': {
+                    this._audio.playBlockedBump(ev.hitObstacle, ev.hitClosedGate);
+                    this._vibrate();
+                    this._shakeMag = Math.max(this._shakeMag, 4.2);
+                    this._spawnParticleBurst(ev.impactX, ev.impactY, 7, '#FB7185', 150, true);
+                    const msg = ev.mercyFree
+                        ? '路径受阻 (教学免扣步)'
+                        : ev.hitClosedGate
+                          ? '黄铜门挡住'
+                          : ev.hitObstacle
+                            ? '石柱阻挡'
+                            : '前方受阻 -1步';
+                    this._spawnFloatText(ev.impactX, ev.impactY - 12, msg, '#FECDD3', 15);
+                    break;
+                }
+                case 'brick_locked_rattle': {
+                    this._audio.playLockedRattle(ev.reason);
+                    this._spawnFloatText(
+                        ev.cx,
+                        ev.cy - 14,
+                        ev.reason === 'ice' ? '寒晶未融 (不扣步)' : '需先取铜钥 (不扣步)',
+                        ev.reason === 'ice' ? '#BAE6FD' : '#FDE68A',
+                        15
+                    );
+                    break;
+                }
+                case 'brick_smashed': {
+                    const pal = BRICK_PALETTE[ev.color];
+                    this._audio.playHammerSmash();
+                    this._vibrate();
+                    this._shakeMag = Math.max(this._shakeMag, 8.5);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 22, pal.particleHex, 310, true);
+                    this._spawnFloatText(ev.cx, ev.cy - 18, '🔨 破障粉碎！', '#FEF08A', 22);
+                    break;
+                }
+                case 'chokepoint_burst': {
+                    this._audio.playChokepointBurst(ev.unlockBurst);
+                    this._shakeMag = Math.max(this._shakeMag, 5.5);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 16, '#FACC15', 260, true);
+                    this._spawnFloatText(ev.cx, ev.cy - 36, `⚡ 破局! 解锁 ×${ev.unlockBurst}`, '#FEF08A', 22);
+                    break;
+                }
+                case 'ice_shatter': {
+                    this._audio.playIceShatter();
+                    this._spawnParticleBurst(ev.cx, ev.cy, 12, '#BAE6FD', 220, true);
+                    this._spawnFloatText(ev.cx, ev.cy - 14, '❄️ 破冰解锁', '#E0F2FE', 16);
+                    break;
+                }
+                case 'key_launch': {
+                    this._audio.playKeyUnlock();
+                    this._spawnFlyingKey(ev.fromX, ev.fromY, ev.toX, ev.toY);
+                    break;
+                }
+                case 'flow_activated': {
+                    this._audio.playFlowActivated();
+                    this._showToast(`◆ 流光时刻开启！得分 ×2 · 奖励 +${ev.bonusMoves} 步`);
+                    break;
+                }
+                case 'combo_tier': {
+                    this._uiJuice.comboBannerLabel = ev.label;
+                    this._uiJuice.comboBannerColor = ev.color;
+                    this._uiJuice.comboBannerT = 1.25;
+                    break;
+                }
+                case 'hint_highlighted': {
+                    this._audio.playUiClick(true);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 8, '#FACC15', 140, true);
+                    break;
+                }
+                case 'deadlock_detected': {
+                    this._audio.playBlockedBump(true, false);
+                    this._saveProfile();
+                    break;
+                }
+                case 'level_out_of_moves': {
+                    this._audio.playLockedRattle('lock');
+                    this._saveProfile();
+                    break;
+                }
+                case 'level_victory': {
+                    this._victoryRevealSec = 0;
+                    this._victoryStarsChimed = 0;
+                    this._audio.playVictoryFanfare();
+                    this._spawnCoinArc(DESIGN_W * 0.5, DESIGN_H * 0.52, 8);
+                    this._saveProfile();
+                    this._syncShareContext();
+                    break;
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // USER ACTIONS & DUAL-END COMMERCIAL FLOWS
+    // =========================================================================
+
+    private async _handleStartCampaign(withHeadstart: boolean): Promise<void> {
+        this._audio.unlock();
+        this._audio.playUiClick(true);
+        let buff = false;
+        if (withHeadstart && !this._ads.isSteamPremium) {
+            const res = await this._ads.requestRewardAd('headstart_flow', this._model.profile);
+            if (res === 'rewarded') {
+                buff = true;
+                this._showToast('◆ 流光先机已激活：+2 步 & 40% 初始流光！');
+            } else if (res === 'capped') {
+                this._showToast('今日激励次数已达健康上限');
+                return;
+            } else {
+                return;
+            }
+        }
+        this._clearBoardVfx();
+        this._activeModal = 'none';
+        this._model.startLevel(this._model.profile.currentLevel, { mode: 'campaign', headstartBuff: buff });
+        this._saveProfile();
+        this._syncShareContext();
+    }
+
+    private _handleStartDaily(): void {
+        this._audio.unlock();
+        this._audio.playUiClick(true);
+        this._clearBoardVfx();
+        this._activeModal = 'none';
+        const today = getTodayDateKey();
+        this._model.startLevel(1, { mode: 'daily', dailyDateKey: today });
+        this._syncShareContext();
+    }
+
+    private _handleTogglePause(): void {
+        this._audio.playUiClick(true);
+        if (this._model.phase === 'play') {
+            this._model.phase = 'paused';
+        } else if (this._model.phase === 'paused') {
+            this._model.phase = 'play';
+        }
+    }
+
+    private _handleUndo(): void {
+        if (this._model.undoLastMove()) {
+            this._audio.playUiClick(true);
+            this._showToast('↩ 已撤回上一步');
+        }
+    }
+
+    private async _handleUseBooster(kind: BoosterKind): Promise<void> {
+        const res = this._model.useBooster(kind);
+        if (res === 'activated' || res === 'armed') {
+            this._audio.playUiClick(true);
+            this._saveProfile();
+            return;
+        }
+        if (res === 'disarmed') {
+            this._audio.playUiClick(false);
+            return;
+        }
+        if (res === 'no_target') {
+            this._showToast('当前盘面暂无适用目标');
+            return;
+        }
+        if (res === 'empty') {
+            // Refill via Coins (or Rewarded Ad in minigame-iaa)
+            const cost = BRICK_RULES.boosterCoinCost[kind];
+            const name = BOOSTER_CATALOG[kind].nameZh;
+            if (this._ads.isSteamPremium || this._model.profile.coins >= cost) {
+                if (this._model.profile.coins >= cost) {
+                    this._model.profile.coins -= cost;
+                    this._model.profile.boosters[kind]++;
+                    this._saveProfile();
+                    this._showToast(`已使用 ${cost} 金币补充 ${name} ×1`);
+                    this._model.useBooster(kind);
+                    return;
+                }
+                this._showToast(`金币不足（需 ${cost} 金币）`);
+                return;
+            }
+            const adRes = await this._ads.requestRewardAd('booster_refill', this._model.profile);
+            if (adRes === 'rewarded') {
+                this._model.profile.boosters[kind]++;
+                this._saveProfile();
+                this._showToast(`◆ 免费获得 ${name} ×1`);
+                this._model.useBooster(kind);
+            } else if (adRes === 'capped') {
+                this._showToast('今日视频补给已达上限');
+            }
+        }
+    }
+
+    private async _handleConfirmRevive(): Promise<void> {
+        if (this._ads.isSteamPremium) {
+            if (this._model.profile.coins >= BRICK_RULES.steamContinueCoinCost) {
+                this._model.profile.coins -= BRICK_RULES.steamContinueCoinCost;
+            }
+            this._model.applyClutchRevive();
+            this._audio.playFlowActivated();
+            this._showToast('✦ 匠心续步生效：+3 步并消融 1 层寒晶！');
+            this._saveProfile();
+            return;
+        }
+
+        const res = await this._ads.requestRewardAd('revive_plus3', this._model.profile);
+        if (res === 'rewarded') {
+            this._model.applyClutchRevive();
+            this._audio.playFlowActivated();
+            this._showToast('◆ 救援成功：+3 步并消融 1 层寒晶！');
+            this._saveProfile();
+        } else if (res === 'capped') {
+            this._showToast('今日激励次数已达健康上限');
+        }
+    }
+
+    private async _handleClaimDoubleCoins(): Promise<void> {
+        if (this._ads.isSteamPremium || this._model.doubleCoinsClaimedThisRun) return;
+        const res = await this._ads.requestRewardAd('double_coins', this._model.profile);
+        if (res === 'rewarded') {
+            const extra = this._model.claimDoubleVictoryCoins();
+            if (extra > 0) {
+                this._audio.playFlowActivated();
+                this._spawnCoinArc(DESIGN_W * 0.5, DESIGN_H * 0.62, 10);
+                this._showToast(`🪙 赏金翻倍！额外入账 +${extra} 金币`);
+                this._saveProfile();
+            }
+        }
+    }
+
+    private _handleSelectTheme(id: WorkshopThemeId): void {
+        const res = buyOrEquipWorkshopTheme(this._model.profile, id);
+        if (res === 'bought' || res === 'equipped') {
+            this._audio.playUiClick(true);
+            this._renderer.art.getBackdrop(id);
+            this._saveProfile();
+            this._showToast(res === 'bought' ? '✨ 新棋匣已解锁并装备！' : '✓ 已切换棋匣主题');
+        } else {
+            this._audio.playUiClick(false);
+            this._showToast('金币不足，继续闯关收集赏金吧');
+        }
+    }
+
+    private _handleSelectFinish(id: BrickFinishId): void {
+        const res = buyOrEquipBrickFinish(this._model.profile, id);
+        if (res === 'bought' || res === 'equipped') {
+            this._audio.playUiClick(true);
+            this._saveProfile();
+            this._showToast(res === 'bought' ? '🎨 新彩木釉面已解锁！' : '✓ 已切换彩木涂装');
+        } else {
+            this._audio.playUiClick(false);
+            this._showToast('金币不足，完成每日委托可快速获取');
+        }
+    }
+
+    private _handleClaimMilestone(id: string): void {
+        const coins = claimCodexMilestone(this._model.profile, id);
+        if (coins > 0) {
+            this._audio.playFlowActivated();
+            this._spawnCoinArc(DESIGN_W * 0.5, 360, 8);
+            this._showToast(`🏆 图鉴里程碑达成：+${coins} 金币！`);
+            this._saveProfile();
+        }
+    }
+
+    private _handleClaimQuest(id: DailyQuestId): void {
+        const coins = claimDailyQuestReward(this._model.profile, id);
+        if (coins > 0) {
+            this._audio.playFlowActivated();
+            this._spawnCoinArc(DESIGN_W * 0.5, 520, 6);
+            this._showToast(`📜 委托完成：+${coins} 金币！`);
+            this._saveProfile();
+        }
+    }
+
+    private _handleClaimAllQuestsBonus(): void {
+        const coins = claimDailyAllQuestsBonus(this._model.profile);
+        if (coins > 0) {
+            this._audio.playVictoryFanfare();
+            this._spawnCoinArc(DESIGN_W * 0.5, 820, 10);
+            this._showToast(`🎉 全勤宝箱开启：+${coins} 金币！`);
+            this._saveProfile();
+        }
+    }
+
+    private _handleClaimDailyGift(): void {
+        const coins = claimDailyFreeGift(this._model.profile);
+        if (coins > 0) {
+            this._audio.playFlowActivated();
+            this._spawnCoinArc(540, 720, 7);
+            this._showToast(`🎁 每日木匣礼盒：+${coins} 金币！`);
+            this._saveProfile();
+        }
+    }
+
+    // =========================================================================
+    // POINTER, KEYBOARD, POOLS & ADAPTIVE FPS QUALITY GUARD
+    // =========================================================================
+
+    private _bindPointerEvents(): void {
+        Laya.stage.on(Laya.Event.MOUSE_DOWN, this, () => {
+            this._audio.unlock();
+            const pt = this._vp.getPointerVirtual();
+            this._spawnTapRipple(pt.x, pt.y, '#DCE3FF');
+
+            // 1. Check registered UI buttons in reverse painter order (top-most first!)
+            for (let i = this._hitRegions.length - 1; i >= 0; i--) {
+                const hr = this._hitRegions[i];
+                if (pt.x >= hr.x && pt.x <= hr.x + hr.w && pt.y >= hr.y && pt.y <= hr.y + hr.h) {
+                    this._pressedId = hr.id;
+                    return;
+                }
+            }
+
+            // 2. Tactile press-down + spring drag-flick on LEGO bricks!
+            if (this._activeModal === 'none' && this._model.phase === 'play') {
+                this._model.beginBrickPress(pt.x, pt.y);
+            }
+        });
+
+        Laya.stage.on(Laya.Event.MOUSE_MOVE, this, () => {
+            const pt = this._vp.getPointerVirtual();
+            if (this._activeModal === 'none' && this._model.phase === 'play') {
+                this._model.updateBrickDrag(pt.x, pt.y);
+                this._model.updateHoverAtVirtualPos(pt.x, pt.y);
+            }
+        });
+
+        const onRelease = (): void => {
+            if (this._pressedId) {
+                const pid = this._pressedId;
+                this._pressedId = null;
+                const pt = this._vp.getPointerVirtual();
+                for (let i = this._hitRegions.length - 1; i >= 0; i--) {
+                    const hr = this._hitRegions[i];
+                    if (
+                        hr.id === pid &&
+                        pt.x >= hr.x - 12 &&
+                        pt.x <= hr.x + hr.w + 12 &&
+                        pt.y >= hr.y - 12 &&
+                        pt.y <= hr.y + hr.h + 12
+                    ) {
+                        hr.onClick();
+                        break;
+                    }
+                }
+                return;
+            }
+            if (this._activeModal === 'none' && this._model.phase === 'play') {
+                this._model.endBrickPress();
+            }
+        };
+
+        Laya.stage.on(Laya.Event.MOUSE_UP, this, onRelease);
+        Laya.stage.on(Laya.Event.MOUSE_OUT, this, onRelease);
+    }
+
+    private _bindKeyboardShortcuts(): void {
+        if (typeof window === 'undefined') return;
+        this._onKeyDown = (e: KeyboardEvent) => {
+            const key = e.key.toLowerCase();
+            if (key === 'escape' || key === 'p') {
+                if (this._activeModal !== 'none') {
+                    this._activeModal = 'none';
+                } else if (this._model.phase === 'play' || this._model.phase === 'paused') {
+                    this._handleTogglePause();
+                }
+            } else if (key === 'z' && this._model.phase === 'play') {
+                this._handleUndo();
+            } else if ((key === 'h' || key === '1') && this._model.phase === 'play') {
+                void this._handleUseBooster('hint');
+            } else if ((key === 'b' || key === '2') && this._model.phase === 'play') {
+                void this._handleUseBooster('hammer');
+            } else if ((key === 's' || key === '3') && this._model.phase === 'play') {
+                void this._handleUseBooster('sweep');
+            } else if (key === 'r' && (this._model.phase === 'play' || this._model.phase === 'fail')) {
+                this._clearBoardVfx();
+                this._model.startLevel(this._model.levelConfig.levelId, {
+                    mode: this._model.mode,
+                    dailyDateKey: this._model.dailyDateKey,
+                });
+            } else if (key === ' ' || key === 'enter') {
+                if (this._model.phase === 'title' && this._activeModal === 'none') {
+                    void this._handleStartCampaign(false);
+                } else if (this._model.phase === 'victory') {
+                    this._clearBoardVfx();
+                    this._model.startLevel(this._model.levelConfig.levelId + 1);
+                }
+            }
+        };
+        window.addEventListener('keydown', this._onKeyDown);
+    }
+
+    private _stepUiJuice(dt: number): void {
+        const overlayKey = `${this._activeModal}|${this._model.phase}`;
+        if (overlayKey !== this._lastOverlayKey) {
+            this._lastOverlayKey = overlayKey;
+            this._uiJuice.modalAnimT = 0;
+        }
+        if (this._uiJuice.modalAnimT < 1) {
+            this._uiJuice.modalAnimT = Math.min(1, this._uiJuice.modalAnimT + dt / BRICK_FEEL.MODAL_SPRING_SEC);
+        }
+
+        // Smooth rolling coin display counter
+        const targetCoins = this._model.profile.coins;
+        if (Math.abs(this._uiJuice.displayCoins - targetCoins) > 0.4) {
+            const prev = Math.round(this._uiJuice.displayCoins);
+            this._uiJuice.displayCoins +=
+                (targetCoins - this._uiJuice.displayCoins) * Math.min(1, dt * BRICK_FEEL.COIN_ROLL_RATE);
+            if (Math.round(this._uiJuice.displayCoins) !== prev) {
+                this._uiJuice.coinPopT = 1;
+            }
+        } else {
+            this._uiJuice.displayCoins = targetCoins;
+        }
+
+        if (this._uiJuice.coinPopT > 0) this._uiJuice.coinPopT = Math.max(0, this._uiJuice.coinPopT - dt * 4.5);
+
+        if (this._model.movesLeft !== this._lastMovesLeft) {
+            this._lastMovesLeft = this._model.movesLeft;
+            this._uiJuice.movesPopT = 1;
+        }
+        if (this._uiJuice.movesPopT > 0) this._uiJuice.movesPopT = Math.max(0, this._uiJuice.movesPopT - dt * 5);
+
+        // Lagged metallic flow trail
+        if (this._model.flow >= this._uiJuice.trailFlowPct) {
+            this._uiJuice.trailFlowPct = this._model.flow;
+        } else {
+            this._uiJuice.trailFlowPct = Math.max(this._model.flow, this._uiJuice.trailFlowPct - dt * 42);
+        }
+
+        if (this._uiJuice.comboBannerT > 0) {
+            this._uiJuice.comboBannerT = Math.max(0, this._uiJuice.comboBannerT - dt);
+        }
+    }
+
+    private _stepFpsQualityGuard(dt: number): void {
+        if (this._qualityManualLocked) return;
+        if (this._fpsGuardCooldown > 0) {
+            this._fpsGuardCooldown -= dt;
+        }
+        this._fpsSampleFrames++;
+        this._fpsSampleTime += dt;
+        if (this._fpsSampleTime >= 2.0) {
+            const avgFps = this._fpsSampleFrames / this._fpsSampleTime;
+            this._fpsSampleFrames = 0;
+            this._fpsSampleTime = 0;
+
+            const threshold = this._qualityTier === 'high' ? 45 : 36;
+            if (avgFps < threshold) {
+                this._fpsLowStreak++;
+                if (this._fpsLowStreak >= 2 && this._fpsGuardCooldown <= 0) {
+                    this._fpsLowStreak = 0;
+                    this._fpsGuardCooldown = 12;
+                    if (this._qualityTier === 'high') this._qualityTier = 'medium';
+                    else if (this._qualityTier === 'medium') this._qualityTier = 'low';
+                }
+            } else {
+                this._fpsLowStreak = 0;
+            }
+        }
+    }
+
+    private _initPools(): void {
+        for (let i = 0; i < BRICK_FEEL.MAX_PARTICLES; i++) {
+            this._particles.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, size: 5, color: '#FFF', t: 0, dur: 0.4, gravity: 280, diamond: false });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_FLOAT_TEXTS; i++) {
+            this._floatTexts.push({ active: false, x: 0, y: 0, text: '', color: '#FFF', size: 18, t: 0, dur: 0.7 });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_GATE_FLARES; i++) {
+            this._gateFlares.push({ active: false, side: 'top', cellIndex: 0, color: 'RED', t: 0, dur: 0.28 });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_FLYING_KEYS; i++) {
+            this._flyingKeys.push({ active: false, sx: 0, sy: 0, tx: 0, ty: 0, t: 0, dur: BRICK_FEEL.KEY_FLIGHT_SEC });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_FLYING_COINS; i++) {
+            this._flyingCoins.push({ active: false, sx: 0, sy: 0, cx: 0, cy: 0, tx: 106, ty: 52, delay: 0, t: 0, dur: 0.55 });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_TAP_RIPPLES; i++) {
+            this._tapRipples.push({ active: false, x: 0, y: 0, color: '#FFF', t: 0, dur: 0.26 });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_SHRED_CUBES; i++) {
+            this._shredCubes.push({
+                active: false,
+                x: 0,
+                y: 0,
+                vx: 0,
+                vy: 0,
+                size: 8,
+                angle: 0,
+                spin: 0,
+                faceHex: '#FFF',
+                darkHex: '#000',
+                lightHex: '#FFF',
+                t: 0,
+                dur: 0.5,
+            });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_LASER_WAKES; i++) {
+            this._laserWakes.push({
+                active: false,
+                color: 'RED',
+                dir: 0,
+                originCells: [],
+                gateIndices: [],
+                t: 0,
+                dur: BRICK_FEEL.LASER_WAKE_SEC,
+            });
+        }
+        for (let i = 0; i < BRICK_FEEL.MAX_WAKE_SPARKS; i++) {
+            this._wakeSparks.push({
+                active: false,
+                x: 0,
+                y: 0,
+                vx: 0,
+                vy: 0,
+                size: 3.5,
+                color: '#FFF',
+                phase: 0,
+                t: 0,
+                dur: 0.36,
+            });
+        }
+    }
+
+    private _stepVfxPools(dt: number): void {
+        for (let i = 0; i < this._particles.length; i++) {
+            const p = this._particles[i];
+            if (!p.active) continue;
+            p.t += dt;
+            if (p.t >= p.dur) {
+                p.active = false;
+                continue;
+            }
+            p.vy += p.gravity * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+        }
+        for (let i = 0; i < this._floatTexts.length; i++) {
+            const f = this._floatTexts[i];
+            if (!f.active) continue;
+            f.t += dt;
+            if (f.t >= f.dur) {
+                f.active = false;
+                continue;
+            }
+            f.y -= 48 * dt;
+        }
+        for (let i = 0; i < this._gateFlares.length; i++) {
+            const fl = this._gateFlares[i];
+            if (!fl.active) continue;
+            fl.t += dt;
+            if (fl.t >= fl.dur) fl.active = false;
+        }
+        for (let i = 0; i < this._flyingKeys.length; i++) {
+            const fk = this._flyingKeys[i];
+            if (!fk.active) continue;
+            fk.t += dt;
+            if (fk.t >= fk.dur) {
+                fk.active = false;
+                this._spawnParticleBurst(fk.tx, fk.ty, 10, '#FACC15', 180, true);
+            }
+        }
+        for (let i = 0; i < this._flyingCoins.length; i++) {
+            const fc = this._flyingCoins[i];
+            if (!fc.active) continue;
+            fc.t += dt;
+            if (fc.t >= fc.delay + fc.dur) fc.active = false;
+        }
+        for (let i = 0; i < this._tapRipples.length; i++) {
+            const rp = this._tapRipples[i];
+            if (!rp.active) continue;
+            rp.t += dt;
+            if (rp.t >= rp.dur) rp.active = false;
+        }
+        const drag = Math.exp(-3.4 * dt);
+        for (let i = 0; i < this._shredCubes.length; i++) {
+            const c = this._shredCubes[i];
+            if (!c.active) continue;
+            c.t += dt;
+            if (c.t >= c.dur) {
+                c.active = false;
+                continue;
+            }
+            c.vx *= drag;
+            c.vy = c.vy * drag + 280 * dt;
+            c.x += c.vx * dt;
+            c.y += c.vy * dt;
+            c.angle += c.spin * dt;
+        }
+        for (let i = 0; i < this._laserWakes.length; i++) {
+            const wk = this._laserWakes[i];
+            if (!wk.active) continue;
+            wk.t += dt;
+            if (wk.t >= wk.dur) wk.active = false;
+        }
+        for (let i = 0; i < this._wakeSparks.length; i++) {
+            const sp = this._wakeSparks[i];
+            if (!sp.active) continue;
+            sp.t += dt;
+            if (sp.t >= sp.dur) {
+                sp.active = false;
+                continue;
+            }
+            sp.x += sp.vx * dt;
+            sp.y += sp.vy * dt;
+        }
+    }
+
+    private _stepContinuousShredderSpray(dt: number): void {
+        if (this._model.exitingBricks.length === 0) {
+            this._shredSprayAccum = 0;
+            return;
+        }
+        this._shredSprayAccum += dt;
+        while (this._shredSprayAccum >= BRICK_FEEL.SHRED_EMIT_INTERVAL_SEC) {
+            this._shredSprayAccum -= BRICK_FEEL.SHRED_EMIT_INTERVAL_SEC;
+            for (let i = 0; i < this._model.exitingBricks.length; i++) {
+                const eb = this._model.exitingBricks[i];
+                if (eb.shredActive) {
+                    this._emitShredderCubes(eb.color, eb.dir, eb.shredGateIndices, 4);
+                }
+            }
+        }
+    }
+
+    private _emitShredderCubes(
+        color: BrickColor,
+        dir: BrickDir,
+        gateIndices: readonly number[],
+        perLaneCount: number
+    ): void {
+        if (gateIndices.length === 0) return;
+        const pal = BRICK_PALETTE[color];
+        const bl = this._model.boardLayout;
+        const cs = bl.cellSize;
+        const { dr, dc } = DIR_VECTORS[dir];
+        const mult = this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.35;
+        const count = Math.max(2, Math.round(perLaneCount * mult));
+        const baseOutAngle = Math.atan2(dr, dc);
+
+        for (let gIdx = 0; gIdx < gateIndices.length; gIdx++) {
+            const lane = gateIndices[gIdx];
+            for (let k = 0; k < count; k++) {
+                const slot = this._shredCubes[this._shredCubeCursor];
+                this._shredCubeCursor = (this._shredCubeCursor + 1) % this._shredCubes.length;
+
+                const jitterAlongSlot = (Math.random() - 0.5) * (cs - 10);
+                let sx = 0;
+                let sy = 0;
+                if (dir === 0) {
+                    sx = bl.gridLeft + (lane + 0.5) * cs + jitterAlongSlot;
+                    sy = bl.gridTop - 26;
+                } else if (dir === 2) {
+                    sx = bl.gridLeft + (lane + 0.5) * cs + jitterAlongSlot;
+                    sy = bl.gridTop + bl.gridH + 26;
+                } else if (dir === 3) {
+                    sx = bl.gridLeft - 26;
+                    sy = bl.gridTop + (lane + 0.5) * cs + jitterAlongSlot;
+                } else {
+                    sx = bl.gridLeft + bl.gridW + 26;
+                    sy = bl.gridTop + (lane + 0.5) * cs + jitterAlongSlot;
+                }
+
+                const spread = (Math.random() - 0.5) * 1.38; // Wide juicy 80-deg confetti cone!
+                const ang = baseOutAngle + spread;
+                const speed = 150 + Math.random() * 390;
+
+                slot.active = true;
+                slot.x = sx;
+                slot.y = sy;
+                slot.vx = Math.cos(ang) * speed;
+                slot.vy = Math.sin(ang) * speed;
+                slot.size = 5.2 + Math.random() * 5.8;
+                slot.angle = Math.random() * Math.PI * 2;
+                slot.spin = (Math.random() - 0.5) * 18;
+                slot.faceHex = k % 4 === 0 ? pal.cubeLight : pal.cubeMid;
+                slot.darkHex = pal.cubeDark;
+                slot.lightHex = '#FFFFFF';
+                slot.t = 0;
+                slot.dur = 0.34 + Math.random() * 0.28;
+            }
+        }
+    }
+
+    private _spawnLaserWakeAndStardust(
+        color: BrickColor,
+        dir: BrickDir,
+        originCells: readonly GridCoord[],
+        gateIndices: readonly number[]
+    ): void {
+        const wk = this._laserWakes[this._laserWakeCursor];
+        this._laserWakeCursor = (this._laserWakeCursor + 1) % this._laserWakes.length;
+        wk.active = true;
+        wk.color = color;
+        wk.dir = dir;
+        wk.originCells = originCells.map((c) => ({ r: c.r, c: c.c }));
+        wk.gateIndices = gateIndices.slice();
+        wk.t = 0;
+        wk.dur = BRICK_FEEL.LASER_WAKE_SEC;
+
+        // Scatter twinkling micro-stardust across the swept wake corridor!
+        const pal = BRICK_PALETTE[color];
+        const bl = this._model.boardLayout;
+        const cs = bl.cellSize;
+        const { dr, dc } = DIR_VECTORS[dir];
+        const sparkCount = this._qualityTier === 'low' ? 6 : 16;
+
+        for (let i = 0; i < sparkCount; i++) {
+            const cell = originCells[i % originCells.length];
+            const u = Math.random();
+            let sx = bl.gridLeft + (cell.c + 0.2 + Math.random() * 0.6) * cs;
+            let sy = bl.gridTop + (cell.r + 0.2 + Math.random() * 0.6) * cs;
+            if (dir === 0) sy = bl.gridTop + u * (cell.r + 0.5) * cs;
+            else if (dir === 2) {
+                const startY = bl.gridTop + (cell.r + 0.5) * cs;
+                sy = startY + u * (bl.gridTop + bl.gridH - startY);
+            } else if (dir === 1) {
+                const startX = bl.gridLeft + (cell.c + 0.5) * cs;
+                sx = startX + u * (bl.gridLeft + bl.gridW - startX);
+            } else {
+                sx = bl.gridLeft + u * (cell.c + 0.5) * cs;
+            }
+
+            const sp = this._wakeSparks[this._wakeSparkCursor];
+            this._wakeSparkCursor = (this._wakeSparkCursor + 1) % this._wakeSparks.length;
+            sp.active = true;
+            sp.x = sx;
+            sp.y = sy;
+            sp.vx = dc * 28 + (Math.random() - 0.5) * 24;
+            sp.vy = dr * 28 + (Math.random() - 0.5) * 24;
+            sp.size = 2.6 + Math.random() * 2.4;
+            sp.color = i % 2 === 0 ? '#FFFFFF' : pal.cubeLight;
+            sp.phase = Math.random() * Math.PI * 2;
+            sp.t = 0;
+            sp.dur = 0.26 + Math.random() * 0.2;
+        }
+    }
+
+    private _clearBoardVfx(): void {
+        for (const p of this._particles) p.active = false;
+        for (const f of this._floatTexts) f.active = false;
+        for (const fl of this._gateFlares) fl.active = false;
+        for (const fk of this._flyingKeys) fk.active = false;
+        for (const sc of this._shredCubes) sc.active = false;
+        for (const lw of this._laserWakes) lw.active = false;
+        for (const ws of this._wakeSparks) ws.active = false;
+    }
+
+    private _spawnParticleBurst(
+        x: number,
+        y: number,
+        baseCount: number,
+        color: string,
+        speed: number,
+        diamondMix: boolean
+    ): void {
+        const mult = this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.6 : 0.35;
+        const count = Math.max(3, Math.round(baseCount * mult));
+        for (let i = 0; i < count; i++) {
+            const slot = this._particles[this._particleCursor];
+            this._particleCursor = (this._particleCursor + 1) % this._particles.length;
+            const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+            const sp = speed * (0.45 + Math.random() * 0.75);
+            slot.active = true;
+            slot.x = x;
+            slot.y = y;
+            slot.vx = Math.cos(ang) * sp;
+            slot.vy = Math.sin(ang) * sp - 40;
+            slot.size = 4.5 + Math.random() * 3.5;
+            slot.color = color;
+            slot.t = 0;
+            slot.dur = 0.28 + Math.random() * 0.22;
+            slot.gravity = 320;
+            slot.diamond = diamondMix && i % 2 === 0;
+        }
+    }
+
+    private _spawnFloatText(x: number, y: number, text: string, color: string, size: number): void {
+        const slot = this._floatTexts[this._floatCursor];
+        this._floatCursor = (this._floatCursor + 1) % this._floatTexts.length;
+        slot.active = true;
+        slot.x = Math.max(88, Math.min(DESIGN_W - 88, x));
+        slot.y = y;
+        slot.text = text;
+        slot.color = color;
+        slot.size = size;
+        slot.t = 0;
+        slot.dur = 0.76;
+    }
+
+    private _spawnGateFlare(side: GateFlareVfx['side'], cellIndex: number, color: BrickColor): void {
+        const slot = this._gateFlares[this._flareCursor];
+        this._flareCursor = (this._flareCursor + 1) % this._gateFlares.length;
+        slot.active = true;
+        slot.side = side;
+        slot.cellIndex = cellIndex;
+        slot.color = color;
+        slot.t = 0;
+        slot.dur = 0.28;
+    }
+
+    private _spawnFlyingKey(sx: number, sy: number, tx: number, ty: number): void {
+        const slot = this._flyingKeys[this._keyCursor];
+        this._keyCursor = (this._keyCursor + 1) % this._flyingKeys.length;
+        slot.active = true;
+        slot.sx = sx;
+        slot.sy = sy;
+        slot.tx = tx;
+        slot.ty = ty;
+        slot.t = 0;
+        slot.dur = BRICK_FEEL.KEY_FLIGHT_SEC;
+    }
+
+    private _spawnCoinArc(sx: number, sy: number, count: number): void {
+        for (let i = 0; i < count; i++) {
+            const slot = this._flyingCoins[this._coinCursor];
+            this._coinCursor = (this._coinCursor + 1) % this._flyingCoins.length;
+            slot.active = true;
+            slot.sx = sx + (Math.random() - 0.5) * 44;
+            slot.sy = sy + (Math.random() - 0.5) * 28;
+            slot.cx = sx + (i % 2 === 0 ? -90 : 90);
+            slot.cy = Math.min(sy, 260);
+            slot.tx = 104;
+            slot.ty = Math.max(46, this._safeTop + 34);
+            slot.delay = i * 0.045;
+            slot.t = 0;
+            slot.dur = 0.52;
+        }
+    }
+
+    private _spawnTapRipple(x: number, y: number, color: string): void {
+        const slot = this._tapRipples[this._rippleCursor];
+        this._rippleCursor = (this._rippleCursor + 1) % this._tapRipples.length;
+        slot.active = true;
+        slot.x = x;
+        slot.y = y;
+        slot.color = color;
+        slot.t = 0;
+        slot.dur = 0.25;
+    }
+
+    private _showToast(msg: string): void {
+        this._toastText = msg;
+        this._toastTimer = 1.9;
+    }
+
+    private _vibrate(): void {
+        if (!this._model.profile.hapticsEnabled) return;
+        this._adapter.vibrateShort();
+    }
+
+    private _detectSafeArea(): void {
+        try {
+            const g = globalThis as { wx?: { getWindowInfo?: () => { safeArea?: { top?: number; bottom?: number }; screenHeight?: number } } };
+            if (g.wx?.getWindowInfo) {
+                const info = g.wx.getWindowInfo();
+                if (info?.safeArea) {
+                    this._safeTop = Math.min(54, Math.max(0, Math.round((info.safeArea.top ?? 0) * 1.4)));
+                    const sh = info.screenHeight ?? 0;
+                    const sb = info.safeArea.bottom ?? sh;
+                    this._safeBottom = Math.min(44, Math.max(0, Math.round((sh - sb) * 1.2)));
+                }
+            }
+        } catch {
+            this._safeTop = 0;
+            this._safeBottom = 0;
+        }
+    }
+
+    private _applyUrlQueryBoot(): boolean {
+        if (typeof window === 'undefined' || !window.location?.search) return false;
+        const params = new URLSearchParams(window.location.search);
+        const lvStr = params.get('level');
+        const daily = params.get('daily');
+        const modal = params.get('modal');
+        const phase = params.get('phase');
+        const tab = params.get('tab');
+        const themeParam = params.get('theme');
+        if (
+            themeParam &&
+            ['lego_midnight', 'walnut_brass', 'nordic_oak', 'emerald_atelier', 'obsidian_star', 'sakura_hinoki'].includes(
+                themeParam
+            )
+        ) {
+            this._model.profile.equippedTheme = themeParam as typeof this._model.profile.equippedTheme;
+        }
+        if (tab === 'finishes') {
+            this._workshopTab = 'finishes';
+        }
+
+        if (daily === '1') {
+            this._model.startLevel(1, { mode: 'daily', dailyDateKey: getTodayDateKey() });
+            return true;
+        }
+        if (lvStr) {
+            const lv = Math.max(1, parseInt(lvStr, 10) || 1);
+            this._model.startLevel(lv, { mode: 'campaign' });
+            if (phase === 'paused') {
+                this._model.phase = 'paused';
+            } else if (phase === 'revive') {
+                this._model.movesLeft = 0;
+                this._model.phase = 'revive';
+            } else if (phase === 'fail') {
+                this._model.bricks = this._model.bricks.slice(0, Math.max(1, Math.floor(this._model.bricks.length * 0.35)));
+                this._model.movesLeft = 0;
+                this._model.phase = 'fail';
+            } else if (phase === 'victory') {
+                this._model.score = 1860;
+                this._model.maxCombo = 5;
+                this._model.movesUsed = 14;
+                this._model.profile.winStreak = 6;
+                this._model.lastStars = 3;
+                this._model.lastBaseCoinsEarned = 42;
+                this._model.lastStreakBonusCoins = 10;
+                this._model.lastTotalCoinsEarned = 52;
+                this._model.phase = 'victory';
+                this._victoryRevealSec = 1.0;
+                this._victoryStarsChimed = 3;
+            }
+            return true;
+        }
+        if (modal === 'workshop' || modal === 'codex' || modal === 'quests') {
+            this._model.startLevel(this._model.profile.currentLevel);
+            this._model.phase = 'title';
+            this._activeModal = modal;
+            return true;
+        }
+        return false;
+    }
+
+    private _loadProfile(): void {
+        try {
+            const raw = this._adapter.getStorage(SAVE_KEY);
+            if (raw) {
+                this._model.profile = migrateBrickProfile(JSON.parse(raw));
+            }
+        } catch {
+            // Keep clean default profile
+        }
+    }
+
+    private _saveProfile(): void {
+        try {
+            this._adapter.setStorage(SAVE_KEY, JSON.stringify(this._model.profile));
+        } catch {
+            // Ignore quota errors in private browsing
+        }
+    }
+
+    private _syncShareContext(): void {
+        const g = globalThis as { __BRICK_OUT_SHARE_CONTEXT__?: { title: string; query: string } };
+        g.__BRICK_OUT_SHARE_CONTEXT__ = {
+            title: `🪵 我在《积木滑出局》已闯到第 ${this._model.profile.currentLevel} 关！单指滑出连消太解压了！`,
+            query: `level=${this._model.profile.currentLevel}`,
+        };
+    }
+}

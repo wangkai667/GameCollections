@@ -54,6 +54,19 @@ export const WECHAT_GAMES = [
     previewImg: 'cover-chain-tidy.jpg',
     coverImg: 'cover-chain-tidy.jpg',
   },
+  {
+    id: 'wc-brick-out',
+    tier: '竖屏四向色门滑出 · 拓扑连消',
+    title: '积木滑出局 (Brick Out)',
+    tag: '匠心胡桃木匣 × L型多联咬合 × 石柱/寒晶/铜钥/分段门/滑停导轨 × 五声音阶木琴 ASMR',
+    desc: '摒弃拖拽误触的单指滑出拓扑解谜！轻点彩木积木朝同色出口槽加速冲出，拔除咽喉长梁瞬间触发多米诺破局泄洪；融合黑曜石柱、寒晶倒数、飞钥开锁、黄铜分段门与滑停导轨砖五大机关，含木工坊主题、机关图鉴与每日同题棋局！',
+    controls: '单指点击或轻滑积木冲入同色粉碎门 · 快捷键 H提示 / B破障木槌 / S旋风连消 / Z撤回 / R重开 / P暂停',
+    bg: '#080A1F',
+    accent: '#34D399',
+    cardBg: '#151B42',
+    previewImg: 'cover-brick-out.jpg',
+    coverImg: 'cover-brick-out.jpg',
+  },
 ];
 
 function makeVerticalGameHtml(game) {
@@ -154,7 +167,7 @@ export async function buildWechat8() {
       }
     }
   }
-  for (const cov of ['cover-untangle.jpg', 'cover-chain-tidy.jpg']) {
+  for (const cov of ['cover-untangle.jpg', 'cover-chain-tidy.jpg', 'cover-brick-out.jpg']) {
     const covSrc = path.join(ROOT, 'assets', 'portal', cov);
     if (fs.existsSync(covSrc)) {
       fs.copyFileSync(covSrc, path.join(conceptsDst, cov));

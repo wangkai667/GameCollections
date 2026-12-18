@@ -1,0 +1,2489 @@
+/**
+ * 《积木滑出局：Brick Out》 — Offscreen 2x-Retina Canvas2D Commercial Art & UI Baker (v2.3 AAA UI & Shredder Edition).
+ * Pre-bakes with true sRGB WebGL2D fidelity (`sRGB = true, premultiplyAlpha = true`):
+ * - Seamless 2x-Retina Connected Polyomino 3D LEGO-Studded & Artisan Toy Block Sprites
+ * - App-Store Grade 3D Extruded & Gold-Beveled Hero Title Logo (`积木滑出局`)
+ * - 4-Layer Architectural Multi-Stop Gradient Panels & Glossy Dome 3D Tactile Buttons
+ * - 15 Bespoke 2x-Retina 3D Sculpted Game UI Icons (100% Zero System Emojis!)
+ * - 10-Facet Beveled 3D Victory Stars, Milled Gold Star-Coins, Skeleton Keys, Forged Padlocks & Caution Pillars
+ */
+
+import { BRICK_PALETTE, BrickColor, BrickDir, DESIGN_H, DESIGN_W, GridCoord } from './BrickOutConfig';
+import {
+    BRICK_FINISHES,
+    BrickFinishId,
+    WORKSHOP_THEME_MAP,
+    WORKSHOP_THEMES,
+    WorkshopThemeId,
+} from './BrickOutMeta';
+
+export type UiIconKind =
+    | 'flame'
+    | 'audio_on'
+    | 'audio_off'
+    | 'calendar'
+    | 'gift'
+    | 'chest'
+    | 'bolt'
+    | 'workshop'
+    | 'codex'
+    | 'quests'
+    | 'hint'
+    | 'hammer'
+    | 'sweep'
+    | 'undo'
+    | 'home'
+    | 'play'
+    | 'video'
+    | 'crown'
+    | 'settings';
+
+function bakeCanvasToLayaTexture(
+    width: number,
+    height: number,
+    paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
+): Laya.Texture | null {
+    if (typeof document === 'undefined' || typeof Laya === 'undefined' || !Laya.Texture2D) {
+        return null;
+    }
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(2, Math.round(width));
+        canvas.height = Math.max(2, Math.round(height));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        paint(ctx, canvas.width, canvas.height);
+
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = imgData.data;
+        for (let i = 0; i < data.length; i += 4) {
+            const a = data[i + 3];
+            if (a < 255) {
+                data[i] = ((data[i] * a + 127) / 255) | 0;
+                data[i + 1] = ((data[i + 1] * a + 127) / 255) | 0;
+                data[i + 2] = ((data[i + 2] * a + 127) / 255) | 0;
+            }
+        }
+
+        // CRITICAL LayaAir 3.4 WebGL 2D Color Pipeline:
+        // Pass sRGB = true (6th arg) AND premultiplyAlpha = true (7th arg) so Laya sets
+        // gammaCorrection = 2.2 (GAMMATEXTURE) matching stage GAMMASPACE -> exact 1:1 sRGB identity!
+        const tex2d = new Laya.Texture2D(
+            canvas.width,
+            canvas.height,
+            Laya.TextureFormat.R8G8B8A8,
+            false,
+            false,
+            true,
+            true
+        );
+        tex2d.setPixelsData(data, false, false);
+        tex2d.wrapModeU = Laya.WrapMode.Clamp;
+        tex2d.wrapModeV = Laya.WrapMode.Clamp;
+        tex2d.filterMode = Laya.FilterMode.Bilinear;
+        return new Laya.Texture(tex2d);
+    } catch {
+        return null;
+    }
+}
+
+function roundRectPath2D(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number
+): void {
+    const rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+}
+
+function chamferPath2D(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    c: number
+): void {
+    const ch = Math.max(0, Math.min(c, w * 0.25, h * 0.25));
+    ctx.beginPath();
+    ctx.moveTo(x + ch, y);
+    ctx.lineTo(x + w - ch, y);
+    ctx.lineTo(x + w, y + ch);
+    ctx.lineTo(x + w, y + h - ch);
+    ctx.lineTo(x + w - ch, y + h);
+    ctx.lineTo(x + ch, y + h);
+    ctx.lineTo(x, y + h - ch);
+    ctx.lineTo(x, y + ch);
+    ctx.closePath();
+}
+
+/** Draws a rounded rectangle with selective per-corner radii [topLeft, topRight, bottomRight, bottomLeft] */
+function selectiveRoundRectPath2D(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rTL: number,
+    rTR: number,
+    rBR: number,
+    rBL: number
+): void {
+    ctx.beginPath();
+    ctx.moveTo(x + rTL, y);
+    ctx.lineTo(x + w - rTR, y);
+    if (rTR > 0) ctx.arcTo(x + w, y, x + w, y + rTR, rTR);
+    else ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w, y + h - rBR);
+    if (rBR > 0) ctx.arcTo(x + w, y + h, x + w - rBR, y + h, rBR);
+    else ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x + rBL, y + h);
+    if (rBL > 0) ctx.arcTo(x, y + h, x, y + h - rBL, rBL);
+    else ctx.lineTo(x, y + h);
+    ctx.lineTo(x, y + rTL);
+    if (rTL > 0) ctx.arcTo(x, y, x + rTL, y, rTL);
+    else ctx.lineTo(x, y);
+    ctx.closePath();
+}
+
+export interface BakedPolyominoSprite {
+    tex: Laya.Texture;
+    minR: number;
+    minC: number;
+    spanW: number;
+    spanH: number;
+}
+
+export interface BakedDisplayLabel {
+    tex: Laya.Texture;
+    w: number;
+    h: number;
+}
+
+export class BrickOutArtCache {
+    private readonly _backdrops = new Map<WorkshopThemeId, Laya.Texture>();
+    private readonly _chamferSurfaces = new Map<string, Laya.Texture>();
+    private readonly _cushionCards = new Map<string, Laya.Texture>();
+    private readonly _modalShells = new Map<string, Laya.Texture>();
+    private readonly _ribbonBanners = new Map<string, Laya.Texture>();
+    private readonly _sunkenSlots = new Map<string, Laya.Texture>();
+    private readonly _shieldTexes = new Map<string, Laya.Texture>();
+    private readonly _pedestalTexes = new Map<string, Laya.Texture>();
+    private readonly _glossyButtons = new Map<string, Laya.Texture>();
+    private readonly _displayLabels = new Map<string, BakedDisplayLabel>();
+    private readonly _polySprites = new Map<string, BakedPolyominoSprite>();
+    private readonly _uiIcons = new Map<UiIconKind, Laya.Texture>();
+    private _heroLogoTex: Laya.Texture | null = null;
+    private _softShadowTex: Laya.Texture | null = null;
+    private _stonePillarTex: Laya.Texture | null = null;
+    private _iceOverlayTex: Laya.Texture | null = null;
+    private _keyBadgeTex: Laya.Texture | null = null;
+    private _lockBadgeTex: Laya.Texture | null = null;
+    private _coinTex: Laya.Texture | null = null;
+    private _starGoldTex: Laya.Texture | null = null;
+    private _starEmptyTex: Laya.Texture | null = null;
+
+    private readonly _warmupTasks: Array<() => void> = [];
+    private _warmupQueued = false;
+
+    public enqueueWarmup(activeTheme: WorkshopThemeId): void {
+        if (this._warmupQueued) return;
+        this._warmupQueued = true;
+
+        this.getBackdrop(activeTheme);
+        this.getSoftShadow();
+        this.getCoinIcon();
+        this.getHeroLogo();
+
+        const icons: UiIconKind[] = [
+            'flame',
+            'audio_on',
+            'calendar',
+            'gift',
+            'chest',
+            'bolt',
+            'workshop',
+            'codex',
+            'quests',
+            'hint',
+            'hammer',
+            'sweep',
+            'undo',
+            'play',
+            'crown',
+            'settings',
+        ];
+        for (const ic of icons) {
+            this._warmupTasks.push(() => this.getUiIcon(ic));
+        }
+
+        this._warmupTasks.push(
+            () => this.getStonePillar(),
+            () => this.getIceOverlay(),
+            () => this.getKeyBadge(),
+            () => this.getLockBadge(),
+            () => this.getStarIcon(true),
+            () => this.getStarIcon(false)
+        );
+        for (const t of WORKSHOP_THEMES) {
+            if (t.id !== activeTheme) {
+                this._warmupTasks.push(() => this.getBackdrop(t.id));
+            }
+        }
+    }
+
+    public stepWarmup(): void {
+        const job = this._warmupTasks.shift();
+        if (job) job();
+    }
+
+    /**
+     * 2x-Retina Boutique High-DPI Typography (Apple Arcade / AFK Journey / Genshin Impact grade!).
+     * - Zero muddy cartoon black bubble outlines on UI labels!
+     * - Crisp diffused studio drop shadow + subtle champagne/ivory vertical gradient + razor-sharp strokes.
+     */
+    public getDisplayLabelTex(
+        text: string,
+        fontSize: number,
+        fillTop = '#FFFFFF',
+        fillBot = '#F5E9CE',
+        strokeHex = '#0B1536',
+        _extrudeHex = '#060B1F',
+        strokeW = 1.2,
+        extrudeY = 1.4
+    ): BakedDisplayLabel | null {
+        if (!text) return null;
+        const qSize = Math.max(10, Math.round(fontSize * 2) / 2);
+        const key = `v3|${text}|${qSize}|${fillTop}|${fillBot}|${strokeHex}|${strokeW}|${extrudeY}`;
+        const hit = this._displayLabels.get(key);
+        if (hit) return hit;
+        if (this._displayLabels.size > 180) {
+            this._displayLabels.clear();
+        }
+        if (typeof document === 'undefined') return null;
+
+        const weight = qSize >= 26 ? 800 : 700;
+        const font = `${weight} ${qSize}px "PingFang SC", "SF Pro Display", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
+        const probe = document.createElement('canvas').getContext('2d');
+        if (!probe) return null;
+        probe.font = font;
+        const measuredW = Math.ceil(probe.measureText(text).width);
+
+        const padX = Math.ceil(strokeW + 6);
+        const padY = Math.ceil(6);
+        const logicalW = Math.max(16, measuredW + padX * 2);
+        const logicalH = Math.max(16, Math.ceil(qSize * 1.22) + padY * 2);
+        const scale = 2;
+
+        const tex = bakeCanvasToLayaTexture(logicalW * scale, logicalH * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            ctx.font = font;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            ctx.miterLimit = 2;
+
+            const cx = logicalW * 0.5;
+            const cy = logicalH * 0.5 - 0.5;
+
+            // 1. Clean diffused studio drop shadow (never clogs CJK strokes!)
+            ctx.save();
+            ctx.shadowColor = 'rgba(3, 6, 15, 0.72)';
+            ctx.shadowBlur = qSize >= 24 ? 5 : 3.2;
+            ctx.shadowOffsetY = qSize >= 24 ? 2.2 : 1.4;
+            ctx.fillStyle = 'rgba(4, 8, 18, 0.45)';
+            ctx.fillText(text, cx, cy);
+            ctx.restore();
+
+            // 2. Micro-fine edge definition ONLY (0.7px..1.5px max — ZERO thick cartoon outline!)
+            const fineStroke = qSize >= 28 ? Math.min(1.8, strokeW * 0.36) : Math.min(0.85, strokeW * 0.24);
+            if (fineStroke > 0.25) {
+                ctx.lineWidth = fineStroke;
+                ctx.strokeStyle = 'rgba(6, 10, 22, 0.52)';
+                ctx.strokeText(text, cx, cy);
+            }
+
+            // 3. Crisp champagne / pure-ivory vertical glyph face
+            const fg = ctx.createLinearGradient(0, cy - qSize * 0.48, 0, cy + qSize * 0.48);
+            fg.addColorStop(0, fillTop);
+            fg.addColorStop(1, fillBot);
+            ctx.fillStyle = fg;
+            ctx.fillText(text, cx, cy);
+        });
+
+        if (!tex) return null;
+        const res: BakedDisplayLabel = { tex, w: logicalW, h: logicalH };
+        this._displayLabels.set(key, res);
+        return res;
+    }
+
+    /**
+     * Boutique Satin-Lacquer & Champagne-Filigree Architectural Surface (ZERO white plastic fog, ZERO fat rubber border!).
+     * Features: Soft ambient shadow + subtle 2.2px anodized elevation + 1.4px brushed metallic bezel +
+     * velvety satin gradient + inset 0.8px filigree hairline + corner micro-diamond accents on major frames.
+     */
+    public get3DCushionCardTex(
+        w: number,
+        h: number,
+        radius: number,
+        topHex: string,
+        botHex: string,
+        lipHex: string,
+        rimTopHex: string,
+        rimBotHex: string,
+        lipH = 5,
+        rimW = 2.4,
+        _withPinpointGlint = false,
+        contourHex = '#09112B'
+    ): Laya.Texture | null {
+        const qw = Math.max(24, Math.round(w));
+        const qh = Math.max(24, Math.round(h));
+        const qr = Math.max(8, Math.round(radius));
+        const key = `v3|${qw}x${qh}|${qr}|${topHex}|${botHex}|${lipHex}|${rimTopHex}|${rimBotHex}|${lipH}|${rimW}|${contourHex}`;
+        const cached = this._cushionCards.get(key);
+        if (cached) return cached;
+        if (this._cushionCards.size > 128) this._cushionCards.clear();
+
+        const scale = 2;
+        const totalH = qh + lipH + 4;
+        // True luminance check: archival vellum/cream cards start with #F or #E (e.g. #FFFDF7, #FAF5EB, #ECFDF5)
+        const c1 = topHex.charAt(1).toUpperCase();
+        const isLightCard = c1 === 'F' || c1 === 'E' || c1 === 'D';
+        const effLip = Math.min(lipH, isLightCard ? 2.2 : 3.0);
+        const effRim = isLightCard ? 1.2 : Math.min(1.6, Math.max(1.15, rimW * 0.48));
+
+        const tex = bakeCanvasToLayaTexture(qw * scale, totalH * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const pad = 2.2;
+            const iw = qw - pad * 2;
+            const ih = qh - pad * 2;
+            const rr = Math.min(qr, iw * 0.48, ih * 0.48);
+
+            // 1. Diffused ambient drop shadow
+            ctx.save();
+            ctx.shadowColor = isLightCard ? 'rgba(84, 52, 16, 0.14)' : 'rgba(2, 4, 12, 0.52)';
+            ctx.shadowBlur = isLightCard ? 5 : 8;
+            ctx.shadowOffsetY = isLightCard ? 2 : effLip + 1.5;
+            roundRectPath2D(ctx, pad, pad, iw, ih, rr);
+            ctx.fillStyle = isLightCard ? 'rgba(120, 82, 34, 0.12)' : lipHex;
+            ctx.fill();
+            ctx.restore();
+
+            // 2. Subtle precision anodized elevation lip
+            if (!isLightCard && effLip > 0.5) {
+                roundRectPath2D(ctx, pad, pad + effLip, iw, ih, rr);
+                ctx.fillStyle = lipHex;
+                ctx.fill();
+            }
+
+            // 3. Fine Brushed Champagne-Gold / Titanium Metallic Bezel
+            roundRectPath2D(ctx, pad, pad, iw, ih, rr);
+            const rimGrad = ctx.createLinearGradient(0, pad, 0, pad + ih);
+            rimGrad.addColorStop(0, rimTopHex);
+            rimGrad.addColorStop(0.55, rimBotHex);
+            rimGrad.addColorStop(1, rimTopHex);
+            ctx.fillStyle = rimGrad;
+            ctx.fill();
+
+            // 4. Deep Satin Lacquer / Archival Vellum Body
+            const inX = pad + effRim;
+            const inY = pad + effRim;
+            const inW = Math.max(8, iw - effRim * 2);
+            const inH = Math.max(8, ih - effRim * 2);
+            const inR = Math.max(4, rr - effRim);
+
+            ctx.save();
+            roundRectPath2D(ctx, inX, inY, inW, inH, inR);
+            const faceG = ctx.createLinearGradient(0, inY, 0, inY + inH);
+            faceG.addColorStop(0, topHex);
+            faceG.addColorStop(1, botHex);
+            ctx.fillStyle = faceG;
+            ctx.fill();
+            ctx.clip();
+
+            // Subtle radial studio warmth at upper center (8% satin glow — NEVER milky white fog!)
+            const rad = ctx.createRadialGradient(inX + inW * 0.5, inY, 4, inX + inW * 0.5, inY, Math.max(60, inW * 0.65));
+            rad.addColorStop(0, isLightCard ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 244, 218, 0.09)');
+            rad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = rad;
+            ctx.fillRect(inX, inY, inW, inH * 0.65);
+
+            // 1px razor-sharp top specular catchlight
+            const topSpec = ctx.createLinearGradient(inX, 0, inX + inW, 0);
+            topSpec.addColorStop(0, 'rgba(255, 250, 235, 0)');
+            topSpec.addColorStop(0.2, isLightCard ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 248, 228, 0.34)');
+            topSpec.addColorStop(0.8, isLightCard ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 248, 228, 0.34)');
+            topSpec.addColorStop(1, 'rgba(255, 250, 235, 0)');
+            ctx.fillStyle = topSpec;
+            ctx.fillRect(inX + inR * 0.5, inY + 0.3, Math.max(4, inW - inR), 1.0);
+            ctx.restore();
+
+            // 5. Inset Double-Frame Filigree Hairline (signature luxury watch / boutique card detail!)
+            if (!isLightCard && iw >= 136 && ih >= 58) {
+                const filIn = 5.2;
+                roundRectPath2D(
+                    ctx,
+                    inX + filIn,
+                    inY + filIn,
+                    inW - filIn * 2,
+                    inH - filIn * 2,
+                    Math.max(4, inR - filIn * 0.85)
+                );
+                ctx.lineWidth = 0.75;
+                ctx.strokeStyle = 'rgba(244, 218, 168, 0.16)';
+                ctx.stroke();
+            }
+
+            // 6. Subtle 4-Corner Micro-Diamond Pins on Major Architectural Frames
+            if (!isLightCard && iw >= 280 && ih >= 90) {
+                const pinOff = 12;
+                const pins = [
+                    [inX + pinOff, inY + pinOff],
+                    [inX + inW - pinOff, inY + pinOff],
+                    [inX + pinOff, inY + inH - pinOff],
+                    [inX + inW - pinOff, inY + inH - pinOff],
+                ];
+                ctx.fillStyle = 'rgba(246, 218, 162, 0.42)';
+                for (const [px, py] of pins) {
+                    ctx.beginPath();
+                    ctx.moveTo(px, py - 2.1);
+                    ctx.lineTo(px + 2.1, py);
+                    ctx.lineTo(px, py + 2.1);
+                    ctx.lineTo(px - 2.1, py);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            }
+        });
+
+        if (tex) this._cushionCards.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * Boutique Dual-Material Dialog Shell:
+     * Deep Satin Obsidian/Theme Lacquer Frame + Fine Brushed Champagne-Gold Double Filigree + Warm Archival Vellum Sheet!
+     */
+    public get3DModalShellTex(
+        w: number,
+        h: number,
+        casingTop: string,
+        casingBot: string,
+        casingLip: string,
+        wellTop: string,
+        wellBot: string
+    ): Laya.Texture | null {
+        const qw = Math.max(120, Math.round(w));
+        const qh = Math.max(120, Math.round(h));
+        const key = `v3|${qw}x${qh}|${casingTop}|${casingBot}|${wellTop}|${wellBot}`;
+        const cached = this._modalShells.get(key);
+        if (cached) return cached;
+        if (this._modalShells.size > 16) this._modalShells.clear();
+
+        const scale = 2;
+        const lipH = 6;
+        const rr = 26;
+        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + lipH + 8) * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const pad = 4;
+            const iw = qw - pad * 2;
+            const ih = qh - pad * 2;
+
+            // 1. Deep studio ambient shadow
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
+            ctx.shadowBlur = 14;
+            ctx.shadowOffsetY = 7;
+            roundRectPath2D(ctx, pad, pad, iw, ih, rr);
+            ctx.fillStyle = casingLip;
+            ctx.fill();
+            ctx.restore();
+
+            // 2. Precision 1.6px Brushed Champagne-Gold Outer Bezel
+            roundRectPath2D(ctx, pad, pad, iw, ih, rr);
+            const outerGold = ctx.createLinearGradient(0, pad, 0, pad + ih);
+            outerGold.addColorStop(0, '#F8E3B4');
+            outerGold.addColorStop(0.5, '#AD823E');
+            outerGold.addColorStop(1, '#E5C37E');
+            ctx.fillStyle = outerGold;
+            ctx.fill();
+
+            // 3. Sleek 8px Satin Lacquer Outer Casing (solid body color all around — never fades to pitch black!)
+            const cIn = 1.6;
+            roundRectPath2D(ctx, pad + cIn, pad + cIn, iw - cIn * 2, ih - cIn * 2, rr - cIn);
+            const cg = ctx.createLinearGradient(0, pad, 0, pad + ih);
+            cg.addColorStop(0, casingTop);
+            cg.addColorStop(1, casingBot);
+            ctx.fillStyle = cg;
+            ctx.fill();
+
+            // 4. Fine 1.8px Polished Champagne-Gold Inner Collar
+            const goldIn = 8.5;
+            const gx = pad + goldIn;
+            const gy = pad + goldIn + 1;
+            const gw = iw - goldIn * 2;
+            const gh = ih - goldIn * 2 - 1;
+            const gr = rr - 6.5;
+
+            roundRectPath2D(ctx, gx, gy, gw, gh, gr);
+            const goldG = ctx.createLinearGradient(0, gy, 0, gy + gh);
+            goldG.addColorStop(0, '#FBF0D4');
+            goldG.addColorStop(0.45, '#CFA35A');
+            goldG.addColorStop(1, '#9E7330');
+            ctx.fillStyle = goldG;
+            ctx.fill();
+
+            // 5. Warm Archival Vellum Inner Content Sheet
+            const wx = gx + 2.0;
+            const wy = gy + 2.0;
+            const ww = gw - 4.0;
+            const wh = gh - 4.0;
+            const wr = Math.max(12, gr - 2);
+
+            ctx.save();
+            roundRectPath2D(ctx, wx, wy, ww, wh, wr);
+            const wg = ctx.createLinearGradient(0, wy, 0, wy + wh);
+            wg.addColorStop(0, wellTop);
+            wg.addColorStop(1, wellBot);
+            ctx.fillStyle = wg;
+            ctx.fill();
+            ctx.clip();
+
+            const topSh = ctx.createLinearGradient(0, wy, 0, wy + 14);
+            topSh.addColorStop(0, 'rgba(110, 74, 26, 0.11)');
+            topSh.addColorStop(1, 'rgba(110, 74, 26, 0)');
+            ctx.fillStyle = topSh;
+            ctx.fillRect(wx, wy, ww, 14);
+            ctx.restore();
+
+            // Subtle inner archival border line on vellum sheet
+            roundRectPath2D(ctx, wx + 5, wy + 5, ww - 10, wh - 10, Math.max(8, wr - 4));
+            ctx.lineWidth = 0.75;
+            ctx.strokeStyle = 'rgba(168, 126, 64, 0.22)';
+            ctx.stroke();
+        });
+
+        if (tex) this._modalShells.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * Boutique Chamfered Horology Crest Header Plaque (replaces cartoon swallowtail ribbon!).
+     */
+    public get3DRibbonBannerTex(
+        w: number,
+        h: number,
+        variant: 'crimson' | 'gold' | 'azure'
+    ): Laya.Texture | null {
+        const qw = Math.max(160, Math.round(w));
+        const qh = Math.max(44, Math.round(h));
+        const key = `v3|${qw}x${qh}|${variant}`;
+        const cached = this._ribbonBanners.get(key);
+        if (cached) return cached;
+
+        const palettes = {
+            crimson: {
+                top: '#6E182B',
+                mid: '#4D0E1D',
+                bot: '#2D0710',
+                goldTop: '#FCECC4',
+                goldBot: '#B5853A',
+            },
+            gold: {
+                top: '#2C241E',
+                mid: '#1D1713',
+                bot: '#120E0B',
+                goldTop: '#FDF0CC',
+                goldBot: '#C49446',
+            },
+            azure: {
+                top: '#1C2C54',
+                mid: '#131E3B',
+                bot: '#0B1226',
+                goldTop: '#FCECC4',
+                goldBot: '#B5853A',
+            },
+        };
+        const p = palettes[variant];
+        const scale = 2;
+        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + 12) * scale, (ctx) => {
+            ctx.scale(scale, scale);
+
+            const bx = 22;
+            const bw = qw - 44;
+            const by = 4;
+            const bh = qh - 4;
+            const ch = 13;
+
+            // Ornamental side diamond finials flanking the chamfered plaque
+            const drawFinial = (fx: number, dir: number) => {
+                const cy = by + bh * 0.5;
+                ctx.beginPath();
+                ctx.moveTo(fx, cy - 8);
+                ctx.lineTo(fx + dir * 14, cy);
+                ctx.lineTo(fx, cy + 8);
+                ctx.closePath();
+                const fg = ctx.createLinearGradient(0, cy - 8, 0, cy + 8);
+                fg.addColorStop(0, p.goldTop);
+                fg.addColorStop(1, p.goldBot);
+                ctx.fillStyle = fg;
+                ctx.fill();
+            };
+            drawFinial(bx + 2, -1);
+            drawFinial(bx + bw - 2, 1);
+
+            // Soft studio shadow
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetY = 5;
+            chamferPath2D(ctx, bx, by, bw, bh, ch);
+            ctx.fillStyle = p.bot;
+            ctx.fill();
+            ctx.restore();
+
+            // 1.8px Brushed Champagne-Gold Chamfered Frame
+            chamferPath2D(ctx, bx, by, bw, bh, ch);
+            const gg = ctx.createLinearGradient(0, by, 0, by + bh);
+            gg.addColorStop(0, p.goldTop);
+            gg.addColorStop(0.55, p.goldBot);
+            gg.addColorStop(1, p.goldTop);
+            ctx.fillStyle = gg;
+            ctx.fill();
+
+            // Deep Satin Obsidian / Ruby / Sapphire Enamel Core
+            const inPad = 2.0;
+            chamferPath2D(ctx, bx + inPad, by + inPad, bw - inPad * 2, bh - inPad * 2, ch - 1.2);
+            const bg = ctx.createLinearGradient(0, by + inPad, 0, by + bh - inPad);
+            bg.addColorStop(0, p.top);
+            bg.addColorStop(0.5, p.mid);
+            bg.addColorStop(1, p.bot);
+            ctx.fillStyle = bg;
+            ctx.fill();
+
+            // Inset fine champagne filigree line
+            chamferPath2D(ctx, bx + 6, by + 5.5, bw - 12, bh - 11, Math.max(5, ch - 4));
+            ctx.lineWidth = 0.8;
+            ctx.strokeStyle = 'rgba(250, 226, 174, 0.34)';
+            ctx.stroke();
+
+            // Left & right micro-diamond pins inside header plaque
+            for (const dx of [bx + 18, bx + bw - 18]) {
+                const dy = by + bh * 0.5;
+                ctx.fillStyle = p.goldTop;
+                ctx.beginPath();
+                ctx.moveTo(dx, dy - 3.2);
+                ctx.lineTo(dx + 3.2, dy);
+                ctx.lineTo(dx, dy + 3.2);
+                ctx.lineTo(dx - 3.2, dy);
+                ctx.closePath();
+                ctx.fill();
+            }
+        });
+
+        if (tex) this._ribbonBanners.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * Theme-Harmonious Boutique Horology Crest Shield for In-Game Hero `MOVES (步数)` Counter!
+     */
+    public get3DShieldMedallionTex(
+        w: number,
+        h: number,
+        danger: boolean,
+        faceTopHex = '#23325E',
+        faceBotHex = '#0E1630',
+        goldTopHex = '#FCECC4',
+        goldBotHex = '#AD8038'
+    ): Laya.Texture | null {
+        const qw = Math.max(96, Math.round(w));
+        const qh = Math.max(68, Math.round(h));
+        const key = `v3|${qw}x${qh}|${danger ? 1 : 0}|${faceTopHex}|${faceBotHex}|${goldTopHex}`;
+        const cached = this._shieldTexes.get(key);
+        if (cached) return cached;
+        if (this._shieldTexes.size > 24) this._shieldTexes.clear();
+
+        const scale = 2;
+        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + 10) * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const traceShield = (ox: number, oy: number, inset: number) => {
+                const l = 8 + inset + ox;
+                const r = qw - 8 - inset + ox;
+                const t = 6 + inset + oy;
+                const b = qh - 3 - inset + oy;
+                const midX = qw * 0.5 + ox;
+                const shoulderY = t + (b - t) * 0.56;
+                const rad = Math.max(5, 14 - inset * 0.6);
+                ctx.beginPath();
+                ctx.moveTo(l + rad, t + 1.5);
+                ctx.quadraticCurveTo(midX, t - 2.5, r - rad, t + 1.5);
+                ctx.quadraticCurveTo(r, t + 1.5, r, t + rad + 1);
+                ctx.lineTo(r - 2, shoulderY);
+                ctx.quadraticCurveTo(r - 4, b - 9, midX, b);
+                ctx.quadraticCurveTo(l + 4, b - 9, l + 2, shoulderY);
+                ctx.lineTo(l, t + rad + 1);
+                ctx.quadraticCurveTo(l, t + 1.5, l + rad, t + 1.5);
+                ctx.closePath();
+            };
+
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.54)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetY = 5;
+            traceShield(0, 2, 0);
+            ctx.fillStyle = danger ? '#3B0814' : '#090D1A';
+            ctx.fill();
+            ctx.restore();
+
+            // Sleek 2.2px Brushed Champagne-Gold Bezel
+            traceShield(0, 0, 0);
+            const rimG = ctx.createLinearGradient(0, 4, 0, qh);
+            rimG.addColorStop(0, goldTopHex);
+            rimG.addColorStop(0.5, goldBotHex);
+            rimG.addColorStop(1, goldTopHex);
+            ctx.fillStyle = rimG;
+            ctx.fill();
+
+            // Deep Satin Enamel Core
+            ctx.save();
+            traceShield(0, 0, 2.4);
+            const faceG = ctx.createLinearGradient(0, 8, 0, qh - 4);
+            if (danger) {
+                faceG.addColorStop(0, '#8F1D38');
+                faceG.addColorStop(1, '#470A19');
+            } else {
+                faceG.addColorStop(0, faceTopHex);
+                faceG.addColorStop(1, faceBotHex);
+            }
+            ctx.fillStyle = faceG;
+            ctx.fill();
+            ctx.clip();
+
+            // Subtle upper label band
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+            ctx.fillRect(0, 0, qw, 27);
+            ctx.fillStyle = 'rgba(248, 224, 172, 0.24)';
+            ctx.fillRect(0, 27, qw, 0.9);
+            ctx.restore();
+
+            // Fine inner filigree shield line
+            traceShield(0, 0, 5.5);
+            ctx.lineWidth = 0.75;
+            ctx.strokeStyle = 'rgba(248, 224, 172, 0.22)';
+            ctx.stroke();
+        });
+
+        if (tex) this._shieldTexes.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * 3D Carved Sunken Enamel Slot / Resource Pill (Deep top inner shadow + bottom rim bounce — ZERO wireframe line!).
+     */
+    public get3DSunkenSlotTex(
+        w: number,
+        h: number,
+        radius: number,
+        fillTop: string,
+        fillBot: string,
+        rimBounceHex = 'rgba(130, 172, 255, 0.38)',
+        topShadowRgba = 'rgba(2, 4, 14, 0.70)'
+    ): Laya.Texture | null {
+        const qw = Math.max(20, Math.round(w));
+        const qh = Math.max(16, Math.round(h));
+        const qr = Math.max(6, Math.round(radius));
+        const key = `${qw}x${qh}|${qr}|${fillTop}|${fillBot}|${rimBounceHex}|${topShadowRgba}`;
+        const cached = this._sunkenSlots.get(key);
+        if (cached) return cached;
+        if (this._sunkenSlots.size > 64) this._sunkenSlots.clear();
+
+        const scale = 2;
+        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + 3) * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const pad = 1.5;
+            const iw = qw - pad * 2;
+            const ih = qh - pad * 2;
+            const rr = Math.min(qr, iw * 0.5, ih * 0.5);
+
+            // Bottom rim light lip (gives carved-into-surface optical illusion!)
+            roundRectPath2D(ctx, pad, pad + 1.4, iw, ih, rr);
+            ctx.fillStyle = rimBounceHex;
+            ctx.fill();
+
+            ctx.save();
+            roundRectPath2D(ctx, pad, pad, iw, ih, rr);
+            const fg = ctx.createLinearGradient(0, pad, 0, pad + ih);
+            fg.addColorStop(0, fillTop);
+            fg.addColorStop(1, fillBot);
+            ctx.fillStyle = fg;
+            ctx.fill();
+            ctx.clip();
+
+            // Top inner cast shadow (dark navy on dark slots, warm honey-caramel on cream slots!)
+            const shH = Math.min(10, ih * 0.42);
+            const sh = ctx.createLinearGradient(0, pad, 0, pad + shH);
+            sh.addColorStop(0, topShadowRgba);
+            sh.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = sh;
+            ctx.fillRect(pad, pad, iw, shH);
+            ctx.restore();
+        });
+
+        if (tex) this._sunkenSlots.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * Theme-Harmonious Boutique Satin Booster Pedestal (replaces bright blue cartoon plastic block!).
+     */
+    public get3DBoosterPedestalTex(
+        w: number,
+        h: number,
+        armed: boolean,
+        locked: boolean,
+        topHex = '#233463',
+        botHex = '#111A36',
+        lipHex = '#070C1C',
+        goldTop = '#FCECC4',
+        goldBot = '#AD8038'
+    ): Laya.Texture | null {
+        const qw = Math.max(48, Math.round(w));
+        const qh = Math.max(48, Math.round(h));
+        const key = `v3|${qw}x${qh}|${armed ? 1 : 0}|${locked ? 1 : 0}|${topHex}|${botHex}|${goldTop}`;
+        const cached = this._pedestalTexes.get(key);
+        if (cached) return cached;
+        if (this._pedestalTexes.size > 32) this._pedestalTexes.clear();
+
+        if (armed) {
+            return this.get3DCushionCardTex(qw, qh, 22, '#8F1D38', '#4A0B1B', '#24040C', '#FCECC4', '#C48B3B', 4, 2.8, false);
+        }
+        if (locked) {
+            return this.get3DCushionCardTex(qw, qh, 22, '#1E2433', '#121620', '#090B10', '#5E687D', '#373E4D', 3, 2.2, false);
+        }
+        const tex = this.get3DCushionCardTex(qw, qh, 22, topHex, botHex, lipHex, goldTop, goldBot, 4, 2.8, false);
+        if (tex) this._pedestalTexes.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * Bakes an exact-clipped 8-vertex 45° chamfered architectural surface with rich 3-stop luster & inner glass sheen.
+     */
+    public getChamferedSurfaceTex(
+        w: number,
+        h: number,
+        chamfer: number,
+        topHex: string,
+        botHex: string,
+        borderHex: string,
+        borderWidth = 2.2
+    ): Laya.Texture | null {
+        const qw = Math.max(16, Math.round(w));
+        const qh = Math.max(16, Math.round(h));
+        const qc = Math.round(chamfer);
+        const key = `${qw}x${qh}|${qc}|${topHex}|${botHex}|${borderHex}|${borderWidth}`;
+        const cached = this._chamferSurfaces.get(key);
+        if (cached) return cached;
+
+        if (this._chamferSurfaces.size > 96) {
+            this._chamferSurfaces.clear();
+        }
+
+        const scale = 2;
+        const tex = bakeCanvasToLayaTexture(qw * scale, qh * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const pad = 1.2;
+            const iw = qw - pad * 2;
+            const ih = qh - pad * 2;
+
+            ctx.save();
+            chamferPath2D(ctx, pad, pad, iw, ih, qc);
+            const g = ctx.createLinearGradient(0, pad, 0, pad + ih);
+            g.addColorStop(0, topHex);
+            g.addColorStop(1, botHex);
+            ctx.fillStyle = g;
+            ctx.fill();
+            ctx.clip();
+
+            // Subtle upper ambient luster dome so cards never look flat
+            const sheen = ctx.createLinearGradient(0, pad, 0, pad + Math.min(48, ih * 0.45));
+            sheen.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
+            sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = sheen;
+            ctx.fillRect(pad, pad, iw, Math.min(48, ih * 0.45));
+            ctx.restore();
+
+            if (borderWidth > 0.05) {
+                chamferPath2D(ctx, pad, pad, iw, ih, qc);
+                ctx.lineWidth = borderWidth;
+                ctx.strokeStyle = borderHex;
+                ctx.stroke();
+            }
+        });
+
+        if (tex) this._chamferSurfaces.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * Boutique Jewel-Anodized Satin CTA Button with Brushed Champagne-Gold Collar & Inset Filigree!
+     * Zero milky Web-2.0 plastic dome, zero jellybean oval blob!
+     */
+    public getGlossyButtonTex(
+        w: number,
+        h: number,
+        topHex: string,
+        midHex: string,
+        botHex: string,
+        lipHex: string,
+        glossAlpha = 0.16,
+        pressed = false,
+        _contourHex = '#09122E'
+    ): Laya.Texture | null {
+        const qw = Math.max(24, Math.round(w));
+        const qh = Math.max(24, Math.round(h));
+        const key = `v3|${qw}x${qh}|${topHex}|${midHex}|${botHex}|${lipHex}|${glossAlpha}|${pressed ? 1 : 0}`;
+        const cached = this._glossyButtons.get(key);
+        if (cached) return cached;
+
+        if (this._glossyButtons.size > 72) {
+            this._glossyButtons.clear();
+        }
+
+        const scale = 2;
+        const maxLip = qw >= 180 && qh >= 68 ? 4.2 : 3.0;
+        const lipH = pressed ? 1.2 : maxLip;
+        const yShift = pressed ? maxLip - 1.2 : 0;
+        const totalH = qh + maxLip + 5;
+        const radius = Math.min(20, qh * 0.34);
+
+        const tex = bakeCanvasToLayaTexture(qw * scale, totalH * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const pad = 2.5;
+            const iw = qw - pad * 2;
+            const ih = qh - pad * 2;
+            const rr = Math.min(radius, iw * 0.48, ih * 0.48);
+            const cy = pad + yShift;
+
+            // 1. Diffused studio elevation shadow
+            if (!pressed) {
+                ctx.save();
+                ctx.shadowColor = 'rgba(2, 5, 14, 0.52)';
+                ctx.shadowBlur = 10;
+                ctx.shadowOffsetY = lipH + 2;
+                roundRectPath2D(ctx, pad, cy, iw, ih, rr);
+                ctx.fillStyle = lipHex;
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 2. Sleek Anodized Bottom Elevation Base
+            roundRectPath2D(ctx, pad, cy + lipH, iw, ih, rr);
+            ctx.fillStyle = lipHex;
+            ctx.fill();
+
+            // 3. Fine 1.4px Brushed Champagne-Gold Outer Bezel Collar
+            roundRectPath2D(ctx, pad, cy, iw, ih, rr);
+            const bezelG = ctx.createLinearGradient(0, cy, 0, cy + ih);
+            bezelG.addColorStop(0, '#F9E6BC');
+            bezelG.addColorStop(0.55, '#AD8340');
+            bezelG.addColorStop(1, '#DFBE7D');
+            ctx.fillStyle = bezelG;
+            ctx.fill();
+
+            // 4. Deep Satin Jewel-Anodized Cap
+            const bIn = 1.4;
+            const inX = pad + bIn;
+            const inY = cy + bIn;
+            const inW = iw - bIn * 2;
+            const inH = ih - bIn * 2;
+            const inR = Math.max(4, rr - bIn);
+
+            ctx.save();
+            roundRectPath2D(ctx, inX, inY, inW, inH, inR);
+            const grad = ctx.createLinearGradient(0, inY, 0, inY + inH);
+            grad.addColorStop(0, topHex);
+            grad.addColorStop(0.52, midHex);
+            grad.addColorStop(1, botHex);
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.clip();
+
+            // Soft radial top-center studio keylight (refined satin luster, NEVER milky fog!)
+            if (glossAlpha > 0.02) {
+                const rad = ctx.createRadialGradient(inX + inW * 0.5, inY, 4, inX + inW * 0.5, inY, Math.max(54, inW * 0.58));
+                rad.addColorStop(0, `rgba(255, 252, 240, ${Math.min(0.22, glossAlpha * 0.65).toFixed(2)})`);
+                rad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = rad;
+                ctx.fillRect(inX, inY, inW, inH * 0.7);
+
+                // 1px crisp top specular catchlight
+                const spec = ctx.createLinearGradient(inX, 0, inX + inW, 0);
+                spec.addColorStop(0, 'rgba(255, 255, 255, 0)');
+                spec.addColorStop(0.2, 'rgba(255, 252, 238, 0.52)');
+                spec.addColorStop(0.8, 'rgba(255, 252, 238, 0.52)');
+                spec.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = spec;
+                ctx.fillRect(inX + inR * 0.4, inY + 0.3, Math.max(6, inW - inR * 0.8), 1.1);
+            }
+            ctx.restore();
+
+            // 5. Fine Inset Filigree Hairline on Primary / Medium+ Buttons
+            if (iw >= 84 && ih >= 44) {
+                const fIn = 4.5;
+                roundRectPath2D(ctx, inX + fIn, inY + fIn, inW - fIn * 2, inH - fIn * 2, Math.max(4, inR - fIn * 0.85));
+                ctx.lineWidth = 0.75;
+                ctx.strokeStyle = 'rgba(255, 248, 228, 0.22)';
+                ctx.stroke();
+            }
+        });
+
+        if (tex) this._glossyButtons.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * Boutique Horology & Jewel Crest Hero Game Logo (`积木滑出局 · B R I C K   O U T`, 560x138).
+     * Replaces crooked floating cartoon squares & muddy brown bubble outline with precision champagne-gold craft!
+     */
+    public getHeroLogo(): Laya.Texture | null {
+        if (this._heroLogoTex) return this._heroLogoTex;
+        const lw = 560;
+        const lh = 138;
+        const scale = 2;
+        this._heroLogoTex = bakeCanvasToLayaTexture(lw * scale, lh * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const cx = lw * 0.5;
+
+            // 1. Subtle Champagne Studio Halo behind crest
+            const aura = ctx.createRadialGradient(cx, 62, 10, cx, 62, 230);
+            aura.addColorStop(0, 'rgba(248, 218, 152, 0.20)');
+            aura.addColorStop(0.55, 'rgba(220, 180, 108, 0.06)');
+            aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = aura;
+            ctx.fillRect(0, 0, lw, lh);
+
+            // 2. Upper Champagne Filigree Ornament Line (`━━ ❖ ━━`)
+            const drawFiligreeLine = (y: number, span: number) => {
+                const lg = ctx.createLinearGradient(cx - span, 0, cx + span, 0);
+                lg.addColorStop(0, 'rgba(244, 214, 154, 0)');
+                lg.addColorStop(0.32, 'rgba(244, 214, 154, 0.55)');
+                lg.addColorStop(0.5, 'rgba(255, 244, 214, 0.85)');
+                lg.addColorStop(0.68, 'rgba(244, 214, 154, 0.55)');
+                lg.addColorStop(1, 'rgba(244, 214, 154, 0)');
+                ctx.strokeStyle = lg;
+                ctx.lineWidth = 1.0;
+                ctx.beginPath();
+                ctx.moveTo(cx - span, y);
+                ctx.lineTo(cx - 14, y);
+                ctx.moveTo(cx + 14, y);
+                ctx.lineTo(cx + span, y);
+                ctx.stroke();
+
+                // Center four-point star diamond
+                ctx.fillStyle = '#FCECC8';
+                ctx.beginPath();
+                ctx.moveTo(cx, y - 4.5);
+                ctx.lineTo(cx + 4.5, y);
+                ctx.lineTo(cx, y + 4.5);
+                ctx.lineTo(cx - 4.5, y);
+                ctx.closePath();
+                ctx.fill();
+            };
+            drawFiligreeLine(13, 148);
+
+            // 3. Symmetrical Precision-Set Jewel Cabochons in Brushed-Gold Bezels (Left: Ruby+Emerald, Right: Sapphire+Amber)
+            const drawJewelInlay = (jx: number, jy: number, size: number, cTop: string, cBot: string) => {
+                ctx.save();
+                ctx.translate(jx, jy);
+                ctx.rotate(Math.PI * 0.25);
+                const hs = size * 0.5;
+
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+                ctx.shadowBlur = 6;
+                ctx.shadowOffsetY = 3;
+                roundRectPath2D(ctx, -hs, -hs, size, size, 3.2);
+                const bz = ctx.createLinearGradient(-hs, -hs, hs, hs);
+                bz.addColorStop(0, '#FDF0CC');
+                bz.addColorStop(0.5, '#C49446');
+                bz.addColorStop(1, '#8C6223');
+                ctx.fillStyle = bz;
+                ctx.fill();
+
+                ctx.shadowColor = 'transparent';
+                const inS = size - 3.2;
+                const ihs = inS * 0.5;
+                roundRectPath2D(ctx, -ihs, -ihs, inS, inS, 2.2);
+                const jg = ctx.createLinearGradient(-ihs, -ihs, ihs, ihs);
+                jg.addColorStop(0, cTop);
+                jg.addColorStop(1, cBot);
+                ctx.fillStyle = jg;
+                ctx.fill();
+
+                // Facet highlight
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+                ctx.fillRect(-ihs + 1.5, -ihs + 1.5, inS * 0.45, 1.5);
+                ctx.restore();
+            };
+
+            // Horizontal filigree wing lines connecting jewels to title
+            ctx.strokeStyle = 'rgba(240, 208, 146, 0.36)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(42, 57);
+            ctx.lineTo(122, 57);
+            ctx.moveTo(lw - 122, 57);
+            ctx.lineTo(lw - 42, 57);
+            ctx.stroke();
+
+            drawJewelInlay(66, 57, 17, '#FF6B7E', '#B8142C');
+            drawJewelInlay(94, 57, 13.5, '#4CE89A', '#0A8749');
+            drawJewelInlay(lw - 94, 57, 13.5, '#5CC8FF', '#0D6EC7');
+            drawJewelInlay(lw - 66, 57, 17, '#FFE268', '#C97B06');
+
+            // 4. Sculpted Brushed-Champagne & Ivory Master Title: `积木滑出局`
+            const font = `800 50px "PingFang SC", "SF Pro Display", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
+            ctx.font = font;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+            ctx.miterLimit = 2;
+            const title = '积木滑出局';
+            const ty = 57;
+
+            // Diffused studio drop shadow
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+            ctx.shadowBlur = 14;
+            ctx.shadowOffsetY = 6;
+            ctx.fillStyle = 'rgba(8, 10, 18, 0.85)';
+            ctx.fillText(title, cx, ty + 2);
+            ctx.restore();
+
+            // Crisp 2.5px chiseled antique-bronze lower bevel (not a fat cartoon outline!)
+            for (let d = 3; d >= 1; d--) {
+                ctx.fillStyle = d === 3 ? '#261808' : '#6E4B1F';
+                ctx.fillText(title, cx, ty + d * 0.9);
+            }
+
+            // Razor-thin 1.3px dark separation contour
+            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = 'rgba(14, 10, 6, 0.78)';
+            ctx.strokeText(title, cx, ty);
+
+            // Multi-stop brushed champagne-gold & warm ivory metallic sheen
+            const faceGrad = ctx.createLinearGradient(0, ty - 25, 0, ty + 24);
+            faceGrad.addColorStop(0, '#FFFFFF');
+            faceGrad.addColorStop(0.32, '#FDF2D6');
+            faceGrad.addColorStop(0.62, '#EBC478');
+            faceGrad.addColorStop(0.85, '#C89640');
+            faceGrad.addColorStop(1, '#F5DFA4');
+            ctx.fillStyle = faceGrad;
+            ctx.fillText(title, cx, ty);
+
+            // 5. Sleek Wide-Tracked Obsidian & Champagne-Filigree Subtitle Plaque (`B R I C K   O U T`)
+            const bw = 204;
+            const bh = 25;
+            const bx = cx - bw * 0.5;
+            const by = 100;
+
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+            ctx.shadowBlur = 6;
+            ctx.shadowOffsetY = 2.5;
+            chamferPath2D(ctx, bx, by, bw, bh, 7);
+            ctx.fillStyle = 'rgba(12, 13, 20, 0.86)';
+            ctx.fill();
+            ctx.restore();
+
+            chamferPath2D(ctx, bx, by, bw, bh, 7);
+            const rimG = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+            rimG.addColorStop(0, '#C49548');
+            rimG.addColorStop(0.5, '#FDF0CC');
+            rimG.addColorStop(1, '#AD7E34');
+            ctx.lineWidth = 1.15;
+            ctx.strokeStyle = rimG;
+            ctx.stroke();
+
+            ctx.font = `700 10.5px "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif`;
+            ctx.fillStyle = '#F7E5BE';
+            ctx.fillText('B R I C K   O U T', cx, by + bh * 0.52);
+        });
+        return this._heroLogoTex;
+    }
+
+    /**
+     * 19 Bespoke 128x128 Boutique Brushed Champagne-Gold & Jewel-Enamel UI Icons!
+     * Zero black comic-book outlines; unified luxury horology & enamel craft across all screens.
+     */
+    public getUiIcon(kind: UiIconKind): Laya.Texture | null {
+        const cached = this._uiIcons.get(kind);
+        if (cached) return cached;
+
+        const tex = bakeCanvasToLayaTexture(128, 128, (ctx) => {
+            ctx.scale(1.6, 1.6);
+            const cx = 40;
+            const cy = 40;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+            ctx.shadowBlur = 5;
+            ctx.shadowOffsetY = 2.5;
+
+            const goldGrad = (y0 = 14, y1 = 66) => {
+                const g = ctx.createLinearGradient(18, y0, 62, y1);
+                g.addColorStop(0, '#FFF8E2');
+                g.addColorStop(0.45, '#E7C175');
+                g.addColorStop(1, '#9E712B');
+                return g;
+            };
+
+            if (kind === 'flame') {
+                // Faceted Amber-Gold & Ruby Jewel Flame
+                const outer = ctx.createLinearGradient(0, 11, 0, 68);
+                outer.addColorStop(0, '#FFF6CC');
+                outer.addColorStop(0.42, '#F59E0B');
+                outer.addColorStop(1, '#BE123C');
+                ctx.beginPath();
+                ctx.moveTo(cx + 1, 11);
+                ctx.bezierCurveTo(cx + 20, 26, cx + 23, 48, cx + 12, 62);
+                ctx.bezierCurveTo(cx + 5, 69, cx - 7, 69, cx - 14, 61);
+                ctx.bezierCurveTo(cx - 24, 50, cx - 20, 31, cx - 9, 23);
+                ctx.bezierCurveTo(cx - 10, 31, cx - 5, 34, cx - 2, 27);
+                ctx.bezierCurveTo(cx - 3, 19, cx - 2, 15, cx + 1, 11);
+                ctx.closePath();
+                ctx.fillStyle = outer;
+                ctx.fill();
+                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = '#FCECC4';
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                ctx.beginPath();
+                ctx.moveTo(cx, 31);
+                ctx.bezierCurveTo(cx + 9, 41, cx + 9, 55, cx, 62);
+                ctx.bezierCurveTo(cx - 9, 55, cx - 8, 42, cx, 31);
+                ctx.closePath();
+                ctx.fillStyle = '#FFFBEB';
+                ctx.fill();
+            } else if (kind === 'audio_on' || kind === 'audio_off') {
+                ctx.fillStyle = kind === 'audio_off' ? '#94A3B8' : goldGrad(18, 62);
+                ctx.strokeStyle = kind === 'audio_off' ? '#CBD5E1' : '#FFF8E2';
+                ctx.lineWidth = 1.0;
+
+                ctx.beginPath();
+                ctx.moveTo(18, 33);
+                ctx.lineTo(28, 33);
+                ctx.lineTo(42, 20);
+                ctx.lineTo(42, 60);
+                ctx.lineTo(28, 47);
+                ctx.lineTo(18, 47);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                if (kind === 'audio_on') {
+                    ctx.strokeStyle = '#F7DC9C';
+                    ctx.lineWidth = 2.6;
+                    ctx.beginPath();
+                    ctx.arc(44, 40, 10.5, -0.62, 0.62);
+                    ctx.stroke();
+                    ctx.strokeStyle = 'rgba(247, 220, 156, 0.65)';
+                    ctx.lineWidth = 2.2;
+                    ctx.beginPath();
+                    ctx.arc(44, 40, 18, -0.68, 0.68);
+                    ctx.stroke();
+                } else {
+                    ctx.strokeStyle = '#F43F5E';
+                    ctx.lineWidth = 3.2;
+                    ctx.beginPath();
+                    ctx.moveTo(50, 32);
+                    ctx.lineTo(62, 48);
+                    ctx.moveTo(62, 32);
+                    ctx.lineTo(50, 48);
+                    ctx.stroke();
+                }
+            } else if (kind === 'calendar') {
+                // Sleek Brushed-Gold & Deep-Sapphire Enamel Daily Plaque
+                roundRectPath2D(ctx, 14, 15, 52, 50, 10);
+                ctx.fillStyle = goldGrad(15, 65);
+                ctx.fill();
+
+                ctx.shadowColor = 'transparent';
+                roundRectPath2D(ctx, 16.2, 17.2, 47.6, 45.6, 8.2);
+                const en = ctx.createLinearGradient(0, 17, 0, 63);
+                en.addColorStop(0, '#1E3A6E');
+                en.addColorStop(1, '#0E1C3A');
+                ctx.fillStyle = en;
+                ctx.fill();
+
+                // Champagne top header band
+                selectiveRoundRectPath2D(ctx, 16.2, 17.2, 47.6, 13.5, 8.2, 8.2, 0, 0);
+                ctx.fillStyle = goldGrad(15, 32);
+                ctx.fill();
+
+                // Binding pins
+                ctx.fillStyle = '#FFF9E6';
+                roundRectPath2D(ctx, 25, 11, 4.5, 9, 2.2);
+                ctx.fill();
+                roundRectPath2D(ctx, 50.5, 11, 4.5, 9, 2.2);
+                ctx.fill();
+
+                // Precision 4-point astrolabe star inside sapphire field
+                ctx.fillStyle = '#FCECC4';
+                ctx.beginPath();
+                ctx.moveTo(cx, 35);
+                ctx.lineTo(cx + 4, 43);
+                ctx.lineTo(cx + 12, 47);
+                ctx.lineTo(cx + 4, 51);
+                ctx.lineTo(cx, 59);
+                ctx.lineTo(cx - 4, 51);
+                ctx.lineTo(cx - 12, 47);
+                ctx.lineTo(cx - 4, 43);
+                ctx.closePath();
+                ctx.fill();
+            } else if (kind === 'gift') {
+                // Boutique Velvet-Ruby & Satin Champagne-Gold Coffret
+                roundRectPath2D(ctx, 16, 32, 48, 33, 7);
+                const boxG = ctx.createLinearGradient(0, 32, 0, 65);
+                boxG.addColorStop(0, '#B81D3D');
+                boxG.addColorStop(1, '#6E0D22');
+                ctx.fillStyle = boxG;
+                ctx.fill();
+                ctx.lineWidth = 1.3;
+                ctx.strokeStyle = '#F5D896';
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = goldGrad(32, 65);
+                ctx.fillRect(cx - 4, 32.5, 8, 32);
+
+                roundRectPath2D(ctx, 13.5, 24, 53, 11, 4.5);
+                const lidG = ctx.createLinearGradient(0, 24, 0, 35);
+                lidG.addColorStop(0, '#D9264B');
+                lidG.addColorStop(1, '#8F122D');
+                ctx.fillStyle = lidG;
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = '#FCECC4';
+                ctx.fillRect(cx - 4.5, 24.5, 9, 10);
+
+                // Satin gold ribbon bow
+                ctx.lineWidth = 2.8;
+                ctx.strokeStyle = '#F7DC9C';
+                ctx.beginPath();
+                ctx.ellipse(cx - 8.5, 19.5, 8, 4.5, -0.3, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.ellipse(cx + 8.5, 19.5, 8, 4.5, 0.3, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(cx, 22, 3.4, 0, Math.PI * 2);
+                ctx.fillStyle = '#FFFBEB';
+                ctx.fill();
+            } else if (kind === 'chest') {
+                // Museum Reliquary Mahogany & Brushed-Gold Treasure Coffer
+                roundRectPath2D(ctx, 13, 33, 54, 31, 7);
+                const baseG = ctx.createLinearGradient(0, 33, 0, 64);
+                baseG.addColorStop(0, '#5C341E');
+                baseG.addColorStop(1, '#2D170C');
+                ctx.fillStyle = baseG;
+                ctx.fill();
+                ctx.lineWidth = 1.5;
+                ctx.strokeStyle = '#E8C378';
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                selectiveRoundRectPath2D(ctx, 12.5, 19, 55, 17, 10, 10, 2, 2);
+                const lidG = ctx.createLinearGradient(0, 19, 0, 36);
+                lidG.addColorStop(0, '#7D482A');
+                lidG.addColorStop(1, '#472614');
+                ctx.fillStyle = lidG;
+                ctx.fill();
+                ctx.stroke();
+
+                // Brushed gold straps
+                ctx.fillStyle = goldGrad(19, 64);
+                ctx.fillRect(22, 19.5, 4.5, 44);
+                ctx.fillRect(53.5, 19.5, 4.5, 44);
+                ctx.fillRect(13, 34, 54, 3.5);
+
+                // Faceted ruby clasp in gold setting
+                roundRectPath2D(ctx, cx - 6, 30, 12, 13, 3.5);
+                ctx.fillStyle = '#FCECC4';
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(cx, 36.5, 3.4, 0, Math.PI * 2);
+                ctx.fillStyle = '#E11D48';
+                ctx.fill();
+            } else if (kind === 'bolt') {
+                const g = goldGrad(10, 70);
+                ctx.beginPath();
+                ctx.moveTo(45, 11);
+                ctx.lineTo(22, 42);
+                ctx.lineTo(38, 42);
+                ctx.lineTo(32, 69);
+                ctx.lineTo(58, 35);
+                ctx.lineTo(42, 35);
+                ctx.closePath();
+                ctx.fillStyle = g;
+                ctx.fill();
+                ctx.lineWidth = 1.1;
+                ctx.strokeStyle = '#FFFDF5';
+                ctx.stroke();
+            } else if (kind === 'workshop') {
+                // Boutique 4-Jewel Diamond Swatch Crest in Brushed-Gold Frame (goodbye brown cookie!)
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(Math.PI * 0.25);
+                roundRectPath2D(ctx, -21, -21, 42, 42, 8);
+                ctx.fillStyle = goldGrad(-21, 21);
+                ctx.fill();
+
+                ctx.shadowColor = 'transparent';
+                roundRectPath2D(ctx, -18.5, -18.5, 37, 37, 6.5);
+                ctx.fillStyle = '#151926';
+                ctx.fill();
+
+                const quads: Array<[number, number, string, string]> = [
+                    [-15, -15, '#FF647C', '#B8142E'],
+                    [1.5, -15, '#54C6FF', '#0D6EC7'],
+                    [-15, 1.5, '#42E695', '#0B874B'],
+                    [1.5, 1.5, '#FFE066', '#C77A06'],
+                ];
+                for (const [qx, qy, cT, cB] of quads) {
+                    roundRectPath2D(ctx, qx, qy, 13.5, 13.5, 3.2);
+                    const qg = ctx.createLinearGradient(qx, qy, qx + 13.5, qy + 13.5);
+                    qg.addColorStop(0, cT);
+                    qg.addColorStop(1, cB);
+                    ctx.fillStyle = qg;
+                    ctx.fill();
+                }
+                ctx.restore();
+            } else if (kind === 'codex') {
+                // Illuminated Obsidian-Sapphire & Gold-Filigree Astrolabe Tome
+                roundRectPath2D(ctx, 17, 13, 46, 54, 7);
+                const covG = ctx.createLinearGradient(17, 13, 63, 67);
+                covG.addColorStop(0, '#223A6E');
+                covG.addColorStop(1, '#0F1B38');
+                ctx.fillStyle = covG;
+                ctx.fill();
+                ctx.lineWidth = 1.6;
+                ctx.strokeStyle = '#E8C378';
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = goldGrad(13, 67);
+                ctx.fillRect(17.5, 14, 5.5, 52);
+
+                roundRectPath2D(ctx, 26, 18, 32, 44, 4);
+                ctx.lineWidth = 0.8;
+                ctx.strokeStyle = 'rgba(248, 224, 172, 0.42)';
+                ctx.stroke();
+
+                // Compass diamond & ring
+                ctx.beginPath();
+                ctx.arc(42, 40, 10.5, 0, Math.PI * 2);
+                ctx.lineWidth = 1.1;
+                ctx.strokeStyle = '#F7DC9C';
+                ctx.stroke();
+
+                ctx.fillStyle = '#FCECC4';
+                ctx.beginPath();
+                ctx.moveTo(42, 27);
+                ctx.lineTo(46, 36);
+                ctx.lineTo(55, 40);
+                ctx.lineTo(46, 44);
+                ctx.lineTo(42, 53);
+                ctx.lineTo(38, 44);
+                ctx.lineTo(29, 40);
+                ctx.lineTo(38, 36);
+                ctx.closePath();
+                ctx.fill();
+            } else if (kind === 'quests') {
+                // Archival Ivory Vellum Scroll with Brushed-Gold Rollers & Crimson Wax Seal
+                roundRectPath2D(ctx, 19, 15, 42, 50, 5);
+                const pg = ctx.createLinearGradient(0, 15, 0, 65);
+                pg.addColorStop(0, '#FFFDF7');
+                pg.addColorStop(1, '#E6D4B1');
+                ctx.fillStyle = pg;
+                ctx.fill();
+                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = '#C89D54';
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                roundRectPath2D(ctx, 14, 13, 52, 7.5, 3.8);
+                ctx.fillStyle = goldGrad(12, 22);
+                ctx.fill();
+                roundRectPath2D(ctx, 14, 59.5, 52, 7.5, 3.8);
+                ctx.fillStyle = goldGrad(58, 68);
+                ctx.fill();
+
+                ctx.strokeStyle = 'rgba(120, 84, 36, 0.58)';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.moveTo(26, 29);
+                ctx.lineTo(53, 29);
+                ctx.moveTo(26, 37);
+                ctx.lineTo(48, 37);
+                ctx.moveTo(26, 45);
+                ctx.lineTo(41, 45);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(49, 49, 7.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#B81D3D';
+                ctx.fill();
+                ctx.lineWidth = 1.3;
+                ctx.strokeStyle = '#FCECC4';
+                ctx.stroke();
+            } else if (kind === 'hint') {
+                // Faceted Crystal & Brushed-Gold Astrolabe Beacon
+                const glow = ctx.createRadialGradient(cx, 33, 3, cx, 33, 24);
+                glow.addColorStop(0, 'rgba(254, 243, 199, 0.85)');
+                glow.addColorStop(0.55, 'rgba(125, 211, 252, 0.45)');
+                glow.addColorStop(1, 'rgba(2, 132, 199, 0)');
+                ctx.fillStyle = glow;
+                ctx.beginPath();
+                ctx.arc(cx, 33, 24, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(cx, 32, 15.5, Math.PI * 0.78, Math.PI * 0.22, false);
+                ctx.lineTo(cx + 7.5, 51);
+                ctx.lineTo(cx - 7.5, 51);
+                ctx.closePath();
+                const bulb = ctx.createLinearGradient(0, 16, 0, 51);
+                bulb.addColorStop(0, '#FFFFFF');
+                bulb.addColorStop(0.55, '#BAE6FD');
+                bulb.addColorStop(1, '#38BDF8');
+                ctx.fillStyle = bulb;
+                ctx.fill();
+                ctx.lineWidth = 1.3;
+                ctx.strokeStyle = '#FCECC4';
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                roundRectPath2D(ctx, cx - 8, 51, 16, 11, 3.5);
+                ctx.fillStyle = goldGrad(50, 63);
+                ctx.fill();
+
+                ctx.fillStyle = '#FFFBEB';
+                ctx.beginPath();
+                ctx.moveTo(cx, 22);
+                ctx.lineTo(cx + 2.8, 29.5);
+                ctx.lineTo(cx + 10, 32);
+                ctx.lineTo(cx + 2.8, 34.5);
+                ctx.lineTo(cx, 42);
+                ctx.lineTo(cx - 2.8, 34.5);
+                ctx.lineTo(cx - 10, 32);
+                ctx.lineTo(cx - 2.8, 29.5);
+                ctx.closePath();
+                ctx.fill();
+            } else if (kind === 'hammer') {
+                // Artisan Walnut & Brushed-Brass Jeweler's Mallet
+                ctx.save();
+                ctx.translate(cx + 1, cy + 2);
+                ctx.rotate(-0.6);
+
+                roundRectPath2D(ctx, -4.5, -2, 9, 35, 4.2);
+                const hdl = ctx.createLinearGradient(-4.5, 0, 4.5, 0);
+                hdl.addColorStop(0, '#8C583A');
+                hdl.addColorStop(0.5, '#59341F');
+                hdl.addColorStop(1, '#331B0E');
+                ctx.fillStyle = hdl;
+                ctx.fill();
+                ctx.lineWidth = 1.1;
+                ctx.strokeStyle = '#E5C17A';
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                roundRectPath2D(ctx, -6, 27, 12, 6, 3);
+                ctx.fillStyle = goldGrad(24, 34);
+                ctx.fill();
+
+                roundRectPath2D(ctx, -22, -22, 44, 22, 6);
+                const hd = ctx.createLinearGradient(0, -22, 0, 0);
+                hd.addColorStop(0, '#B81D3D');
+                hd.addColorStop(1, '#5E0B1D');
+                ctx.fillStyle = hd;
+                ctx.fill();
+                ctx.lineWidth = 1.3;
+                ctx.strokeStyle = '#F7DC9C';
+                ctx.stroke();
+
+                ctx.fillStyle = goldGrad(-23, 1);
+                ctx.fillRect(-5, -21.5, 10, 21);
+                roundRectPath2D(ctx, -24, -23, 8, 24, 3.5);
+                ctx.fill();
+                roundRectPath2D(ctx, 16, -23, 8, 24, 3.5);
+                ctx.fill();
+                ctx.restore();
+            } else if (kind === 'sweep') {
+                // Precision 4-Wing Emerald-Turquoise & Brushed-Gold Turbine Star
+                ctx.save();
+                ctx.translate(cx, cy);
+                for (let arm = 0; arm < 4; arm++) {
+                    ctx.save();
+                    ctx.rotate((arm * Math.PI) / 2);
+                    const g = ctx.createLinearGradient(0, -26, 20, 5);
+                    g.addColorStop(0, '#ECFDF5');
+                    g.addColorStop(0.45, '#34D399');
+                    g.addColorStop(1, '#047857');
+                    ctx.beginPath();
+                    ctx.moveTo(0, -4);
+                    ctx.bezierCurveTo(13, -27, 28, -13, 19, 6);
+                    ctx.bezierCurveTo(16, -2, 9, -7, 0, -4);
+                    ctx.closePath();
+                    ctx.fillStyle = g;
+                    ctx.fill();
+                    ctx.lineWidth = 1.0;
+                    ctx.strokeStyle = '#FCECC4';
+                    ctx.stroke();
+                    ctx.restore();
+                }
+                ctx.shadowColor = 'transparent';
+                ctx.beginPath();
+                ctx.arc(0, 0, 8, 0, Math.PI * 2);
+                ctx.fillStyle = goldGrad(-8, 8);
+                ctx.fill();
+                ctx.restore();
+            } else if (kind === 'undo') {
+                // Clean Brushed Champagne-Gold Rewind Arc
+                ctx.save();
+                ctx.strokeStyle = goldGrad(16, 62);
+                ctx.lineWidth = 5.5;
+                ctx.beginPath();
+                ctx.arc(cx + 2, cy + 3, 15.5, -Math.PI * 0.76, Math.PI * 0.42, false);
+                ctx.stroke();
+
+                ctx.fillStyle = '#FFF8E2';
+                ctx.beginPath();
+                ctx.moveTo(15, 27);
+                ctx.lineTo(33, 16);
+                ctx.lineTo(31, 37);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            } else if (kind === 'crown') {
+                const cg = goldGrad(18, 60);
+                ctx.beginPath();
+                ctx.moveTo(15, 56);
+                ctx.lineTo(12, 27);
+                ctx.lineTo(27, 39);
+                ctx.lineTo(cx, 19);
+                ctx.lineTo(53, 39);
+                ctx.lineTo(68, 27);
+                ctx.lineTo(65, 56);
+                ctx.closePath();
+                ctx.fillStyle = cg;
+                ctx.fill();
+                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = '#FFFDF5';
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                roundRectPath2D(ctx, 14, 52, 52, 7.5, 3.5);
+                ctx.fillStyle = '#B88635';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(cx, 43, 4.2, 0, Math.PI * 2);
+                ctx.fillStyle = '#E11D48';
+                ctx.fill();
+            } else if (kind === 'settings') {
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.fillStyle = goldGrad(-24, 24);
+                ctx.strokeStyle = '#FFF8E2';
+                ctx.lineWidth = 1.0;
+                ctx.beginPath();
+                const teeth = 8;
+                for (let i = 0; i < teeth * 2; i++) {
+                    const r = i % 2 === 0 ? 24 : 18.5;
+                    const a1 = (i * Math.PI) / teeth - 0.13;
+                    const a2 = (i * Math.PI) / teeth + 0.13;
+                    ctx.lineTo(Math.cos(a1) * r, Math.sin(a1) * r);
+                    ctx.lineTo(Math.cos(a2) * r, Math.sin(a2) * r);
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.shadowColor = 'transparent';
+                ctx.beginPath();
+                ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#141926';
+                ctx.fill();
+                ctx.lineWidth = 1.6;
+                ctx.strokeStyle = '#FCECC4';
+                ctx.stroke();
+                ctx.restore();
+            } else if (kind === 'home') {
+                ctx.fillStyle = goldGrad(16, 63);
+                ctx.strokeStyle = '#FFF8E2';
+                ctx.lineWidth = 1.0;
+                ctx.beginPath();
+                ctx.moveTo(cx, 16);
+                ctx.lineTo(63, 38);
+                ctx.lineTo(55, 38);
+                ctx.lineTo(55, 62);
+                ctx.lineTo(25, 62);
+                ctx.lineTo(25, 38);
+                ctx.lineTo(17, 38);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.shadowColor = 'transparent';
+                roundRectPath2D(ctx, cx - 5.5, 44, 11, 18, 3);
+                ctx.fillStyle = '#24180B';
+                ctx.fill();
+            } else if (kind === 'play') {
+                const g = ctx.createLinearGradient(22, 18, 60, 62);
+                g.addColorStop(0, '#FFFFFF');
+                g.addColorStop(1, '#F5E6C4');
+                ctx.beginPath();
+                ctx.moveTo(25, 18);
+                ctx.lineTo(60, 40);
+                ctx.lineTo(25, 62);
+                ctx.closePath();
+                ctx.fillStyle = g;
+                ctx.fill();
+            } else if (kind === 'video') {
+                roundRectPath2D(ctx, 13, 23, 39, 34, 7);
+                ctx.fillStyle = goldGrad(22, 58);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(52, 33);
+                ctx.lineTo(66, 25);
+                ctx.lineTo(66, 55);
+                ctx.lineTo(52, 47);
+                ctx.closePath();
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = '#261808';
+                ctx.beginPath();
+                ctx.moveTo(28, 32);
+                ctx.lineTo(41, 40);
+                ctx.lineTo(28, 48);
+                ctx.closePath();
+                ctx.fill();
+            }
+        });
+
+        if (tex) this._uiIcons.set(kind, tex);
+        return tex;
+    }
+
+    /**
+     * Bakes a seamless, connected 2.5D polyomino block sprite at 2x Retina resolution!
+     */
+    public getConnectedPolyominoSprite(
+        cells: readonly GridCoord[],
+        cellSize: number,
+        color: BrickColor,
+        dir: BrickDir,
+        finishId: BrickFinishId,
+        isSlideStop: boolean,
+        highlighted: boolean
+    ): BakedPolyominoSprite | null {
+        if (cells.length === 0) return null;
+
+        let minR = cells[0].r;
+        let maxR = cells[0].r;
+        let minC = cells[0].c;
+        let maxC = cells[0].c;
+        for (let i = 1; i < cells.length; i++) {
+            if (cells[i].r < minR) minR = cells[i].r;
+            if (cells[i].r > maxR) maxR = cells[i].r;
+            if (cells[i].c < minC) minC = cells[i].c;
+            if (cells[i].c > maxC) maxC = cells[i].c;
+        }
+
+        const localCells = cells
+            .map((c) => ({ r: c.r - minR, c: c.c - minC }))
+            .sort((a, b) => (a.r !== b.r ? a.r - b.r : a.c - b.c));
+        const sig = localCells.map((c) => `${c.r},${c.c}`).join(';');
+        const qCs = Math.max(24, Math.round(cellSize));
+        const key = `${sig}|${qCs}|${color}|${dir}|${finishId}|${isSlideStop ? 1 : 0}|${highlighted ? 1 : 0}`;
+
+        const hit = this._polySprites.get(key);
+        const spanCols = maxC - minC + 1;
+        const spanRows = maxR - minR + 1;
+        const spanW = spanCols * cellSize;
+        const spanH = spanRows * cellSize;
+        if (hit) {
+            return { tex: hit.tex, minR, minC, spanW, spanH };
+        }
+
+        if (this._polySprites.size > 128) {
+            this._polySprites.clear();
+        }
+
+        const pal = BRICK_PALETTE[color];
+        const finish = BRICK_FINISHES.find((f) => f.id === finishId) ?? BRICK_FINISHES[0];
+        const hasCell = (r: number, c: number): boolean => {
+            for (let i = 0; i < localCells.length; i++) {
+                if (localCells[i].r === r && localCells[i].c === c) return true;
+            }
+            return false;
+        };
+
+        const scale = 2;
+        const padBottom = 4;
+        const tex = bakeCanvasToLayaTexture(
+            Math.round(spanW * scale),
+            Math.round((spanH + padBottom) * scale),
+            (ctx) => {
+                ctx.scale(scale, scale);
+
+                const gap = 2.6;
+                const lipH = Math.max(5.5, Math.min(8.5, cellSize * 0.1));
+                const outerR = Math.max(10, Math.min(15, cellSize * 0.175));
+
+                const traceUnion = (yOffset: number, inset: number): void => {
+                    for (let i = 0; i < localCells.length; i++) {
+                        const { r, c } = localCells[i];
+                        const nbT = hasCell(r - 1, c);
+                        const nbB = hasCell(r + 1, c);
+                        const nbL = hasCell(r, c - 1);
+                        const nbR = hasCell(r, c + 1);
+
+                        const x0 = c * cellSize + (nbL ? -0.6 : gap + inset);
+                        const x1 = (c + 1) * cellSize - (nbR ? -0.6 : gap + inset);
+                        const y0 = r * cellSize + (nbT ? -0.6 : gap + inset) + yOffset;
+                        const y1 = (r + 1) * cellSize - (nbB ? -0.6 : gap + lipH + inset) + yOffset;
+
+                        const rad = Math.max(3, outerR - inset * 0.7);
+                        const rTL = !nbT && !nbL ? rad : 0;
+                        const rTR = !nbT && !nbR ? rad : 0;
+                        const rBR = !nbB && !nbR ? rad : 0;
+                        const rBL = !nbB && !nbL ? rad : 0;
+
+                        selectiveRoundRectPath2D(ctx, x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0), rTL, rTR, rBR, rBL);
+                        ctx.fill();
+                    }
+                };
+
+                // 1. Solid 3D Extruded Bottom Lip (`lipDark`)
+                ctx.fillStyle = pal.lipDark;
+                traceUnion(lipH, 0);
+
+                // 2. Outer Rim Base (`rimLight` or bright gold highlight when hovered/hinted)
+                ctx.fillStyle = highlighted ? '#FFFBEB' : pal.rimLight;
+                traceUnion(0, 0);
+
+                // 3. Continuous Full-Polyomino Satin Top Face Gradient
+                const grad = ctx.createLinearGradient(0, gap, 0, spanH - gap);
+                grad.addColorStop(0, pal.faceTop);
+                grad.addColorStop(1, pal.faceBot);
+                ctx.fillStyle = grad;
+                traceUnion(0.6, 1.6);
+
+                // 4. Tactile Top Specular Gloss Strip on True Top-Exposed Cell Edges
+                ctx.fillStyle = `rgba(255, 255, 255, ${(finish.glossAlpha + (highlighted ? 0.14 : 0)).toFixed(2)})`;
+                for (let i = 0; i < localCells.length; i++) {
+                    const { r, c } = localCells[i];
+                    if (!hasCell(r - 1, c)) {
+                        const nbL = hasCell(r, c - 1);
+                        const nbR = hasCell(r, c + 1);
+                        const x0 = c * cellSize + (nbL ? 0 : gap + 6);
+                        const x1 = (c + 1) * cellSize - (nbR ? 0 : gap + 6);
+                        const y0 = r * cellSize + gap + 2.2;
+                        roundRectPath2D(ctx, x0, y0, Math.max(4, x1 - x0), 4.5, 2.25);
+                        ctx.fill();
+                    }
+                }
+
+                // 5A. Plump 3D Injection-Molded LEGO Cylindrical Studs on EVERY Cell!
+                if (finish.hasLegoStuds) {
+                    const studR = Math.max(10, cellSize * 0.245);
+                    const skirtDrop = Math.max(2.6, cellSize * 0.048);
+                    for (let i = 0; i < localCells.length; i++) {
+                        const { r, c } = localCells[i];
+                        const scx = (c + 0.5) * cellSize;
+                        const scy = (r + 0.455) * cellSize;
+
+                        ctx.beginPath();
+                        ctx.arc(scx + 1.2, scy + skirtDrop + 2.2, studR + 1.2, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+                        ctx.fill();
+
+                        ctx.beginPath();
+                        ctx.arc(scx, scy + skirtDrop, studR, 0, Math.PI * 2);
+                        ctx.fillStyle = pal.studSide;
+                        ctx.fill();
+
+                        const studGrad = ctx.createLinearGradient(scx - studR, scy - studR, scx + studR * 0.6, scy + studR);
+                        studGrad.addColorStop(0, pal.studTop);
+                        studGrad.addColorStop(0.65, pal.faceTop);
+                        studGrad.addColorStop(1, pal.faceBot);
+                        ctx.beginPath();
+                        ctx.arc(scx, scy, studR, 0, Math.PI * 2);
+                        ctx.fillStyle = studGrad;
+                        ctx.fill();
+
+                        ctx.lineWidth = 1.2;
+                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+                        ctx.stroke();
+
+                        ctx.beginPath();
+                        ctx.arc(scx, scy, studR * 0.74, Math.PI * 1.12, Math.PI * 1.72);
+                        ctx.lineWidth = 2.4;
+                        ctx.lineCap = 'round';
+                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+                        ctx.stroke();
+                    }
+                }
+
+                // 5B. Delicate Woodgrain Fibers (for Satin Wood / Royal Gilt finishes)
+                if (finish.woodGrainAlpha > 0.01) {
+                    ctx.strokeStyle = `rgba(255, 250, 240, ${finish.woodGrainAlpha.toFixed(2)})`;
+                    ctx.lineWidth = 1.1;
+                    for (let i = 0; i < localCells.length; i++) {
+                        const { r, c } = localCells[i];
+                        const cx = c * cellSize + cellSize * 0.5;
+                        const cy = r * cellSize + cellSize * 0.46;
+                        ctx.beginPath();
+                        ctx.moveTo(cx - cellSize * 0.26, cy - 8);
+                        ctx.quadraticCurveTo(cx, cy - 11, cx + cellSize * 0.26, cy - 8);
+                        ctx.moveTo(cx - cellSize * 0.24, cy + 10);
+                        ctx.quadraticCurveTo(cx, cy + 13, cx + cellSize * 0.24, cy + 10);
+                        ctx.stroke();
+                    }
+                }
+
+                // Subtle molded bevel contour between connected cells
+                if (localCells.length >= 2) {
+                    for (let i = 0; i < localCells.length; i++) {
+                        const { r, c } = localCells[i];
+                        if (hasCell(r, c + 1)) {
+                            const seamX = (c + 1) * cellSize;
+                            const y0 = r * cellSize + gap + 7;
+                            const y1 = (r + 1) * cellSize - gap - lipH - 5;
+                            ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+                            ctx.lineWidth = 1;
+                            ctx.beginPath();
+                            ctx.moveTo(seamX - 0.5, y0);
+                            ctx.lineTo(seamX - 0.5, y1);
+                            ctx.stroke();
+                            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+                            ctx.beginPath();
+                            ctx.moveTo(seamX + 0.5, y0);
+                            ctx.lineTo(seamX + 0.5, y1);
+                            ctx.stroke();
+                        }
+                        if (hasCell(r + 1, c)) {
+                            const seamY = (r + 1) * cellSize - lipH * 0.45;
+                            const x0 = c * cellSize + gap + 7;
+                            const x1 = (c + 1) * cellSize - gap - 7;
+                            ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+                            ctx.lineWidth = 1;
+                            ctx.beginPath();
+                            ctx.moveTo(x0, seamY - 0.5);
+                            ctx.lineTo(x1, seamY - 0.5);
+                            ctx.stroke();
+                            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+                            ctx.beginPath();
+                            ctx.moveTo(x0, seamY + 0.5);
+                            ctx.lineTo(x1, seamY + 0.5);
+                            ctx.stroke();
+                        }
+                    }
+                }
+
+                // 6. Slide-Stop Continuous Twin Brushed-Brass Mechanical Guide Rails
+                if (isSlideStop) {
+                    ctx.fillStyle = 'rgba(254, 240, 138, 0.78)';
+                    ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
+                    ctx.lineWidth = 1;
+                    for (let i = 0; i < localCells.length; i++) {
+                        const { r, c } = localCells[i];
+                        const x0 = c * cellSize + (hasCell(r, c - 1) ? 0 : gap + 6);
+                        const x1 = (c + 1) * cellSize - (hasCell(r, c + 1) ? 0 : gap + 6);
+                        const y0 = r * cellSize + (hasCell(r - 1, c) ? 0 : gap + 6);
+                        const y1 = (r + 1) * cellSize - (hasCell(r + 1, c) ? 0 : gap + lipH + 4);
+                        if (dir === 1 || dir === 3) {
+                            const ry1 = r * cellSize + cellSize * 0.22;
+                            const ry2 = r * cellSize + cellSize * 0.68;
+                            roundRectPath2D(ctx, x0, ry1, Math.max(4, x1 - x0), 3.5, 1.5);
+                            ctx.fill();
+                            roundRectPath2D(ctx, x0, ry2, Math.max(4, x1 - x0), 3.5, 1.5);
+                            ctx.fill();
+                        } else {
+                            const rx1 = c * cellSize + cellSize * 0.22;
+                            const rx2 = c * cellSize + cellSize * 0.68;
+                            roundRectPath2D(ctx, rx1, y0, 3.5, Math.max(4, y1 - y0), 1.5);
+                            ctx.fill();
+                            roundRectPath2D(ctx, rx2, y0, 3.5, Math.max(4, y1 - y0), 1.5);
+                            ctx.fill();
+                        }
+                    }
+                }
+            }
+        );
+
+        if (!tex) return null;
+        const entry: BakedPolyominoSprite = { tex, minR, minC, spanW, spanH };
+        this._polySprites.set(key, entry);
+        return entry;
+    }
+
+    public getBackdrop(themeId: WorkshopThemeId): Laya.Texture | null {
+        const cached = this._backdrops.get(themeId);
+        if (cached) return cached;
+        const spec = WORKSHOP_THEME_MAP[themeId] ?? WORKSHOP_THEME_MAP.lego_midnight;
+        const isStarry = themeId === 'lego_midnight' || themeId === 'obsidian_star';
+        const tex = bakeCanvasToLayaTexture(720, 1280, (ctx, w, h) => {
+            // 1. Silky Museum Velvet Stage Gradient (deep, calm, prestigious — zero circus sunburst stripes!)
+            const lin = ctx.createLinearGradient(0, 0, 0, h);
+            if (themeId === 'lego_midnight') {
+                lin.addColorStop(0, '#172347');
+                lin.addColorStop(0.45, '#101833');
+                lin.addColorStop(1, '#070B18');
+            } else {
+                lin.addColorStop(0, spec.backdropTop);
+                lin.addColorStop(0.48, spec.panelTop);
+                lin.addColorStop(1, spec.backdropBot);
+            }
+            ctx.fillStyle = lin;
+            ctx.fillRect(0, 0, w, h);
+
+            // 2. Soft Overhead Studio Keylight + Cinema Edge Vignette
+            const keyLight = ctx.createRadialGradient(w * 0.5, h * 0.24, 20, w * 0.5, h * 0.34, w * 0.88);
+            keyLight.addColorStop(0, isStarry ? 'rgba(124, 168, 255, 0.16)' : 'rgba(248, 212, 148, 0.14)');
+            keyLight.addColorStop(0.55, isStarry ? 'rgba(64, 108, 212, 0.05)' : 'rgba(220, 174, 104, 0.04)');
+            keyLight.addColorStop(1, 'rgba(2, 4, 10, 0.54)');
+            ctx.fillStyle = keyLight;
+            ctx.fillRect(0, 0, w, h);
+
+            // 3. Ultra-Refined Horology / Astrolabe Concentric Hairline Rings (alpha 0.05 — whispers luxury craft!)
+            ctx.save();
+            const ax = w * 0.5;
+            const ay = h * 0.36;
+            ctx.strokeStyle = isStarry ? 'rgba(186, 214, 255, 0.055)' : 'rgba(244, 214, 158, 0.055)';
+            ctx.lineWidth = 0.9;
+            for (const r of [190, 276, 368]) {
+                ctx.beginPath();
+                ctx.arc(ax, ay, r, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            // Subtle cardinal & 45° astrolabe ticks on outer ring
+            for (let i = 0; i < 16; i++) {
+                const a = (i * Math.PI) / 8;
+                const r0 = i % 2 === 0 ? 356 : 362;
+                ctx.beginPath();
+                ctx.moveTo(ax + Math.cos(a) * r0, ay + Math.sin(a) * r0);
+                ctx.lineTo(ax + Math.cos(a) * 374, ay + Math.sin(a) * 374);
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            // 4. Delicate Champagne Stardust Bokeh Motes
+            const bokehSeeds: Array<[number, number, number, string]> = [
+                [76, 170, 22, 'rgba(248, 224, 168, 0.06)'],
+                [644, 156, 26, 'rgba(248, 224, 168, 0.06)'],
+                [52, 510, 18, 'rgba(200, 220, 255, 0.05)'],
+                [668, 535, 22, 'rgba(248, 224, 168, 0.05)'],
+                [68, 910, 24, 'rgba(248, 224, 168, 0.05)'],
+                [652, 930, 20, 'rgba(200, 220, 255, 0.05)'],
+            ];
+            for (const [bx, by, br, bcol] of bokehSeeds) {
+                const bg = ctx.createRadialGradient(bx, by, 1, bx, by, br);
+                bg.addColorStop(0, bcol);
+                bg.addColorStop(1, 'rgba(255,255,255,0)');
+                ctx.fillStyle = bg;
+                ctx.beginPath();
+                ctx.arc(bx, by, br, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+        if (tex) this._backdrops.set(themeId, tex);
+        return tex;
+    }
+
+    public getSoftShadow(): Laya.Texture | null {
+        if (this._softShadowTex) return this._softShadowTex;
+        this._softShadowTex = bakeCanvasToLayaTexture(96, 96, (ctx, w, h) => {
+            const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 8, w * 0.5, h * 0.5, w * 0.48);
+            g.addColorStop(0, 'rgba(3, 4, 12, 0.68)');
+            g.addColorStop(0.55, 'rgba(3, 4, 12, 0.34)');
+            g.addColorStop(1, 'rgba(3, 4, 12, 0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, w, h);
+        });
+        return this._softShadowTex;
+    }
+
+    /**
+     * Precision-Milled Dark Obsidian & Brushed Champagne-Brass Locksmith Anchor Block
+     * (replaces crude yellow-and-black construction hazard stripes with luxury mechanical hardware!).
+     */
+    public getStonePillar(): Laya.Texture | null {
+        if (this._stonePillarTex) return this._stonePillarTex;
+        this._stonePillarTex = bakeCanvasToLayaTexture(144, 144, (ctx, w, h) => {
+            const pad = 7;
+            const bw = w - pad * 2;
+            const bh = h - pad * 2 - 5;
+
+            // Base elevation lip
+            chamferPath2D(ctx, pad, pad + 5, bw, bh, 14);
+            ctx.fillStyle = '#07090F';
+            ctx.fill();
+
+            // Outer dark titanium-obsidian chamfered plate
+            chamferPath2D(ctx, pad, pad, bw, bh, 14);
+            const bodyG = ctx.createLinearGradient(0, pad, 0, pad + bh);
+            bodyG.addColorStop(0, '#323A4D');
+            bodyG.addColorStop(0.5, '#1D2230');
+            bodyG.addColorStop(1, '#11141D');
+            ctx.fillStyle = bodyG;
+            ctx.fill();
+            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = '#73809C';
+            ctx.stroke();
+
+            // Inset Brushed Champagne-Brass Lock Frame
+            const inPad = pad + 17;
+            const iw = w - inPad * 2;
+            const ih = bh - 34;
+            roundRectPath2D(ctx, inPad, inPad, iw, ih, 9);
+            const brassG = ctx.createLinearGradient(inPad, inPad, inPad + iw, inPad + ih);
+            brassG.addColorStop(0, '#FCECC4');
+            brassG.addColorStop(0.5, '#C79646');
+            brassG.addColorStop(1, '#855E21');
+            ctx.fillStyle = brassG;
+            ctx.fill();
+
+            // Recessed Dark Gunmetal Core
+            roundRectPath2D(ctx, inPad + 2.4, inPad + 2.4, iw - 4.8, ih - 4.8, 7);
+            const coreG = ctx.createLinearGradient(0, inPad, 0, inPad + ih);
+            coreG.addColorStop(0, '#121621');
+            coreG.addColorStop(1, '#1E2434');
+            ctx.fillStyle = coreG;
+            ctx.fill();
+
+            // Engraved Champagne-Gold Cross-Lock Bars & Center Diamond Anchor
+            const mcx = w * 0.5;
+            const mcy = pad + bh * 0.5;
+            ctx.strokeStyle = 'rgba(238, 198, 124, 0.65)';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(inPad + 11, inPad + 11);
+            ctx.lineTo(inPad + iw - 11, inPad + ih - 11);
+            ctx.moveTo(inPad + iw - 11, inPad + 11);
+            ctx.lineTo(inPad + 11, inPad + ih - 11);
+            ctx.stroke();
+
+            ctx.fillStyle = brassG;
+            ctx.beginPath();
+            ctx.moveTo(mcx, mcy - 11);
+            ctx.lineTo(mcx + 11, mcy);
+            ctx.lineTo(mcx, mcy + 11);
+            ctx.lineTo(mcx - 11, mcy);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#141824';
+            ctx.beginPath();
+            ctx.arc(mcx, mcy, 3.4, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 4 Precision Brushed-Brass Corner Rivets
+            const rivets = [
+                [pad + 10, pad + 10],
+                [pad + bw - 10, pad + 10],
+                [pad + 10, pad + bh - 10],
+                [pad + bw - 10, pad + bh - 10],
+            ];
+            for (const [rx, ry] of rivets) {
+                ctx.beginPath();
+                ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+                ctx.fillStyle = '#F5DCA0';
+                ctx.fill();
+                ctx.lineWidth = 0.9;
+                ctx.strokeStyle = '#121622';
+                ctx.stroke();
+            }
+        });
+        return this._stonePillarTex;
+    }
+
+    public getIceOverlay(): Laya.Texture | null {
+        if (this._iceOverlayTex) return this._iceOverlayTex;
+        this._iceOverlayTex = bakeCanvasToLayaTexture(128, 128, (ctx, w, h) => {
+            roundRectPath2D(ctx, 4, 4, w - 8, h - 8, 15);
+            const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 18, w * 0.5, h * 0.5, w * 0.68);
+            g.addColorStop(0, 'rgba(14, 116, 144, 0.12)');
+            g.addColorStop(0.66, 'rgba(56, 189, 248, 0.26)');
+            g.addColorStop(1, 'rgba(224, 247, 255, 0.72)');
+            ctx.fillStyle = g;
+            ctx.fill();
+
+            ctx.lineWidth = 4.5;
+            ctx.strokeStyle = 'rgba(224, 248, 255, 0.92)';
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgba(224, 247, 255, 0.68)';
+            const corners = [
+                [6, 6, 1, 1],
+                [w - 6, 6, -1, 1],
+                [6, h - 6, 1, -1],
+                [w - 6, h - 6, -1, -1],
+            ];
+            for (const [cx, cy, sx, sy] of corners) {
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.lineTo(cx + sx * 22, cy);
+                ctx.lineTo(cx + sx * 9, cy + sy * 9);
+                ctx.lineTo(cx, cy + sy * 22);
+                ctx.closePath();
+                ctx.fill();
+            }
+        });
+        return this._iceOverlayTex;
+    }
+
+    public getKeyBadge(): Laya.Texture | null {
+        if (this._keyBadgeTex) return this._keyBadgeTex;
+        this._keyBadgeTex = bakeCanvasToLayaTexture(96, 96, (ctx, w, h) => {
+            ctx.save();
+            ctx.translate(w * 0.5, h * 0.5);
+            ctx.rotate(-Math.PI / 4);
+
+            ctx.fillStyle = 'rgba(8, 10, 24, 0.58)';
+            ctx.beginPath();
+            ctx.arc(-14, 3, 15, 0, Math.PI * 2);
+            ctx.fillRect(-2, -1, 31, 9);
+            ctx.fillRect(16, 6, 5, 9);
+            ctx.fillRect(23, 6, 5, 11);
+            ctx.fill();
+
+            const gold = ctx.createLinearGradient(-28, -16, 28, 16);
+            gold.addColorStop(0, '#FFFBEB');
+            gold.addColorStop(0.45, '#FACC15');
+            gold.addColorStop(1, '#B45309');
+
+            ctx.fillStyle = gold;
+            ctx.strokeStyle = '#451A03';
+            ctx.lineWidth = 2.6;
+
+            ctx.beginPath();
+            ctx.arc(-14, 0, 14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            roundRectPath2D(ctx, -2, -4.5, 31, 9, 3);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillRect(15, 4, 5, 8);
+            ctx.strokeRect(15, 4, 5, 8);
+            ctx.fillRect(23, 4, 5, 10);
+            ctx.strokeRect(23, 4, 5, 10);
+
+            // Emerald jewel inside key bow!
+            ctx.fillStyle = '#10B981';
+            ctx.beginPath();
+            ctx.arc(-14, 0, 5.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = '#ECFDF5';
+            ctx.stroke();
+            ctx.restore();
+        });
+        return this._keyBadgeTex;
+    }
+
+    public getLockBadge(): Laya.Texture | null {
+        if (this._lockBadgeTex) return this._lockBadgeTex;
+        this._lockBadgeTex = bakeCanvasToLayaTexture(96, 96, (ctx, w, h) => {
+            const cx = w * 0.5;
+            const cy = h * 0.55;
+
+            ctx.lineWidth = 8;
+            ctx.strokeStyle = '#334155';
+            ctx.beginPath();
+            ctx.arc(cx, cy - 13, 14, Math.PI, 0);
+            ctx.stroke();
+            ctx.lineWidth = 4.5;
+            ctx.strokeStyle = '#E2E8F0';
+            ctx.beginPath();
+            ctx.arc(cx, cy - 13, 14, Math.PI * 1.08, Math.PI * 1.92);
+            ctx.stroke();
+
+            roundRectPath2D(ctx, cx - 22, cy - 7, 44, 36, 9);
+            ctx.fillStyle = 'rgba(6, 9, 20, 0.55)';
+            ctx.fill();
+
+            roundRectPath2D(ctx, cx - 22, cy - 11, 44, 35, 9);
+            const g = ctx.createLinearGradient(0, cy - 11, 0, cy + 24);
+            g.addColorStop(0, '#FEF08A');
+            g.addColorStop(0.45, '#F59E0B');
+            g.addColorStop(1, '#92400E');
+            ctx.fillStyle = g;
+            ctx.fill();
+            ctx.lineWidth = 2.6;
+            ctx.strokeStyle = '#451A03';
+            ctx.stroke();
+
+            // Specular highlight bar
+            roundRectPath2D(ctx, cx - 17, cy - 7, 34, 6, 3);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+            ctx.fill();
+
+            ctx.fillStyle = '#291202';
+            ctx.beginPath();
+            ctx.arc(cx, cy + 4, 4.6, 0, Math.PI * 2);
+            ctx.moveTo(cx - 2.4, cy + 5);
+            ctx.lineTo(cx - 4, cy + 15);
+            ctx.lineTo(cx + 4, cy + 15);
+            ctx.lineTo(cx + 2.4, cy + 5);
+            ctx.fill();
+        });
+        return this._lockBadgeTex;
+    }
+
+    /** Fine-Minted Brushed Champagne-Gold Medallion Coin */
+    public getCoinIcon(): Laya.Texture | null {
+        if (this._coinTex) return this._coinTex;
+        this._coinTex = bakeCanvasToLayaTexture(80, 80, (ctx, w, h) => {
+            const cx = w * 0.5;
+            const cy = h * 0.5;
+
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.44)';
+            ctx.shadowBlur = 5;
+            ctx.shadowOffsetY = 2.5;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 29, 0, Math.PI * 2);
+            const g = ctx.createLinearGradient(cx - 22, cy - 26, cx + 22, cy + 26);
+            g.addColorStop(0, '#FFFDF2');
+            g.addColorStop(0.38, '#F4D388');
+            g.addColorStop(0.75, '#C8953D');
+            g.addColorStop(1, '#8C601E');
+            ctx.fillStyle = g;
+            ctx.fill();
+            ctx.restore();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+            const inG = ctx.createLinearGradient(cx, cy - 22, cx, cy + 22);
+            inG.addColorStop(0, '#AD7E31');
+            inG.addColorStop(1, '#E6BE6E');
+            ctx.fillStyle = inG;
+            ctx.fill();
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = '#FFF8E2';
+            ctx.stroke();
+
+            // Faceted 4-point horology star emblem
+            ctx.beginPath();
+            for (let i = 0; i < 8; i++) {
+                const r = i % 2 === 0 ? 13.5 : 4.8;
+                const a = -Math.PI * 0.5 + (i * Math.PI) / 4;
+                const px = cx + Math.cos(a) * r;
+                const py = cy + Math.sin(a) * r;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fillStyle = '#FFFDF5';
+            ctx.fill();
+        });
+        return this._coinTex;
+    }
+
+    /** 10-Facet Beveled 3D Royal Gold Star (Earned vs Recessed Socket) */
+    public getStarIcon(filled: boolean): Laya.Texture | null {
+        if (filled && this._starGoldTex) return this._starGoldTex;
+        if (!filled && this._starEmptyTex) return this._starEmptyTex;
+        const tex = bakeCanvasToLayaTexture(112, 112, (ctx, w, h) => {
+            const cx = w * 0.5;
+            const cy = h * 0.52;
+            const outerR = 45;
+            const innerR = 20.5;
+
+            const pts: Array<[number, number]> = [];
+            for (let i = 0; i < 10; i++) {
+                const r = i % 2 === 0 ? outerR : innerR;
+                const a = -Math.PI * 0.5 + (i * Math.PI) / 5;
+                pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+            }
+
+            if (filled) {
+                // Drop elevation shadow
+                ctx.beginPath();
+                for (let i = 0; i < 10; i++) {
+                    if (i === 0) ctx.moveTo(pts[i][0], pts[i][1] + 5);
+                    else ctx.lineTo(pts[i][0], pts[i][1] + 5);
+                }
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(12, 8, 24, 0.55)';
+                ctx.fill();
+
+                // 10 beveled triangular facets radiating from center!
+                const facetColors = [
+                    '#FFFBEB', '#D97706',
+                    '#FDE047', '#B45309',
+                    '#FACC15', '#92400E',
+                    '#EAB308', '#B45309',
+                    '#FEF9C3', '#F59E0B',
+                ];
+                for (let i = 0; i < 10; i++) {
+                    const p1 = pts[i];
+                    const p2 = pts[(i + 1) % 10];
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.lineTo(p1[0], p1[1]);
+                    ctx.lineTo(p2[0], p2[1]);
+                    ctx.closePath();
+                    ctx.fillStyle = facetColors[i];
+                    ctx.fill();
+                }
+
+                // Crisp outer gold contour
+                ctx.beginPath();
+                for (let i = 0; i < 10; i++) {
+                    if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+                    else ctx.lineTo(pts[i][0], pts[i][1]);
+                }
+                ctx.closePath();
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#78350F';
+                ctx.stroke();
+            } else {
+                ctx.beginPath();
+                for (let i = 0; i < 10; i++) {
+                    if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+                    else ctx.lineTo(pts[i][0], pts[i][1]);
+                }
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(8, 12, 28, 0.62)';
+                ctx.fill();
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = 'rgba(218, 182, 110, 0.34)';
+                ctx.stroke();
+            }
+        });
+        if (filled) this._starGoldTex = tex;
+        else this._starEmptyTex = tex;
+        return tex;
+    }
+
+    public getCanvasSize(): { w: number; h: number } {
+        return { w: DESIGN_W, h: DESIGN_H };
+    }
+}

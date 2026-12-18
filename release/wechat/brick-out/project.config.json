@@ -1,0 +1,24 @@
+{
+  "description": "积木滑出局 (Brick Out) — 四向色门拓扑解谜与多米诺连锁清空微信小游戏",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "compileHotReLoad": false,
+    "ignoreUploadUnusedFiles": true
+  },
+  "compileType": "game",
+  "libVersion": "latest",
+  "appid": "touristappid",
+  "projectname": "brick-out-artisan-puzzle",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "file",
+        "value": "README-WECHAT.md"
+      }
+    ]
+  }
+}
