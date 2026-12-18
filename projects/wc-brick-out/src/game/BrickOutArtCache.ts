@@ -213,6 +213,8 @@ export interface BakedDisplayLabel {
     h: number;
 }
 
+export type ParticleSpriteKind = 'glow' | 'spark' | 'streak' | 'shard' | 'puff';
+
 export class BrickOutArtCache {
     private readonly _backdrops = new Map<WorkshopThemeId, Laya.Texture>();
     private readonly _chamferSurfaces = new Map<string, Laya.Texture>();
@@ -226,6 +228,7 @@ export class BrickOutArtCache {
     private readonly _displayLabels = new Map<string, BakedDisplayLabel>();
     private readonly _polySprites = new Map<string, BakedPolyominoSprite>();
     private readonly _uiIcons = new Map<UiIconKind, Laya.Texture>();
+    private readonly _particleSprites = new Map<ParticleSpriteKind, Laya.Texture>();
     private _heroLogoTex: Laya.Texture | null = null;
     private _softShadowTex: Laya.Texture | null = null;
     private _stonePillarTex: Laya.Texture | null = null;
@@ -247,6 +250,11 @@ export class BrickOutArtCache {
         this.getSoftShadow();
         this.getCoinIcon();
         this.getHeroLogo();
+        this.getParticleSprite('glow');
+        this.getParticleSprite('spark');
+        this.getParticleSprite('streak');
+        this.getParticleSprite('shard');
+        this.getParticleSprite('puff');
 
         const icons: UiIconKind[] = [
             'flame',
@@ -2381,6 +2389,127 @@ export class BrickOutArtCache {
             }
         });
         if (tex) this._backdrops.set(themeId, tex);
+        return tex;
+    }
+
+    /**
+     * 5 Smooth Shader-Grade White/Alpha GPU Particle Textures (vertex-tinted via WebGL color + `lighter` additive blend!).
+     * Zero hard circle rings — continuous Gaussian falloff, anamorphic star flares, comet streaks, crystal shards & soft puffs!
+     */
+    public getParticleSprite(kind: ParticleSpriteKind): Laya.Texture | null {
+        const cached = this._particleSprites.get(kind);
+        if (cached) return cached;
+
+        const tex =
+            kind === 'streak'
+                ? bakeCanvasToLayaTexture(128, 48, (ctx, w, h) => {
+                      const cy = h * 0.5;
+                      // Smooth velocity-aligned plasma comet streak (head at right x=104, tail tapering smoothly to left x=6)
+                      const outer = ctx.createLinearGradient(4, cy, w - 8, cy);
+                      outer.addColorStop(0, 'rgba(255, 255, 255, 0)');
+                      outer.addColorStop(0.35, 'rgba(255, 255, 255, 0.25)');
+                      outer.addColorStop(0.78, 'rgba(255, 255, 255, 0.85)');
+                      outer.addColorStop(0.92, 'rgba(255, 255, 255, 1)');
+                      outer.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+                      ctx.save();
+                      ctx.beginPath();
+                      ctx.moveTo(6, cy);
+                      ctx.quadraticCurveTo(w * 0.72, cy - h * 0.44, w - 12, cy);
+                      ctx.quadraticCurveTo(w * 0.72, cy + h * 0.44, 6, cy);
+                      ctx.closePath();
+                      ctx.fillStyle = outer;
+                      ctx.fill();
+
+                      // White-hot inner core needle
+                      const core = ctx.createRadialGradient(w - 28, cy, 1, w - 34, cy, 34);
+                      core.addColorStop(0, 'rgba(255, 255, 255, 1)');
+                      core.addColorStop(0.45, 'rgba(255, 255, 255, 0.72)');
+                      core.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                      ctx.fillStyle = core;
+                      ctx.fillRect(0, 0, w, h);
+                      ctx.restore();
+                  })
+                : bakeCanvasToLayaTexture(96, 96, (ctx, w, h) => {
+                      const cx = w * 0.5;
+                      const cy = h * 0.5;
+                      if (kind === 'glow') {
+                          // True smooth exponential Gaussian radial bloom (ZERO step rings!)
+                          const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, w * 0.48);
+                          g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+                          g.addColorStop(0.18, 'rgba(255, 255, 255, 0.82)');
+                          g.addColorStop(0.42, 'rgba(255, 255, 255, 0.36)');
+                          g.addColorStop(0.72, 'rgba(255, 255, 255, 0.08)');
+                          g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                          ctx.fillStyle = g;
+                          ctx.fillRect(0, 0, w, h);
+                      } else if (kind === 'spark') {
+                          // Anamorphic 4-point luminous diamond star flare
+                          const halo = ctx.createRadialGradient(cx, cy, 1, cx, cy, 34);
+                          halo.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+                          halo.addColorStop(0.35, 'rgba(255, 255, 255, 0.38)');
+                          halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                          ctx.fillStyle = halo;
+                          ctx.fillRect(0, 0, w, h);
+
+                          ctx.fillStyle = '#FFFFFF';
+                          ctx.beginPath();
+                          ctx.moveTo(cx, 4);
+                          ctx.quadraticCurveTo(cx + 4.5, cy - 4.5, w - 4, cy);
+                          ctx.quadraticCurveTo(cx + 4.5, cy + 4.5, cx, h - 4);
+                          ctx.quadraticCurveTo(cx - 4.5, cy + 4.5, 4, cy);
+                          ctx.quadraticCurveTo(cx - 4.5, cy - 4.5, cx, 4);
+                          ctx.closePath();
+                          ctx.fill();
+                      } else if (kind === 'shard') {
+                          // Faceted glossy crystal/toy confetti shard
+                          ctx.save();
+                          ctx.translate(cx, cy);
+                          ctx.beginPath();
+                          ctx.moveTo(0, -34);
+                          ctx.lineTo(24, -4);
+                          ctx.lineTo(0, 34);
+                          ctx.lineTo(-24, -4);
+                          ctx.closePath();
+                          const fg = ctx.createLinearGradient(-20, -30, 20, 30);
+                          fg.addColorStop(0, 'rgba(255, 255, 255, 1)');
+                          fg.addColorStop(0.55, 'rgba(240, 248, 255, 0.92)');
+                          fg.addColorStop(1, 'rgba(200, 224, 255, 0.78)');
+                          ctx.fillStyle = fg;
+                          ctx.fill();
+
+                          // Bright specular bevel facet
+                          ctx.beginPath();
+                          ctx.moveTo(0, -30);
+                          ctx.lineTo(18, -5);
+                          ctx.lineTo(0, 4);
+                          ctx.lineTo(-18, -5);
+                          ctx.closePath();
+                          ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+                          ctx.fill();
+                          ctx.restore();
+                      } else {
+                          // Soft volumetric multi-lobe cloud/dust puff
+                          const lobes: Array<[number, number, number, number]> = [
+                              [cx, cy, 34, 0.52],
+                              [cx - 12, cy - 6, 24, 0.44],
+                              [cx + 12, cy - 4, 23, 0.42],
+                              [cx, cy + 10, 25, 0.36],
+                          ];
+                          for (const [lx, ly, lr, la] of lobes) {
+                              const pg = ctx.createRadialGradient(lx, ly, 1, lx, ly, lr);
+                              pg.addColorStop(0, `rgba(255, 255, 255, ${la})`);
+                              pg.addColorStop(0.55, `rgba(255, 255, 255, ${(la * 0.42).toFixed(2)})`);
+                              pg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                              ctx.fillStyle = pg;
+                              ctx.beginPath();
+                              ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+                              ctx.fill();
+                          }
+                      }
+                  });
+
+        if (tex) this._particleSprites.set(kind, tex);
         return tex;
     }
 

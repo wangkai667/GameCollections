@@ -11,6 +11,7 @@
 import { BaseGameEntry } from '../framework/core/BaseGameEntry';
 import { IPlatformAdapter } from '../framework/interfaces/IPlatformAdapter';
 import { VerticalViewport } from '../framework/mvp/VerticalViewport';
+import { ParticleSpriteKind } from './BrickOutArtCache';
 import { BrickOutAudio } from './BrickOutAudio';
 import {
     BOOSTER_CATALOG,
@@ -48,15 +49,14 @@ import {
     BrickOutRenderer,
     BrickOverlayModal,
     BrickParticle,
+    BrickRenderContext,
     BrickUiJuice,
     ComboStampVfx,
     FlyingCoinVfx,
     FlyingKeyVfx,
     GateFlareVfx,
     LaserWakeVfx,
-    ShockwaveVfx,
     ShredCubeVfx,
-    TapRippleVfx,
     WakeSparkVfx,
     WorkshopTab,
 } from './BrickOutRenderer';
@@ -72,18 +72,17 @@ export class BrickOutGameEntry extends BaseGameEntry {
 
     private _vp!: VerticalViewport;
     private _canvasSprite!: Laya.Sprite;
+    private _vfxAddSprite!: Laya.Sprite;
 
-    // Pre-allocated Zero-GC VFX Pools
+    // Pre-allocated Zero-GC GPU Particle & VFX Pools (ZERO 2D circle rings!)
     private readonly _particles: BrickParticle[] = [];
     private readonly _floatTexts: BrickFloatText[] = [];
     private readonly _gateFlares: GateFlareVfx[] = [];
     private readonly _flyingKeys: FlyingKeyVfx[] = [];
     private readonly _flyingCoins: FlyingCoinVfx[] = [];
-    private readonly _tapRipples: TapRippleVfx[] = [];
     private readonly _shredCubes: ShredCubeVfx[] = [];
     private readonly _laserWakes: LaserWakeVfx[] = [];
     private readonly _wakeSparks: WakeSparkVfx[] = [];
-    private readonly _shockwaves: ShockwaveVfx[] = [];
     private readonly _comboStamps: ComboStampVfx[] = [];
     private readonly _hitRegions: BrickHitRegion[] = [];
 
@@ -92,13 +91,12 @@ export class BrickOutGameEntry extends BaseGameEntry {
     private _flareCursor = 0;
     private _keyCursor = 0;
     private _coinCursor = 0;
-    private _rippleCursor = 0;
     private _shredCubeCursor = 0;
     private _laserWakeCursor = 0;
     private _wakeSparkCursor = 0;
-    private _shockwaveCursor = 0;
     private _comboStampCursor = 0;
     private _shredSprayAccum = 0;
+    private _comboEmberAccum = 0;
 
     private readonly _uiJuice: BrickUiJuice = {
         modalAnimT: 1,
@@ -171,6 +169,14 @@ export class BrickOutGameEntry extends BaseGameEntry {
         this._canvasSprite.name = 'BrickOutCanvas';
         this._canvasSprite.size(DESIGN_W, DESIGN_H);
         this._vp.content.addChild(this._canvasSprite);
+
+        // Dedicated WebGL GPU Additive Particle Shader Layer (`blendMode = "lighter"` -> GL_SRC_ALPHA, GL_ONE!)
+        this._vfxAddSprite = new Laya.Sprite();
+        this._vfxAddSprite.name = 'BrickOutAdditiveVfx';
+        this._vfxAddSprite.size(DESIGN_W, DESIGN_H);
+        this._vfxAddSprite.mouseEnabled = false;
+        this._vfxAddSprite.blendMode = 'lighter';
+        this._vp.content.addChild(this._vfxAddSprite);
 
         this._renderer.warmup(this._model.profile.equippedTheme);
         if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
@@ -257,6 +263,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
 
         const interpAlpha = Math.max(0, Math.min(1, this._simAccum / BRICK_FEEL.FIXED_DT_SEC));
         this._stepContinuousShredderSpray(frameDt);
+        this._stepAmbientComboEmbers(frameDt);
         this._stepVfxPools(frameDt);
         this._stepUiJuice(frameDt);
 
@@ -276,9 +283,9 @@ export class BrickOutGameEntry extends BaseGameEntry {
         }
         this._vp.setShake(this._kickX + jitterX, this._kickY + jitterY);
 
-        // Render complete frame into single batched Laya.Graphics
+        // Render complete frame into Main Canvas + Hardware WebGL Additive Particle Layer!
         this._hitRegions.length = 0;
-        this._renderer.render(this._canvasSprite.graphics, {
+        const renderCtx: BrickRenderContext = {
             model: this._model,
             interpAlpha,
             isSteamPremium: this._ads.isSteamPremium,
@@ -300,11 +307,9 @@ export class BrickOutGameEntry extends BaseGameEntry {
             gateFlares: this._gateFlares,
             flyingKeys: this._flyingKeys,
             flyingCoins: this._flyingCoins,
-            tapRipples: this._tapRipples,
             shredCubes: this._shredCubes,
             laserWakes: this._laserWakes,
             wakeSparks: this._wakeSparks,
-            shockwaves: this._shockwaves,
             comboStamps: this._comboStamps,
             registerHit: (id, x, y, w, h, onClick) => {
                 this._hitRegions.push({ id, x, y, w, h, onClick });
@@ -388,7 +393,9 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 this._saveProfile();
             },
             onClaimDoubleCoins: () => void this._handleClaimDoubleCoins(),
-        });
+        };
+        this._renderer.render(this._canvasSprite.graphics, renderCtx);
+        this._renderer.renderAdditiveVfx(this._vfxAddSprite.graphics, renderCtx);
     }
 
     // =========================================================================
@@ -406,7 +413,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 case 'brick_press': {
                     this._audio.playBrickPress();
                     const pal = BRICK_PALETTE[ev.color];
-                    this._spawnTapRipple(ev.cx, ev.cy, pal.cubeLight);
+                    this._emitTapSparks(ev.cx, ev.cy, pal.cubeLight, 5);
                     break;
                 }
                 case 'brick_exit': {
@@ -414,7 +421,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     const { dr, dc } = DIR_VECTORS[ev.dir];
                     this._audio.playBrickSlideOut(ev.combo, ev.originCells.length, ev.rapidChain);
 
-                    // Directional kinetic board punch along slide direction (visceral feel without phone buzz!)
+                    // Directional kinetic board punch along slide direction (pure momentum — ZERO phone buzz!)
                     const kickAmp = this._richVfxEnabled
                         ? Math.min(7.5, 3.0 + ev.combo * 0.45 + (ev.rapidChain >= 2 ? 1.5 : 0))
                         : 2.0;
@@ -422,18 +429,10 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     this._kickY = Math.max(-10, Math.min(10, this._kickY + dr * kickAmp));
 
                     this._spawnLaserWakeAndStardust(ev.color, ev.dir, ev.originCells, ev.gateIndices);
-                    // Launch Shockwave Ring + Crisp Launch Spark Burst right where the brick pops off!
-                    this._spawnShockwave(ev.cx, ev.cy, 16, 86 + Math.min(48, ev.combo * 7), pal.gateGlow, 5.5, 0.30);
-                    this._spawnParticleBurst(
-                        ev.cx,
-                        ev.cy,
-                        8 + Math.min(12, ev.combo * 2),
-                        ev.combo >= 5 ? '#FFE054' : pal.particleHex,
-                        190 + ev.combo * 16,
-                        true
-                    );
+                    // Multi-Layer GPU Additive Launch Particles (directional streaks + star flares + soft puff — ZERO rings!)
+                    this._emitLaunchParticles(ev.color, ev.dir, ev.originCells, ev.cx, ev.cy, ev.combo, ev.rapidChain);
 
-                    // Elastic Combo Fuse Badge Pop + Board Rim Energy Flash!
+                    // Elastic Combo Fuse Badge Pop + Board Rim Energy Timer
                     this._uiJuice.comboBadgePopT = 1;
                     if (ev.combo >= 2 || ev.rapidChain >= 2) {
                         this._uiJuice.boardRimFlashT = BRICK_FEEL.BOARD_RIM_FLASH_SEC;
@@ -465,9 +464,9 @@ export class BrickOutGameEntry extends BaseGameEntry {
                         scoreSize
                     );
 
-                    // Timed Rapid-Chain (<0.95s) Adrenaline Escalation: Double Ring + Edge Speed Lines + Stamp!
+                    // Timed Rapid-Chain (<0.95s) Adrenaline Escalation: Golden Streak Burst + Edge Speed Lines + Stamp!
                     if (this._richVfxEnabled && ev.rapidChain >= 2) {
-                        this._spawnShockwave(ev.cx, ev.cy, 22, 128, '#FFE054', 4.0, 0.36);
+                        this._emitCelebrationParticles(ev.cx, ev.cy, '#FFE054', 10 + ev.rapidChain * 3);
                     }
                     if (this._richVfxEnabled && ev.rapidChain >= 3) {
                         this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC;
@@ -485,6 +484,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
                                 ev.rapidChain >= 5 ? '#7A0A22' : '#783600',
                                 0.96
                             );
+                            this._emitCelebrationParticles(DESIGN_W * 0.5 - 94, stampY, ev.rapidChain >= 5 ? '#FF758F' : '#FFE054', 10);
+                            this._emitCelebrationParticles(DESIGN_W * 0.5 + 94, stampY, '#FFE054', 10);
                         }
                     }
 
@@ -495,7 +496,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     break;
                 }
                 case 'shred_stud_tick': {
-                    const pal = BRICK_PALETTE[ev.color];
                     const { dr, dc } = DIR_VECTORS[ev.dir];
                     this._audio.playShredStudCrunch(ev.studIndex, ev.totalStuds, ev.combo);
                     // Crisp directional shredder gate kick + micro-shake (ZERO phone buzz!)
@@ -508,31 +508,22 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     for (let k = 0; k < ev.gateIndices.length; k++) {
                         this._spawnGateFlare(side, ev.gateIndices[k], ev.color);
                     }
-                    // Gate-Mouth Impact Shockwave on first/last stud
-                    if (ev.studIndex === 1 || ev.studIndex >= ev.totalStuds) {
-                        const gp = this._getGateLaneCenter(ev.dir, ev.gateIndices[Math.floor(ev.gateIndices.length * 0.5)]);
-                        this._spawnShockwave(gp.x, gp.y, 12, 74 + Math.min(36, ev.combo * 5), pal.gateGlow, 4.8, 0.26);
-                    }
+                    // High-Velocity Additive Plasma Streaks & Star Sparks blasting outward from the Shredder Gate Mouth!
+                    this._emitGateImpactParticles(ev.color, ev.dir, ev.gateIndices, ev.combo, false);
                     const cubeCount = 10 + Math.min(8, ev.combo);
                     this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, cubeCount);
                     break;
                 }
                 case 'shred_complete': {
-                    const pal = BRICK_PALETTE[ev.color];
                     const comboBoost = Math.min(10, this._model.combo);
                     this._emitShredderCubes(ev.color, ev.dir, ev.gateIndices, 14 + comboBoost);
-                    if (ev.gateIndices.length > 0) {
-                        const gp = this._getGateLaneCenter(ev.dir, ev.gateIndices[Math.floor(ev.gateIndices.length * 0.5)]);
-                        this._spawnShockwave(gp.x, gp.y, 14, 96 + comboBoost * 5, '#FFF5B8', 4.5, 0.30);
-                        this._spawnParticleBurst(gp.x, gp.y, 8 + comboBoost, pal.cubeLight, 230, true);
-                    }
+                    this._emitGateImpactParticles(ev.color, ev.dir, ev.gateIndices, this._model.combo, true);
                     break;
                 }
                 case 'brick_slide_stop': {
                     const pal = BRICK_PALETTE[ev.color];
                     this._audio.playSlideStopDock(ev.advanceSteps);
-                    this._spawnShockwave(ev.cx, ev.cy, 12, 58, pal.gateGlow, 3.8, 0.22);
-                    this._spawnParticleBurst(ev.cx, ev.cy, 9, pal.particleHex, 150, true);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 12, pal.particleHex, 180, true);
                     break;
                 }
                 case 'brick_blocked': {
@@ -541,8 +532,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     this._kickX -= dc * 4.5;
                     this._kickY -= dr * 4.5;
                     this._shakeMag = Math.max(this._shakeMag, 4.5);
-                    this._spawnShockwave(ev.impactX, ev.impactY, 10, 62, '#FB7185', 4.2, 0.24);
-                    this._spawnParticleBurst(ev.impactX, ev.impactY, 10, '#FB7185', 165, true);
+                    this._spawnParticleBurst(ev.impactX, ev.impactY, 14, '#FB7185', 220, true);
                     if (!ev.mercyFree) {
                         this._spawnFloatText(ev.impactX, ev.impactY - 14, '-1', '#FECDD3', 22);
                     }
@@ -550,16 +540,15 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 }
                 case 'brick_locked_rattle': {
                     this._audio.playLockedRattle(ev.reason);
-                    this._spawnParticleBurst(ev.cx, ev.cy, 5, ev.reason === 'ice' ? '#BAE6FD' : '#FFE054', 110, true);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 7, ev.reason === 'ice' ? '#BAE6FD' : '#FFE054', 130, true);
                     break;
                 }
                 case 'brick_smashed': {
                     const pal = BRICK_PALETTE[ev.color];
                     this._audio.playHammerSmash();
                     this._shakeMag = Math.max(this._shakeMag, 8.5);
-                    this._spawnShockwave(ev.cx, ev.cy, 18, 138, pal.gateGlow, 6.5, 0.34);
-                    this._spawnShockwave(ev.cx, ev.cy, 10, 96, '#FFFFFF', 4.0, 0.26);
-                    this._spawnParticleBurst(ev.cx, ev.cy, 26, pal.particleHex, 330, true);
+                    this._emitCelebrationParticles(ev.cx, ev.cy, pal.particleHex, 34);
+                    this._spawnParticleBurst(ev.cx, ev.cy, 16, '#FFFFFF', 320, false);
                     break;
                 }
                 case 'chokepoint_burst': {
@@ -571,9 +560,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                         this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC;
                         this._uiJuice.speedLinesColor = '#FFE054';
                     }
-                    this._spawnShockwave(ev.cx, ev.cy, 18, 152, '#FFE054', 6.5, 0.38);
-                    this._spawnShockwave(ev.cx, ev.cy, 10, 102, '#FFFFFF', 3.8, 0.28);
-                    this._spawnParticleBurst(ev.cx, ev.cy, 20, '#FFE054', 280, true);
+                    this._emitCelebrationParticles(ev.cx, ev.cy, '#FFE054', 32);
                     this._spawnComboStamp(
                         ev.cx,
                         Math.max(220, ev.cy - 28),
@@ -588,13 +575,12 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 }
                 case 'ice_shatter': {
                     this._audio.playIceShatter();
-                    this._spawnShockwave(ev.cx, ev.cy, 12, 74, '#BAE6FD', 4.2, 0.26);
-                    this._spawnParticleBurst(ev.cx, ev.cy, 14, '#BAE6FD', 235, true);
+                    this._emitCelebrationParticles(ev.cx, ev.cy, '#BAE6FD', 20);
                     break;
                 }
                 case 'key_launch': {
                     this._audio.playKeyUnlock();
-                    this._spawnShockwave(ev.fromX, ev.fromY, 12, 68, '#FFE054', 4.0, 0.25);
+                    this._emitTapSparks(ev.fromX, ev.fromY, '#FFE054', 10);
                     this._spawnFlyingKey(ev.fromX, ev.fromY, ev.toX, ev.toY);
                     break;
                 }
@@ -608,7 +594,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                         this._uiJuice.speedLinesColor = '#FFD84D';
                     }
                     const bl = this._model.boardLayout;
-                    this._spawnShockwave(DESIGN_W * 0.5, bl.gridTop + bl.gridH * 0.5, 30, 260, '#FFD84D', 8.0, 0.44);
+                    this._emitCelebrationParticles(DESIGN_W * 0.5, bl.gridTop + bl.gridH * 0.5, '#FFD84D', 42);
                     this._spawnComboStamp(
                         DESIGN_W * 0.5,
                         Math.max(196, bl.frameTop - 44),
@@ -645,7 +631,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
                         strokeC,
                         ev.combo >= 7 ? 1.12 : 1.0
                     );
-                    this._spawnParticleBurst(DESIGN_W * 0.5, stampY, 16, ev.color, 250, true);
+                    this._emitCelebrationParticles(DESIGN_W * 0.5 - 92, stampY, ev.color, 14);
+                    this._emitCelebrationParticles(DESIGN_W * 0.5 + 92, stampY, '#FFE054', 14);
                     break;
                 }
                 case 'hint_highlighted': {
@@ -882,7 +869,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
         Laya.stage.on(Laya.Event.MOUSE_DOWN, this, () => {
             this._audio.unlock();
             const pt = this._vp.getPointerVirtual();
-            this._spawnTapRipple(pt.x, pt.y, '#DCE3FF');
+            this._emitTapSparks(pt.x, pt.y, '#FFF8D6', 4);
 
             // 1. Check registered UI buttons in reverse painter order (top-most first!)
             for (let i = this._hitRegions.length - 1; i >= 0; i--) {
@@ -1053,7 +1040,25 @@ export class BrickOutGameEntry extends BaseGameEntry {
 
     private _initPools(): void {
         for (let i = 0; i < BRICK_FEEL.MAX_PARTICLES; i++) {
-            this._particles.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, size: 5, color: '#FFF', t: 0, dur: 0.4, gravity: 280, diamond: false });
+            this._particles.push({
+                active: false,
+                x: 0,
+                y: 0,
+                vx: 0,
+                vy: 0,
+                size: 8,
+                endScale: 0.25,
+                color: '#FFFFFF',
+                t: 0,
+                dur: 0.4,
+                gravity: 280,
+                drag: 3.0,
+                angle: 0,
+                spin: 0,
+                phase: 0,
+                kind: 'spark',
+                additive: true,
+            });
         }
         for (let i = 0; i < BRICK_FEEL.MAX_FLOAT_TEXTS; i++) {
             this._floatTexts.push({ active: false, x: 0, y: 0, text: '', color: '#FFF', size: 18, t: 0, dur: 0.7 });
@@ -1066,9 +1071,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
         }
         for (let i = 0; i < BRICK_FEEL.MAX_FLYING_COINS; i++) {
             this._flyingCoins.push({ active: false, sx: 0, sy: 0, cx: 0, cy: 0, tx: 106, ty: 52, delay: 0, t: 0, dur: 0.55 });
-        }
-        for (let i = 0; i < BRICK_FEEL.MAX_TAP_RIPPLES; i++) {
-            this._tapRipples.push({ active: false, x: 0, y: 0, color: '#FFF', t: 0, dur: 0.26 });
         }
         for (let i = 0; i < BRICK_FEEL.MAX_SHRED_CUBES; i++) {
             this._shredCubes.push({
@@ -1112,19 +1114,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 dur: 0.36,
             });
         }
-        for (let i = 0; i < BRICK_FEEL.MAX_SHOCKWAVES; i++) {
-            this._shockwaves.push({
-                active: false,
-                x: 0,
-                y: 0,
-                startR: 12,
-                endR: 80,
-                color: '#FFE054',
-                ringWidth: 4,
-                t: 0,
-                dur: 0.3,
-            });
-        }
         for (let i = 0; i < BRICK_FEEL.MAX_COMBO_STAMPS; i++) {
             this._comboStamps.push({
                 active: false,
@@ -1151,9 +1140,12 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 p.active = false;
                 continue;
             }
-            p.vy += p.gravity * dt;
+            const damp = p.drag > 0 ? Math.exp(-p.drag * dt) : 1;
+            p.vx *= damp;
+            p.vy = p.vy * damp + p.gravity * dt;
             p.x += p.vx * dt;
             p.y += p.vy * dt;
+            p.angle += p.spin * dt;
         }
         for (let i = 0; i < this._floatTexts.length; i++) {
             const f = this._floatTexts[i];
@@ -1177,7 +1169,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
             fk.t += dt;
             if (fk.t >= fk.dur) {
                 fk.active = false;
-                this._spawnParticleBurst(fk.tx, fk.ty, 10, '#FACC15', 180, true);
+                this._emitCelebrationParticles(fk.tx, fk.ty, '#FFE054', 14);
             }
         }
         for (let i = 0; i < this._flyingCoins.length; i++) {
@@ -1185,12 +1177,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
             if (!fc.active) continue;
             fc.t += dt;
             if (fc.t >= fc.delay + fc.dur) fc.active = false;
-        }
-        for (let i = 0; i < this._tapRipples.length; i++) {
-            const rp = this._tapRipples[i];
-            if (!rp.active) continue;
-            rp.t += dt;
-            if (rp.t >= rp.dur) rp.active = false;
         }
         const drag = Math.exp(-3.4 * dt);
         for (let i = 0; i < this._shredCubes.length; i++) {
@@ -1224,17 +1210,70 @@ export class BrickOutGameEntry extends BaseGameEntry {
             sp.x += sp.vx * dt;
             sp.y += sp.vy * dt;
         }
-        for (let i = 0; i < this._shockwaves.length; i++) {
-            const sw = this._shockwaves[i];
-            if (!sw.active) continue;
-            sw.t += dt;
-            if (sw.t >= sw.dur) sw.active = false;
-        }
         for (let i = 0; i < this._comboStamps.length; i++) {
             const st = this._comboStamps[i];
             if (!st.active) continue;
             st.t += dt;
             if (st.t >= st.dur) st.active = false;
+        }
+    }
+
+    /** Ambient Rising Glowing Particle Embers around Puzzle Board Perimeter during Combo >= 3 or Fever! */
+    private _stepAmbientComboEmbers(dt: number): void {
+        if (
+            this._model.phase !== 'play' ||
+            !this._richVfxEnabled ||
+            this._qualityTier === 'low' ||
+            (!this._model.isFlowActive() && this._model.combo < 3)
+        ) {
+            this._comboEmberAccum = 0;
+            return;
+        }
+        const interval = this._model.isFlowActive() ? 0.045 : this._model.combo >= 6 ? 0.055 : 0.085;
+        this._comboEmberAccum += dt;
+        while (this._comboEmberAccum >= interval) {
+            this._comboEmberAccum -= interval;
+            const bl = this._model.boardLayout;
+            const edge = Math.floor(Math.random() * 4);
+            let ex = bl.frameLeft;
+            let ey = bl.frameTop;
+            if (edge === 0) {
+                ex = bl.frameLeft + Math.random() * bl.frameW;
+                ey = bl.frameTop - 4;
+            } else if (edge === 1) {
+                ex = bl.frameLeft + bl.frameW + 4;
+                ey = bl.frameTop + Math.random() * bl.frameH;
+            } else if (edge === 2) {
+                ex = bl.frameLeft + Math.random() * bl.frameW;
+                ey = bl.frameTop + bl.frameH + 4;
+            } else {
+                ex = bl.frameLeft - 4;
+                ey = bl.frameTop + Math.random() * bl.frameH;
+            }
+            const col = this._model.isFlowActive()
+                ? '#FFD84D'
+                : this._model.combo >= 7
+                  ? Math.random() < 0.5
+                      ? '#E879F9'
+                      : '#FFE054'
+                  : this._model.combo >= 5
+                    ? '#FF6B81'
+                    : '#FFE054';
+            this._emitParticle({
+                x: ex,
+                y: ey,
+                vx: (Math.random() - 0.5) * 42,
+                vy: -(55 + Math.random() * 85),
+                size: 7 + Math.random() * 6,
+                endScale: 0.15,
+                color: col,
+                dur: 0.45 + Math.random() * 0.3,
+                gravity: -20,
+                drag: 1.4,
+                spin: (Math.random() - 0.5) * 6,
+                kind: Math.random() < 0.7 ? 'spark' : 'glow',
+                additive: true,
+            });
         }
     }
 
@@ -1376,7 +1415,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
         for (const sc of this._shredCubes) sc.active = false;
         for (const lw of this._laserWakes) lw.active = false;
         for (const ws of this._wakeSparks) ws.active = false;
-        for (const sw of this._shockwaves) sw.active = false;
         for (const st of this._comboStamps) st.active = false;
         this._kickX = 0;
         this._kickY = 0;
@@ -1393,27 +1431,249 @@ export class BrickOutGameEntry extends BaseGameEntry {
         return { x: bl.gridLeft + bl.gridW + 16, y: bl.gridTop + (lane + 0.5) * cs };
     }
 
-    private _spawnShockwave(
-        x: number,
-        y: number,
-        startR: number,
-        endR: number,
-        color: string,
-        ringWidth: number,
-        dur: number
-    ): void {
-        if (!this._richVfxEnabled && this._qualityTier === 'low') return;
-        const slot = this._shockwaves[this._shockwaveCursor];
-        this._shockwaveCursor = (this._shockwaveCursor + 1) % this._shockwaves.length;
+    private _emitParticle(opts: {
+        x: number;
+        y: number;
+        vx: number;
+        vy: number;
+        size: number;
+        endScale?: number;
+        color: string;
+        dur: number;
+        gravity?: number;
+        drag?: number;
+        angle?: number;
+        spin?: number;
+        kind: ParticleSpriteKind;
+        additive: boolean;
+    }): void {
+        const slot = this._particles[this._particleCursor];
+        this._particleCursor = (this._particleCursor + 1) % this._particles.length;
         slot.active = true;
-        slot.x = x;
-        slot.y = y;
-        slot.startR = startR;
-        slot.endR = this._richVfxEnabled ? endR : endR * 0.72;
-        slot.color = color;
-        slot.ringWidth = ringWidth;
+        slot.x = opts.x;
+        slot.y = opts.y;
+        slot.vx = opts.vx;
+        slot.vy = opts.vy;
+        slot.size = opts.size;
+        slot.endScale = opts.endScale ?? 0.2;
+        slot.color = opts.color;
         slot.t = 0;
-        slot.dur = dur;
+        slot.dur = opts.dur;
+        slot.gravity = opts.gravity ?? 260;
+        slot.drag = opts.drag ?? 3.2;
+        slot.angle = opts.angle ?? Math.random() * Math.PI * 2;
+        slot.spin = opts.spin ?? (Math.random() - 0.5) * 10;
+        slot.phase = Math.random() * Math.PI * 2;
+        slot.kind = opts.kind;
+        slot.additive = opts.additive;
+    }
+
+    private _emitTapSparks(x: number, y: number, color: string, baseCount: number): void {
+        const mult = this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.4;
+        const count = Math.max(2, Math.round(baseCount * mult));
+        for (let i = 0; i < count; i++) {
+            const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.6;
+            const spd = 70 + Math.random() * 110;
+            this._emitParticle({
+                x,
+                y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                size: 6 + Math.random() * 4,
+                endScale: 0.1,
+                color: i % 2 === 0 ? '#FFFFFF' : color,
+                dur: 0.22 + Math.random() * 0.12,
+                gravity: 0,
+                drag: 5.5,
+                kind: 'spark',
+                additive: true,
+            });
+        }
+    }
+
+    /** Multi-Layer Directional GPU Additive Particle Burst on Brick Launch (ZERO 2D rings!) */
+    private _emitLaunchParticles(
+        color: BrickColor,
+        dir: BrickDir,
+        originCells: readonly GridCoord[],
+        cx: number,
+        cy: number,
+        combo: number,
+        rapidChain: number
+    ): void {
+        const pal = BRICK_PALETTE[color];
+        const bl = this._model.boardLayout;
+        const cs = bl.cellSize;
+        const { dr, dc } = DIR_VECTORS[dir];
+        const mult = (this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.35) * (this._richVfxEnabled ? 1 : 0.6);
+
+        // 1. Soft Smooth Volumetric Additive Flash Puff at Launch Core
+        this._emitParticle({
+            x: cx,
+            y: cy,
+            vx: dc * 40,
+            vy: dr * 40,
+            size: 30 + Math.min(18, combo * 3),
+            endScale: 1.85,
+            color: pal.gateGlow,
+            dur: 0.22,
+            gravity: 0,
+            drag: 4,
+            kind: 'glow',
+            additive: true,
+        });
+
+        // 2. High-Speed Velocity-Aligned Additive Plasma Streaks shooting along slide vector!
+        const streakCount = Math.max(4, Math.round((8 + Math.min(10, combo * 2)) * mult));
+        const forwardAng = Math.atan2(dr, dc);
+        for (let i = 0; i < streakCount; i++) {
+            const cell = originCells[i % originCells.length];
+            const px = bl.gridLeft + (cell.c + 0.25 + Math.random() * 0.5) * cs;
+            const py = bl.gridTop + (cell.r + 0.25 + Math.random() * 0.5) * cs;
+            const isForward = i % 3 !== 0;
+            const spread = (Math.random() - 0.5) * (isForward ? 0.45 : 0.95);
+            const ang = (isForward ? forwardAng : forwardAng + Math.PI) + spread;
+            const spd = (isForward ? 340 : 190) + Math.random() * 260 + combo * 18;
+            this._emitParticle({
+                x: px,
+                y: py,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                size: 8 + Math.random() * 5,
+                endScale: 0.2,
+                color: i % 4 === 0 ? '#FFFFFF' : combo >= 5 ? '#FFE054' : pal.cubeLight,
+                dur: 0.24 + Math.random() * 0.16,
+                gravity: 40,
+                drag: 3.4,
+                kind: 'streak',
+                additive: true,
+            });
+        }
+
+        // 3. Twinkling 4-Point Diamond Star Flares + Subtle Launch Dust Puffs across vacated cells!
+        const sparkCount = Math.max(4, Math.round((7 + Math.min(10, combo + rapidChain)) * mult));
+        for (let i = 0; i < sparkCount; i++) {
+            const cell = originCells[i % originCells.length];
+            const px = bl.gridLeft + (cell.c + 0.15 + Math.random() * 0.7) * cs;
+            const py = bl.gridTop + (cell.r + 0.15 + Math.random() * 0.7) * cs;
+            this._emitParticle({
+                x: px,
+                y: py,
+                vx: dc * (80 + Math.random() * 140) + (Math.random() - 0.5) * 140,
+                vy: dr * (80 + Math.random() * 140) + (Math.random() - 0.5) * 140 - 30,
+                size: 7 + Math.random() * 6,
+                endScale: 0.15,
+                color: i % 3 === 0 ? '#FFFFFF' : rapidChain >= 2 ? '#FFE054' : pal.particleHex,
+                dur: 0.30 + Math.random() * 0.22,
+                gravity: 110,
+                drag: 3.8,
+                kind: i % 5 === 0 ? 'puff' : 'spark',
+                additive: i % 5 !== 0,
+            });
+        }
+    }
+
+    /** White-Hot Additive Plasma Sparks & Glittering Shard Cone blasting out of Shredder Gate Mouth! */
+    private _emitGateImpactParticles(
+        color: BrickColor,
+        dir: BrickDir,
+        gateIndices: readonly number[],
+        combo: number,
+        isFinale: boolean
+    ): void {
+        if (gateIndices.length === 0) return;
+        const pal = BRICK_PALETTE[color];
+        const { dr, dc } = DIR_VECTORS[dir];
+        const baseOutAng = Math.atan2(dr, dc);
+        const mult = (this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.35) * (this._richVfxEnabled ? 1 : 0.6);
+        const perLane = Math.max(3, Math.round(((isFinale ? 9 : 5) + Math.min(7, combo)) * mult));
+
+        for (let gIdx = 0; gIdx < gateIndices.length; gIdx++) {
+            const gp = this._getGateLaneCenter(dir, gateIndices[gIdx]);
+
+            // Volumetric additive bloom flash at gate mouth
+            if (isFinale) {
+                this._emitParticle({
+                    x: gp.x,
+                    y: gp.y,
+                    vx: dc * 30,
+                    vy: dr * 30,
+                    size: 36 + Math.min(20, combo * 3),
+                    endScale: 1.75,
+                    color: combo >= 5 ? '#FFE054' : pal.gateGlow,
+                    dur: 0.24,
+                    gravity: 0,
+                    drag: 5,
+                    kind: 'glow',
+                    additive: true,
+                });
+            }
+
+            for (let k = 0; k < perLane; k++) {
+                const spread = (Math.random() - 0.5) * 1.45;
+                const ang = baseOutAng + spread;
+                const spd = (isFinale ? 260 : 190) + Math.random() * 340 + combo * 16;
+                const isStreak = k % 3 === 0;
+                const isShard = k % 3 === 1;
+                this._emitParticle({
+                    x: gp.x + (Math.random() - 0.5) * 18,
+                    y: gp.y + (Math.random() - 0.5) * 18,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    size: isStreak ? 8 + Math.random() * 5 : 6.5 + Math.random() * 5,
+                    endScale: 0.15,
+                    color: k % 4 === 0 ? '#FFFFFF' : combo >= 5 && k % 2 === 0 ? '#FFE054' : pal.cubeLight,
+                    dur: (isFinale ? 0.34 : 0.24) + Math.random() * 0.2,
+                    gravity: isShard ? 360 : 90,
+                    drag: 3.6,
+                    kind: isStreak ? 'streak' : isShard ? 'shard' : 'spark',
+                    additive: !isShard,
+                });
+            }
+        }
+    }
+
+    /** Multi-Layer Fireworks Celebration Burst (Streaks + Twinkling Stars + Glossy Tumbling Shards) */
+    private _emitCelebrationParticles(x: number, y: number, primaryColor: string, baseCount: number): void {
+        const mult = (this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.65 : 0.4) * (this._richVfxEnabled ? 1 : 0.55);
+        const count = Math.max(6, Math.round(baseCount * mult));
+        const palette = ['#FFFFFF', primaryColor, '#FFE054', '#5CD0FF', '#FF758F'];
+
+        // Soft volumetric core bloom flash
+        this._emitParticle({
+            x,
+            y,
+            vx: 0,
+            vy: 0,
+            size: 42,
+            endScale: 2.0,
+            color: primaryColor,
+            dur: 0.28,
+            gravity: 0,
+            drag: 4,
+            kind: 'glow',
+            additive: true,
+        });
+
+        for (let i = 0; i < count; i++) {
+            const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+            const spd = 160 + Math.random() * 340;
+            const kind: ParticleSpriteKind = i % 3 === 0 ? 'streak' : i % 3 === 1 ? 'spark' : 'shard';
+            this._emitParticle({
+                x,
+                y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 65,
+                size: kind === 'streak' ? 9 + Math.random() * 5 : 7.5 + Math.random() * 5.5,
+                endScale: 0.15,
+                color: palette[i % palette.length],
+                dur: 0.36 + Math.random() * 0.28,
+                gravity: kind === 'shard' ? 380 : 120,
+                drag: 3.1,
+                kind,
+                additive: kind !== 'shard',
+            });
+        }
     }
 
     private _spawnComboStamp(
@@ -1457,23 +1717,27 @@ export class BrickOutGameEntry extends BaseGameEntry {
         diamondMix: boolean
     ): void {
         const mult = this._qualityTier === 'high' ? 1 : this._qualityTier === 'medium' ? 0.6 : 0.35;
-        const count = Math.max(3, Math.round(baseCount * mult));
+        const count = Math.max(4, Math.round(baseCount * mult));
         for (let i = 0; i < count; i++) {
-            const slot = this._particles[this._particleCursor];
-            this._particleCursor = (this._particleCursor + 1) % this._particles.length;
             const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
-            const sp = speed * (0.45 + Math.random() * 0.75);
-            slot.active = true;
-            slot.x = x;
-            slot.y = y;
-            slot.vx = Math.cos(ang) * sp;
-            slot.vy = Math.sin(ang) * sp - 40;
-            slot.size = 4.5 + Math.random() * 3.5;
-            slot.color = color;
-            slot.t = 0;
-            slot.dur = 0.28 + Math.random() * 0.22;
-            slot.gravity = 320;
-            slot.diamond = diamondMix && i % 2 === 0;
+            const sp = speed * (0.45 + Math.random() * 0.8);
+            const isStreak = diamondMix && i % 3 === 0;
+            const isPuff = !diamondMix && i % 3 === 0;
+            const kind: ParticleSpriteKind = isStreak ? 'streak' : isPuff ? 'puff' : i % 2 === 0 ? 'spark' : 'shard';
+            this._emitParticle({
+                x,
+                y,
+                vx: Math.cos(ang) * sp,
+                vy: Math.sin(ang) * sp - 45,
+                size: isPuff ? 14 + Math.random() * 8 : 7 + Math.random() * 4.5,
+                endScale: isPuff ? 1.65 : 0.15,
+                color: i % 4 === 0 ? '#FFFFFF' : color,
+                dur: 0.28 + Math.random() * 0.24,
+                gravity: isPuff ? -30 : 280,
+                drag: isPuff ? 4.2 : 3.2,
+                kind,
+                additive: kind === 'streak' || kind === 'spark',
+            });
         }
     }
 
@@ -1528,17 +1792,6 @@ export class BrickOutGameEntry extends BaseGameEntry {
             slot.t = 0;
             slot.dur = 0.52;
         }
-    }
-
-    private _spawnTapRipple(x: number, y: number, color: string): void {
-        const slot = this._tapRipples[this._rippleCursor];
-        this._rippleCursor = (this._rippleCursor + 1) % this._tapRipples.length;
-        slot.active = true;
-        slot.x = x;
-        slot.y = y;
-        slot.color = color;
-        slot.t = 0;
-        slot.dur = 0.25;
     }
 
     private _showToast(msg: string): void {

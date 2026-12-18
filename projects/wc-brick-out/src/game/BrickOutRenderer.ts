@@ -10,7 +10,7 @@
  */
 
 import { VfxDraw } from '../framework/mvp/VfxDraw';
-import { BrickOutArtCache, resolveBrickFontFor, UiIconKind } from './BrickOutArtCache';
+import { BrickOutArtCache, ParticleSpriteKind, resolveBrickFontFor, UiIconKind } from './BrickOutArtCache';
 import {
     BOOSTER_CATALOG,
     BoosterKind,
@@ -67,11 +67,17 @@ export interface BrickParticle {
     vx: number;
     vy: number;
     size: number;
+    endScale: number;
     color: string;
     t: number;
     dur: number;
     gravity: number;
-    diamond: boolean;
+    drag: number;
+    angle: number;
+    spin: number;
+    phase: number;
+    kind: ParticleSpriteKind;
+    additive: boolean;
 }
 
 export interface BrickFloatText {
@@ -117,15 +123,6 @@ export interface FlyingCoinVfx {
     dur: number;
 }
 
-export interface TapRippleVfx {
-    active: boolean;
-    x: number;
-    y: number;
-    color: string;
-    t: number;
-    dur: number;
-}
-
 /** 3D Tumbling Plastic LEGO Cubelet ejected outward from the Color Shredder Gate! */
 export interface ShredCubeVfx {
     active: boolean;
@@ -164,19 +161,6 @@ export interface WakeSparkVfx {
     size: number;
     color: string;
     phase: number;
-    t: number;
-    dur: number;
-}
-
-/** Expanding Luminous Shockwave Ring at brick launch & shredder gate impact */
-export interface ShockwaveVfx {
-    active: boolean;
-    x: number;
-    y: number;
-    startR: number;
-    endR: number;
-    color: string;
-    ringWidth: number;
     t: number;
     dur: number;
 }
@@ -234,11 +218,9 @@ export interface BrickRenderContext {
     gateFlares: readonly GateFlareVfx[];
     flyingKeys: readonly FlyingKeyVfx[];
     flyingCoins: readonly FlyingCoinVfx[];
-    tapRipples: readonly TapRippleVfx[];
     shredCubes: readonly ShredCubeVfx[];
     laserWakes: readonly LaserWakeVfx[];
     wakeSparks: readonly WakeSparkVfx[];
-    shockwaves: readonly ShockwaveVfx[];
     comboStamps: readonly ComboStampVfx[];
     registerHit: (id: string, x: number, y: number, w: number, h: number, onClick: () => void) => void;
     onStartCampaign: (headstart: boolean) => void;
@@ -486,6 +468,20 @@ export class BrickOutRenderer {
     private readonly _clippedTexPool: Laya.Texture[] = [];
     private _clippedTexCursor = 0;
 
+    /** Pre-allocated Zero-GC Laya.Matrix pool for rotated GPU sprite particles (zero per-frame alloc!) */
+    private readonly _mtxPool: Laya.Matrix[] = [];
+    private _mtxCursor = 0;
+
+    private _acquireMatrix(): Laya.Matrix {
+        let m = this._mtxPool[this._mtxCursor];
+        if (!m) {
+            m = new Laya.Matrix();
+            this._mtxPool[this._mtxCursor] = m;
+        }
+        this._mtxCursor++;
+        return m;
+    }
+
     public warmup(themeId: WorkshopThemeId): void {
         this.art.enqueueWarmup(themeId);
     }
@@ -501,6 +497,7 @@ export class BrickOutRenderer {
     public render(g: Laya.Graphics, ctx: BrickRenderContext): void {
         g.clear();
         this._clippedTexCursor = 0;
+        this._mtxCursor = 0;
         VfxDraw.ensureLayaTextMetricsFix();
 
         const { model, time } = ctx;
@@ -561,9 +558,130 @@ export class BrickOutRenderer {
             }
             g.restore();
         }
+    }
 
-        // Button press & tap diamond sparks rendered cleanly on top
-        this._drawTapRipples(g, ctx.tapRipples);
+    /**
+     * Dedicated GPU WebGL Additive Shader Particle Pass (`blendMode = "lighter"` -> GL_SRC_ALPHA, GL_ONE!).
+     * Renders velocity-aligned plasma streaks, 4-point diamond star flares, smooth Gaussian radial blooms,
+     * and white-hot shredder mouth glows in a single hardware-blended WebGL layer — ZERO 2D circle rings!
+     */
+    public renderAdditiveVfx(gAdd: Laya.Graphics, ctx: BrickRenderContext): void {
+        gAdd.clear();
+        const { model, time } = ctx;
+        const glowTex = this.art.getParticleSprite('glow');
+        const sparkTex = this.art.getParticleSprite('spark');
+        const streakTex = this.art.getParticleSprite('streak');
+        const shardTex = this.art.getParticleSprite('shard');
+        const puffTex = this.art.getParticleSprite('puff');
+
+        // 1. Hardware Additive Particle System (`streak`, `spark`, `glow`, `shard`)
+        for (let i = 0; i < ctx.particles.length; i++) {
+            const p = ctx.particles[i];
+            if (!p.active || !p.additive) continue;
+            const u = Math.max(0, Math.min(1, p.t / p.dur));
+            const fade = u < 0.12 ? u / 0.12 : Math.pow(1 - (u - 0.12) / 0.88, 1.45);
+            if (fade <= 0.02) continue;
+
+            const scale = 1 + (p.endScale - 1) * u;
+            const sz = Math.max(3, p.size * scale);
+
+            if (p.kind === 'streak' && streakTex) {
+                const spd = Math.hypot(p.vx, p.vy);
+                const rot = spd > 10 ? Math.atan2(p.vy, p.vx) : p.angle;
+                const w = Math.max(sz * 2.2, Math.min(sz * 5.2, sz * (2.0 + spd * 0.0045)));
+                const h = sz * 1.15;
+                const mat = this._acquireMatrix();
+                mat.identity();
+                mat.translate(-w * 0.68, -h * 0.5);
+                mat.rotate(rot);
+                mat.translate(p.x, p.y);
+                gAdd.drawTexture(streakTex, 0, 0, w, h, mat, Math.min(1, fade * 0.95), p.color);
+            } else if (p.kind === 'spark' && sparkTex) {
+                const twinkle = 0.65 + 0.35 * Math.sin(time * 26 + p.phase);
+                const w = sz * 2.6;
+                const mat = this._acquireMatrix();
+                mat.identity();
+                mat.translate(-w * 0.5, -w * 0.5);
+                mat.rotate(p.angle);
+                mat.translate(p.x, p.y);
+                gAdd.drawTexture(sparkTex, 0, 0, w, w, mat, Math.min(1, fade * twinkle), p.color);
+            } else if (p.kind === 'glow' && glowTex) {
+                const w = sz * 2.4;
+                gAdd.drawTexture(glowTex, p.x - w * 0.5, p.y - w * 0.5, w, w, null, Math.min(0.88, fade * 0.72), p.color);
+            } else if (p.kind === 'shard' && shardTex) {
+                const w = sz * 1.9;
+                const h = sz * 2.2;
+                const mat = this._acquireMatrix();
+                mat.identity();
+                mat.translate(-w * 0.5, -h * 0.5);
+                mat.rotate(p.angle);
+                mat.translate(p.x, p.y);
+                gAdd.drawTexture(shardTex, 0, 0, w, h, mat, Math.min(1, fade * 0.92), p.color);
+            } else if (puffTex) {
+                const w = sz * 2.4;
+                gAdd.drawTexture(puffTex, p.x - w * 0.5, p.y - w * 0.5, w, w, null, fade * 0.55, p.color);
+            }
+        }
+
+        // 2. Smooth Volumetric GPU Additive Glow at Active Shredder Gate Mouths (replaces flat circles!)
+        if (model.phase === 'play' && glowTex && model.exitingBricks.length > 0) {
+            const bl = model.boardLayout;
+            const cs = bl.cellSize;
+            for (let i = 0; i < model.exitingBricks.length; i++) {
+                const eb = model.exitingBricks[i];
+                if (!eb.shredActive) continue;
+                const pal = BRICK_PALETTE[eb.color];
+                const pulse = 0.78 + 0.22 * Math.sin(time * 48 + i);
+                for (let k = 0; k < eb.shredGateIndices.length; k++) {
+                    const idx = eb.shredGateIndices[k];
+                    let gx = 0;
+                    let gy = 0;
+                    if (eb.dir === 0) {
+                        gx = bl.gridLeft + (idx + 0.5) * cs;
+                        gy = bl.gridTop - 8;
+                    } else if (eb.dir === 2) {
+                        gx = bl.gridLeft + (idx + 0.5) * cs;
+                        gy = bl.gridTop + bl.gridH + 8;
+                    } else if (eb.dir === 3) {
+                        gx = bl.gridLeft - 8;
+                        gy = bl.gridTop + (idx + 0.5) * cs;
+                    } else {
+                        gx = bl.gridLeft + bl.gridW + 8;
+                        gy = bl.gridTop + (idx + 0.5) * cs;
+                    }
+                    const gw = cs * 1.65;
+                    gAdd.drawTexture(glowTex, gx - gw * 0.5, gy - gw * 0.5, gw, gw, null, 0.58 * pulse, pal.gateGlow);
+                    if (sparkTex) {
+                        const sw = cs * 0.92 * pulse;
+                        gAdd.drawTexture(sparkTex, gx - sw * 0.5, gy - sw * 0.5, sw, sw, null, 0.72, '#FFFFFF');
+                    }
+                }
+            }
+        }
+
+        // 3. Smooth Additive Star-Bloom on Active Combo Stamps & Flying Keys (ZERO hard circles!)
+        if (model.phase === 'play' && glowTex) {
+            for (let i = 0; i < ctx.comboStamps.length; i++) {
+                const st = ctx.comboStamps[i];
+                if (!st.active) continue;
+                const u = Math.max(0, Math.min(1, st.t / st.dur));
+                const fadeOut = u > 0.72 ? Math.max(0, 1 - (u - 0.72) / 0.28) : 1;
+                const liftY = st.y - u * 26;
+                const wingS = 78 * st.scaleMul;
+                // Flanking wing additive gleams so the center 3D sticker typography stays 100% razor-sharp!
+                gAdd.drawTexture(glowTex, st.x - 94 - wingS * 0.5, liftY - wingS * 0.5, wingS, wingS, null, 0.26 * fadeOut, st.fillBot);
+                gAdd.drawTexture(glowTex, st.x + 94 - wingS * 0.5, liftY - wingS * 0.5, wingS, wingS, null, 0.26 * fadeOut, st.fillBot);
+            }
+            for (let i = 0; i < ctx.flyingKeys.length; i++) {
+                const fk = ctx.flyingKeys[i];
+                if (!fk.active) continue;
+                const p = Math.max(0, Math.min(1, fk.t / fk.dur));
+                const arcLift = Math.sin(p * Math.PI) * 56;
+                const kx = fk.sx + (fk.tx - fk.sx) * p;
+                const ky = fk.sy + (fk.ty - fk.sy) * p - arcLift;
+                gAdd.drawTexture(glowTex, kx - 40, ky - 40, 80, 80, null, 0.52, '#FFE054');
+            }
+        }
     }
 
     // =========================================================================
@@ -1465,9 +1583,6 @@ export class BrickOutRenderer {
         // 9c. 3D Tumbling LEGO Cubelet Confetti Fountain spraying OUTSIDE the Shredder Gates!
         this._renderShredCubeFountain(g, ctx.shredCubes);
 
-        // 9d. Expanding Luminous Shockwave Rings (Launch & Shredder Impact!)
-        this._renderShockwaves(g, ctx.shockwaves);
-
         // 10. Flying Brass Keys (Key -> Padlock Arc)
         const keyTex = this.art.getKeyBadge();
         for (let i = 0; i < ctx.flyingKeys.length; i++) {
@@ -1477,7 +1592,6 @@ export class BrickOutRenderer {
             const arcLift = Math.sin(p * Math.PI) * 56;
             const kx = fk.sx + (fk.tx - fk.sx) * p;
             const ky = fk.sy + (fk.ty - fk.sy) * p - arcLift;
-            VfxDraw.drawGlowCircle(g, kx, ky, 26, '#FACC15', 0.45);
             if (keyTex) {
                 g.drawTexture(keyTex, kx - 24, ky - 24, 48, 48);
             }
@@ -1865,7 +1979,10 @@ export class BrickOutRenderer {
             if (Math.abs(popScale - 1) > 0.002) {
                 g.scale(popScale, popScale, bCx, bCy);
             }
-            VfxDraw.drawGlowCircle(g, bCx, bCy, 34, tierColor, (0.45 + Math.min(0.35, model.combo * 0.04)) * urgentBlink);
+            const glowTex = this.art.getParticleSprite('glow');
+            if (glowTex) {
+                g.drawTexture(glowTex, bCx - 44, bCy - 44, 88, 88, null, (0.45 + Math.min(0.35, model.combo * 0.04)) * urgentBlink, tierColor);
+            }
 
             // Live circular countdown fuse track + active golden/coral arc!
             const ringR = 26.5;
@@ -1920,48 +2037,8 @@ export class BrickOutRenderer {
             });
         }
 
-        // Escalating Outer Combo & Launch Impact Halo around the Puzzle Board Frame!
-        const flowActive = model.isFlowActive();
-        const comboAuraAlpha =
-            ctx.richVfxEnabled && (flowActive || model.combo >= 3 || ctx.uiJuice.boardRimFlashT > 0.01)
-                ? Math.min(
-                      0.85,
-                      (flowActive ? 0.55 + 0.18 * Math.sin(time * 7) : model.combo >= 3 ? Math.min(0.42, (model.combo - 2) * 0.09) : 0) +
-                          (ctx.uiJuice.boardRimFlashT / BRICK_FEEL.BOARD_RIM_FLASH_SEC) * 0.52
-                  )
-                : 0;
-        if (comboAuraAlpha > 0.03) {
-            const haloCol =
-                ctx.uiJuice.boardRimFlashT > 0.04
-                    ? ctx.uiJuice.boardRimColor
-                    : flowActive
-                      ? '#FFD84D'
-                      : model.combo >= 7
-                        ? '#E879F9'
-                        : model.combo >= 5
-                          ? '#FF4769'
-                          : '#FFBD2E';
-            VfxDraw.withAlpha(g, comboAuraAlpha * 0.34, () => {
-                g.drawPath(
-                    bl.frameLeft - 10,
-                    bl.frameTop - 10,
-                    roundRectPath(bl.frameW + 20, bl.frameH + 20, 38),
-                    undefined,
-                    { strokeStyle: haloCol, lineWidth: 12 }
-                );
-            });
-            VfxDraw.withAlpha(g, comboAuraAlpha * 0.82, () => {
-                g.drawPath(
-                    bl.frameLeft - 3,
-                    bl.frameTop - 3,
-                    roundRectPath(bl.frameW + 6, bl.frameH + 6, 33),
-                    undefined,
-                    { strokeStyle: '#FFFFFF', lineWidth: 3.5 }
-                );
-            });
-        }
-
         // Precision-Molded 3D Matte-Satin Toy Board Housing with Theme-Harmonious Bevel!
+        const flowActive = model.isFlowActive();
         this._draw3DCushion(
             g,
             bl.frameLeft,
@@ -3087,12 +3164,14 @@ export class BrickOutRenderer {
         const easeSlide = 1 - Math.pow(1 - slideT, 2.4);
         const fadeOut = cycle > 0.82 ? Math.max(0, 1 - (cycle - 0.82) / 0.18) : Math.min(1, cycle / 0.12);
 
-        // Concentric tap ripple at brick hub
-        if (cycle < 0.45) {
+        // Soft star-glint accent at brick hub (ZERO expanding circle ring!)
+        const sparkTex = this.art.getParticleSprite('spark');
+        if (sparkTex && cycle < 0.45) {
             const ripU = cycle / 0.45;
-            VfxDraw.withAlpha(g, (1 - ripU) * 0.75, () => {
-                g.drawCircle(hub.x, hub.y, 12 + ripU * 26, undefined, '#FFF3B0', 2.6);
-            });
+            const spS = 38 * Math.sin(ripU * Math.PI);
+            if (spS > 4) {
+                g.drawTexture(sparkTex, hub.x - spS * 0.5, hub.y - spS * 0.5, spS, spS, null, (1 - ripU) * 0.85, '#FFF3B0');
+            }
         }
 
         const fx = hub.x + dc * maxDist * easeSlide;
@@ -4318,22 +4397,40 @@ export class BrickOutRenderer {
         floats: readonly BrickFloatText[],
         chrome: UiChromeTokens
     ): void {
+        const shardTex = this.art.getParticleSprite('shard');
+        const puffTex = this.art.getParticleSprite('puff');
+        const sparkTex = this.art.getParticleSprite('spark');
+
+        // 1. Alpha-Blended Textured Particles (3D confetti shards, billowing dust puffs — additive sparks render in GPU additive layer!)
         for (let i = 0; i < particles.length; i++) {
             const p = particles[i];
-            if (!p.active) continue;
-            const ratio = Math.max(0, 1 - p.t / p.dur);
-            if (ratio <= 0.01) continue;
-            VfxDraw.withAlpha(g, ratio, () => {
-                const r = Math.max(1.8, p.size * ratio);
-                if (p.diamond) {
-                    g.drawPoly(p.x, p.y, [0, -r * 1.3, r, 0, 0, r * 1.3, -r, 0], p.color);
-                } else {
-                    g.drawCircle(p.x, p.y, r, p.color);
-                }
-            });
+            if (!p.active || p.additive) continue;
+            const u = Math.max(0, Math.min(1, p.t / p.dur));
+            const alpha = u < 0.12 ? u / 0.12 : Math.pow(1 - (u - 0.12) / 0.88, 1.3);
+            if (alpha <= 0.02) continue;
+
+            const scale = 1 + (p.endScale - 1) * u;
+            const sz = Math.max(3, p.size * scale);
+
+            if (p.kind === 'puff' && puffTex) {
+                const w = sz * 2.8;
+                g.drawTexture(puffTex, p.x - w * 0.5, p.y - w * 0.5, w, w, null, alpha * 0.42, p.color);
+            } else if (p.kind === 'shard' && shardTex) {
+                const w = sz * 1.8;
+                const h = sz * 2.1;
+                const mat = this._acquireMatrix();
+                mat.identity();
+                mat.translate(-w * 0.5, -h * 0.5);
+                mat.rotate(p.angle);
+                mat.translate(p.x, p.y);
+                g.drawTexture(shardTex, 0, 0, w, h, mat, alpha * 0.94, p.color);
+            } else if (sparkTex) {
+                const w = sz * 2.2;
+                g.drawTexture(sparkTex, p.x - w * 0.5, p.y - w * 0.5, w, w, null, alpha * 0.9, p.color);
+            }
         }
 
-        // Juicy Bouncy 3D Sticker Score Popups (elastic scale pop + crisp dark outline — ZERO dull boxy pills!)
+        // 2. Juicy Bouncy 3D Sticker Score Popups (elastic scale pop + crisp dark outline!)
         for (let i = 0; i < floats.length; i++) {
             const f = floats[i];
             if (!f.active) continue;
@@ -4367,29 +4464,9 @@ export class BrickOutRenderer {
         void chrome;
     }
 
-    /** Expanding Luminous Shockwave Rings at Brick Launch & Shredder Gate Impact */
-    private _renderShockwaves(g: Laya.Graphics, waves: readonly ShockwaveVfx[]): void {
-        for (let i = 0; i < waves.length; i++) {
-            const sw = waves[i];
-            if (!sw.active) continue;
-            const u = Math.max(0, Math.min(1, sw.t / sw.dur));
-            const ease = 1 - Math.pow(1 - u, 3);
-            const r = sw.startR + (sw.endR - sw.startR) * ease;
-            const alpha = Math.pow(1 - u, 1.35);
-            if (alpha <= 0.02) continue;
-            const lw = Math.max(1.5, sw.ringWidth * (1 - u * 0.65));
-
-            VfxDraw.withAlpha(g, alpha * 0.52, () => {
-                g.drawCircle(sw.x, sw.y, r, undefined, sw.color, lw * 2.1);
-            });
-            VfxDraw.withAlpha(g, alpha * 0.92, () => {
-                g.drawCircle(sw.x, sw.y, r, undefined, '#FFFFFF', Math.max(1.5, lw * 0.72));
-            });
-        }
-    }
-
     /** Non-Blocking Bouncy 3D Comic Combo / Rapid-Chain Pop Stamps (`连消 ×3`, `极速 ×4`, `暴走 ×7`!) */
     private _renderComboStamps(g: Laya.Graphics, stamps: readonly ComboStampVfx[], time: number): void {
+        const sparkTex = this.art.getParticleSprite('spark');
         for (let i = 0; i < stamps.length; i++) {
             const st = stamps[i];
             if (!st.active) continue;
@@ -4403,23 +4480,17 @@ export class BrickOutRenderer {
             g.save();
             g.scale(sc, sc, st.x, liftY);
             VfxDraw.withAlpha(g, fadeOut, () => {
-                // Soft celebratory starburst aura behind stamp
-                VfxDraw.drawGlowCircle(g, st.x, liftY, 76, st.fillBot, 0.36);
-
-                // Twinkling 4-point comic stars flanking stamp
-                const spR = 8 + Math.sin(time * 22 + i) * 2;
-                for (const [ox, oy] of [
-                    [-92, -16],
-                    [92, -12],
-                    [-74, 22],
-                    [78, 20],
-                ]) {
-                    g.drawPoly(
-                        st.x + ox,
-                        liftY + oy,
-                        [0, -spR, spR * 0.28, -spR * 0.28, spR, 0, spR * 0.28, spR * 0.28, 0, spR, -spR * 0.28, spR * 0.28, -spR, 0, -spR * 0.28, -spR * 0.28],
-                        '#FFFCE0'
-                    );
+                // Soft textured 4-point star flares flanking stamp (ZERO circle aura!)
+                if (sparkTex) {
+                    const spS = 24 + Math.sin(time * 22 + i) * 5;
+                    for (const [ox, oy] of [
+                        [-96, -16],
+                        [96, -12],
+                        [-78, 20],
+                        [82, 18],
+                    ]) {
+                        g.drawTexture(sparkTex, st.x + ox - spS * 0.5, liftY + oy - spS * 0.5, spS, spS, null, 0.92, '#FFFCE0');
+                    }
                 }
 
                 this._drawDisplayText(
@@ -4488,34 +4559,6 @@ export class BrickOutRenderer {
             } else {
                 g.drawCircle(x, y, 11, '#FACC15', '#78350F', 2);
             }
-        }
-    }
-
-    private _drawTapRipples(g: Laya.Graphics, ripples: readonly TapRippleVfx[]): void {
-        for (let i = 0; i < ripples.length; i++) {
-            const rp = ripples[i];
-            if (!rp.active) continue;
-            const u = Math.max(0, Math.min(1, rp.t / rp.dur));
-            const r = 8 + u * 28;
-            VfxDraw.withAlpha(g, (1 - u) * 0.55, () => {
-                g.drawPoly(
-                    rp.x,
-                    rp.y,
-                    [
-                        0, -r,
-                        r * 0.25, -r * 0.25,
-                        r, 0,
-                        r * 0.25, r * 0.25,
-                        0, r,
-                        -r * 0.25, r * 0.25,
-                        -r, 0,
-                        -r * 0.25, -r * 0.25,
-                    ],
-                    undefined,
-                    rp.color,
-                    1.8
-                );
-            });
         }
     }
 

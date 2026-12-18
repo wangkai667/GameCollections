@@ -406,16 +406,14 @@ export const BRICK_FEEL = {
     COIN_ROLL_RATE: 12,
     SHEEN_PERIOD_SEC: 2.6,
     SHEEN_PASS_SEC: 0.65,
-    /** Pre-allocated zero-GC VFX pool hard caps */
-    MAX_PARTICLES: 180,
+    /** Pre-allocated zero-GC GPU particle & VFX pool hard caps (ZERO circle rings!) */
+    MAX_PARTICLES: 320,
     MAX_FLOAT_TEXTS: 24,
     MAX_GATE_FLARES: 16,
     MAX_FLYING_KEYS: 10,
     MAX_FLYING_COINS: 20,
-    MAX_TAP_RIPPLES: 10,
     /** Timed rapid-slide chain feedback & kinetic pure-VFX constants (ZERO phone vibration!) */
     RAPID_CHAIN_WINDOW_SEC: 0.95,
-    MAX_SHOCKWAVES: 24,
     MAX_COMBO_STAMPS: 6,
     SPEED_LINES_SEC: 0.34,
     BOARD_KICK_DECAY: 18,
