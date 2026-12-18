@@ -264,6 +264,37 @@ interface UiChromeTokens {
 }
 
 function resolveUiChrome(theme: WorkshopThemeSpec): UiChromeTokens {
+    if (theme.id === 'lego_midnight') {
+        return {
+            modalTop: '#3688F5',
+            modalBot: '#1B54C4',
+            cardTop: '#266CE0',
+            cardBot: '#1748AD',
+            cardLip: '#0C286E',
+            cardContour: '#071A4D',
+            subRimTop: '#C9EBFF',
+            subRimBot: '#54A6FA',
+            wellBg: '#122E6E',
+            wellBot: '#1B4296',
+            wellBounce: 'rgba(176, 224, 255, 0.42)',
+            pillBg: '#112B66',
+            dockTop: '#2458C4',
+            dockBot: '#143382',
+            ghostTop: '#89A4CC',
+            ghostMid: '#6883AD',
+            ghostBot: '#4E668F',
+            ghostLip: '#2F4266',
+            ghostBorder: 'rgba(214, 236, 255, 0.55)',
+            ghostText: '#FFFFFF',
+            subText: '#E8F4FF',
+            mutedText: '#A8C8F0',
+            goldRim: '#FFB824',
+            goldBright: '#FFF5B8',
+            textStroke: '#0A1E56',
+            textExtrude: '#061238',
+            hairline: 'rgba(255, 255, 255, 0.28)',
+        };
+    }
     if (theme.id === 'obsidian_star') {
         return {
             modalTop: '#32436B',
@@ -500,7 +531,9 @@ export class BrickOutRenderer {
     }
 
     // =========================================================================
-    // TITLE LOBBY — STRICT 60..660 (W=600, CX=360) SYMMETRIC MASTER GRID & UNIFIED THEME HARMONY!
+    // TITLE LOBBY — PROVEN #1 TOP-GROSSING IAA CASUAL LAYOUT (Royal Match / Color Block Jam / Screw Jam!)
+    // Top Resource Pills + Giant 3D Logo + Left/Right Floating IAA Side Badges + Center Diorama +
+    // High-Contrast Cream Chapter Chest Bar + Giant Breathing Emerald Play CTA + Edge-to-Edge Royal Bottom Dock!
     // =========================================================================
 
     private _renderTitleLobby(
@@ -514,182 +547,266 @@ export class BrickOutRenderer {
         const claims = hasAnyClaimableMetaReward(p);
         const allowHits = ctx.activeModal === 'none';
 
-        // Master 12-Column Grid Guides: EVERY zone aligns strictly to LEFT=60, RIGHT=660, W=600, CENTER=360!
-        const GRID_X = 60;
-        const GRID_W = 600;
-        const GRID_R = GRID_X + GRID_W; // 660
-        const GUTTER = 16;
-
         const isWeChatRuntime =
             typeof globalThis !== 'undefined' &&
             typeof (globalThis as { wx?: { getMenuButtonBoundingClientRect?: unknown } }).wx
                 ?.getMenuButtonBoundingClientRect === 'function';
 
-        // Helper for drawing a theme-harmonious 3D sculpted container using active chrome tokens
-        const drawChromeCard = (
+        // Helper for Left/Right Floating IAA Side-Rail Glossy 3D Toy Icon Badges!
+        const drawSideBadge = (
             cx: number,
-            cy: number,
-            cw: number,
-            ch: number,
-            rad: number,
-            goldHighlight = false,
-            lip = 5,
-            rim = 3.0
+            topY: number,
+            hitId: string,
+            icon: UiIconKind,
+            label: string,
+            topC: string,
+            botC: string,
+            lipC: string,
+            rimT: string,
+            rimB: string,
+            contourC: string,
+            opts: {
+                tagText?: string;
+                tagBg?: string;
+                tagStroke?: string;
+                showDot?: boolean;
+                dimmed?: boolean;
+                bobAmp?: number;
+                onClick?: () => void;
+            }
         ): void => {
-            const tex = this.art.get3DCushionCardTex(
-                cw,
-                ch,
-                rad,
-                chrome.cardTop,
-                chrome.cardBot,
-                chrome.cardLip,
-                goldHighlight ? chrome.goldBright : chrome.subRimTop,
-                goldHighlight ? chrome.goldRim : chrome.subRimBot,
-                lip,
-                rim,
-                false,
-                chrome.cardContour
-            );
-            if (tex) {
-                g.drawTexture(tex, cx, cy, Math.round(cw), Math.round(ch) + lip + 4);
+            const boxS = 94;
+            const pressed = ctx.pressedId === hitId;
+            const bob = opts.bobAmp && !pressed ? Math.sin(time * 4.2) * opts.bobAmp : 0;
+            const bx = cx - boxS * 0.5;
+            const by = topY + bob + (pressed ? 3 : 0);
+
+            VfxDraw.withAlpha(g, opts.dimmed ? 0.62 : 1, () => {
+                const tex = this.art.get3DCushionCardTex(
+                    boxS,
+                    boxS,
+                    26,
+                    topC,
+                    botC,
+                    lipC,
+                    rimT,
+                    rimB,
+                    pressed ? 2 : 7,
+                    3.2,
+                    true,
+                    contourC
+                );
+                if (tex) {
+                    g.drawTexture(tex, bx, by, boxS, boxS + (pressed ? 2 : 7) + 6);
+                }
+
+                const icTex = this.art.getUiIcon(icon);
+                if (icTex) {
+                    g.drawTexture(icTex, cx - 30, by + 7, 60, 60);
+                }
+
+                // Crisp Bold Label overlapping bottom edge of the 3D squircle (Royal Match signature!)
+                this._drawDisplayText(
+                    g,
+                    label,
+                    cx,
+                    by + boxS - 1,
+                    22,
+                    '#FFFFFF',
+                    '#FFF9DB',
+                    '#0A1D54',
+                    '#051036',
+                    5.2,
+                    3.0
+                );
+
+                // Optional top-right value pill tag (e.g. `+60`, `+2步`)
+                if (opts.tagText) {
+                    const tw = Math.max(58, opts.tagText.length * 14 + 20);
+                    const th = 28;
+                    const tx = bx + boxS - tw + 12;
+                    const ty = by - 10;
+                    g.drawPath(tx, ty + 2, roundRectPath(tw, th, 14), { fillStyle: '#0A1D54' });
+                    g.drawPath(
+                        tx,
+                        ty,
+                        roundRectPath(tw, th, 14),
+                        { fillStyle: opts.tagBg ?? '#FFCC29' },
+                        { strokeStyle: '#FFFFFF', lineWidth: 2.0 }
+                    );
+                    this._drawDisplayText(
+                        g,
+                        opts.tagText,
+                        tx + tw * 0.5,
+                        ty + th * 0.5,
+                        16,
+                        '#FFFFFF',
+                        '#FFFBEB',
+                        opts.tagStroke ?? '#6E3200',
+                        opts.tagStroke ?? '#4A2000',
+                        3.6,
+                        1.6
+                    );
+                }
+
+                // Classic Bouncing Crimson Notification Dot (moves cleanly to top-left when tagText sits at top-right!)
+                if (opts.showDot) {
+                    const dcx = opts.tagText ? bx + 5 : bx + boxS - 4;
+                    const dcy = by + 4;
+                    const pulseR = 13 + Math.sin(time * 6) * 1.2;
+                    g.drawCircle(dcx, dcy + 2, pulseR + 1.5, 'rgba(8, 20, 56, 0.45)');
+                    g.drawCircle(dcx, dcy, pulseR, '#FF2E4D', '#FFFFFF', 2.6);
+                    this._drawDisplayText(g, '!', dcx, dcy, 16, '#FFFFFF', '#FFFBEB', '#7A081A', '#4D0410', 2.4, 1.0);
+                }
+            });
+
+            if (allowHits && opts.onClick) {
+                ctx.registerHit(hitId, bx - 8, topY - 12, boxS + 16, boxS + 34, opts.onClick);
             }
         };
 
         // ---------------------------------------------------------------------
-        // PROPORTIONAL VERTICAL RHYTHM (Balances full 1280px height with zero dead bottom void!)
+        // VERTICAL PROPORTIONAL LAYOUT (720 x 1280 — balanced & airy!)
         // ---------------------------------------------------------------------
         const railY = Math.max(28, safeTop + 14);
-        const pillH = 48;
-        const barH = 88;
-        const barY = DESIGN_H - barH - Math.max(26, safeBottom + 8);
+        const pillH = 56;
+        const barH = 132;
+        const barY = DESIGN_H - barH - Math.max(0, safeBottom);
 
-        const logoH = 136;
-        const showH = 384;
-        const journeyH = 98;
-        const cardH = 88;
-        const ctaH = 94;
-        const hasHeadstart = !ctx.isSteamPremium;
-        const hsH = hasHeadstart ? 44 : 0;
+        const crestY = railY + pillH + 14;
+        const logoH = 170;
+        const midTop = crestY + logoH + 14;
+        const showH = 356;
+        const journeyH = 122;
+        const ctaH = 132;
 
-        const contentTotalH = logoH + showH + journeyH + cardH + ctaH + hsH;
-        const availMidH = barY - (railY + pillH);
-        const weightSum = hasHeadstart ? 6.8 : 6.05;
-        const gapUnit = Math.max(15, Math.min(30, (availMidH - contentTotalH) / weightSum));
-
-        const g1 = Math.round(gapUnit * 0.82); // Top Bar -> Logo
-        const g2 = Math.round(gapUnit * 0.68); // Logo -> Showcase Board
-        const g3 = Math.round(gapUnit * 1.02); // Showcase Board -> Chapter Card
-        const g4 = Math.round(gapUnit * 0.94); // Chapter Card -> Twin Feature Cards
-        const g5 = Math.round(gapUnit * 0.98); // Twin Feature Cards -> Hero Play CTA
-        const g6 = hasHeadstart ? Math.round(gapUnit * 0.76) : 0; // Hero Play CTA -> Headstart Pill
+        // Distribute remaining vertical space gracefully so Hero Play CTA is DEAD-CENTERED between Chapter Card & Bottom Dock!
+        const dockVisualTop = barY - 22;
+        const freeH = dockVisualTop - (midTop + showH + journeyH + ctaH);
+        const gapShowToJourney = Math.max(22, Math.min(34, Math.round(freeH * 0.20)));
+        const remForCta = Math.max(40, dockVisualTop - (midTop + showH + gapShowToJourney + journeyH + ctaH));
+        const journeyY = midTop + showH + gapShowToJourney;
+        const ctaY = journeyY + journeyH + Math.round(remForCta * 0.5);
 
         // ---------------------------------------------------------------------
-        // ROW 1: TOP STATUS BAR (Uniform h = 48, strictly x = 60 .. 660)
-        // Web/Hub: 3 identical 190x48 Gold-Rimmed Capsules (60..250 | 265..455 | 470..660, center = 360!)
-        // WeChat Runtime: Compact left grouping safely clear of wx.getMenuButtonBoundingClientRect!
+        // ROW 1: COMPACT TOP RESOURCE BAR (Royal Match Style — Clear of WeChat Capsule!)
         // ---------------------------------------------------------------------
-        const topGutter = isWeChatRuntime ? 12 : 15;
-        const pillW = isWeChatRuntime ? 156 : 190;
-
-        // 1A. Coin Capsule
-        const coinScale = 1 + ctx.uiJuice.coinPopT * 0.1;
+        // 1A. Coin Pill (Left: x = 28..236)
+        const coinPillX = 30;
+        const coinPillW = 206;
+        const coinScale = 1 + ctx.uiJuice.coinPopT * 0.12;
         g.save();
         if (Math.abs(coinScale - 1) > 0.002) {
-            g.scale(coinScale, coinScale, GRID_X + pillW * 0.5, railY + pillH * 0.5);
+            g.scale(coinScale, coinScale, coinPillX + coinPillW * 0.5, railY + pillH * 0.5);
         }
-        drawChromeCard(GRID_X, railY, pillW, pillH, 24, true, 4, 2.8);
+        this._draw3DCushion(
+            g,
+            coinPillX,
+            railY,
+            coinPillW,
+            pillH,
+            28,
+            '#183D8C',
+            '#0F2966',
+            '#081945',
+            '#8AD0FF',
+            '#3C8CEB',
+            4,
+            2.8,
+            false
+        );
         const coinTex = this.art.getCoinIcon();
         if (coinTex) {
-            g.drawTexture(coinTex, GRID_X + 8, railY + 6, 36, 36);
+            g.drawTexture(coinTex, coinPillX - 16, railY - 4, 64, 64);
         }
         this._drawDisplayText(
             g,
             `${Math.round(ctx.uiJuice.displayCoins)}`,
-            GRID_X + pillW * 0.5 + 4,
+            coinPillX + coinPillW * 0.5 + 4,
             railY + pillH * 0.5,
-            18.5,
+            28,
             '#FFFFFF',
-            '#FFF3C4',
-            chrome.textStroke,
-            chrome.textExtrude,
-            3.4,
-            1.8
+            '#FFF5C2',
+            '#081B4D',
+            '#041033',
+            4.8,
+            2.6
         );
-        const plusCx = GRID_X + pillW - 23;
-        g.drawCircle(plusCx, railY + pillH * 0.5, 11.5, '#157A4F', '#D8F3E5', 1.2);
-        this._drawDisplayText(g, '+', plusCx, railY + pillH * 0.5 - 0.5, 14.5, '#FFFFFF', '#E6FFFA', '#064E25', '#042F16', 1.0, 1.0);
+        // Juicy Green `+` Medallion overlapping right edge of Coin Pill
+        const plusCx = coinPillX + coinPillW - 4;
+        const plusCy = railY + pillH * 0.5;
+        g.drawCircle(plusCx, plusCy + 2.5, 20, '#074F19');
+        g.drawCircle(plusCx, plusCy, 19, '#24CC47', '#FFFFFF', 2.8);
+        this._drawDisplayText(g, '+', plusCx, plusCy - 1, 25, '#FFFFFF', '#E6FFEC', '#064715', '#03290B', 3.4, 1.4);
         g.restore();
 
-        // 1B. Win-Streak Capsule (Dead-centered at x = 360 on Web/Hub — pure icon + Cinzel numeral!)
-        const streakX = GRID_X + pillW + topGutter;
-        drawChromeCard(streakX, railY, pillW, pillH, 24, true, 4, 2.8);
+        // 1B. Win-Streak Pill (`x = 264..404`)
+        const streakX = 266;
+        const streakW = 138;
+        this._draw3DCushion(
+            g,
+            streakX,
+            railY,
+            streakW,
+            pillH,
+            28,
+            '#183D8C',
+            '#0F2966',
+            '#081945',
+            '#8AD0FF',
+            '#3C8CEB',
+            4,
+            2.8,
+            false
+        );
         const flameTex = this.art.getUiIcon('flame');
         if (flameTex) {
-            g.drawTexture(flameTex, streakX + pillW * 0.5 - 36, railY + 7, 34, 34);
+            g.drawTexture(flameTex, streakX - 10, railY - 2, 58, 58);
         }
         this._drawDisplayText(
             g,
             `${p.winStreak}`,
-            streakX + pillW * 0.5 + 14,
+            streakX + streakW * 0.5 + 14,
             railY + pillH * 0.5,
-            20,
+            28,
             '#FFFFFF',
-            p.winStreak > 0 ? '#FDE047' : '#F1F5F9',
-            chrome.textStroke,
-            chrome.textExtrude,
-            3.2,
-            1.8
+            p.winStreak > 0 ? '#FFE054' : '#E2ECFF',
+            '#081B4D',
+            '#041033',
+            4.8,
+            2.6
         );
 
-        // 1C. Audio Status Capsule (Twin Pure Icon + Jewel Status Dots — ZERO verbose audio prose!)
-        const audioW = isWeChatRuntime ? 48 : pillW;
-        const muteX = streakX + pillW + topGutter;
+        // 1C. Compact Glossy Sky-Blue Round Audio Button (Clear of wx top-right capsule on WeChat!)
+        const audSize = 60;
+        const muteX = isWeChatRuntime ? 426 : DESIGN_W - audSize - 24;
         const audioPressed = ctx.pressedId === 'lobby_audio';
-        const ay = railY + (audioPressed ? 2 : 0);
-        drawChromeCard(muteX, ay, audioW, pillH, 24, true, audioPressed ? 2 : 4, 2.8);
+        const ay = railY - 2 + (audioPressed ? 3 : 0);
+        const audTexBg = this.art.get3DCushionCardTex(
+            audSize,
+            audSize,
+            20,
+            '#54C8FF',
+            '#1C7CF0',
+            '#0D469E',
+            '#D6F2FF',
+            '#5EB8FF',
+            audioPressed ? 2 : 6,
+            2.8,
+            true,
+            '#082259'
+        );
+        if (audTexBg) {
+            g.drawTexture(audTexBg, muteX, ay, audSize, audSize + (audioPressed ? 2 : 6) + 6);
+        }
         const audioTex = this.art.getUiIcon(p.muted ? 'audio_off' : 'audio_on');
-        const musicTex = this.art.getUiIcon('music');
-        if (isWeChatRuntime) {
-            if (audioTex) {
-                VfxDraw.withAlpha(g, p.muted ? 0.65 : 1, () => {
-                    g.drawTexture(audioTex, muteX + 10, ay + 10, 28, 28);
-                });
-            }
-        } else {
-            const sfxActive = !p.muted;
-            const bgmActive = !p.muted && p.bgmEnabled;
-            if (audioTex) {
-                VfxDraw.withAlpha(g, sfxActive ? 1 : 0.45, () => {
-                    g.drawTexture(audioTex, muteX + 26, ay + 9, 30, 30);
-                });
-            }
-            g.drawCircle(
-                muteX + 68,
-                ay + pillH * 0.5,
-                4.5,
-                sfxActive ? '#34D399' : '#64748B',
-                sfxActive ? '#D1FAE5' : '#94A3B8',
-                1.2
-            );
-            VfxDraw.withAlpha(g, 0.25, () => {
-                g.drawLine(muteX + audioW * 0.5, ay + 12, muteX + audioW * 0.5, ay + pillH - 12, chrome.goldBright, 1);
+        if (audioTex) {
+            VfxDraw.withAlpha(g, p.muted ? 0.65 : 1, () => {
+                g.drawTexture(audioTex, muteX + 10, ay + 10, 40, 40);
             });
-            if (musicTex) {
-                VfxDraw.withAlpha(g, bgmActive ? 1 : 0.36, () => {
-                    g.drawTexture(musicTex, muteX + 108, ay + 9, 30, 30);
-                });
-            }
-            g.drawCircle(
-                muteX + 150,
-                ay + pillH * 0.5,
-                4.5,
-                bgmActive ? '#34D399' : '#64748B',
-                bgmActive ? '#D1FAE5' : '#94A3B8',
-                1.2
-            );
         }
         if (allowHits) {
-            ctx.registerHit('lobby_audio', muteX - 4, railY - 4, audioW + 8, pillH + 10, () => {
+            ctx.registerHit('lobby_audio', muteX - 8, railY - 8, audSize + 16, audSize + 18, () => {
                 if (!p.muted && p.bgmEnabled) ctx.onToggleBgm();
                 else if (!p.muted && !p.bgmEnabled) ctx.onToggleMute();
                 else {
@@ -700,303 +817,272 @@ export class BrickOutRenderer {
         }
 
         // ---------------------------------------------------------------------
-        // ROW 2: HERO GAME LOGO (Centered at x = 360)
+        // ROW 2: GIANT 3D CANDY-TOY HERO GAME LOGO (`块块滑出去`)
         // ---------------------------------------------------------------------
-        const crestY = railY + pillH + g1;
         const logoTex = this.art.getHeroLogo();
         if (logoTex) {
-            g.drawTexture(logoTex, (DESIGN_W - 552) * 0.5, crestY, 552, logoH);
+            g.drawTexture(logoTex, (DESIGN_W - 650) * 0.5, crestY, 650, logoH);
         } else {
-            this._drawDisplayText(g, '块块滑出去', DESIGN_W * 0.5, crestY + 56, 48, '#FFFFFF', '#FFB800', '#2B1002', '#5C2403', 6, 4);
+            this._drawDisplayText(g, '块块滑出去', DESIGN_W * 0.5, crestY + 84, 78, '#FFFFFF', '#FFB800', '#0D266B', '#061440', 10, 6);
         }
 
         // ---------------------------------------------------------------------
-        // ROW 3: SHOWCASE TOY BOARD (x = 60 .. 660, w = 600, h = 396 — equal 45px 4-side margin!)
+        // ROW 3: CENTER 3D DIORAMA BOARD + LEFT & RIGHT FLOATING IAA SIDE-RAIL BADGES!
         // ---------------------------------------------------------------------
-        const showY = crestY + logoH + g2;
-        this._drawLobbyShowcaseBoard(g, GRID_X, showY, GRID_W, showH, theme, chrome, time);
+        const showW = 436;
+        const showX = Math.round((DESIGN_W - showW) * 0.5); // Exact 142..578!
+        this._drawLobbyShowcaseBoard(g, showX, midTop, showW, showH, theme, chrome, time);
 
-        // ---------------------------------------------------------------------
-        // ROW 4: CHAPTER PROGRESS CARD (x = 60 .. 660, w = 600, h = 100 — 100% theme-cohesive & symmetric!)
-        // ---------------------------------------------------------------------
-        const journeyY = showY + showH + g3;
-        this._drawChapterJourneyRail(g, GRID_X, journeyY, GRID_W, journeyH, p.currentLevel, chrome, time);
+        const leftRailCx = 68;
+        const rightRailCx = DESIGN_W - 68;
+        const sideRow1Y = midTop + 26;
+        const sideRow2Y = midTop + 194;
 
-        // ---------------------------------------------------------------------
-        // ROW 5: TWIN EQUAL SECONDARY FEATURE CARDS (x = 60..352 | 368..660, 292 x 88 each!)
-        // ---------------------------------------------------------------------
-        const stripY = journeyY + journeyH + g4;
-        const cardW = (GRID_W - GUTTER) * 0.5; // Exact 292px!
-
-        // 5A. Left Card: Daily Puzzle (`每日棋局`, x = 60 .. 352 — icon-first trophy/star readout!)
-        const dailyX = GRID_X;
+        // Left Rail 1: Daily Challenge (`每日挑战`)
         const dailyBest = p.dailyBestByDate[getTodayDateKey()] ?? 0;
-        const dailyPressed = ctx.pressedId === 'btn_daily';
-        const dy = stripY + (dailyPressed ? 2.5 : 0);
-        drawChromeCard(dailyX, dy, cardW, cardH, 22, false, dailyPressed ? 2.5 : 5, 3.0);
-        this._draw3DSunkenSlot(g, dailyX + 17, dy + 17, 54, 54, 15, chrome.wellBg, chrome.wellBot, chrome.wellBounce);
-        const calTex = this.art.getUiIcon('calendar');
-        if (calTex) {
-            g.drawTexture(calTex, dailyX + 22, dy + 22, 44, 44);
-        }
-        this._drawDisplayText(
-            g,
-            '每日棋局',
-            dailyX + 86,
-            dy + 30,
-            18.5,
-            '#FFFFFF',
-            '#FFF8E7',
-            chrome.textStroke,
-            chrome.textExtrude,
-            3.4,
-            1.8,
-            'left'
-        );
-        const trophyTex = this.art.getUiIcon('trophy');
-        if (trophyTex) {
-            g.drawTexture(trophyTex, dailyX + 84, dy + 47, 22, 22);
-        }
-        this._drawDisplayText(
-            g,
-            dailyBest > 0 ? `${dailyBest}` : '★ ★ ★',
-            dailyX + 111,
-            dy + 58,
-            dailyBest > 0 ? 15 : 13,
-            '#FFFFFF',
-            chrome.goldBright,
-            chrome.textStroke,
-            chrome.textExtrude,
-            2.2,
-            1.2,
-            'left'
-        );
-        const dArrowX = dailyX + cardW - 28;
-        g.drawCircle(dArrowX, dy + cardH * 0.5, 13, chrome.wellBg, chrome.subRimTop, 1.3);
-        this._drawTierText(g, '▶', dArrowX + 1, dy + cardH * 0.5, 11, 'T2', '#F8E8C4', 'center');
-        if (allowHits) {
-            ctx.registerHit('btn_daily', dailyX, stripY, cardW, cardH + 8, ctx.onStartDaily);
-        }
-
-        // 5B. Right Card: Daily Treasure Gift (`每日宝匣`, x = 368 .. 660 — pure coin chip!)
-        const giftX = GRID_X + cardW + GUTTER;
-        const giftReady = claims.dailyGift;
-        const giftPressed = ctx.pressedId === 'btn_daily_gift';
-        const gy = stripY + (giftPressed ? 2.5 : 0);
-        drawChromeCard(giftX, gy, cardW, cardH, 22, giftReady, giftPressed ? 2.5 : 5, 3.0);
-        this._draw3DSunkenSlot(g, giftX + 17, gy + 17, 54, 54, 15, chrome.wellBg, chrome.wellBot, chrome.wellBounce);
-        const giftTex = this.art.getUiIcon('gift');
-        if (giftTex) {
-            const bob = giftReady ? Math.sin(time * 4.4) * 1.8 : 0;
-            g.drawTexture(giftTex, giftX + 22, gy + 22 + bob, 44, 44);
-        }
-        this._drawDisplayText(
-            g,
-            '每日宝匣',
-            giftX + 86,
-            gy + 30,
-            18.5,
-            '#FFFFFF',
-            giftReady ? '#FEF08A' : '#CBD5E1',
-            chrome.textStroke,
-            chrome.textExtrude,
-            3.4,
-            1.8,
-            'left'
-        );
-        if (giftReady) {
-            if (coinTex) {
-                g.drawTexture(coinTex, giftX + 84, gy + 47, 22, 22);
+        drawSideBadge(
+            leftRailCx,
+            sideRow1Y,
+            'btn_daily',
+            'calendar',
+            '每日挑战',
+            '#54C8FF',
+            '#1B76EB',
+            '#0C4299',
+            '#D4F2FF',
+            '#60B8FF',
+            '#072259',
+            {
+                tagText: dailyBest > 0 ? '★已通' : '今日',
+                tagBg: dailyBest > 0 ? '#20C742' : '#FF9F1C',
+                tagStroke: dailyBest > 0 ? '#09591A' : '#7A3800',
+                onClick: ctx.onStartDaily,
             }
-            this._drawDisplayText(
-                g,
-                `+${DAILY_FREE_GIFT_COINS}`,
-                giftX + 111,
-                gy + 58,
-                15.5,
-                '#FFFFFF',
-                chrome.goldBright,
-                chrome.textStroke,
-                chrome.textExtrude,
-                2.2,
-                1.2,
-                'left'
+        );
+
+        // Left Rail 2: Daily Quests (`每日委托`)
+        drawSideBadge(
+            leftRailCx,
+            sideRow2Y,
+            'nav_quests',
+            'quests',
+            '每日委托',
+            '#B980FF',
+            '#7636E0',
+            '#461799',
+            '#EBD9FF',
+            '#A66BFF',
+            '#270A5C',
+            {
+                showDot: claims.quests,
+                bobAmp: claims.quests ? 2.5 : 0,
+                onClick: () => ctx.onOpenModal('quests'),
+            }
+        );
+
+        // Right Rail 1: Daily Free Coins (`领金币`)
+        const giftReady = claims.dailyGift;
+        drawSideBadge(
+            rightRailCx,
+            sideRow1Y,
+            'btn_daily_gift',
+            'gift',
+            giftReady ? '领金币' : '已领取',
+            '#FF6B84',
+            '#DE1D42',
+            '#8C0A24',
+            '#FFD9E0',
+            '#FF7A92',
+            '#520413',
+            {
+                tagText: giftReady ? `+${DAILY_FREE_GIFT_COINS}` : '✓',
+                tagBg: giftReady ? '#FFC929' : '#64748B',
+                tagStroke: giftReady ? '#783600' : '#1E293B',
+                showDot: giftReady,
+                dimmed: !giftReady,
+                bobAmp: giftReady ? 3.2 : 0,
+                onClick: giftReady ? ctx.onClaimDailyGift : undefined,
+            }
+        );
+
+        // Right Rail 2: Headstart IAA Video Boost (`开局助力`, hidden on Steam Premium)
+        if (!ctx.isSteamPremium) {
+            drawSideBadge(
+                rightRailCx,
+                sideRow2Y,
+                'btn_play_headstart',
+                'video',
+                '开局助力',
+                '#FFD647',
+                '#F08000',
+                '#994800',
+                '#FFF5C2',
+                '#FFB629',
+                '#5C2700',
+                {
+                    tagText: '+2步',
+                    tagBg: '#22C944',
+                    tagStroke: '#095C1B',
+                    bobAmp: 2.0,
+                    onClick: () => ctx.onStartCampaign(true),
+                }
             );
-        } else {
-            this._drawTierText(g, '✓', giftX + 94, gy + 58, 15, 'T2', chrome.mutedText, 'left');
-        }
-        const gBadgeX = giftX + cardW - 28;
-        if (giftReady) {
-            g.drawCircle(gBadgeX, gy + cardH * 0.5, 13, '#157A4F', '#FCECC4', 1.3);
-            this._drawDisplayText(g, '+', gBadgeX, gy + cardH * 0.5 - 0.5, 14, '#FFFFFF', '#E6FFFA', '#064E25', '#042F16', 1.0, 1.0);
-        } else {
-            g.drawCircle(gBadgeX, gy + cardH * 0.5, 13, chrome.wellBg, chrome.subRimBot, 1.1);
-            this._drawTierText(g, '✓', gBadgeX, gy + cardH * 0.5, 12, 'T2', chrome.mutedText, 'center');
-        }
-        if (allowHits && giftReady) {
-            ctx.registerHit('btn_daily_gift', giftX, stripY, cardW, cardH + 8, ctx.onClaimDailyGift);
         }
 
         // ---------------------------------------------------------------------
-        // ROW 6: SINGLE FULL-WIDTH HERO PLAY CTA (x = 60 .. 660 — clean sculpted lockup, zero sub-prose!)
+        // ROW 4: BRIGHT CREAM-WHITE CHAPTER CHEST PROGRESS BAR (High Contrast!)
         // ---------------------------------------------------------------------
-        const ctaY = stripY + cardH + g5;
+        this._drawChapterJourneyRail(g, 36, journeyY, DESIGN_W - 72, journeyH, p.currentLevel, chrome, time);
+
+        // ---------------------------------------------------------------------
+        // ROW 5: GIANT HEARTBEAT-BREATHING EMERALD HERO PLAY CTA (`第 3 关`)!
+        // ---------------------------------------------------------------------
+        const ctaW = 496;
+        const ctaX = Math.round((DESIGN_W - ctaW) * 0.5);
+        const ctaPressed = ctx.pressedId === 'btn_play_main';
         const curBp = model.blueprint;
-        const diffSpec = DIFFICULTY_META[curBp.difficulty];
+        const breathe = ctaPressed ? 1 : 1 + 0.018 * Math.sin(time * 3.0);
+
+        g.save();
+        if (Math.abs(breathe - 1) > 0.001) {
+            g.scale(breathe, breathe, DESIGN_W * 0.5, ctaY + ctaH * 0.5);
+        }
         this._drawCommercialButton(
             g,
-            GRID_X,
+            ctaX,
             ctaY,
-            GRID_W,
+            ctaW,
             ctaH,
             'primary',
             `第 ${p.currentLevel} 关`,
             undefined,
-            ctx.pressedId === 'btn_play_main',
+            ctaPressed,
             time,
             true,
             'play'
         );
+
+        // Optional High-Difficulty Crown Tag perched cleanly on top-right of Hero CTA
         if (curBp.difficulty === 'HARD' || curBp.difficulty === 'SUPER_HARD') {
             const isSup = curBp.difficulty === 'SUPER_HARD';
-            const tagW = 92;
-            const tagX = DESIGN_W * 0.5 - tagW * 0.5;
+            const tagW = 132;
+            const tagH = 34;
+            const tagX = ctaX + ctaW - tagW - 18;
+            const tagY = ctaY - 16;
             this._draw3DCushion(
                 g,
                 tagX,
-                ctaY - 13,
+                tagY,
                 tagW,
-                25,
-                12.5,
-                isSup ? '#58298A' : '#8C1D3B',
-                isSup ? '#311354' : '#520C1F',
-                isSup ? '#1A0830' : '#2B040E',
-                '#FCECC4',
-                '#B5853A',
-                2.5,
-                1.8,
-                false
+                tagH,
+                17,
+                isSup ? '#A855F7' : '#FF4769',
+                isSup ? '#6D28D9' : '#C81034',
+                isSup ? '#431291' : '#78081E',
+                '#FFF5CC',
+                '#FFB824',
+                3,
+                2.2,
+                true
             );
             this._drawDisplayText(
                 g,
-                isSup ? '★ 宗师' : '★ 困难',
-                DESIGN_W * 0.5,
-                ctaY - 0.5,
-                11.5,
+                isSup ? '★ 宗师关' : '★ 困难关',
+                tagX + tagW * 0.5,
+                tagY + tagH * 0.5,
+                18,
                 '#FFFFFF',
-                '#F8E8C4',
-                '#1E0510',
-                '#1E0510',
-                1.0,
-                1.0
-            );
-            void diffSpec;
-        }
-        if (allowHits) {
-            ctx.registerHit('btn_play_main', GRID_X, ctaY, GRID_W, ctaH + 6, () => ctx.onStartCampaign(false));
-        }
-
-        // Subordinate Centered Stream Headstart Pill (Pure Iconic Formula: [🎬] | [⚡]+40% · [»»]+2)
-        if (hasHeadstart) {
-            const hsW = 286;
-            const hsX = (DESIGN_W - hsW) * 0.5;
-            const hsY = ctaY + ctaH + g6;
-            const hsPressed = ctx.pressedId === 'btn_play_headstart';
-            const hy = hsY + (hsPressed ? 2 : 0);
-            drawChromeCard(hsX, hy, hsW, hsH, 22, true, hsPressed ? 2 : 4, 2.5);
-            const vidTex = this.art.getUiIcon('video');
-            const boltTex = this.art.getUiIcon('bolt');
-            const stepsTex = this.art.getUiIcon('steps');
-            if (vidTex) g.drawTexture(vidTex, hsX + 24, hy + 10, 24, 24);
-            VfxDraw.withAlpha(g, 0.3, () => {
-                g.drawLine(hsX + 60, hy + 11, hsX + 60, hy + hsH - 11, chrome.goldBright, 1);
-            });
-            if (boltTex) g.drawTexture(boltTex, hsX + 74, hy + 10, 24, 24);
-            this._drawDisplayText(g, '+40%', hsX + 126, hy + hsH * 0.5, 14.5, '#FFFFFF', chrome.goldBright, chrome.textStroke, chrome.textExtrude, 1.8, 1.0);
-            if (stepsTex) g.drawTexture(stepsTex, hsX + 178, hy + 10, 24, 24);
-            this._drawDisplayText(g, '+2', hsX + 224, hy + hsH * 0.5, 14.5, '#FFFFFF', '#A7F3D0', chrome.textStroke, chrome.textExtrude, 1.8, 1.0);
-            if (allowHits) {
-                ctx.registerHit('btn_play_headstart', hsX, hsY, hsW, hsH + 6, () => ctx.onStartCampaign(true));
-            }
-        }
-
-        // ---------------------------------------------------------------------
-        // ROW 7: SYMMETRIC 3-COLUMN BOTTOM NAVIGATION DOCK (Bigger Icons + Ultra-Crisp 2-Char Labels!)
-        // ---------------------------------------------------------------------
-        drawChromeCard(GRID_X, barY, GRID_W, barH, 24, true, 6, 3.4);
-
-        const navItems: Array<{
-            id: BrickOverlayModal;
-            icon: UiIconKind;
-            title: string;
-            dot: boolean;
-        }> = [
-            {
-                id: 'workshop',
-                icon: 'workshop',
-                title: '工坊',
-                dot: p.coins >= 180 && p.unlockedThemes.length <= 2,
-            },
-            {
-                id: 'codex',
-                icon: 'codex',
-                title: '图鉴',
-                dot: claims.codex,
-            },
-            {
-                id: 'quests',
-                icon: 'quests',
-                title: '委托',
-                dot: claims.quests,
-            },
-        ];
-
-        const segW = GRID_W / 3; // Exact 200px per column (centers at 160, 360, 560)!
-        for (let i = 0; i < navItems.length; i++) {
-            const it = navItems[i];
-            const sx = GRID_X + i * segW;
-            const tabCx = sx + segW * 0.5;
-            const hitId = `nav_${it.id}`;
-            const pressed = ctx.pressedId === hitId;
-            const yPush = pressed ? 2.5 : 0;
-
-            if (i > 0) {
-                VfxDraw.withAlpha(g, 0.36, () => {
-                    g.drawLine(sx, barY + 15, sx, barY + barH - 15, chrome.cardLip, 2.2);
-                    g.drawLine(sx + 2, barY + 15, sx + 2, barY + barH - 15, chrome.subRimTop, 1.0);
-                });
-            }
-
-        // Uniform 44x44 3D Icon cleanly seated inside identical bounding box + aligned 14.5px label!
-            const icTex = this.art.getUiIcon(it.icon);
-            if (icTex) {
-                g.drawTexture(icTex, tabCx - 22, barY + 8 + yPush, 44, 44);
-            }
-
-            this._drawDisplayText(
-                g,
-                it.title,
-                tabCx,
-                barY + 67 + yPush,
-                14.5,
-                '#FFFFFF',
-                '#F8FAFC',
-                chrome.textStroke,
-                chrome.textExtrude,
-                3.2,
+                '#FFF6CC',
+                '#2B0738',
+                '#180321',
+                3.6,
                 1.6
             );
+        }
+        g.restore();
 
-            if (it.dot) {
-                const dcx = tabCx + 22;
-                const dcy = barY + 14 + yPush;
-                g.drawCircle(dcx, dcy + 1.0, 8.8, 'rgba(0, 0, 0, 0.45)');
-                g.drawCircle(dcx, dcy, 8.2, '#B81D3D', '#FCECC4', 1.3);
-                this._drawDisplayText(g, '!', dcx, dcy, 10, '#FFFFFF', '#FFFBEB', '#4A0818', '#24030B', 0.8, 0.8);
-            }
-            if (allowHits) {
-                ctx.registerHit(hitId, sx, barY - 4, segW, barH + 10, () => ctx.onOpenModal(it.id));
-            }
+        if (allowHits) {
+            ctx.registerHit('btn_play_main', ctaX - 8, ctaY - 6, ctaW + 16, ctaH + 18, () => ctx.onStartCampaign(false));
+        }
+
+        // ---------------------------------------------------------------------
+        // ROW 6: FULL-WIDTH EDGE-TO-EDGE ROYAL BOTTOM TAB BAR (`工坊 | [主页] | 图鉴`)!
+        // ---------------------------------------------------------------------
+        // Full-bleed royal cobalt dock grounded to bottom edge of viewport
+        g.drawRect(0, barY, DESIGN_W, DESIGN_H - barY, '#14358A');
+        g.drawRect(0, barY, DESIGN_W, 46, '#2358C7');
+        g.drawRect(0, barY, DESIGN_W, 5, '#80CEFF');
+        g.drawRect(0, barY - 2, DESIGN_W, 2.5, '#091E54');
+
+        const segW = DESIGN_W / 3; // Exact 240px per tab!
+
+        // Subtle vertical separator seams
+        for (const sx of [segW, segW * 2]) {
+            VfxDraw.withAlpha(g, 0.35, () => {
+                g.drawLine(sx, barY + 18, sx, barY + barH - 18, '#081845', 3);
+                g.drawLine(sx + 2.5, barY + 18, sx + 2.5, barY + barH - 18, '#7DCBFF', 1.2);
+            });
+        }
+
+        // Tab 0 (Left): Workshop (`工坊`)
+        const wsPressed = ctx.pressedId === 'nav_workshop';
+        const wsDot = p.coins >= 180 && p.unlockedThemes.length <= 2;
+        const wsCx = segW * 0.5;
+        const wsIc = this.art.getUiIcon('workshop');
+        if (wsIc) {
+            g.drawTexture(wsIc, wsCx - 29, barY + 16 + (wsPressed ? 3 : 0), 58, 58);
+        }
+        this._drawDisplayText(g, '工坊', wsCx, barY + 96 + (wsPressed ? 3 : 0), 25, '#FFFFFF', '#DCEEFF', '#081C52', '#041033', 4.4, 2.4);
+        if (wsDot) {
+            g.drawCircle(wsCx + 30, barY + 24, 12.5, '#FF2E4D', '#FFFFFF', 2.4);
+            this._drawDisplayText(g, '!', wsCx + 30, barY + 24, 15, '#FFFFFF', '#FFFBEB', '#7A081A', '#4D0410', 2.2, 1.0);
+        }
+        if (allowHits) {
+            ctx.registerHit('nav_workshop', 0, barY - 6, segW, barH + 10, () => ctx.onOpenModal('workshop'));
+        }
+
+        // Tab 1 (Center — ACTIVE RAISED POP-OUT HOME TAB!): `主页`
+        const homeCx = DESIGN_W * 0.5;
+        const activeTabW = segW - 14;
+        const activeTabX = homeCx - activeTabW * 0.5;
+        const activeTabY = barY - 22;
+        const activeTabH = barH + 14;
+        this._draw3DCushion(
+            g,
+            activeTabX,
+            activeTabY,
+            activeTabW,
+            activeTabH,
+            26,
+            '#54C6FF',
+            '#1D75EB',
+            '#0C4199',
+            '#FFF5C2',
+            '#FFD24C',
+            4,
+            3.4,
+            true
+        );
+        const homeIc = this.art.getUiIcon('home');
+        if (homeIc) {
+            g.drawTexture(homeIc, homeCx - 34, activeTabY + 14, 68, 68);
+        }
+        this._drawDisplayText(g, '主页', homeCx, activeTabY + 102, 27, '#FFFFFF', '#FFF7CC', '#092363', '#051440', 5.0, 2.8);
+
+        // Tab 2 (Right): Codex (`图鉴`)
+        const cdPressed = ctx.pressedId === 'nav_codex';
+        const cdCx = segW * 2.5;
+        const cdIc = this.art.getUiIcon('codex');
+        if (cdIc) {
+            g.drawTexture(cdIc, cdCx - 29, barY + 16 + (cdPressed ? 3 : 0), 58, 58);
+        }
+        this._drawDisplayText(g, '图鉴', cdCx, barY + 96 + (cdPressed ? 3 : 0), 25, '#FFFFFF', '#DCEEFF', '#081C52', '#041033', 4.4, 2.4);
+        if (claims.codex) {
+            g.drawCircle(cdCx + 30, barY + 24, 12.5, '#FF2E4D', '#FFFFFF', 2.4);
+            this._drawDisplayText(g, '!', cdCx + 30, barY + 24, 15, '#FFFFFF', '#FFFBEB', '#7A081A', '#4D0410', 2.2, 1.0);
+        }
+        if (allowHits) {
+            ctx.registerHit('nav_codex', segW * 2, barY - 6, segW, barH + 10, () => ctx.onOpenModal('codex'));
         }
     }
 
@@ -1013,100 +1099,100 @@ export class BrickOutRenderer {
         const shadowTex = this.art.getSoftShadow();
         if (shadowTex) {
             VfxDraw.withAlpha(g, 0.72, () => {
-                g.drawTexture(shadowTex, x - 22, y + 14, w + 44, h + 30);
+                g.drawTexture(shadowTex, x - 24, y + 18, w + 48, h + 32);
             });
         }
 
-        // Gold-Trimmed 3D Toy Showcase Frame spanning exact 600px Master Grid (x = 60 .. 660)!
+        // Bright Sunny Honey-Wood & Pure-Gold Rim 3D Toy Showcase Frame!
         const frameTex = this.art.get3DCushionCardTex(
             w,
             h,
-            26,
+            28,
             theme.boardFrameInner,
             theme.boardFrameOuter,
-            chrome.cardLip,
-            chrome.goldBright,
-            chrome.goldRim,
-            8,
-            4.8,
+            '#7A4614',
+            '#FFF9DB',
+            '#FFCB52',
+            9,
+            4.2,
             false,
-            chrome.cardContour
+            '#0B235E'
         );
         if (frameTex) {
-            g.drawTexture(frameTex, x, y, w, h + 12);
+            g.drawTexture(frameTex, x, y, w, h + 15);
         }
 
-        const padX = 24;
-        const padY = 24;
+        const padX = 22;
+        const padY = 22;
         const wellX = x + padX;
         const wellY = y + padY;
         const wellW = w - padX * 2;
         const wellH = h - padY * 2;
 
         g.drawPath(wellX, wellY, roundRectPath(wellW, wellH, 16), { fillStyle: theme.boardWellBg }, {
-            strokeStyle: 'rgba(244, 214, 158, 0.16)',
-            lineWidth: 1.2,
+            strokeStyle: 'rgba(10, 26, 74, 0.72)',
+            lineWidth: 2.5,
         });
 
         const drawMiniGate = (gx: number, gy: number, gw: number, gh: number, col: BrickColor) => {
             const pal = BRICK_PALETTE[col];
-            g.drawPath(gx, gy, roundRectPath(gw, gh, 5), { fillStyle: pal.lipDark });
-            g.drawPath(gx + 1, gy + 1, roundRectPath(gw - 2, gh - 2, 4), { fillStyle: pal.gateGlow });
-            VfxDraw.withAlpha(g, 0.36, () => {
-                if (gw > gh) g.drawRect(gx + 8, gy + 1.8, gw - 16, 2, '#FFFFFF');
-                else g.drawRect(gx + 1.8, gy + 8, 2, gh - 16, '#FFFFFF');
+            g.drawPath(gx, gy, roundRectPath(gw, gh, 6), { fillStyle: pal.lipDark });
+            g.drawPath(gx + 1.5, gy + 1.5, roundRectPath(gw - 3, gh - 3, 4.5), { fillStyle: pal.gateGlow });
+            VfxDraw.withAlpha(g, 0.45, () => {
+                if (gw > gh) g.drawRect(gx + 8, gy + 2.2, gw - 16, 2.5, '#FFFFFF');
+                else g.drawRect(gx + 2.2, gy + 8, 2.5, gh - 16, '#FFFFFF');
             });
         };
 
-        // 7x4 Boutique Precision 72px Diorama Grid: exact 48px inset (24px frame + 24px velvet tray) on ALL 4 SIDES!
-        const cols = 7;
+        // Crisp 6x4 Chunky 62px Toy Diorama Grid centered cleanly inside 436x356 frame!
+        const cols = 6;
         const rows = 4;
-        const cs = 72;
-        const gridW = cols * cs; // 504
-        const gridH = rows * cs; // 288
-        const gx = Math.round(x + (w - gridW) * 0.5); // x + 48
-        const gy = Math.round(y + (h - gridH) * 0.5); // y + 48
+        const cs = 60;
+        const gridW = cols * cs; // 360
+        const gridH = rows * cs; // 240
+        const gx = Math.round(x + (w - gridW) * 0.5);
+        const gy = Math.round(y + (h - gridH) * 0.5);
 
-        // 4 Shredder Gates symmetrically centered on all 4 frame borders!
-        drawMiniGate(gx + 96, y + 6, gridW - 192, 11, 'RED');
-        drawMiniGate(gx + 96, y + h - 17, gridW - 192, 11, 'YELLOW');
-        drawMiniGate(x + 6, gy + 48, 11, gridH - 96, 'GREEN');
-        drawMiniGate(x + w - 17, gy + 48, 11, gridH - 96, 'BLUE');
+        // 4 Bright Color Shredder Gates centered on all 4 borders!
+        drawMiniGate(gx + 60, y + 6, gridW - 120, 12, 'RED');
+        drawMiniGate(gx + 60, y + h - 18, gridW - 120, 12, 'YELLOW');
+        drawMiniGate(x + 6, gy + 36, 12, gridH - 72, 'GREEN');
+        drawMiniGate(x + w - 18, gy + 36, 12, gridH - 72, 'BLUE');
 
         for (let r = 0; r < rows; r++) {
             for (let c = 0; c < cols; c++) {
                 const cx = gx + c * cs;
                 const cy = gy + r * cs;
                 g.drawPath(
-                    cx + 2.5,
-                    cy + 2.5,
-                    roundRectPath(cs - 5, cs - 5, 8),
+                    cx + 2,
+                    cy + 2,
+                    roundRectPath(cs - 4, cs - 4, 8),
                     { fillStyle: (r + c) % 2 === 0 ? theme.cellEven : theme.cellOdd }
                 );
-                VfxDraw.withAlpha(g, 0.24, () => {
-                    g.drawCircle(cx + cs * 0.5, cy + cs * 0.5, cs * 0.16, '#050816', chrome.wellBounce, 1.1);
+                VfxDraw.withAlpha(g, 0.22, () => {
+                    g.drawCircle(cx + cs * 0.5, cy + cs * 0.5, cs * 0.16, '#081433', chrome.wellBounce, 1.1);
                 });
             }
         }
 
-        const slidePulse = Math.max(0, Math.sin(time * 2.2)) * 8;
+        const slidePulse = Math.max(0, Math.sin(time * 2.4)) * 9;
         const demoBricks: Array<{ color: BrickColor; dir: BrickDir; cells: GridCoord[]; ox: number; oy: number }> = [
-            { color: 'RED', dir: 0, cells: [{ r: 0, c: 2 }, { r: 0, c: 3 }, { r: 0, c: 4 }], ox: 0, oy: -slidePulse },
+            { color: 'RED', dir: 0, cells: [{ r: 0, c: 2 }, { r: 0, c: 3 }], ox: 0, oy: -slidePulse },
             {
                 color: 'GREEN',
                 dir: 3,
-                cells: [{ r: 1, c: 0 }, { r: 1, c: 1 }, { r: 2, c: 1 }, { r: 2, c: 2 }],
-                ox: -slidePulse * 0.32,
+                cells: [{ r: 1, c: 0 }, { r: 1, c: 1 }, { r: 2, c: 1 }],
+                ox: -slidePulse * 0.35,
                 oy: 0,
             },
             {
                 color: 'BLUE',
                 dir: 1,
-                cells: [{ r: 1, c: 5 }, { r: 1, c: 6 }, { r: 2, c: 4 }, { r: 2, c: 5 }],
-                ox: slidePulse * 0.32,
+                cells: [{ r: 1, c: 4 }, { r: 1, c: 5 }, { r: 2, c: 4 }],
+                ox: slidePulse * 0.35,
                 oy: 0,
             },
-            { color: 'YELLOW', dir: 2, cells: [{ r: 3, c: 2 }, { r: 3, c: 3 }, { r: 3, c: 4 }], ox: 0, oy: 0 },
+            { color: 'YELLOW', dir: 2, cells: [{ r: 3, c: 1 }, { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 3, c: 4 }], ox: 0, oy: 0 },
         ];
 
         const fakeLayout: BoardLayoutMetrics = {
@@ -1127,15 +1213,14 @@ export class BrickOutRenderer {
             this._drawPolyominoBody(g, fakeLayout, db.cells, db.color, db.dir, db.ox, db.oy, 'lego_stud', false, false);
         }
 
-        // Twin Symmetrical Obsidian & Brushed-Brass Locksmith Anchors along the x = 360 center spine!
         const pillarTex = this.art.getStonePillar();
         if (pillarTex) {
-            g.drawTexture(pillarTex, gx + 3 * cs + 3, gy + 1 * cs + 3, cs - 6, cs - 6);
-            g.drawTexture(pillarTex, gx + 3 * cs + 3, gy + 2 * cs + 3, cs - 6, cs - 6);
+            g.drawTexture(pillarTex, gx + 2 * cs + 2, gy + 1 * cs + 2, cs - 4, cs - 4);
+            g.drawTexture(pillarTex, gx + 3 * cs + 2, gy + 2 * cs + 2, cs - 4, cs - 4);
         }
     }
 
-    /** Theme-Cohesive & Symmetrical 600px Chapter Progress Card (x = 60 .. 660, zero lopsided protruding ribbon!) */
+    /** High-Contrast Warm Cream-White Royal Chapter Chest Bar (648 x 122 — Giant Legible Typography!) */
     private _drawChapterJourneyRail(
         g: Laya.Graphics,
         x: number,
@@ -1143,92 +1228,52 @@ export class BrickOutRenderer {
         w: number,
         h: number,
         currentLevel: number,
-        chrome: UiChromeTokens,
+        _chrome: UiChromeTokens,
         time: number
     ): void {
         const chapter = Math.floor((currentLevel - 1) / 10) + 1;
         const curPos = ((currentLevel - 1) % 10) + 1;
         const chName = getProceduralChapterTitle(chapter);
-        const chLabel = `第 ${chapter} 章  ·  ${chName}`;
+        const chLabel = `第 ${chapter} 章 · ${chName}`;
 
         const cardTex = this.art.get3DCushionCardTex(
             w,
             h,
-            22,
-            chrome.cardTop,
-            chrome.cardBot,
-            chrome.cardLip,
-            chrome.subRimTop,
-            chrome.subRimBot,
-            5,
-            3.0,
+            26,
+            '#FFFFFF',
+            '#FFF3DB',
+            '#1444A6',
+            '#FFFFFF',
+            '#94D2FF',
+            7,
+            3.4,
             false,
-            chrome.cardContour
+            '#0B235E'
         );
         if (cardTex) {
-            g.drawTexture(cardTex, x, y, w, h + 9);
+            g.drawTexture(cardTex, x, y, w, h + 13);
         }
 
-        // Symmetrical Top Header Row: Left = Crown + Chapter (x + 22), Right = Mini Chest + Cinzel Ratio (x + w - 22)
+        // Top Header Row: Big Golden Crown + 24px Dark-Navy Title | 24px Warm-Gold Progress Ratio
         const crownTex = this.art.getUiIcon('crown');
         if (crownTex) {
-            g.drawTexture(crownTex, x + 22, y + 11, 24, 24);
+            g.drawTexture(crownTex, x + 22, y + 11, 32, 32);
         }
-        this._drawDisplayText(
-            g,
-            chLabel,
-            x + 54,
-            y + 23,
-            15.5,
-            '#FFFFFF',
-            '#FFF3C4',
-            chrome.textStroke,
-            chrome.textExtrude,
-            3.2,
-            1.6,
-            'left'
-        );
-        const miniChest = this.art.getUiIcon('chest');
-        if (miniChest) {
-            g.drawTexture(miniChest, x + w - 98, y + 11, 24, 24);
-        }
-        this._drawDisplayText(
-            g,
-            `${curPos} / 10`,
-            x + w - 24,
-            y + 23,
-            14,
-            '#FFFFFF',
-            chrome.goldBright,
-            chrome.textStroke,
-            chrome.textExtrude,
-            2.2,
-            1.2,
-            'right'
-        );
+        this._drawCreamText(g, chLabel, x + 60, y + 27, 23, '#102A66', 'left');
 
-        // Symmetrical 10-Node Track (38px left inset = 38px right inset, exact center = 360!)
-        const railLeft = x + 38;
-        const railRight = x + w - 38;
-        const railY = y + 64;
+        this._drawCreamText(g, `${curPos} / 10`, x + w - 26, y + 27, 23, '#C2640A', 'right');
+
+        // Symmetrical 10-Node Progress Track (Big Chunky Orbs + Bouncing Chest!)
+        const railLeft = x + 42;
+        const railRight = x + w - 42;
+        const railY = y + 80;
         const stepX = (railRight - railLeft) / 9;
 
-        this._draw3DSunkenSlot(
-            g,
-            railLeft - 6,
-            railY - 5.5,
-            railRight - railLeft + 12,
-            11,
-            5.5,
-            chrome.wellBg,
-            chrome.wellBot,
-            chrome.wellBounce
-        );
+        this._drawCreamInsetWell(g, railLeft - 10, railY - 8, railRight - railLeft + 20, 16, 8);
         if (curPos > 1) {
-            g.drawPath(railLeft, railY - 3.5, roundRectPath((curPos - 1) * stepX, 7, 3.5), { fillStyle: '#1AC867' });
-            g.drawPath(railLeft + 2, railY - 2.5, roundRectPath(Math.max(4, (curPos - 1) * stepX - 4), 2.5, 1.2), {
-                fillStyle: '#BBF7D0',
-            });
+            const fw = (curPos - 1) * stepX;
+            g.drawPath(railLeft, railY - 5, roundRectPath(fw, 10, 5), { fillStyle: '#22C944' });
+            g.drawPath(railLeft + 3, railY - 3.5, roundRectPath(Math.max(4, fw - 6), 3.5, 1.75), { fillStyle: '#C4FFD0' });
         }
 
         const chestTex = this.art.getUiIcon('chest');
@@ -1241,65 +1286,62 @@ export class BrickOutRenderer {
             const isReward = pos === 10;
 
             if (isReward && chestTex && !done) {
-                const cs = active ? 40 + Math.sin(time * 5) * 1.8 : 36;
+                const cs = active ? 52 + Math.sin(time * 5.2) * 2.5 : 46;
                 if (active) {
-                    VfxDraw.drawGlowCircle(g, nx, railY, 22, '#F59E0B', 0.45);
+                    VfxDraw.drawGlowCircle(g, nx, railY, 28, '#FFB800', 0.55);
                 }
-                g.drawTexture(chestTex, nx - cs * 0.5, railY - cs * 0.52, cs, cs);
+                g.drawTexture(chestTex, nx - cs * 0.5, railY - cs * 0.54, cs, cs);
                 continue;
             }
 
-            const r = active ? 14.5 : 12.5;
+            const r = active ? 21 : 16;
             if (active) {
-                VfxDraw.drawGlowCircle(g, nx, railY, r + 7, '#FFB800', 0.42);
+                VfxDraw.drawGlowCircle(g, nx, railY, r + 9, '#FFB800', 0.52);
             }
 
             const lipCol = done
-                ? '#076630'
+                ? '#0D6E25'
                 : active
-                  ? '#9E4B00'
+                  ? '#B35900'
                   : isSuper
-                    ? '#4C1D95'
+                    ? '#5B21B6'
                     : isHard
-                      ? '#881337'
-                      : chrome.cardLip;
+                      ? '#9F1239'
+                      : '#9E8560';
             const capCol = done
-                ? '#1AC867'
+                ? '#24CC47'
                 : active
-                  ? '#FFB302'
+                  ? '#FFC41C'
                   : isSuper
                     ? '#9333EA'
                     : isHard
-                      ? '#E11D48'
-                      : chrome.wellBot;
-            const rimCol = active
-                ? '#FFFBEB'
-                : done
-                  ? '#BBF7D0'
-                  : isSuper
-                    ? '#E9D5FF'
-                    : isHard
-                      ? '#FECDD3'
-                      : chrome.subRimTop;
+                      ? '#F43F5E'
+                      : '#E8D8BC';
+            const rimCol = active ? '#FFFFFF' : done ? '#C4FFD0' : isHard || isSuper ? '#FFFFFF' : '#FFFFFF';
 
-            g.drawCircle(nx, railY + 2.2, r + 1.4, chrome.cardContour);
-            g.drawCircle(nx, railY + 2.2, r, lipCol);
-            g.drawCircle(nx, railY, r, capCol, rimCol, active ? 2.2 : 1.5);
+            g.drawCircle(nx, railY + 3.2, r + 1.4, '#0B235E');
+            g.drawCircle(nx, railY + 2.8, r, lipCol);
+            g.drawCircle(nx, railY, r, capCol, rimCol, active ? 3.0 : 2.0);
 
             const label = done ? '✓' : `${pos}`;
             if (active) {
-                this._drawDisplayText(g, label, nx, railY, 13, '#FFFFFF', '#FFF7CC', '#5C2402', '#3B1501', 2.6, 1.2);
-            } else {
-                this._drawTierText(
+                this._drawDisplayText(g, label, nx, railY, 22, '#FFFFFF', '#FFF8CC', '#783600', '#4A2000', 4.2, 2.0);
+            } else if (done || isHard || isSuper) {
+                this._drawDisplayText(
                     g,
                     label,
                     nx,
                     railY,
-                    11,
-                    'T2',
-                    done || isHard || isSuper ? '#FFFFFF' : chrome.subText,
-                    'center'
+                    17,
+                    '#FFFFFF',
+                    '#FFFFFF',
+                    done ? '#09591A' : isSuper ? '#3B0764' : '#780A20',
+                    '#0A1D54',
+                    3.0,
+                    1.2
                 );
+            } else {
+                this._drawCreamText(g, label, nx, railY, 16, '#5C4424', 'center');
             }
         }
     }
@@ -1432,60 +1474,64 @@ export class BrickOutRenderer {
             typeof (globalThis as { wx?: { getMenuButtonBoundingClientRect?: unknown } }).wx
                 ?.getMenuButtonBoundingClientRect === 'function';
 
-        // On Web/Hub: Mirror-Symmetric 48..672 Top HUD with Hero Moves Shield DEAD-CENTER at X = 360!
-        // On WeChat Mini-Game: Compact Left-Anchored Layout (22..500 <= 506) safely clear of wx capsule!
-        const pauseX = isWeChatRuntime ? 22 : 48;
-        const pauseW = isWeChatRuntime ? 54 : 50;
-        const levelX = isWeChatRuntime ? 86 : 110;
-        const levelW = isWeChatRuntime ? 142 : 158;
-        const shieldCx = isWeChatRuntime ? 316 : DESIGN_W * 0.5; // Exact 360.0 on Web!
-        const undoX = isWeChatRuntime ? 402 : 452;
-        const undoW = isWeChatRuntime ? 98 : 158;
+        // Color-Block-Jam / Royal-Match Top HUD:
+        // Web/Hub: Mirror-Symmetric (24..696) with Giant Hero Moves Shield DEAD-CENTER at X = 360!
+        // WeChat: Compact Left-Anchored Layout (18..500 <= 506) safely clear of wx top-right capsule!
+        const pauseX = isWeChatRuntime ? 18 : 24;
+        const pauseW = isWeChatRuntime ? 58 : 64;
+        const levelX = isWeChatRuntime ? 86 : 102;
+        const levelW = isWeChatRuntime ? 132 : 162;
+        const shieldCx = isWeChatRuntime ? 304 : DESIGN_W * 0.5;
+        const undoX = isWeChatRuntime ? 392 : 456;
+        const undoW = isWeChatRuntime ? 104 : 162;
+        const hudH = isWeChatRuntime ? 58 : 64;
 
-        // 1. Left: Theme-Harmonious Boutique Satin Pause Button (>= 48pt touch rule!)
+        // 1. Left: Glossy Sky-Blue 3D Pause Square Button
         const pausePressed = ctx.pressedId === 'hud_pause';
-        const py = topY + 2 + (pausePressed ? 2 : 0);
-        this._draw3DCushion(
-            g,
-            pauseX,
-            py,
+        const py = topY + 2 + (pausePressed ? 3 : 0);
+        const pTex = this.art.get3DCushionCardTex(
             pauseW,
-            50,
-            16,
-            chrome.cardTop,
-            chrome.cardBot,
-            chrome.cardLip,
-            chrome.goldBright,
-            chrome.goldRim,
-            pausePressed ? 1.5 : 3.5,
-            2.4,
-            false
+            hudH,
+            20,
+            '#54C8FF',
+            '#1C7CF0',
+            '#0D469E',
+            '#D6F2FF',
+            '#5EB8FF',
+            pausePressed ? 2 : 6,
+            2.8,
+            true,
+            '#082259'
         );
+        if (pTex) {
+            g.drawTexture(pTex, pauseX, py, pauseW, hudH + (pausePressed ? 2 : 6) + 6);
+        }
         const pMidX = pauseX + pauseW * 0.5;
-        g.drawPath(pMidX - 7.5, py + 15, roundRectPath(4.5, 20, 2.2), { fillStyle: '#FCECC4' });
-        g.drawPath(pMidX + 3.0, py + 15, roundRectPath(4.5, 20, 2.2), { fillStyle: '#FCECC4' });
+        const pMidY = py + hudH * 0.5;
+        g.drawPath(pMidX - 10, pMidY - 13, roundRectPath(7, 26, 3.5), { fillStyle: '#FFFFFF' });
+        g.drawPath(pMidX + 3, pMidY - 13, roundRectPath(7, 26, 3.5), { fillStyle: '#FFFFFF' });
         if (allowHits) {
-            ctx.registerHit('hud_pause', pauseX - 6, topY - 4, pauseW + 12, 64, ctx.onTogglePause);
+            ctx.registerHit('hud_pause', pauseX - 6, topY - 4, pauseW + 12, hudH + 14, ctx.onTogglePause);
         }
 
-        // 2. Left-Center: Theme-Harmonious Cinzel Level Plaque + Difficulty Diamond Pips (ZERO verbose subtitle!)
-        const lvTitle = model.mode === 'daily' ? '每日' : `Lv.${model.levelConfig.levelId}`;
-        const lvFontSize = model.mode === 'daily' ? 17 : lvTitle.length >= 6 ? 16.5 : 19;
+        // 2. Left-Center: Bold High-Contrast Level Plaque (`第 3 关` / `每日`)
+        const lvTitle = model.mode === 'daily' ? '每日挑战' : `第 ${model.levelConfig.levelId} 关`;
+        const lvFontSize = model.mode === 'daily' ? 21 : lvTitle.length >= 7 ? 21 : 25;
         const diffPal =
             model.difficulty === 'SUPER_HARD'
-                ? { top: '#4D227A', bot: '#2A1047', lip: '#160629', rTop: '#E9D5FF', rBot: '#9333EA', pips: 3, pipCol: '#E9D5FF' }
+                ? { top: '#A855F7', bot: '#6D28D9', lip: '#3B0764', rTop: '#F3E8FF', rBot: '#C084FC', pips: 3, pipCol: '#FFF5CC' }
                 : model.difficulty === 'HARD'
-                  ? { top: '#7D1B35', bot: '#4A0D1E', lip: '#24040C', rTop: '#FECDD3', rBot: '#BE123C', pips: 2, pipCol: '#FDA4AF' }
+                  ? { top: '#FF546E', bot: '#C81034', lip: '#78081E', rTop: '#FFE4E8', rBot: '#FF8599', pips: 2, pipCol: '#FFF5CC' }
                   : model.difficulty === 'REWARD'
-                    ? { top: '#784A12', bot: '#452807', lip: '#211202', rTop: '#FEF08A', rBot: '#CA8A04', pips: 3, pipCol: '#FDE047' }
+                    ? { top: '#FFD43B', bot: '#E07A00', lip: '#8C4400', rTop: '#FFFCE0', rBot: '#FFB824', pips: 3, pipCol: '#FFFFFF' }
                     : {
-                          top: chrome.cardTop,
-                          bot: chrome.cardBot,
-                          lip: chrome.cardLip,
-                          rTop: chrome.subRimTop,
-                          rBot: chrome.subRimBot,
+                          top: '#1D49A8',
+                          bot: '#112E73',
+                          lip: '#081945',
+                          rTop: '#BCE6FF',
+                          rBot: '#4A9DF8',
                           pips: 1,
-                          pipCol: chrome.goldBright,
+                          pipCol: '#FFD647',
                       };
 
         this._draw3DCushion(
@@ -1493,15 +1539,15 @@ export class BrickOutRenderer {
             levelX,
             topY + 2,
             levelW,
-            50,
-            16,
+            hudH,
+            20,
             diffPal.top,
             diffPal.bot,
             diffPal.lip,
             diffPal.rTop,
             diffPal.rBot,
-            3.5,
-            2.4,
+            5,
+            2.8,
             false
         );
         const lvMidX = levelX + levelW * 0.5;
@@ -1509,129 +1555,139 @@ export class BrickOutRenderer {
             g,
             lvTitle,
             lvMidX,
-            topY + 21,
+            topY + 27,
             lvFontSize,
             '#FFFFFF',
-            '#F5E8C8',
-            chrome.textStroke,
-            chrome.textExtrude,
-            1.4,
-            1.2
+            '#FFF9DB',
+            '#081B4D',
+            '#041033',
+            4.2,
+            2.2
         );
-        // 3 Precision Difficulty Diamond Pips cleanly indicating tier at a glance!
-        const pipY = topY + 41;
+        const pipY = topY + hudH - 11;
         for (let pi = 0; pi < 3; pi++) {
-            const px = lvMidX + (pi - 1) * 14;
+            const px = lvMidX + (pi - 1) * 16;
             const lit = pi < diffPal.pips;
-            VfxDraw.withAlpha(g, lit ? 0.96 : 0.25, () => {
-                g.drawPoly(px, pipY, [0, -4, 4, 0, 0, 4, -4, 0], lit ? diffPal.pipCol : chrome.mutedText);
+            VfxDraw.withAlpha(g, lit ? 1 : 0.25, () => {
+                g.drawPoly(px, pipY, [0, -5, 5, 0, 0, 5, -5, 0], lit ? diffPal.pipCol : '#94B8E8');
             });
         }
 
-        // 3. Center Hero: Theme-Harmonious Boutique Horology Crest Moves Shield (Icon + Giant Cinzel Numeral!)
+        // 3. Center Hero: Royal-Match Giant High-Contrast Moves Shield (`步数` + GIANT 50px NUMERAL!)
         const lowMoves = model.movesLeft <= 3;
-        const mScale = 1 + ctx.uiJuice.movesPopT * 0.14;
+        const mScale = 1 + ctx.uiJuice.movesPopT * 0.16;
         const shieldTop = topY - 6;
-        const shieldW = 148;
-        const shieldH = 86;
+        const shieldW = isWeChatRuntime ? 150 : 162;
+        const shieldH = isWeChatRuntime ? 92 : 98;
         g.save();
         if (Math.abs(mScale - 1) > 0.002) {
-            g.scale(mScale, mScale, shieldCx, shieldTop + 42);
+            g.scale(mScale, mScale, shieldCx, shieldTop + 48);
         }
         const shieldTex = this.art.get3DShieldMedallionTex(
             shieldW,
             shieldH,
             lowMoves,
-            chrome.cardTop,
-            chrome.cardBot,
-            chrome.goldBright,
-            chrome.goldRim
+            '#FFFFFF',
+            '#E8F2FF',
+            '#FFF6CC',
+            '#F5A623'
         );
         if (shieldTex) {
-            g.drawTexture(shieldTex, shieldCx - shieldW * 0.5, shieldTop, shieldW, shieldH + 10);
+            g.drawTexture(shieldTex, shieldCx - shieldW * 0.5, shieldTop, shieldW, shieldH + 12);
         }
-        const stepsIcon = this.art.getUiIcon('steps');
-        if (stepsIcon) {
-            g.drawTexture(stepsIcon, shieldCx - 11, shieldTop + 8, 22, 22);
-        }
+        this._drawDisplayText(
+            g,
+            '步数',
+            shieldCx,
+            shieldTop + 21,
+            18,
+            '#FFFFFF',
+            '#E8F5FF',
+            lowMoves ? '#5C0414' : '#0B286E',
+            lowMoves ? '#38020B' : '#06194A',
+            3.2,
+            1.4
+        );
         this._drawDisplayText(
             g,
             `${model.movesLeft}`,
             shieldCx,
-            shieldTop + 53,
-            36,
-            '#FFFFFF',
-            lowMoves ? '#FFE4E6' : '#F8E8C4',
-            lowMoves ? '#4A0818' : chrome.textStroke,
-            lowMoves ? '#2B030C' : chrome.textExtrude,
-            2.4,
-            1.8
+            shieldTop + 66,
+            52,
+            lowMoves ? '#FFFFFF' : '#113075',
+            lowMoves ? '#FFE4E8' : '#1E4DB8',
+            lowMoves ? '#6E081C' : '#FFFFFF',
+            lowMoves ? '#3D040E' : '#C7DCFF',
+            lowMoves ? 6.2 : 3.4,
+            lowMoves ? 3.2 : 2.0
         );
         g.restore();
 
-        // 4. Right-Center: Theme-Harmonious Boutique Undo Button (mirrors Level Plaque width on Web!)
+        // 4. Right-Center: Glossy Sunny-Amber Undo Button (`撤回`)
         const canUndo = model.canUndo();
         const undoPressed = ctx.pressedId === 'hud_undo';
-        VfxDraw.withAlpha(g, canUndo ? 1 : 0.45, () => {
-            const uy = topY + 2 + (undoPressed ? 2 : 0);
-            this._draw3DCushion(
-                g,
-                undoX,
-                uy,
+        VfxDraw.withAlpha(g, canUndo ? 1 : 0.48, () => {
+            const uy = topY + 2 + (undoPressed ? 3 : 0);
+            const uTex = this.art.get3DCushionCardTex(
                 undoW,
-                50,
-                16,
-                chrome.cardTop,
-                chrome.cardBot,
-                chrome.cardLip,
-                chrome.goldBright,
-                chrome.goldRim,
-                undoPressed ? 1.5 : 3.5,
-                2.4,
-                false
+                hudH,
+                20,
+                '#FFD647',
+                '#F08000',
+                '#964700',
+                '#FFF6CC',
+                '#FFB824',
+                undoPressed ? 2 : 6,
+                2.8,
+                true,
+                '#592400'
             );
+            if (uTex) {
+                g.drawTexture(uTex, undoX, uy, undoW, hudH + (undoPressed ? 2 : 6) + 6);
+            }
             const undoTex = this.art.getUiIcon('undo');
             if (isWeChatRuntime) {
-                if (undoTex) g.drawTexture(undoTex, undoX + (undoW - 28) * 0.5, uy + 11, 28, 28);
+                if (undoTex) g.drawTexture(undoTex, undoX + (undoW - 36) * 0.5, uy + 11, 36, 36);
             } else {
-                if (undoTex) g.drawTexture(undoTex, undoX + 42, uy + 11, 28, 28);
-                this._drawDisplayText(g, '撤回', undoX + 94, uy + 25, 16, '#FFFFFF', '#F5E8C8', chrome.textStroke, chrome.textExtrude, 1.2, 1.2);
+                if (undoTex) g.drawTexture(undoTex, undoX + 24, uy + 14, 36, 36);
+                this._drawDisplayText(g, '撤回', undoX + 100, uy + hudH * 0.5, 24, '#FFFFFF', '#FFF8D6', '#6E3200', '#4A2000', 4.4, 2.2);
             }
         });
         if (allowHits && canUndo) {
-            ctx.registerHit('hud_undo', undoX - 4, topY - 2, undoW + 8, 62, ctx.onUndoMove);
+            ctx.registerHit('hud_undo', undoX - 4, topY - 2, undoW + 8, hudH + 12, ctx.onUndoMove);
         }
 
-        // 5. Far-Right (Web/Hub only): Mirror-Symmetric Quick-Audio Button (622..672, mirrors 48..98 Pause!)
+        // 5. Far-Right (Web/Hub only): Mirror-Symmetric Glossy Sky-Blue Audio Button
         if (!isWeChatRuntime) {
-            const audX = 622;
-            const audW = 50;
+            const audX = DESIGN_W - 24 - 64;
+            const audW = 64;
             const audPressed = ctx.pressedId === 'hud_audio';
-            const ay = topY + 2 + (audPressed ? 2 : 0);
-            this._draw3DCushion(
-                g,
-                audX,
-                ay,
+            const ay = topY + 2 + (audPressed ? 3 : 0);
+            const aTexBg = this.art.get3DCushionCardTex(
                 audW,
-                50,
-                16,
-                chrome.cardTop,
-                chrome.cardBot,
-                chrome.cardLip,
-                chrome.goldBright,
-                chrome.goldRim,
-                audPressed ? 1.5 : 3.5,
-                2.4,
-                false
+                hudH,
+                20,
+                '#54C8FF',
+                '#1C7CF0',
+                '#0D469E',
+                '#D6F2FF',
+                '#5EB8FF',
+                audPressed ? 2 : 6,
+                2.8,
+                true,
+                '#082259'
             );
+            if (aTexBg) {
+                g.drawTexture(aTexBg, audX, ay, audW, hudH + (audPressed ? 2 : 6) + 6);
+            }
             const audTex = this.art.getUiIcon(p.muted ? 'audio_off' : 'audio_on');
             if (audTex) {
                 VfxDraw.withAlpha(g, p.muted ? 0.65 : 1, () => {
-                    g.drawTexture(audTex, audX + 11, ay + 11, 28, 28);
+                    g.drawTexture(audTex, audX + 12, ay + 12, 40, 40);
                 });
             }
             if (allowHits) {
-                ctx.registerHit('hud_audio', audX - 6, topY - 4, audW + 12, 64, () => {
+                ctx.registerHit('hud_audio', audX - 6, topY - 4, audW + 12, hudH + 14, () => {
                     if (!p.muted && p.bgmEnabled) ctx.onToggleBgm();
                     else if (!p.muted && !p.bgmEnabled) ctx.onToggleMute();
                     else {
@@ -1641,98 +1697,100 @@ export class BrickOutRenderer {
                 });
             }
         }
+        void chrome;
     }
 
     private _renderFlowBar(g: Laya.Graphics, ctx: BrickRenderContext, chrome: UiChromeTokens): void {
         const { model, safeTop } = ctx;
-        const y = Math.max(LAYOUT.flowBarY + 2, safeTop + 114);
-        const barX = 146;
-        const barW = 448;
-        const barH = 26;
+        const y = Math.max(LAYOUT.flowBarY + 6, safeTop + 122);
+        const barX = 134;
+        const barW = 472;
+        const barH = 32;
         const ratio = Math.max(0, Math.min(1, model.flow / BRICK_RULES.flowMax));
         const trail = Math.max(ratio, Math.min(1, ctx.uiJuice.trailFlowPct / BRICK_RULES.flowMax));
         const flowActive = model.isFlowActive();
 
-        // 1. Sleek Dead-Centered Gold-Collared Theme-Harmonious Energy Tube (combined left=126 .. right=594 -> center=360!)
+        // 1. High-Contrast Royal-Navy Crystal Energy Tube
         this._draw3DCushion(
             g,
             barX,
             y,
             barW,
             barH,
-            13,
-            chrome.cardBot,
-            chrome.wellBg,
-            chrome.cardLip,
-            flowActive ? '#FFFBEB' : chrome.goldBright,
-            flowActive ? '#F59E0B' : chrome.goldRim,
-            3.5,
-            2.4,
+            16,
+            '#183D8C',
+            '#0E255E',
+            '#07163D',
+            flowActive ? '#FFF9CC' : '#94D4FF',
+            flowActive ? '#FFB824' : '#3C8EF0',
+            4,
+            2.6,
             false
         );
 
-        const inX = barX + 4;
-        const inW = barW - 8;
-        const inH = barH - 8;
+        const inX = barX + 5;
+        const inW = barW - 10;
+        const inH = barH - 10;
         if (trail > 0.01) {
             const tw = Math.max(inH, inW * trail);
-            VfxDraw.withAlpha(g, 0.42, () => {
-                g.drawPath(inX, y + 4, roundRectPath(tw, inH, inH * 0.5), { fillStyle: '#FFFBEB' });
+            VfxDraw.withAlpha(g, 0.45, () => {
+                g.drawPath(inX, y + 5, roundRectPath(tw, inH, inH * 0.5), { fillStyle: '#FFFBEB' });
             });
         }
         if (ratio > 0.01) {
             const fw = Math.max(inH, inW * ratio);
-            g.drawPath(inX, y + 4, roundRectPath(fw, inH, inH * 0.5), {
-                fillStyle: flowActive ? '#FFB800' : '#1AC867',
+            g.drawPath(inX, y + 5, roundRectPath(fw, inH, inH * 0.5), {
+                fillStyle: flowActive ? '#FFC41C' : '#24CC47',
             });
-            VfxDraw.withAlpha(g, 0.58, () => {
-                g.drawPath(inX + 4, y + 5.5, roundRectPath(Math.max(4, fw - 8), inH * 0.38, 3), {
-                    fillStyle: flowActive ? '#FFFBEB' : '#BBF7D0',
+            VfxDraw.withAlpha(g, 0.65, () => {
+                g.drawPath(inX + 5, y + 6.5, roundRectPath(Math.max(6, fw - 10), inH * 0.38, 4), {
+                    fillStyle: flowActive ? '#FFFCE0' : '#C4FFD0',
                 });
             });
         }
 
-        // Pure Horology Cinzel numeric readout inside the crystal tube (ZERO prose!)
+        // Crisp Chunky Numeric Readout inside tube!
         const tagText = flowActive
-            ? `2×  ·  ${model.flowTimerSec.toFixed(1)}s`
+            ? `2× 暴走 · ${model.flowTimerSec.toFixed(1)}s`
             : model.combo >= 2
-              ? `×${model.combo}  ·  ${Math.round(model.flow)}%`
+              ? `×${model.combo} 连消 · ${Math.round(model.flow)}%`
               : `${Math.round(model.flow)}%`;
         this._drawDisplayText(
             g,
             tagText,
-            barX + barW * 0.5 + 8,
+            barX + barW * 0.5 + 10,
             y + barH * 0.5,
-            13,
+            18,
             '#FFFFFF',
-            flowActive ? '#FEF08A' : '#F8E8C4',
-            '#07143B',
-            '#040B24',
-            2.4,
-            1.2
+            flowActive ? '#FFF5B8' : '#EBF6FF',
+            '#081B4D',
+            '#041033',
+            3.8,
+            1.8
         );
 
-        // 2. Overlapping Left Boutique Medallion with Brushed-Gold Bolt/Flame Icon
+        // 2. Overlapping Left Glossy Golden Bolt Medallion (`46x46`)
         this._draw3DCushion(
             g,
-            barX - 20,
-            y - 6,
-            38,
-            38,
-            19,
-            flowActive ? '#B8791A' : chrome.cardTop,
-            flowActive ? '#784708' : chrome.cardBot,
-            chrome.cardLip,
-            chrome.goldBright,
-            chrome.goldRim,
-            3,
-            2.2,
-            false
+            barX - 24,
+            y - 7,
+            46,
+            46,
+            23,
+            flowActive ? '#FFD84D' : '#4CC3FF',
+            flowActive ? '#E87A00' : '#1B74E8',
+            flowActive ? '#8C4300' : '#0B3E91',
+            '#FFFFFF',
+            '#FFD24C',
+            4,
+            2.6,
+            true
         );
         const gaugeIcon = this.art.getUiIcon(flowActive ? 'bolt' : model.combo >= 2 ? 'flame' : 'bolt');
         if (gaugeIcon) {
-            g.drawTexture(gaugeIcon, barX - 13, y + 1, 24, 24);
+            g.drawTexture(gaugeIcon, barX - 15, y + 2, 28, 28);
         }
+        void chrome;
     }
 
     private _renderArtisanBoardAndGates(
@@ -2911,12 +2969,26 @@ export class BrickOutRenderer {
     private _renderBottomBoosterDock(g: Laya.Graphics, ctx: BrickRenderContext, chrome: UiChromeTokens): void {
         const { model, safeBottom } = ctx;
         const allowHits = ctx.activeModal === 'none' && model.phase === 'play';
-        const dockY = Math.min(LAYOUT.dockY - 12, DESIGN_H - 154 - safeBottom);
+        const dockY = Math.min(LAYOUT.dockY - 12, DESIGN_H - 160 - safeBottom);
         const kinds: readonly BoosterKind[] = ['hint', 'hammer', 'sweep'];
-        const pedW = 108;
-        const pedH = 92;
-        const gap = 54;
-        const startX = (DESIGN_W - (pedW * 3 + gap * 2)) * 0.5;
+        const labelsZh: Record<BoosterKind, string> = { hint: '提示', hammer: '敲碎', sweep: '清场' };
+        const pedW = 148;
+        const pedH = 116;
+        const gap = 36;
+        const totalRowW = pedW * 3 + gap * 2; // 516
+        const startX = (DESIGN_W - totalRowW) * 0.5;
+
+        // Grounded Translucent Royal-Navy Booster Tray Shelf (Color Block Jam / Screw Jam Style!)
+        const trayX = startX - 30;
+        const trayW = totalRowW + 60;
+        const trayY = dockY - 12;
+        const trayH = pedH + 34;
+        VfxDraw.withAlpha(g, 0.52, () => {
+            g.drawPath(trayX, trayY, roundRectPath(trayW, trayH, 34), { fillStyle: '#0D2461' }, {
+                strokeStyle: '#7CC6FF',
+                lineWidth: 2.5,
+            });
+        });
 
         for (let i = 0; i < kinds.length; i++) {
             const kind = kinds[i];
@@ -2929,50 +3001,41 @@ export class BrickOutRenderer {
             const hitId = `booster_${kind}`;
             const pressed = ctx.pressedId === hitId;
             const bx = startX + i * (pedW + gap);
-            const by = dockY + (pressed ? 2.5 : 0);
+            const by = dockY + (pressed ? 3.5 : 0);
 
-            // 1. Theme-Harmonious Boutique Satin Pedestal (`r = 22`)
-            const pedTex = this.art.get3DBoosterPedestalTex(
-                pedW,
-                pedH,
-                armed,
-                locked,
-                chrome.cardTop,
-                chrome.cardBot,
-                chrome.cardLip,
-                chrome.goldBright,
-                chrome.goldRim
-            );
+            // 1. Bright Glossy Cream-White 3D Candy Toy Pedestal
+            const pedTex = this.art.get3DBoosterPedestalTex(pedW, pedH, armed, locked);
             if (pedTex) {
-                g.drawTexture(pedTex, bx, by, pedW, pedH + 8);
+                g.drawTexture(pedTex, bx, by, pedW, pedH + 14);
             }
 
-            // 2. Subtle Sunken Icon Socket + Large Sculpted Jewel Booster Icon (Clean Icon-Pure Pedestal!)
-            VfxDraw.withAlpha(g, locked ? 0.24 : 0.44, () => {
-                g.drawCircle(bx + pedW * 0.5, by + pedH * 0.5, 31, armed ? '#3B0613' : chrome.wellBg);
-            });
+            // 2. Oversized Vibrant Sculpted Booster Icon
             const icTex = this.art.getUiIcon(kind);
             if (icTex) {
-                VfxDraw.withAlpha(g, locked ? 0.36 : 1, () => {
-                    g.drawTexture(icTex, bx + (pedW - 64) * 0.5, by + (pedH - 64) * 0.5, 64, 64);
+                VfxDraw.withAlpha(g, locked ? 0.42 : 1, () => {
+                    g.drawTexture(icTex, bx + (pedW - 68) * 0.5, by + 8, 68, 68);
                 });
             }
 
-            // 3. Refined Jewel Count / `+` Medallion on Top-Right Corner
+            // 3. Big Bold Bottom Label (`提示` / `敲碎` / `清场` or `Lv.4` or `× 取消`)
+            if (locked) {
+                const lockIc = this.art.getUiIcon('lock');
+                if (lockIc) g.drawTexture(lockIc, bx + 26, by + pedH - 36, 26, 26);
+                this._drawDisplayText(g, `Lv.${spec.unlockLevel}`, bx + pedW * 0.5 + 14, by + pedH - 22, 19, '#FFFFFF', '#DCEEFF', '#1B2D52', '#0D1933', 3.4, 1.4);
+            } else if (armed) {
+                this._drawDisplayText(g, '× 取消', bx + pedW * 0.5, by + pedH - 22, 21, '#FFFFFF', '#FFE4E8', '#5C0414', '#38020B', 4.0, 1.8);
+            } else {
+                this._drawCreamText(g, labelsZh[kind], bx + pedW * 0.5, by + pedH - 21, 21, '#123175', 'center');
+            }
+
+            // 4. Oversized Juicy Candy-Green (or Sunny-Gold `+`) Count Bubble on Top-Right Corner
             if (!locked) {
                 const bcx = bx + pedW - 6;
-                const bcy = by + 9;
+                const bcy = by + 8;
                 const hasStock = count > 0;
-                const bR = hasStock || !ctx.isSteamPremium ? 15.5 : 18;
-                g.drawCircle(bcx, bcy + 1.2, bR + 1, 'rgba(0, 0, 0, 0.45)');
-                g.drawCircle(
-                    bcx,
-                    bcy,
-                    bR,
-                    hasStock ? '#157A4F' : '#AD7216',
-                    '#FCECC4',
-                    1.4
-                );
+                const bR = hasStock || !ctx.isSteamPremium ? 20 : 22;
+                g.drawCircle(bcx, bcy + 2.5, bR + 1.5, '#091E54');
+                g.drawCircle(bcx, bcy, bR, hasStock ? '#22C944' : '#FFA812', '#FFFFFF', 2.8);
                 const bubbleLabel = hasStock
                     ? `${count}`
                     : ctx.isSteamPremium
@@ -2982,79 +3045,26 @@ export class BrickOutRenderer {
                     g,
                     bubbleLabel,
                     bcx,
-                    bcy,
-                    bubbleLabel === '+' ? 17 : bubbleLabel.length >= 3 ? 10.5 : 13.5,
+                    bcy - (bubbleLabel === '+' ? 1 : 0),
+                    bubbleLabel === '+' ? 26 : bubbleLabel.length >= 3 ? 15 : 21,
                     '#FFFFFF',
-                    '#FFFBEB',
-                    '#062E1B',
-                    '#041F12',
-                    1.0,
-                    1.0
+                    '#FFFCE0',
+                    hasStock ? '#075417' : '#783600',
+                    hasStock ? '#04330D' : '#4A2000',
+                    3.6,
+                    1.6
                 );
-            }
-
-            // 4. Minimalist Status Chip ONLY when Locked (`[🔒] Lv.N`) or Armed (`✕ 取消`) — ZERO idle text clutter!
-            if (locked || armed) {
-                const pillW = 86;
-                const pillX = bx + (pedW - pillW) * 0.5;
-                const pillY = by + pedH - 13;
-                this._draw3DCushion(
-                    g,
-                    pillX,
-                    pillY,
-                    pillW,
-                    24,
-                    12,
-                    armed ? '#BA4B5C' : '#594439',
-                    armed ? '#7D2837' : '#3E2E26',
-                    chrome.cardLip,
-                    armed ? '#FFE0E6' : '#B89E8B',
-                    armed ? '#A8384A' : '#7D6759',
-                    2.0,
-                    1.6,
-                    false
-                );
-                if (locked) {
-                    const lockIc = this.art.getUiIcon('lock');
-                    if (lockIc) g.drawTexture(lockIc, pillX + 10, pillY + 3, 18, 18);
-                    this._drawDisplayText(
-                        g,
-                        `Lv.${spec.unlockLevel}`,
-                        pillX + pillW * 0.5 + 9,
-                        pillY + 12,
-                        11.5,
-                        '#CBD5E1',
-                        '#94A3B8',
-                        chrome.textStroke,
-                        chrome.textExtrude,
-                        1.0,
-                        1.0
-                    );
-                } else {
-                    this._drawDisplayText(
-                        g,
-                        '× 取消',
-                        bx + pedW * 0.5,
-                        pillY + 12,
-                        11.5,
-                        '#FFFFFF',
-                        '#FFE4E6',
-                        '#420715',
-                        '#24030B',
-                        1.0,
-                        1.0
-                    );
-                }
             }
 
             if (allowHits && !locked) {
-                ctx.registerHit(hitId, bx - 14, dockY - 4, pedW + 28, pedH + 30, () => ctx.onUseBooster(kind));
+                ctx.registerHit(hitId, bx - 10, dockY - 6, pedW + 20, pedH + 26, () => ctx.onUseBooster(kind));
             }
         }
+        void chrome;
     }
 
     // =========================================================================
-    // 3D ROYAL MOLDED MODALS (Royal Match / Clash Royale Cobalt + Gold Collar + Warm Ivory-Cream Sheet!)
+    // 3D ROYAL MOLDED MODALS (Royal Match Cobalt + Gold Collar + Warm Cream-White Sheet!)
     // =========================================================================
 
     private _drawRoyalModalShell(
@@ -3068,58 +3078,56 @@ export class BrickOutRenderer {
         ribbonVariant: 'crimson' | 'gold' | 'azure',
         onClose?: () => void
     ): void {
-        const themeSpec = WORKSHOP_THEME_MAP[ctx.model.profile.equippedTheme] ?? WORKSHOP_THEME_MAP.lego_midnight;
         const casing =
             ribbonVariant === 'crimson'
-                ? { top: '#8C3B48', bot: '#61232E', lip: '#381219' }
-                : { top: themeSpec.boardFrameInner, bot: themeSpec.boardFrameOuter, lip: '#2E1C12' };
+                ? { top: '#E83354', bot: '#B51635', lip: '#6E081C' }
+                : { top: '#3B8DF8', bot: '#1C56C7', lip: '#0E3180' };
 
-        // Cozy Warm Sunlit Wood Frame + Soft Honey-Cream Trim + Milk-Linen Inner Sheet!
         const shellTex = this.art.get3DModalShellTex(
             mw,
             mh,
             casing.top,
             casing.bot,
             casing.lip,
-            '#FFFBF2',
-            '#F5E8D3'
+            '#FFFDF8',
+            '#FFF3DB'
         );
         if (shellTex) {
-            g.drawTexture(shellTex, mx, my, mw, mh + 14);
+            g.drawTexture(shellTex, mx, my, mw, mh + 20);
         }
 
-        // Boutique Chamfered Horology Crest Header Plaque
-        const ribbonW = onClose ? Math.min(mw - 120, 432) : Math.min(mw - 72, 444);
-        const ribbonH = 54;
+        // Plump Glossy 3D Candy Header Ribbon Plaque
+        const ribbonW = onClose ? Math.min(mw - 124, 428) : Math.min(mw - 68, 452);
+        const ribbonH = 64;
         const ribTex = this.art.get3DRibbonBannerTex(ribbonW, ribbonH, ribbonVariant);
         if (ribTex) {
-            g.drawTexture(ribTex, (DESIGN_W - ribbonW) * 0.5, my - 21, ribbonW, ribbonH + 12);
+            g.drawTexture(ribTex, (DESIGN_W - ribbonW) * 0.5, my - 28, ribbonW, ribbonH + 14);
         }
-        const titleSize = title.length >= 13 ? 18.5 : 20.5;
+        const titleSize = title.length >= 10 ? 25 : 30;
         this._drawDisplayText(
             g,
             title,
             DESIGN_W * 0.5,
-            my + 7,
+            my + 3,
             titleSize,
             '#FFFFFF',
-            '#F8E5BE',
-            '#140E08',
-            '#0B0704',
-            1.4,
-            1.2
+            '#FFF9DB',
+            ribbonVariant === 'crimson' ? '#630719' : ribbonVariant === 'gold' ? '#783600' : '#092363',
+            '#061238',
+            5.0,
+            2.8
         );
 
-        // Sleek Boutique Close Button on upper-right corner
+        // Big Juicy Glossy Red `×` Close Button on upper-right corner
         if (onClose) {
-            const cx = mx + mw - 40;
-            const cy = my - 11;
-            this._drawCommercialButton(g, cx, cy, 46, 44, 'danger', '×', undefined, ctx.pressedId === 'modal_close', ctx.time, false);
-            ctx.registerHit('modal_close', cx - 8, cy - 8, 62, 60, onClose);
+            const cx = mx + mw - 44;
+            const cy = my - 18;
+            this._drawCommercialButton(g, cx, cy, 56, 54, 'danger', '×', undefined, ctx.pressedId === 'modal_close', ctx.time, false);
+            ctx.registerHit('modal_close', cx - 10, cy - 10, 76, 74, onClose);
         }
     }
 
-    /** Archival Vellum / Celadon-Jade / Warm Champagne-Parchment Card inside Boutique Modal Sheet! */
+    /** Crisp High-Contrast Warm Ivory-White / Mint / Gold Card inside Royal Modal Sheet */
     private _drawCreamCard(
         g: Laya.Graphics,
         x: number,
@@ -3131,10 +3139,10 @@ export class BrickOutRenderer {
     ): void {
         const p =
             tone === 'mint'
-                ? { top: '#F4FCF7', bot: '#D5EFE0', lip: '#5FA882', rTop: '#9CD9B9', rBot: '#5CA680', contour: '#246644' }
+                ? { top: '#F0FFF6', bot: '#D2F7E2', lip: '#3DA669', rTop: '#A4EDBE', rBot: '#46B875', contour: '#1A6638' }
                 : tone === 'gold'
-                  ? { top: '#FFFDF7', bot: '#F3DFB0', lip: '#B89048', rTop: '#E8C986', rBot: '#BA9044', contour: '#6B4816' }
-                  : { top: '#FFFFFF', bot: '#F7EFE0', lip: '#C4AB82', rTop: '#DFCBA8', rBot: '#BFA274', contour: '#7A5B32' };
+                  ? { top: '#FFFDF2', bot: '#FFE8A8', lip: '#C48216', rTop: '#FFF5CC', rBot: '#E8A525', contour: '#754604' }
+                  : { top: '#FFFFFF', bot: '#F7EFE0', lip: '#C4A87E', rTop: '#FFFFFF', rBot: '#DEC49C', contour: '#85653B' };
 
         const tex = this.art.get3DCushionCardTex(
             w,
@@ -3145,17 +3153,17 @@ export class BrickOutRenderer {
             p.lip,
             p.rTop,
             p.rBot,
-            3,
-            2.4,
+            4,
+            2.6,
             false,
             p.contour
         );
         if (tex) {
-            g.drawTexture(tex, x, y, Math.round(w), Math.round(h) + 7);
+            g.drawTexture(tex, x, y, Math.round(w), Math.round(h) + 10);
         }
     }
 
-    /** Warm Caramel Recessed Well / Track inside Ivory-Cream Modal Sheet (Soft warm honey top shadow — ZERO black smudge!) */
+    /** Warm Caramel Recessed Well / Track inside Ivory-Cream Modal Sheet */
     private _drawCreamInsetWell(
         g: Laya.Graphics,
         x: number,
@@ -3168,17 +3176,17 @@ export class BrickOutRenderer {
             w,
             h,
             radius,
-            '#E6D2AC',
-            '#F2E3C4',
-            'rgba(255, 255, 255, 0.92)',
-            'rgba(135, 82, 20, 0.22)'
+            '#DFCBA8',
+            '#EFE0C2',
+            'rgba(255, 255, 255, 0.95)',
+            'rgba(110, 68, 20, 0.25)'
         );
         if (tex) {
             g.drawTexture(tex, x, y, Math.round(w), Math.round(h) + 3);
         }
     }
 
-    /** Crisp Espresso / Umber / Jade Luxury Serif Typography on Warm Ivory-Cream Cards (Zero System Font!) */
+    /** Crisp Heavy Rounded Casual Typography on Warm Ivory-Cream Cards */
     private _drawCreamText(
         g: Laya.Graphics,
         text: string,
@@ -3188,11 +3196,11 @@ export class BrickOutRenderer {
         color: string,
         align: 'left' | 'center' | 'right'
     ): void {
-        const px = Math.max(10, Math.round(size));
+        const px = Math.max(12, Math.round(size));
         const ty = cy - px * 0.54;
-        const font = `700 ${px}px ${resolveBrickFontFor(text)}`;
-        VfxDraw.withAlpha(g, 0.55, () => {
-            g.fillText(text, x, ty + 1, font, '#FFFFFF', align);
+        const font = `900 ${px}px ${resolveBrickFontFor(text)}`;
+        VfxDraw.withAlpha(g, 0.65, () => {
+            g.fillText(text, x, ty + 1.2, font, '#FFFFFF', align);
         });
         g.fillText(text, x, ty, font, color, align);
     }
@@ -3275,25 +3283,25 @@ export class BrickOutRenderer {
                 g.drawPath(swX + 23, swY + 23, roundRectPath(30, 30, 7), { fillStyle: BRICK_PALETTE[miniCol].faceTop });
                 g.drawCircle(swX + 38, swY + 37, 7.5, BRICK_PALETTE[miniCol].studTop, 'rgba(255,255,255,0.6)', 1.2);
 
-                // Clean Editorial Title + Pure Icon Perk Chips (ZERO 2-line marketing copy!)
-                this._drawCreamText(g, sp.nameZh, mx + 144, ry + 32, 18.5, '#2C1806', 'left');
+                // Clean Bold Title + Pure Icon Perk Chips
+                this._drawCreamText(g, sp.nameZh, mx + 144, ry + 32, 22, '#102A66', 'left');
                 let chipX = mx + 144;
                 const chipY = ry + 56;
                 if (sp.bonusStartFlow > 0) {
-                    g.drawPath(chipX, chipY, roundRectPath(86, 26, 13), { fillStyle: '#D1FAE5' }, { strokeStyle: '#6EE7B7', lineWidth: 1 });
-                    if (boltTex) g.drawTexture(boltTex, chipX + 7, chipY + 4, 18, 18);
-                    this._drawCreamText(g, `+${sp.bonusStartFlow}%`, chipX + 54, chipY + 13, 12.5, '#065F46', 'center');
-                    chipX += 94;
+                    g.drawPath(chipX, chipY, roundRectPath(96, 28, 14), { fillStyle: '#D1FAE5' }, { strokeStyle: '#34D399', lineWidth: 1.5 });
+                    if (boltTex) g.drawTexture(boltTex, chipX + 7, chipY + 4, 20, 20);
+                    this._drawCreamText(g, `+${sp.bonusStartFlow}%`, chipX + 58, chipY + 14, 15, '#065F46', 'center');
+                    chipX += 104;
                 }
                 if (sp.bonusCoinPct > 0) {
-                    g.drawPath(chipX, chipY, roundRectPath(86, 26, 13), { fillStyle: '#FEF3C7' }, { strokeStyle: '#FCD34D', lineWidth: 1 });
-                    if (coinTex) g.drawTexture(coinTex, chipX + 7, chipY + 4, 18, 18);
-                    this._drawCreamText(g, `+${sp.bonusCoinPct}%`, chipX + 54, chipY + 13, 12.5, '#92400E', 'center');
-                    chipX += 94;
+                    g.drawPath(chipX, chipY, roundRectPath(96, 28, 14), { fillStyle: '#FEF3C7' }, { strokeStyle: '#F59E0B', lineWidth: 1.5 });
+                    if (coinTex) g.drawTexture(coinTex, chipX + 7, chipY + 4, 20, 20);
+                    this._drawCreamText(g, `+${sp.bonusCoinPct}%`, chipX + 58, chipY + 14, 15, '#92400E', 'center');
+                    chipX += 104;
                 }
                 if (sp.bonusStartFlow === 0 && sp.bonusCoinPct === 0) {
-                    g.drawPath(chipX, chipY, roundRectPath(78, 26, 13), { fillStyle: '#EFE4CE' }, { strokeStyle: '#D4B88A', lineWidth: 1 });
-                    this._drawCreamText(g, '★ 典藏', chipX + 39, chipY + 13, 12, '#6E4E2E', 'center');
+                    g.drawPath(chipX, chipY, roundRectPath(90, 28, 14), { fillStyle: '#E0F2FE' }, { strokeStyle: '#38BDF8', lineWidth: 1.5 });
+                    this._drawCreamText(g, '★ 经典', chipX + 45, chipY + 14, 15, '#0369A1', 'center');
                 }
 
                 const btnX = mx + mw - 170;
@@ -3330,7 +3338,7 @@ export class BrickOutRenderer {
 
                 this._drawCreamCard(g, mx + 32, ry, mw - 64, 118, 22, equipped ? 'mint' : 'cream');
 
-                this._draw3DSunkenSlot(g, mx + 48, ry + 17, 84, 84, 20, '#5E4030', '#4A3123', 'rgba(255,248,236,0.85)');
+                this._draw3DSunkenSlot(g, mx + 48, ry + 17, 84, 84, 20, '#1D49A8', '#123175', 'rgba(255,255,255,0.9)');
                 const sampleBl: BoardLayoutMetrics = {
                     rows: 1,
                     cols: 1,
@@ -3359,7 +3367,7 @@ export class BrickOutRenderer {
                     false
                 );
 
-                this._drawCreamText(g, fp.nameZh, mx + 150, ry + 39, 18.5, '#2C1806', 'left');
+                this._drawCreamText(g, fp.nameZh, mx + 150, ry + 39, 22, '#102A66', 'left');
                 // Pure Visual Material Feature Chips (ZERO prose descriptions!)
                 const tags: Array<{ text: string; bg: string; stroke: string; col: string }> = [];
                 if (fp.hasLegoStuds) tags.push({ text: '● 凸粒', bg: '#E0F2FE', stroke: '#7DD3FC', col: '#0369A1' });
@@ -3400,13 +3408,13 @@ export class BrickOutRenderer {
             }
         }
 
-        // Compact Wallet Footer Pill: [🪙] 217 (ZERO "持有金币：" label!)
-        const footW = 162;
+        // Compact Wallet Footer Pill: [🪙] 217
+        const footW = 178;
         const footX = DESIGN_W * 0.5 - footW * 0.5;
-        const footY = my + mh - 68;
-        this._drawCreamInsetWell(g, footX, footY, footW, 40, 20);
-        if (coinTex) g.drawTexture(coinTex, footX - 6, footY - 3, 46, 46);
-        this._drawCreamText(g, `${p.coins}`, footX + footW * 0.5 + 14, footY + 20, 18, '#4A2806', 'center');
+        const footY = my + mh - 70;
+        this._drawCreamInsetWell(g, footX, footY, footW, 44, 22);
+        if (coinTex) g.drawTexture(coinTex, footX - 6, footY - 3, 50, 50);
+        this._drawCreamText(g, `${p.coins}`, footX + footW * 0.5 + 16, footY + 22, 23, '#4A2806', 'center');
     }
 
     private _renderCodexModal(
@@ -3495,10 +3503,10 @@ export class BrickOutRenderer {
                 const wellX = cx + (cellW - wellS) * 0.5;
                 const wellY = cy + 26;
                 if (seen) {
-                    this._draw3DSunkenSlot(g, wellX, wellY, wellS, wellS, 22, '#634433', '#4D3325', 'rgba(255,248,236,0.85)');
+                    this._draw3DSunkenSlot(g, wellX, wellY, wellS, wellS, 22, '#1D49A8', '#123175', 'rgba(255,255,255,0.9)');
                     this._drawCodexEntryIcon(g, entry.id, wellX + wellS * 0.5, wellY + wellS * 0.5, entry.accentHex);
-                    g.drawPath(cx + cellW - 72, cy + 14, roundRectPath(58, 24, 12), { fillStyle: '#D1FAE5' });
-                    this._drawCreamText(g, `×${count}`, cx + cellW - 43, cy + 26, 12.5, '#065F46', 'center');
+                    g.drawPath(cx + cellW - 76, cy + 14, roundRectPath(62, 26, 13), { fillStyle: '#D1FAE5' });
+                    this._drawCreamText(g, `×${count}`, cx + cellW - 45, cy + 27, 15, '#065F46', 'center');
                 } else {
                     this._drawCreamInsetWell(g, wellX, wellY, wellS, wellS, 22);
                     if (lockTex) {
@@ -3512,8 +3520,8 @@ export class BrickOutRenderer {
                     seen ? entry.nameZh : '???',
                     cx + cellW * 0.5,
                     cy + 148,
-                    16.5,
-                    seen ? '#2C1806' : '#9C7E54',
+                    20,
+                    seen ? '#102A66' : '#94A3B8',
                     'center'
                 );
             } else {
@@ -3528,10 +3536,10 @@ export class BrickOutRenderer {
                 const wellX = sx + 26;
                 const wellY = sy + (sh - wellS) * 0.5;
                 if (seen) {
-                    this._draw3DSunkenSlot(g, wellX, wellY, wellS, wellS, 24, '#634433', '#4D3325', 'rgba(255,248,236,0.85)');
+                    this._draw3DSunkenSlot(g, wellX, wellY, wellS, wellS, 24, '#1D49A8', '#123175', 'rgba(255,255,255,0.9)');
                     this._drawCodexEntryIcon(g, entry.id, wellX + wellS * 0.5, wellY + wellS * 0.5, entry.accentHex);
-                    g.drawPath(sx + sw - 92, sy + (sh - 32) * 0.5, roundRectPath(70, 32, 16), { fillStyle: '#D1FAE5' });
-                    this._drawCreamText(g, `×${count}`, sx + sw - 57, sy + sh * 0.5, 14.5, '#065F46', 'center');
+                    g.drawPath(sx + sw - 96, sy + (sh - 34) * 0.5, roundRectPath(74, 34, 17), { fillStyle: '#D1FAE5' });
+                    this._drawCreamText(g, `×${count}`, sx + sw - 59, sy + sh * 0.5, 17, '#065F46', 'center');
                 } else {
                     this._drawCreamInsetWell(g, wellX, wellY, wellS, wellS, 22);
                     if (lockTex) {
@@ -3545,8 +3553,8 @@ export class BrickOutRenderer {
                     seen ? entry.nameZh : '???',
                     sx + 148,
                     sy + sh * 0.5,
-                    20,
-                    seen ? '#2C1806' : '#9C7E54',
+                    24,
+                    seen ? '#102A66' : '#94A3B8',
                     'left'
                 );
             }
@@ -3674,19 +3682,19 @@ export class BrickOutRenderer {
 
             this._drawCreamCard(g, mx + 32, ry, mw - 64, 114, 22, ready ? 'mint' : 'cream');
 
-            // Left Warm Cocoa Jewel Action Cushion (soft & harmonious on cream!)
-            this._draw3DSunkenSlot(g, mx + 48, ry + 25, 64, 64, 18, '#664736', '#4F3526', 'rgba(255,248,236,0.85)');
+            // Left Royal-Cobalt Jewel Action Cushion
+            this._draw3DSunkenSlot(g, mx + 48, ry + 25, 64, 64, 18, '#1D49A8', '#123175', 'rgba(255,255,255,0.9)');
             const qIcon = this.art.getUiIcon(qm.icon);
             if (qIcon) g.drawTexture(qIcon, mx + 57, ry + 34, 46, 46);
 
-            // Center: Minimalist Tag + Cinzel Ratio + Sleek Progress Tube + Inline Coin Chip
-            this._drawCreamText(g, qm.shortZh, mx + 128, ry + 32, 16.5, '#2C1806', 'left');
-            this._drawCreamText(g, `${q.progress} / ${q.target}`, mx + 414, ry + 32, 15, '#5C3A14', 'right');
-            this._drawCreamProgressBar(g, mx + 128, ry + 51, 286, 16, ratio, '#1AC867', '#BBF7D0');
+            // Center: Bold Tag + Ratio + Glossy Progress Tube + Inline Coin Chip
+            this._drawCreamText(g, qm.shortZh, mx + 128, ry + 32, 22, '#102A66', 'left');
+            this._drawCreamText(g, `${q.progress} / ${q.target}`, mx + 414, ry + 32, 19, '#1E4DB8', 'right');
+            this._drawCreamProgressBar(g, mx + 128, ry + 51, 286, 18, ratio, '#22C944', '#C4FFD0');
 
-            g.drawPath(mx + 128, ry + 76, roundRectPath(82, 24, 12), { fillStyle: '#FEF3C7' }, { strokeStyle: '#F59E0B', lineWidth: 1 });
-            if (coinTex) g.drawTexture(coinTex, mx + 134, ry + 79, 18, 18);
-            this._drawCreamText(g, `+${q.rewardCoins}`, mx + 178, ry + 88, 13, '#92400E', 'center');
+            g.drawPath(mx + 128, ry + 76, roundRectPath(92, 26, 13), { fillStyle: '#FEF3C7' }, { strokeStyle: '#F59E0B', lineWidth: 1.5 });
+            if (coinTex) g.drawTexture(coinTex, mx + 134, ry + 79, 20, 20);
+            this._drawCreamText(g, `+${q.rewardCoins}`, mx + 184, ry + 89, 16, '#92400E', 'center');
 
             const btnX = mx + mw - 170;
             const variant: ButtonVariant = q.claimed ? 'ghost' : ready ? 'primary' : 'ghost';
@@ -3781,7 +3789,7 @@ export class BrickOutRenderer {
             const cy = my + 60 + row * (cardH + 16);
 
             this._drawCreamCard(g, cx, cy, cardW, cardH, 24, t.on ? 'mint' : 'cream');
-            this._draw3DSunkenSlot(g, cx + 18, cy + 25, 68, 68, 20, '#664736', '#4F3526', 'rgba(255,248,236,0.85)');
+            this._draw3DSunkenSlot(g, cx + 18, cy + 25, 68, 68, 20, '#1D49A8', '#123175', 'rgba(255,255,255,0.9)');
             const icTex = this.art.getUiIcon(t.icon);
             if (icTex) {
                 VfxDraw.withAlpha(g, t.on ? 1 : 0.45, () => {
@@ -3789,36 +3797,36 @@ export class BrickOutRenderer {
                 });
             }
 
-            this._drawCreamText(g, t.label, cx + 154, cy + 38, 18, '#42281A', 'center');
+            this._drawCreamText(g, t.label, cx + 154, cy + 38, 22, '#102A66', 'center');
             const swX = cx + 106;
             const swY = cy + 62;
             const swW = 96;
-            const swH = 34;
+            const swH = 38;
             const swBtn = this.art.getGlossyButtonTex(
                 swW,
                 swH,
-                t.on ? '#39B883' : '#8C7466',
-                t.on ? '#259668' : '#735D50',
-                t.on ? '#197550' : '#5C493E',
-                t.on ? '#0F4D34' : '#3D2F27',
-                0.18,
+                t.on ? '#50EC6A' : '#8EA6CC',
+                t.on ? '#22C944' : '#6B84AD',
+                t.on ? '#109E2D' : '#50678F',
+                t.on ? '#096B1D' : '#314366',
+                0.35,
                 false
             );
             if (swBtn) {
-                g.drawTexture(swBtn, swX, swY, swW, swH + 8);
+                g.drawTexture(swBtn, swX, swY, swW, swH + 12);
             }
             this._drawDisplayText(
                 g,
                 t.state,
                 swX + swW * 0.5,
                 swY + swH * 0.5,
-                13.5,
+                18,
                 '#FFFFFF',
-                '#F8EED6',
-                '#082418',
-                '#051810',
-                1.2,
-                1.0
+                '#FFFCE0',
+                t.on ? '#075417' : '#1E2D4D',
+                t.on ? '#04330E' : '#101A33',
+                3.6,
+                1.6
             );
             ctx.registerHit(t.id, cx, cy, cardW, cardH + 4, t.fn);
         }
@@ -4002,10 +4010,10 @@ export class BrickOutRenderer {
             const tx = mx + 42 + col * (tileW + 14);
             const ty = statY + row * 74;
             this._drawCreamCard(g, tx, ty, tileW, 62, 20, i === 3 ? 'gold' : 'cream');
-            this._draw3DSunkenSlot(g, tx + 12, ty + 11, 40, 40, 14, '#664736', '#4F3526', 'rgba(255,248,236,0.85)');
+            this._draw3DSunkenSlot(g, tx + 12, ty + 11, 40, 40, 14, '#1D49A8', '#123175', 'rgba(255,255,255,0.9)');
             const ic = this.art.getUiIcon(st.icon);
             if (ic) g.drawTexture(ic, tx + 17, ty + 16, 30, 30);
-            this._drawCreamText(g, st.value, tx + tileW * 0.5 + 22, ty + 31, 22, st.accent, 'center');
+            this._drawCreamText(g, st.value, tx + tileW * 0.5 + 22, ty + 31, 25, st.accent, 'center');
         }
 
         // Compact Iconic Coin Payout Banner: [🪙] +52  (+ [🔥] +12 streak bonus if active)
@@ -4186,11 +4194,11 @@ export class BrickOutRenderer {
                 const ph = Math.max(28, f.size + 12);
                 const px = Math.max(16, Math.min(DESIGN_W - pw - 16, f.x - pw * 0.5));
                 const py = f.y - ph * 0.5;
-                g.drawPath(px, py, roundRectPath(pw, ph, ph * 0.5), { fillStyle: 'rgba(62, 38, 25, 0.90)' }, {
+                g.drawPath(px, py, roundRectPath(pw, ph, ph * 0.5), { fillStyle: 'rgba(14, 38, 98, 0.92)' }, {
                     strokeStyle: f.color,
-                    lineWidth: 1.5,
+                    lineWidth: 2.0,
                 });
-                this._drawTierText(g, f.text, px + pw * 0.5, f.y, Math.min(16, f.size), 'T2', f.color, 'center');
+                this._drawTierText(g, f.text, px + pw * 0.5, f.y, Math.min(20, f.size + 3), 'T2', f.color, 'center');
             });
         }
         void chrome;
@@ -4344,72 +4352,72 @@ export class BrickOutRenderer {
             }
         > = {
             primary: {
-                top: '#3BB884',
-                mid: '#26996A',
-                bot: '#1A7A53',
-                lip: '#105237',
-                contour: '#0B3B27',
-                textBot: '#F2FFF9',
-                textStroke: '#104D33',
-                textExtrude: '#0A3623',
-                sub: '#DFFAEF',
-                gloss: 0.24,
+                top: '#52EE6C',
+                mid: '#22C944',
+                bot: '#109E2D',
+                lip: '#096B1D',
+                contour: '#063D10',
+                textBot: '#F2FFF5',
+                textStroke: '#075417',
+                textExtrude: '#04330E',
+                sub: '#E6FFEC',
+                gloss: 0.40,
             },
             amber: {
-                top: '#F0AE52',
-                mid: '#D98C2B',
-                bot: '#B86E18',
-                lip: '#7D470C',
-                contour: '#542D06',
-                textBot: '#FFF9EC',
-                textStroke: '#663808',
-                textExtrude: '#472504',
-                sub: '#FFF1D4',
-                gloss: 0.24,
+                top: '#FFD84D',
+                mid: '#FFA714',
+                bot: '#E57A00',
+                lip: '#994800',
+                contour: '#592500',
+                textBot: '#FFFBE6',
+                textStroke: '#783600',
+                textExtrude: '#4A2000',
+                sub: '#FFF4CC',
+                gloss: 0.40,
             },
             accent: {
-                top: '#5C91CC',
-                mid: '#4275B0',
-                bot: '#2F598C',
-                lip: '#1E3C63',
-                contour: '#142A47',
-                textBot: '#F0F6FF',
-                textStroke: '#1E3C63',
-                textExtrude: '#142A47',
-                sub: '#E0EDFF',
-                gloss: 0.22,
+                top: '#54C8FF',
+                mid: '#228EF5',
+                bot: '#1262CC',
+                lip: '#0A3A85',
+                contour: '#062254',
+                textBot: '#F0F8FF',
+                textStroke: '#0A2E75',
+                textExtrude: '#061B4A',
+                sub: '#E0F2FF',
+                gloss: 0.38,
             },
             danger: {
-                top: '#D4576B',
-                mid: '#B53D51',
-                bot: '#91293B',
-                lip: '#611825',
-                contour: '#450F18',
+                top: '#FF6B81',
+                mid: '#EB2646',
+                bot: '#BF1330',
+                lip: '#78081C',
+                contour: '#4A0410',
                 textBot: '#FFF2F4',
-                textStroke: '#5E1824',
-                textExtrude: '#420F18',
+                textStroke: '#6E081B',
+                textExtrude: '#450410',
                 sub: '#FFE0E6',
-                gloss: 0.20,
+                gloss: 0.36,
             },
             ghost: {
-                top: '#785F51',
-                mid: '#5E483C',
-                bot: '#47352C',
-                lip: '#2E211A',
-                contour: '#211712',
-                textBot: '#FAF0E6',
-                textStroke: '#33231A',
-                textExtrude: '#211610',
-                sub: '#EBD9C8',
-                gloss: 0.16,
+                top: '#8EA6CC',
+                mid: '#6B84AD',
+                bot: '#50678F',
+                lip: '#314366',
+                contour: '#1C2945',
+                textBot: '#F4F8FF',
+                textStroke: '#223252',
+                textExtrude: '#141E36',
+                sub: '#E2ECFF',
+                gloss: 0.28,
             },
         };
 
         const st = styles[variant];
-        const maxLip = w >= 180 && h >= 68 ? 4.2 : 3.0;
-        const yPush = pressed ? maxLip - 1.2 : 0;
+        const maxLip = w >= 220 && h >= 84 ? 10 : w >= 120 && h >= 54 ? 6.5 : 4.5;
+        const yPush = pressed ? maxLip - 2.0 : 0;
 
-        // 1. Unified Single-Pass 2x-Retina 3D Candy Toy Button (shadow + contour + 3D lip + cap + horizon gloss!)
+        // 1. Unified Single-Pass 2x-Retina 3D Candy Toy Button (shadow + contour + thick 3D lip + cap + glossy dome!)
         const btnTex = this.art.getGlossyButtonTex(
             w,
             h,
@@ -4422,9 +4430,9 @@ export class BrickOutRenderer {
             st.contour
         );
         if (btnTex) {
-            g.drawTexture(btnTex, x, y, Math.round(w), Math.round(h) + maxLip + 5);
+            g.drawTexture(btnTex, x, y, Math.round(w), Math.round(h) + maxLip + 8);
         } else {
-            g.drawPath(x, y + yPush, roundRectPath(w, h, Math.min(24, h * 0.36)), { fillStyle: st.mid });
+            g.drawPath(x, y + yPush, roundRectPath(w, h, Math.min(30, h * 0.4)), { fillStyle: st.mid });
         }
 
         // 2. Periodic Diagonal Glint Sheen on Hero Primary CTA
@@ -4432,9 +4440,9 @@ export class BrickOutRenderer {
             const phase = time % BRICK_FEEL.SHEEN_PERIOD_SEC;
             if (phase < BRICK_FEEL.SHEEN_PASS_SEC) {
                 const u = phase / BRICK_FEEL.SHEEN_PASS_SEC;
-                const sx = x + 26 + u * Math.max(20, w - 76);
-                VfxDraw.withAlpha(g, Math.sin(u * Math.PI) * 0.28, () => {
-                    g.drawPoly(sx, y + 6, [0, 0, 26, 0, 10, h - 12, -16, h - 12], '#FFFFFF');
+                const sx = x + 32 + u * Math.max(24, w - 90);
+                VfxDraw.withAlpha(g, Math.sin(u * Math.PI) * 0.36, () => {
+                    g.drawPoly(sx, y + 6, [0, 0, 34, 0, 12, h - 12, -22, h - 12], '#FFFFFF');
                 });
             }
         }
@@ -4447,15 +4455,15 @@ export class BrickOutRenderer {
         const measureBtnTextW = (str: string, sz: number): number => {
             let tw = 0;
             for (let i = 0; i < str.length; i++) {
-                tw += str.charCodeAt(i) > 255 ? sz * 1.02 : sz * 0.6;
+                tw += str.charCodeAt(i) > 255 ? sz * 1.02 : sz * 0.62;
             }
             return tw;
         };
 
         if (subLabel) {
-            const mainSize = h >= 86 ? (w < 210 ? 18.5 : 23.5) : h >= 76 ? (w < 210 ? 18 : 21) : 17.5;
-            const strokePx = mainSize >= 20 ? 4.2 : 3.5;
-            const extrudePx = mainSize >= 20 ? 2.4 : 1.8;
+            const mainSize = h >= 86 ? (w < 210 ? 22 : 28) : h >= 72 ? (w < 210 ? 21 : 25) : 19;
+            const strokePx = mainSize >= 24 ? 5.2 : 4.2;
+            const extrudePx = mainSize >= 24 ? 2.8 : 2.2;
             const labelTex = this.art.getDisplayLabelTex(
                 label,
                 mainSize,
@@ -4466,13 +4474,13 @@ export class BrickOutRenderer {
                 strokePx,
                 extrudePx
             );
-            const padCompensation = Math.ceil(strokePx + 6) * 2;
+            const padCompensation = Math.ceil(strokePx + 8) * 2;
             const textW = labelTex ? Math.max(18, labelTex.w - padCompensation) : measureBtnTextW(label, mainSize);
-            const iconSize = Math.max(22, Math.round(mainSize * 1.32));
-            const gap = 8;
+            const iconSize = Math.max(24, Math.round(mainSize * 1.32));
+            const gap = 10;
             const totalW = iconTex ? iconSize + gap + textW : textW;
             const startLeft = x + (w - totalW) * 0.5;
-            const mainCy = y + yPush + h * 0.38;
+            const mainCy = y + yPush + h * 0.36;
             if (iconTex) {
                 g.drawTexture(iconTex, startLeft, mainCy - iconSize * 0.5, iconSize, iconSize);
             }
@@ -4495,18 +4503,18 @@ export class BrickOutRenderer {
                 subLabel,
                 x + w * 0.5,
                 y + yPush + h * 0.74,
-                13,
+                16,
                 st.sub,
                 '#FFFFFF',
                 st.textStroke,
                 st.textExtrude,
-                2.6,
-                1.2
+                3.4,
+                1.6
             );
         } else {
-            const mainSize = h >= 86 ? 25.5 : h >= 70 ? 22 : h >= 52 ? 17 : 15.5;
-            const strokePx = mainSize >= 19 ? 4.0 : 3.3;
-            const extrudePx = mainSize >= 19 ? 2.2 : 1.7;
+            const mainSize = h >= 110 ? 50 : h >= 82 ? 32 : h >= 66 ? 27 : h >= 50 ? 23 : 20;
+            const strokePx = mainSize >= 44 ? 8.0 : mainSize >= 26 ? 5.2 : 4.2;
+            const extrudePx = mainSize >= 44 ? 4.6 : mainSize >= 26 ? 2.8 : 2.2;
             const labelTex = this.art.getDisplayLabelTex(
                 label,
                 mainSize,
@@ -4517,10 +4525,10 @@ export class BrickOutRenderer {
                 strokePx,
                 extrudePx
             );
-            const padCompensation = Math.ceil(strokePx + 6) * 2;
+            const padCompensation = Math.ceil(strokePx + 8) * 2;
             const textW = labelTex ? Math.max(18, labelTex.w - padCompensation) : measureBtnTextW(label, mainSize);
-            const iconSize = Math.max(22, Math.round(mainSize * 1.32));
-            const gap = 8;
+            const iconSize = Math.max(24, Math.round(mainSize * 1.15));
+            const gap = mainSize >= 36 ? 14 : 9;
             const totalW = iconTex ? iconSize + gap + textW : textW;
             const startLeft = x + (w - totalW) * 0.5;
             const mainCy = y + yPush + h * 0.5;
@@ -4622,13 +4630,13 @@ export class BrickOutRenderer {
         color: string,
         align: 'left' | 'center' | 'right'
     ): void {
-        const px = Math.max(10, Math.round(size));
+        const px = Math.max(11, Math.round(size));
         const ty = cy - px * 0.54;
-        const font = `700 ${px}px ${resolveBrickFontFor(text)}`;
-        if (tier === 'T1' || (tier === 'T2' && px >= 18)) {
-            VfxDraw.drawText(g, text, x, ty, font, color, '#060919', 2.2, align);
+        const font = `900 ${px}px ${resolveBrickFontFor(text)}`;
+        if (tier === 'T1' || (tier === 'T2' && px >= 16)) {
+            VfxDraw.drawText(g, text, x, ty, font, color, '#081B4D', 2.8, align);
         } else {
-            VfxDraw.drawCrispText(g, text, x, ty, font, color, align, 0.78);
+            VfxDraw.drawCrispText(g, text, x, ty, font, color, align, 0.85);
         }
     }
 }

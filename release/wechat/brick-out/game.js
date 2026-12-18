@@ -84,7 +84,7 @@ Laya.init({
   alignH: Laya.Stage.ALIGN_CENTER,
   alignV: Laya.Stage.ALIGN_MIDDLE,
   screenMode: Laya.Stage.SCREEN_VERTICAL,
-  backgroundColor: '#362319',
+  backgroundColor: '#1A54C4',
 }).then(function () {
   try {
     if (Laya.PAL && Laya.PAL.browser && Laya.PAL.browser._pixelRatio) {

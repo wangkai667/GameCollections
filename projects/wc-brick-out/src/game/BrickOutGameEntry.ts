@@ -151,7 +151,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
         );
 
         this._detectSafeArea();
-        this._vp = new VerticalViewport(this.root, '#362319');
+        this._vp = new VerticalViewport(this.root, '#1546B5');
         this._canvasSprite = new Laya.Sprite();
         this._canvasSprite.name = 'BrickOutCanvas';
         this._canvasSprite.size(DESIGN_W, DESIGN_H);

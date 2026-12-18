@@ -47,7 +47,7 @@ export type UiIconKind =
     | 'ice';
 
 /**
- * Resolves the bundled SIL-OFL Luxury Chinese Serif (`BrickOutSerif`, Noto Serif SC Bold)
+ * Resolves the bundled SIL-OFL Heavy Rounded Casual Display Font (`BrickOutSerif`, Noto Sans SC Black 900)
  * across both Web (`@font-face`) and WeChat Mini-Game (`wx.loadFont`).
  */
 export function resolveBrickSerifFont(): string {
@@ -55,12 +55,12 @@ export function resolveBrickSerifFont(): string {
         typeof globalThis !== 'undefined'
             ? (globalThis as { __BRICK_OUT_FONT_SERIF__?: string }).__BRICK_OUT_FONT_SERIF__
             : undefined;
-    if (wxFont) return `"${wxFont}", "BrickOutSerif", "Songti SC", serif`;
-    return '"BrickOutSerif", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif';
+    if (wxFont) return `"${wxFont}", "BrickOutSerif", "PingFang SC", "Microsoft YaHei", sans-serif`;
+    return '"BrickOutSerif", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
 }
 
 /**
- * Resolves the bundled SIL-OFL Horology Roman Numeral & Latin Serif (`BrickOutCinzel`, Cinzel Bold)
+ * Resolves the bundled SIL-OFL Chunky Rounded Game Numeral Font (`BrickOutCinzel`, Fredoka Bold 700)
  * with seamless fallback into `BrickOutSerif` for symbols/punctuation.
  */
 export function resolveBrickNumFont(): string {
@@ -69,7 +69,7 @@ export function resolveBrickNumFont(): string {
             ? (globalThis as { __BRICK_OUT_FONT_NUM__?: string }).__BRICK_OUT_FONT_NUM__
             : undefined;
     if (wxNum) return `"${wxNum}", ${resolveBrickSerifFont()}`;
-    return `"BrickOutCinzel", ${resolveBrickSerifFont()}`;
+    return `"BrickOutCinzel", "Fredoka", "Arial Rounded MT Bold", ${resolveBrickSerifFont()}`;
 }
 
 /** Auto-routes pure numeric/Latin horology strings to `BrickOutCinzel` and CJK strings to `BrickOutSerif`. */
@@ -297,41 +297,42 @@ export class BrickOutArtCache {
     }
 
     /**
-     * 2x-Retina Boutique High-DPI Typography (Apple Arcade / AFK Journey / Genshin Impact grade!).
-     * - Zero muddy cartoon black bubble outlines on UI labels!
-     * - Crisp diffused studio drop shadow + subtle champagne/ivory vertical gradient + razor-sharp strokes.
+     * 2x-Retina Top-Grossing IAA Casual 3D Sticker Typography (Royal Match / Color Block Jam grade!).
+     * Chunky rounded outer stroke + tactile 3D bottom extrusion + glossy bright vertical face gradient.
      */
     public getDisplayLabelTex(
         text: string,
         fontSize: number,
         fillTop = '#FFFFFF',
-        fillBot = '#F5E9CE',
-        strokeHex = '#0B1536',
-        _extrudeHex = '#060B1F',
-        strokeW = 1.2,
-        extrudeY = 1.4
+        fillBot = '#FFF8D6',
+        strokeHex = '#0D2663',
+        extrudeHex = '#071742',
+        strokeW = 4.2,
+        extrudeY = 2.6
     ): BakedDisplayLabel | null {
         if (!text) return null;
-        const qSize = Math.max(10, Math.round(fontSize * 2) / 2);
-        const key = `v3|${text}|${qSize}|${fillTop}|${fillBot}|${strokeHex}|${strokeW}|${extrudeY}`;
+        const qSize = Math.max(12, Math.round(fontSize * 2) / 2);
+        const effStroke = Math.max(2.0, Math.min(9.0, strokeW));
+        const effExt = Math.max(1.2, Math.min(6.0, extrudeY));
+        const key = `v4_iaa|${text}|${qSize}|${fillTop}|${fillBot}|${strokeHex}|${extrudeHex}|${effStroke}|${effExt}`;
         const hit = this._displayLabels.get(key);
         if (hit) return hit;
-        if (this._displayLabels.size > 180) {
+        if (this._displayLabels.size > 200) {
             this._displayLabels.clear();
         }
         if (typeof document === 'undefined') return null;
 
         const fontFamily = resolveBrickFontFor(text);
-        const font = `700 ${qSize}px ${fontFamily}`;
+        const font = `900 ${qSize}px ${fontFamily}`;
         const probe = document.createElement('canvas').getContext('2d');
         if (!probe) return null;
         probe.font = font;
         const measuredW = Math.ceil(probe.measureText(text).width);
 
-        const padX = Math.ceil(strokeW + 6);
-        const padY = Math.ceil(6);
-        const logicalW = Math.max(16, measuredW + padX * 2);
-        const logicalH = Math.max(16, Math.ceil(qSize * 1.22) + padY * 2);
+        const padX = Math.ceil(effStroke + 8);
+        const padY = Math.ceil(effStroke * 0.6 + effExt + 6);
+        const logicalW = Math.max(20, measuredW + padX * 2);
+        const logicalH = Math.max(20, Math.ceil(qSize * 1.24) + padY * 2);
         const scale = 2;
 
         const tex = bakeCanvasToLayaTexture(logicalW * scale, logicalH * scale, (ctx) => {
@@ -344,28 +345,38 @@ export class BrickOutArtCache {
             ctx.miterLimit = 2;
 
             const cx = logicalW * 0.5;
-            const cy = logicalH * 0.5 - 0.5;
+            const cy = logicalH * 0.5 - effExt * 0.45;
 
-            // 1. Clean diffused studio drop shadow (never clogs CJK strokes!)
+            // 1. Soft ambient drop shadow beneath extrusion
             ctx.save();
-            ctx.shadowColor = 'rgba(3, 6, 15, 0.72)';
-            ctx.shadowBlur = qSize >= 24 ? 5 : 3.2;
-            ctx.shadowOffsetY = qSize >= 24 ? 2.2 : 1.4;
-            ctx.fillStyle = 'rgba(4, 8, 18, 0.45)';
-            ctx.fillText(text, cx, cy);
+            ctx.shadowColor = 'rgba(5, 16, 48, 0.48)';
+            ctx.shadowBlur = qSize >= 28 ? 6 : 3.5;
+            ctx.shadowOffsetY = effExt + 1.5;
+            ctx.lineWidth = effStroke;
+            ctx.strokeStyle = extrudeHex;
+            ctx.strokeText(text, cx, cy + effExt);
             ctx.restore();
 
-            // 2. Micro-fine edge definition ONLY (0.7px..1.5px max — ZERO thick cartoon outline!)
-            const fineStroke = qSize >= 28 ? Math.min(1.8, strokeW * 0.36) : Math.min(0.85, strokeW * 0.24);
-            if (fineStroke > 0.25) {
-                ctx.lineWidth = fineStroke;
-                ctx.strokeStyle = 'rgba(6, 10, 22, 0.52)';
-                ctx.strokeText(text, cx, cy);
+            // 2. Solid 3D bottom extrusion layers (crisp tactile casual-game depth!)
+            const steps = Math.max(1, Math.ceil(effExt));
+            ctx.lineWidth = effStroke;
+            ctx.strokeStyle = extrudeHex;
+            ctx.fillStyle = extrudeHex;
+            for (let s = steps; s >= 1; s--) {
+                const dy = (s / steps) * effExt;
+                ctx.strokeText(text, cx, cy + dy);
+                ctx.fillText(text, cx, cy + dy);
             }
 
-            // 3. Crisp champagne / pure-ivory vertical glyph face
+            // 3. Crisp rounded outer contour stroke
+            ctx.lineWidth = effStroke;
+            ctx.strokeStyle = strokeHex;
+            ctx.strokeText(text, cx, cy);
+
+            // 4. Glossy vibrant vertical gradient face
             const fg = ctx.createLinearGradient(0, cy - qSize * 0.48, 0, cy + qSize * 0.48);
             fg.addColorStop(0, fillTop);
+            fg.addColorStop(0.58, fillTop);
             fg.addColorStop(1, fillBot);
             ctx.fillStyle = fg;
             ctx.fillText(text, cx, cy);
@@ -378,9 +389,8 @@ export class BrickOutArtCache {
     }
 
     /**
-     * Boutique Satin-Lacquer & Champagne-Filigree Architectural Surface (ZERO white plastic fog, ZERO fat rubber border!).
-     * Features: Soft ambient shadow + subtle 2.2px anodized elevation + 1.4px brushed metallic bezel +
-     * velvety satin gradient + inset 0.8px filigree hairline + corner micro-diamond accents on major frames.
+     * Plump 3D Glossy Toy Cushion Card / Royal-Match Bezel!
+     * Real tactile bottom extrusion lip + crisp dark contour + luminous rim + subtle candy sheen!
      */
     public get3DCushionCardTex(
         w: number,
@@ -391,52 +401,60 @@ export class BrickOutArtCache {
         lipHex: string,
         rimTopHex: string,
         rimBotHex: string,
-        lipH = 5,
-        rimW = 2.4,
-        _withPinpointGlint = false,
-        contourHex = '#09112B'
+        lipH = 6,
+        rimW = 3.0,
+        withJellyGloss = false,
+        contourHex = '#0D2461'
     ): Laya.Texture | null {
         const qw = Math.max(24, Math.round(w));
         const qh = Math.max(24, Math.round(h));
         const qr = Math.max(8, Math.round(radius));
-        const key = `v3|${qw}x${qh}|${qr}|${topHex}|${botHex}|${lipHex}|${rimTopHex}|${rimBotHex}|${lipH}|${rimW}|${contourHex}`;
+        const key = `v4_iaa|${qw}x${qh}|${qr}|${topHex}|${botHex}|${lipHex}|${rimTopHex}|${rimBotHex}|${lipH}|${rimW}|${withJellyGloss ? 1 : 0}|${contourHex}`;
         const cached = this._cushionCards.get(key);
         if (cached) return cached;
-        if (this._cushionCards.size > 128) this._cushionCards.clear();
+        if (this._cushionCards.size > 140) this._cushionCards.clear();
 
         const scale = 2;
-        const totalH = qh + lipH + 4;
-        // True luminance check: archival vellum/cream cards start with #F or #E (e.g. #FFFDF7, #FAF5EB, #ECFDF5)
+        const effLip = Math.max(0, Math.min(10, lipH));
+        const totalH = qh + effLip + 6;
         const c1 = topHex.charAt(1).toUpperCase();
-        const isLightCard = c1 === 'F' || c1 === 'E' || c1 === 'D';
-        const effLip = Math.min(lipH, isLightCard ? 2.2 : 3.0);
-        const effRim = isLightCard ? 1.2 : Math.min(1.6, Math.max(1.15, rimW * 0.48));
+        const isLightCard = c1 === 'F' || c1 === 'E';
+        const effRim = Math.max(1.8, Math.min(4.2, rimW));
 
         const tex = bakeCanvasToLayaTexture(qw * scale, totalH * scale, (ctx) => {
             ctx.scale(scale, scale);
-            const pad = 2.2;
+            const pad = 3.0;
             const iw = qw - pad * 2;
             const ih = qh - pad * 2;
             const rr = Math.min(qr, iw * 0.48, ih * 0.48);
 
-            // 1. Soft diffused warm-espresso shadow (gentle & cozy, never stark black!)
+            // 1. Grounded soft ambient drop shadow
             ctx.save();
-            ctx.shadowColor = isLightCard ? 'rgba(116, 72, 32, 0.13)' : 'rgba(26, 12, 5, 0.36)';
-            ctx.shadowBlur = isLightCard ? 7 : 11;
-            ctx.shadowOffsetY = isLightCard ? 2.5 : effLip + 2.0;
+            ctx.shadowColor = isLightCard ? 'rgba(14, 38, 96, 0.28)' : 'rgba(8, 22, 64, 0.44)';
+            ctx.shadowBlur = isLightCard ? 9 : 12;
+            ctx.shadowOffsetY = effLip + 3.0;
             roundRectPath2D(ctx, pad, pad, iw, ih, rr);
-            ctx.fillStyle = isLightCard ? 'rgba(130, 86, 40, 0.12)' : lipHex;
+            ctx.fillStyle = lipHex;
             ctx.fill();
             ctx.restore();
 
-            // 2. Subtle soft elevation lip
-            if (!isLightCard && effLip > 0.5) {
+            // 2. Crisp outer contour around extruded base
+            if (effLip > 0.5) {
+                roundRectPath2D(ctx, pad - 1.2, pad + effLip - 0.5, iw + 2.4, ih + 1.8, rr + 1.2);
+                ctx.fillStyle = contourHex;
+                ctx.fill();
+
                 roundRectPath2D(ctx, pad, pad + effLip, iw, ih, rr);
                 ctx.fillStyle = lipHex;
                 ctx.fill();
             }
 
-            // 3. Soft Apricot-Champagne Warm Border
+            // 3. Outer dark contour around face cap (gives clean separation on vibrant sky!)
+            roundRectPath2D(ctx, pad - 1.2, pad - 1.0, iw + 2.4, ih + 2.0, rr + 1.2);
+            ctx.fillStyle = contourHex;
+            ctx.fill();
+
+            // 4. Glossy Bevel Rim
             roundRectPath2D(ctx, pad, pad, iw, ih, rr);
             const rimGrad = ctx.createLinearGradient(0, pad, 0, pad + ih);
             rimGrad.addColorStop(0, rimTopHex);
@@ -445,12 +463,12 @@ export class BrickOutArtCache {
             ctx.fillStyle = rimGrad;
             ctx.fill();
 
-            // 4. Plush Warm Satin / Cream Linen Body
+            // 5. Plush Tactile Face Fill
             const inX = pad + effRim;
             const inY = pad + effRim;
             const inW = Math.max(8, iw - effRim * 2);
             const inH = Math.max(8, ih - effRim * 2);
-            const inR = Math.max(6, rr - effRim);
+            const inR = Math.max(6, rr - effRim * 0.85);
 
             ctx.save();
             roundRectPath2D(ctx, inX, inY, inW, inH, inR);
@@ -461,55 +479,29 @@ export class BrickOutArtCache {
             ctx.fill();
             ctx.clip();
 
-            // Warm sunlit honey bloom at upper center (plush & inviting!)
-            const rad = ctx.createRadialGradient(inX + inW * 0.5, inY, 6, inX + inW * 0.5, inY, Math.max(70, inW * 0.72));
-            rad.addColorStop(0, isLightCard ? 'rgba(255, 255, 250, 0.72)' : 'rgba(255, 236, 200, 0.15)');
-            rad.addColorStop(1, 'rgba(255, 245, 225, 0)');
-            ctx.fillStyle = rad;
-            ctx.fillRect(inX, inY, inW, inH * 0.72);
+            // Glossy upper candy dome sheen (classic Royal Match / Color Block Jam!)
+            if (withJellyGloss) {
+                const glossG = ctx.createLinearGradient(0, inY, 0, inY + inH * 0.52);
+                glossG.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+                glossG.addColorStop(0.85, 'rgba(255, 255, 255, 0.12)');
+                glossG.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = glossG;
+                ctx.beginPath();
+                ctx.ellipse(inX + inW * 0.5, inY + inH * 0.08, inW * 0.62, inH * 0.42, 0, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                const topSheen = ctx.createLinearGradient(0, inY, 0, inY + Math.min(28, inH * 0.45));
+                topSheen.addColorStop(0, isLightCard ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.22)');
+                topSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = topSheen;
+                ctx.fillRect(inX, inY, inW, Math.min(28, inH * 0.45));
+            }
 
-            // Soft creamy top catchlight
-            const topSpec = ctx.createLinearGradient(inX, 0, inX + inW, 0);
-            topSpec.addColorStop(0, 'rgba(255, 248, 232, 0)');
-            topSpec.addColorStop(0.2, isLightCard ? 'rgba(255, 255, 255, 0.90)' : 'rgba(255, 242, 218, 0.36)');
-            topSpec.addColorStop(0.8, isLightCard ? 'rgba(255, 255, 255, 0.90)' : 'rgba(255, 242, 218, 0.36)');
-            topSpec.addColorStop(1, 'rgba(255, 248, 232, 0)');
-            ctx.fillStyle = topSpec;
-            ctx.fillRect(inX + inR * 0.45, inY + 0.5, Math.max(4, inW - inR * 0.9), 1.3);
+            // Crisp specular catchlight bar on top edge
+            ctx.fillStyle = isLightCard ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.45)';
+            roundRectPath2D(ctx, inX + inR * 0.45, inY + 1.5, Math.max(8, inW - inR * 0.9), 2.5, 1.25);
+            ctx.fill();
             ctx.restore();
-
-            // 5. Gentle Warm Inner Stitch Glow on dark cards (soft, never harsh metallic wire!)
-            if (!isLightCard && iw >= 136 && ih >= 58) {
-                const filIn = 5.5;
-                roundRectPath2D(
-                    ctx,
-                    inX + filIn,
-                    inY + filIn,
-                    inW - filIn * 2,
-                    inH - filIn * 2,
-                    Math.max(6, inR - filIn * 0.85)
-                );
-                ctx.lineWidth = 0.85;
-                ctx.strokeStyle = 'rgba(255, 232, 194, 0.15)';
-                ctx.stroke();
-            }
-
-            // 6. Soft Warm Cream-Pearl Corner Dots on Major Frames (goodbye sharp spikes!)
-            if (!isLightCard && iw >= 280 && ih >= 90) {
-                const pinOff = 13;
-                const pins = [
-                    [inX + pinOff, inY + pinOff],
-                    [inX + inW - pinOff, inY + pinOff],
-                    [inX + pinOff, inY + inH - pinOff],
-                    [inX + inW - pinOff, inY + inH - pinOff],
-                ];
-                ctx.fillStyle = 'rgba(255, 234, 196, 0.42)';
-                for (const [px, py] of pins) {
-                    ctx.beginPath();
-                    ctx.arc(px, py, 2.2, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-            }
         });
 
         if (tex) this._cushionCards.set(key, tex);
@@ -517,8 +509,7 @@ export class BrickOutArtCache {
     }
 
     /**
-     * Boutique Dual-Material Dialog Shell:
-     * Deep Satin Obsidian/Theme Lacquer Frame + Fine Brushed Champagne-Gold Double Filigree + Warm Archival Vellum Sheet!
+     * Royal-Match Signature Glossy Cobalt/Theme Molded Dialog Shell + Golden Collar + Warm Cream-White Sheet!
      */
     public get3DModalShellTex(
         w: number,
@@ -531,41 +522,52 @@ export class BrickOutArtCache {
     ): Laya.Texture | null {
         const qw = Math.max(120, Math.round(w));
         const qh = Math.max(120, Math.round(h));
-        const key = `v3|${qw}x${qh}|${casingTop}|${casingBot}|${wellTop}|${wellBot}`;
+        const key = `v4_iaa|${qw}x${qh}|${casingTop}|${casingBot}|${wellTop}|${wellBot}`;
         const cached = this._modalShells.get(key);
         if (cached) return cached;
         if (this._modalShells.size > 16) this._modalShells.clear();
 
         const scale = 2;
-        const lipH = 6;
-        const rr = 32;
-        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + lipH + 8) * scale, (ctx) => {
+        const lipH = 10;
+        const rr = 36;
+        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + lipH + 10) * scale, (ctx) => {
             ctx.scale(scale, scale);
             const pad = 4;
             const iw = qw - pad * 2;
             const ih = qh - pad * 2;
 
-            // 1. Soft diffused warm cocoa shadow
+            // 1. Deep ambient shadow
             ctx.save();
-            ctx.shadowColor = 'rgba(32, 16, 6, 0.44)';
-            ctx.shadowBlur = 18;
-            ctx.shadowOffsetY = 8;
-            roundRectPath2D(ctx, pad, pad, iw, ih, rr);
+            ctx.shadowColor = 'rgba(6, 18, 52, 0.56)';
+            ctx.shadowBlur = 22;
+            ctx.shadowOffsetY = 12;
+            roundRectPath2D(ctx, pad, pad + lipH, iw, ih, rr);
             ctx.fillStyle = casingLip;
             ctx.fill();
             ctx.restore();
 
-            // 2. Soft Apricot-Honey Outer Trim
-            roundRectPath2D(ctx, pad, pad, iw, ih, rr);
-            const outerGold = ctx.createLinearGradient(0, pad, 0, pad + ih);
-            outerGold.addColorStop(0, '#FCEBD0');
-            outerGold.addColorStop(0.5, '#C99C64');
-            outerGold.addColorStop(1, '#F0D3A8');
-            ctx.fillStyle = outerGold;
+            // 2. Solid 3D bottom lip + crisp dark contour
+            roundRectPath2D(ctx, pad - 1.5, pad + lipH - 1, iw + 3, ih + 2.5, rr + 1.5);
+            ctx.fillStyle = '#091A4A';
+            ctx.fill();
+            roundRectPath2D(ctx, pad, pad + lipH, iw, ih, rr);
+            ctx.fillStyle = casingLip;
             ctx.fill();
 
-            // 3. Plush Rounded Warm Wood / Velvet Outer Frame
-            const cIn = 1.8;
+            // 3. Glossy Sky-Highlight Outer Rim
+            roundRectPath2D(ctx, pad - 1.5, pad - 1.5, iw + 3, ih + 3, rr + 1.5);
+            ctx.fillStyle = '#091A4A';
+            ctx.fill();
+            roundRectPath2D(ctx, pad, pad, iw, ih, rr);
+            const outerRim = ctx.createLinearGradient(0, pad, 0, pad + ih);
+            outerRim.addColorStop(0, '#BCE6FF');
+            outerRim.addColorStop(0.5, '#59B0FF');
+            outerRim.addColorStop(1, '#2265D4');
+            ctx.fillStyle = outerRim;
+            ctx.fill();
+
+            // 4. Vibrant Glossy Outer Casing
+            const cIn = 3.2;
             roundRectPath2D(ctx, pad + cIn, pad + cIn, iw - cIn * 2, ih - cIn * 2, rr - cIn);
             const cg = ctx.createLinearGradient(0, pad, 0, pad + ih);
             cg.addColorStop(0, casingTop);
@@ -573,28 +575,28 @@ export class BrickOutArtCache {
             ctx.fillStyle = cg;
             ctx.fill();
 
-            // 4. Soft Honey-Cream Inner Collar
-            const goldIn = 9.0;
+            // 5. Golden Trim Collar framing the Inner Cream Sheet
+            const goldIn = 13;
             const gx = pad + goldIn;
-            const gy = pad + goldIn + 1;
+            const gy = pad + goldIn + 2;
             const gw = iw - goldIn * 2;
-            const gh = ih - goldIn * 2 - 1;
-            const gr = rr - 7.5;
+            const gh = ih - goldIn * 2 - 4;
+            const gr = rr - 10;
 
             roundRectPath2D(ctx, gx, gy, gw, gh, gr);
             const goldG = ctx.createLinearGradient(0, gy, 0, gy + gh);
-            goldG.addColorStop(0, '#FDF2DC');
-            goldG.addColorStop(0.5, '#DBB47E');
-            goldG.addColorStop(1, '#BA8E56');
+            goldG.addColorStop(0, '#FFF5CC');
+            goldG.addColorStop(0.5, '#FFCA45');
+            goldG.addColorStop(1, '#D48A18');
             ctx.fillStyle = goldG;
             ctx.fill();
 
-            // 5. Warm Sunlit Milk-Cream Inner Content Sheet
-            const wx = gx + 2.0;
-            const wy = gy + 2.0;
-            const ww = gw - 4.0;
-            const wh = gh - 4.0;
-            const wr = Math.max(14, gr - 2);
+            // 6. Bright Warm Cream-White Inner Content Sheet
+            const wx = gx + 3.0;
+            const wy = gy + 3.0;
+            const ww = gw - 6.0;
+            const wh = gh - 6.0;
+            const wr = Math.max(16, gr - 3);
 
             ctx.save();
             roundRectPath2D(ctx, wx, wy, ww, wh, wr);
@@ -605,11 +607,11 @@ export class BrickOutArtCache {
             ctx.fill();
             ctx.clip();
 
-            const topSh = ctx.createLinearGradient(0, wy, 0, wy + 16);
-            topSh.addColorStop(0, 'rgba(130, 84, 38, 0.09)');
-            topSh.addColorStop(1, 'rgba(130, 84, 38, 0)');
+            const topSh = ctx.createLinearGradient(0, wy, 0, wy + 18);
+            topSh.addColorStop(0, 'rgba(30, 64, 140, 0.08)');
+            topSh.addColorStop(1, 'rgba(30, 64, 140, 0)');
             ctx.fillStyle = topSh;
-            ctx.fillRect(wx, wy, ww, 16);
+            ctx.fillRect(wx, wy, ww, 18);
             ctx.restore();
         });
 
@@ -618,64 +620,78 @@ export class BrickOutArtCache {
     }
 
     /**
-     * Cozy Pillow-Rounded Warm Artisan Header Medallion (replaces stiff spiky octagonal chamfer plaque!).
+     * Royal-Match Plump 3D Glossy Header Ribbon Plaque (vivid Ruby / Sunny-Gold / Sky-Azure!).
      */
     public get3DRibbonBannerTex(
         w: number,
         h: number,
         variant: 'crimson' | 'gold' | 'azure'
     ): Laya.Texture | null {
-        const qw = Math.max(160, Math.round(w));
-        const qh = Math.max(44, Math.round(h));
-        const key = `v4_cozy|${qw}x${qh}|${variant}`;
+        const qw = Math.max(180, Math.round(w));
+        const qh = Math.max(52, Math.round(h));
+        const key = `v5_iaa|${qw}x${qh}|${variant}`;
         const cached = this._ribbonBanners.get(key);
         if (cached) return cached;
 
         const palettes = {
             crimson: {
-                top: '#BA4B5C',
-                mid: '#943140',
-                bot: '#6E202C',
-                goldTop: '#FFF1D6',
-                goldBot: '#D8A86C',
+                top: '#FF667C',
+                mid: '#EB2848',
+                bot: '#BA1231',
+                lip: '#78081C',
+                goldTop: '#FFF6D6',
+                goldBot: '#FFBF3B',
             },
             gold: {
-                top: '#785038',
-                mid: '#5C3A26',
-                bot: '#42281A',
-                goldTop: '#FFF2D6',
-                goldBot: '#D9AA6A',
+                top: '#FFE066',
+                mid: '#FFAC1C',
+                bot: '#E07B00',
+                lip: '#8F4600',
+                goldTop: '#FFFFFF',
+                goldBot: '#FFE08A',
             },
             azure: {
-                top: '#5A7080',
-                mid: '#435666',
-                bot: '#31404D',
-                goldTop: '#FFF1D6',
-                goldBot: '#CFA46E',
+                top: '#5CC8FF',
+                mid: '#238AF5',
+                bot: '#135CC4',
+                lip: '#0B357A',
+                goldTop: '#EBF8FF',
+                goldBot: '#7CC6FF',
             },
         };
         const p = palettes[variant];
         const scale = 2;
-        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + 12) * scale, (ctx) => {
+        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + 14) * scale, (ctx) => {
             ctx.scale(scale, scale);
 
-            const bx = 20;
-            const bw = qw - 40;
+            const bx = 14;
+            const bw = qw - 28;
             const by = 4;
             const bh = qh - 4;
             const pillR = bh * 0.5;
 
-            // Soft warm diffused shadow
+            // Soft drop shadow
             ctx.save();
-            ctx.shadowColor = 'rgba(36, 18, 6, 0.36)';
-            ctx.shadowBlur = 11;
-            ctx.shadowOffsetY = 5;
-            roundRectPath2D(ctx, bx, by, bw, bh, pillR);
-            ctx.fillStyle = p.bot;
+            ctx.shadowColor = 'rgba(8, 22, 64, 0.42)';
+            ctx.shadowBlur = 12;
+            ctx.shadowOffsetY = 7;
+            roundRectPath2D(ctx, bx, by + 5, bw, bh, pillR);
+            ctx.fillStyle = p.lip;
             ctx.fill();
             ctx.restore();
 
-            // Soft Cream-Apricot Gold Outer Rim
+            // Dark contour + 3D bottom lip
+            roundRectPath2D(ctx, bx - 1.5, by + 4, bw + 3, bh + 2, pillR + 1.5);
+            ctx.fillStyle = '#0A1C4C';
+            ctx.fill();
+            roundRectPath2D(ctx, bx, by + 5, bw, bh, pillR);
+            ctx.fillStyle = p.lip;
+            ctx.fill();
+
+            // Outer bright bezel
+            roundRectPath2D(ctx, bx - 1.5, by - 1.5, bw + 3, bh + 3, pillR + 1.5);
+            ctx.fillStyle = '#0A1C4C';
+            ctx.fill();
             roundRectPath2D(ctx, bx, by, bw, bh, pillR);
             const gg = ctx.createLinearGradient(0, by, 0, by + bh);
             gg.addColorStop(0, p.goldTop);
@@ -684,34 +700,25 @@ export class BrickOutArtCache {
             ctx.fillStyle = gg;
             ctx.fill();
 
-            // Plush Warm Enamel Core
-            const inPad = 2.2;
+            // Glossy candy fill
+            const inPad = 3.0;
             ctx.save();
-            roundRectPath2D(ctx, bx + inPad, by + inPad, bw - inPad * 2, bh - inPad * 2, Math.max(8, pillR - inPad));
+            roundRectPath2D(ctx, bx + inPad, by + inPad, bw - inPad * 2, bh - inPad * 2, Math.max(10, pillR - inPad));
             const bg = ctx.createLinearGradient(0, by + inPad, 0, by + bh - inPad);
             bg.addColorStop(0, p.top);
-            bg.addColorStop(0.55, p.mid);
+            bg.addColorStop(0.52, p.mid);
             bg.addColorStop(1, p.bot);
             ctx.fillStyle = bg;
             ctx.fill();
             ctx.clip();
 
-            // Gentle sunlit top blush
-            const blush = ctx.createRadialGradient(qw * 0.5, by, 6, qw * 0.5, by, bw * 0.45);
-            blush.addColorStop(0, 'rgba(255, 246, 224, 0.22)');
-            blush.addColorStop(1, 'rgba(255, 246, 224, 0)');
-            ctx.fillStyle = blush;
-            ctx.fillRect(bx, by, bw, bh * 0.65);
+            // Top glossy candy shine arc
+            const shine = ctx.createLinearGradient(0, by + inPad, 0, by + bh * 0.55);
+            shine.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
+            shine.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = shine;
+            ctx.fillRect(bx, by + inPad, bw, bh * 0.48);
             ctx.restore();
-
-            // Twin soft cream pearl dot accents (left & right — cozy & warm!)
-            for (const dx of [bx + 24, bx + bw - 24]) {
-                const dy = by + bh * 0.5;
-                ctx.fillStyle = p.goldTop;
-                ctx.beginPath();
-                ctx.arc(dx, dy, 3.2, 0, Math.PI * 2);
-                ctx.fill();
-            }
         });
 
         if (tex) this._ribbonBanners.set(key, tex);
@@ -719,82 +726,96 @@ export class BrickOutArtCache {
     }
 
     /**
-     * Theme-Harmonious Boutique Horology Crest Shield for In-Game Hero `MOVES (步数)` Counter!
+     * Royal-Match High-Contrast Hero Moves Shield (Crisp Cream-White Body + Cobalt/Crimson Header + Gold Rim!)
      */
     public get3DShieldMedallionTex(
         w: number,
         h: number,
         danger: boolean,
-        faceTopHex = '#23325E',
-        faceBotHex = '#0E1630',
-        goldTopHex = '#FCECC4',
-        goldBotHex = '#AD8038'
+        _faceTopHex = '#FFFFFF',
+        _faceBotHex = '#EEF5FF',
+        goldTopHex = '#FFF6CC',
+        goldBotHex = '#F5A623'
     ): Laya.Texture | null {
         const qw = Math.max(96, Math.round(w));
-        const qh = Math.max(68, Math.round(h));
-        const key = `v3|${qw}x${qh}|${danger ? 1 : 0}|${faceTopHex}|${faceBotHex}|${goldTopHex}`;
+        const qh = Math.max(76, Math.round(h));
+        const key = `v4_iaa|${qw}x${qh}|${danger ? 1 : 0}|${goldTopHex}`;
         const cached = this._shieldTexes.get(key);
         if (cached) return cached;
         if (this._shieldTexes.size > 24) this._shieldTexes.clear();
 
         const scale = 2;
-        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + 10) * scale, (ctx) => {
+        const tex = bakeCanvasToLayaTexture(qw * scale, (qh + 12) * scale, (ctx) => {
             ctx.scale(scale, scale);
-            const traceCozyBadge = (ox: number, oy: number, inset: number) => {
-                const l = 7 + inset + ox;
-                const r = qw - 7 - inset + ox;
-                const t = 5 + inset + oy;
+            const traceBadge = (ox: number, oy: number, inset: number) => {
+                const l = 6 + inset + ox;
+                const r = qw - 6 - inset + ox;
+                const t = 4 + inset + oy;
                 const b = qh - 4 - inset + oy;
                 const bw = r - l;
                 const bh = b - t;
-                const topR = Math.max(8, 20 - inset * 0.6);
-                const botR = Math.max(12, 30 - inset * 0.7);
+                const topR = Math.max(10, 22 - inset * 0.6);
+                const botR = Math.max(16, 36 - inset * 0.7);
                 selectiveRoundRectPath2D(ctx, l, t, bw, bh, topR, topR, botR, botR);
             };
 
+            // Shadow + 3D bottom lip
             ctx.save();
-            ctx.shadowColor = 'rgba(34, 16, 6, 0.38)';
+            ctx.shadowColor = 'rgba(8, 22, 64, 0.45)';
             ctx.shadowBlur = 12;
-            ctx.shadowOffsetY = 5;
-            traceCozyBadge(0, 2, 0);
-            ctx.fillStyle = danger ? '#5C1B26' : '#2D1A10';
+            ctx.shadowOffsetY = 7;
+            traceBadge(0, 5, 0);
+            ctx.fillStyle = danger ? '#7D0B21' : '#8F5008';
             ctx.fill();
             ctx.restore();
 
-            // Soft Apricot-Gold Rounded Collar
-            traceCozyBadge(0, 0, 0);
+            traceBadge(0, 5, -1.2);
+            ctx.fillStyle = '#0A1C4C';
+            ctx.fill();
+            traceBadge(0, 5, 0);
+            ctx.fillStyle = danger ? '#9E122C' : '#B86A0B';
+            ctx.fill();
+
+            // Outer contour + Sunny-Gold Bezel
+            traceBadge(0, 0, -1.2);
+            ctx.fillStyle = '#0A1C4C';
+            ctx.fill();
+            traceBadge(0, 0, 0);
             const rimG = ctx.createLinearGradient(0, 4, 0, qh);
             rimG.addColorStop(0, goldTopHex);
             rimG.addColorStop(0.5, goldBotHex);
-            rimG.addColorStop(1, goldTopHex);
+            rimG.addColorStop(1, '#FFF3B0');
             ctx.fillStyle = rimG;
             ctx.fill();
 
-            // Plush Warm Satin Core
+            // Crisp Cream-White (or Pulsing Coral-Red) Shield Face
             ctx.save();
-            traceCozyBadge(0, 0, 2.2);
+            traceBadge(0, 0, 3.6);
             const faceG = ctx.createLinearGradient(0, 8, 0, qh - 4);
             if (danger) {
-                faceG.addColorStop(0, '#BA4B5C');
-                faceG.addColorStop(1, '#7A2433');
+                faceG.addColorStop(0, '#FF5C73');
+                faceG.addColorStop(1, '#CC1432');
             } else {
-                faceG.addColorStop(0, faceTopHex);
-                faceG.addColorStop(1, faceBotHex);
+                faceG.addColorStop(0, '#FFFFFF');
+                faceG.addColorStop(1, '#E8F2FF');
             }
             ctx.fillStyle = faceG;
             ctx.fill();
             ctx.clip();
 
-            const rad = ctx.createRadialGradient(qw * 0.5, 10, 6, qw * 0.5, 16, qw * 0.65);
-            rad.addColorStop(0, 'rgba(255, 242, 214, 0.20)');
-            rad.addColorStop(1, 'rgba(255, 242, 214, 0)');
-            ctx.fillStyle = rad;
-            ctx.fillRect(0, 0, qw, qh * 0.65);
-
-            ctx.fillStyle = 'rgba(36, 16, 6, 0.16)';
-            ctx.fillRect(0, 0, qw, 28);
-            ctx.fillStyle = 'rgba(255, 236, 198, 0.22)';
-            ctx.fillRect(14, 28, qw - 28, 1.0);
+            // Vibrant Top Header Band (`步数`)
+            const hdrG = ctx.createLinearGradient(0, 6, 0, 34);
+            if (danger) {
+                hdrG.addColorStop(0, '#B80E2B');
+                hdrG.addColorStop(1, '#85081E');
+            } else {
+                hdrG.addColorStop(0, '#389BFF');
+                hdrG.addColorStop(1, '#1962D6');
+            }
+            ctx.fillStyle = hdrG;
+            ctx.fillRect(0, 0, qw, 34);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+            ctx.fillRect(14, 9, qw - 28, 3);
             ctx.restore();
         });
 
@@ -859,33 +880,72 @@ export class BrickOutArtCache {
     }
 
     /**
-     * Theme-Harmonious Boutique Satin Booster Pedestal (replaces bright blue cartoon plastic block!).
+     * Color-Block-Jam / Royal-Match Glossy Cream-White 3D Booster Toy Pedestal!
      */
     public get3DBoosterPedestalTex(
         w: number,
         h: number,
         armed: boolean,
         locked: boolean,
-        topHex = '#233463',
-        botHex = '#111A36',
-        lipHex = '#070C1C',
-        goldTop = '#FCECC4',
-        goldBot = '#AD8038'
+        _topHex = '#FFFFFF',
+        _botHex = '#E5F1FF',
+        _lipHex = '#1B4EA8',
+        _goldTop = '#B8E0FF',
+        _goldBot = '#59A6FF'
     ): Laya.Texture | null {
         const qw = Math.max(48, Math.round(w));
         const qh = Math.max(48, Math.round(h));
-        const key = `v3|${qw}x${qh}|${armed ? 1 : 0}|${locked ? 1 : 0}|${topHex}|${botHex}|${goldTop}`;
+        const key = `v4_iaa|${qw}x${qh}|${armed ? 1 : 0}|${locked ? 1 : 0}`;
         const cached = this._pedestalTexes.get(key);
         if (cached) return cached;
         if (this._pedestalTexes.size > 32) this._pedestalTexes.clear();
 
         if (armed) {
-            return this.get3DCushionCardTex(qw, qh, 24, '#BA4B5C', '#7D2837', '#4A141E', '#FFF1D6', '#D8A86C', 4, 2.8, false);
+            return this.get3DCushionCardTex(
+                qw,
+                qh,
+                26,
+                '#FF6B7F',
+                '#E02042',
+                '#8F0D24',
+                '#FFD6DC',
+                '#FF8FA3',
+                7,
+                3.2,
+                true,
+                '#590615'
+            );
         }
         if (locked) {
-            return this.get3DCushionCardTex(qw, qh, 24, '#594439', '#423128', '#2B1F19', '#A88E7C', '#735E50', 3, 2.2, false);
+            return this.get3DCushionCardTex(
+                qw,
+                qh,
+                26,
+                '#7290BA',
+                '#506C94',
+                '#2D4266',
+                '#A6C1E3',
+                '#6F8EB8',
+                5,
+                2.6,
+                false,
+                '#1B2C4A'
+            );
         }
-        const tex = this.get3DCushionCardTex(qw, qh, 24, topHex, botHex, lipHex, goldTop, goldBot, 4, 2.8, false);
+        const tex = this.get3DCushionCardTex(
+            qw,
+            qh,
+            26,
+            '#FFFFFF',
+            '#E3F0FF',
+            '#1D4FA8',
+            '#FFFFFF',
+            '#82C4FF',
+            8,
+            3.2,
+            true,
+            '#0D2866'
+        );
         if (tex) this._pedestalTexes.set(key, tex);
         return tex;
     }
@@ -950,8 +1010,8 @@ export class BrickOutArtCache {
     }
 
     /**
-     * Boutique Jewel-Anodized Satin CTA Button with Brushed Champagne-Gold Collar & Inset Filigree!
-     * Zero milky Web-2.0 plastic dome, zero jellybean oval blob!
+     * Signature Top-Grossing IAA 3D Glossy Candy CTA Button (Royal Match / Color Block Jam / Screw Jam!)
+     * Thick chunky 3D bottom lip + dark crisp contour + juicy glossy dome highlight + upper-left jelly bean glint!
      */
     public getGlossyButtonTex(
         w: number,
@@ -960,95 +1020,108 @@ export class BrickOutArtCache {
         midHex: string,
         botHex: string,
         lipHex: string,
-        glossAlpha = 0.16,
+        glossAlpha = 0.35,
         pressed = false,
-        _contourHex = '#09122E'
+        contourHex = '#091A4A'
     ): Laya.Texture | null {
         const qw = Math.max(24, Math.round(w));
         const qh = Math.max(24, Math.round(h));
-        const key = `v3|${qw}x${qh}|${topHex}|${midHex}|${botHex}|${lipHex}|${glossAlpha}|${pressed ? 1 : 0}`;
+        const key = `v4_iaa|${qw}x${qh}|${topHex}|${midHex}|${botHex}|${lipHex}|${glossAlpha}|${pressed ? 1 : 0}|${contourHex}`;
         const cached = this._glossyButtons.get(key);
         if (cached) return cached;
 
-        if (this._glossyButtons.size > 72) {
+        if (this._glossyButtons.size > 84) {
             this._glossyButtons.clear();
         }
 
         const scale = 2;
-        const maxLip = qw >= 180 && qh >= 68 ? 4.2 : 3.0;
-        const lipH = pressed ? 1.2 : maxLip;
-        const yShift = pressed ? maxLip - 1.2 : 0;
-        const totalH = qh + maxLip + 5;
-        const radius = Math.min(26, qh * 0.44);
+        const maxLip = qw >= 220 && qh >= 84 ? 10 : qw >= 120 && qh >= 54 ? 6.5 : 4.5;
+        const lipH = pressed ? 2.0 : maxLip;
+        const yShift = pressed ? maxLip - 2.0 : 0;
+        const totalH = qh + maxLip + 8;
+        const radius = Math.min(34, qh * 0.44);
 
         const tex = bakeCanvasToLayaTexture(qw * scale, totalH * scale, (ctx) => {
             ctx.scale(scale, scale);
-            const pad = 2.5;
+            const pad = 3.0;
             const iw = qw - pad * 2;
             const ih = qh - pad * 2;
             const rr = Math.min(radius, iw * 0.48, ih * 0.48);
             const cy = pad + yShift;
 
-            // 1. Soft warm diffused studio shadow
+            // 1. Grounded drop shadow
             if (!pressed) {
                 ctx.save();
-                ctx.shadowColor = 'rgba(38, 18, 6, 0.34)';
-                ctx.shadowBlur = 12;
-                ctx.shadowOffsetY = lipH + 2;
+                ctx.shadowColor = 'rgba(6, 18, 52, 0.44)';
+                ctx.shadowBlur = 14;
+                ctx.shadowOffsetY = lipH + 3.5;
                 roundRectPath2D(ctx, pad, cy, iw, ih, rr);
                 ctx.fillStyle = lipHex;
                 ctx.fill();
                 ctx.restore();
             }
 
-            // 2. Soft Pillow Elevation Lip
+            // 2. Dark crisp outer contour + thick 3D bottom extrusion lip
+            roundRectPath2D(ctx, pad - 1.5, cy + lipH - 1.0, iw + 3.0, ih + 2.5, rr + 1.5);
+            ctx.fillStyle = contourHex;
+            ctx.fill();
             roundRectPath2D(ctx, pad, cy + lipH, iw, ih, rr);
             ctx.fillStyle = lipHex;
             ctx.fill();
 
-            // 3. Soft Apricot-Cream Warm Rim
+            // 3. Dark contour + luminous top-bright bezel rim
+            roundRectPath2D(ctx, pad - 1.5, cy - 1.5, iw + 3.0, ih + 3.0, rr + 1.5);
+            ctx.fillStyle = contourHex;
+            ctx.fill();
             roundRectPath2D(ctx, pad, cy, iw, ih, rr);
             const bezelG = ctx.createLinearGradient(0, cy, 0, cy + ih);
-            bezelG.addColorStop(0, '#FFF1D6');
-            bezelG.addColorStop(0.55, '#CCA068');
-            bezelG.addColorStop(1, '#F0D3A6');
+            bezelG.addColorStop(0, '#FFFFFF');
+            bezelG.addColorStop(0.5, topHex);
+            bezelG.addColorStop(1, botHex);
             ctx.fillStyle = bezelG;
             ctx.fill();
 
-            // 4. Plush Warm Satin Cap
-            const bIn = 1.5;
+            // 4. Juicy Candy Face Fill
+            const bIn = 2.6;
             const inX = pad + bIn;
             const inY = cy + bIn;
             const inW = iw - bIn * 2;
             const inH = ih - bIn * 2;
-            const inR = Math.max(6, rr - bIn);
+            const inR = Math.max(8, rr - bIn * 0.8);
 
             ctx.save();
             roundRectPath2D(ctx, inX, inY, inW, inH, inR);
             const grad = ctx.createLinearGradient(0, inY, 0, inY + inH);
             grad.addColorStop(0, topHex);
-            grad.addColorStop(0.52, midHex);
+            grad.addColorStop(0.55, midHex);
             grad.addColorStop(1, botHex);
             ctx.fillStyle = grad;
             ctx.fill();
             ctx.clip();
 
-            // Soft sunlit top pillow glow
+            // 5. Classic Glossy Candy Dome Reflection across upper 46%
             if (glossAlpha > 0.02) {
-                const rad = ctx.createRadialGradient(inX + inW * 0.5, inY, 6, inX + inW * 0.5, inY, Math.max(64, inW * 0.62));
-                rad.addColorStop(0, `rgba(255, 250, 236, ${Math.min(0.28, glossAlpha * 0.85).toFixed(2)})`);
-                rad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                ctx.fillStyle = rad;
-                ctx.fillRect(inX, inY, inW, inH * 0.72);
+                const domeG = ctx.createLinearGradient(0, inY, 0, inY + inH * 0.5);
+                domeG.addColorStop(0, `rgba(255, 255, 255, ${Math.min(0.46, glossAlpha * 1.2).toFixed(2)})`);
+                domeG.addColorStop(0.82, `rgba(255, 255, 255, ${Math.min(0.16, glossAlpha * 0.45).toFixed(2)})`);
+                domeG.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = domeG;
+                roundRectPath2D(ctx, inX + 4, inY + 2, inW - 8, inH * 0.44, Math.max(6, inR * 0.72));
+                ctx.fill();
 
-                const spec = ctx.createLinearGradient(inX, 0, inX + inW, 0);
-                spec.addColorStop(0, 'rgba(255, 255, 255, 0)');
-                spec.addColorStop(0.2, 'rgba(255, 250, 235, 0.56)');
-                spec.addColorStop(0.8, 'rgba(255, 250, 235, 0.56)');
-                spec.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                ctx.fillStyle = spec;
-                ctx.fillRect(inX + inR * 0.4, inY + 0.5, Math.max(6, inW - inR * 0.8), 1.4);
+                // Crisp upper-left jelly bean specular glint
+                if (inW >= 80 && inH >= 38) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+                    ctx.beginPath();
+                    ctx.ellipse(inX + Math.min(26, inR * 0.9), inY + 9, 10, 3.6, -0.22, 0, Math.PI * 2);
+                    ctx.fill();
+                }
             }
+
+            // Soft bottom bounce reflection
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+            roundRectPath2D(ctx, inX + inR * 0.5, inY + inH - 5, Math.max(8, inW - inR), 3.2, 1.6);
+            ctx.fill();
             ctx.restore();
         });
 
@@ -1057,117 +1130,153 @@ export class BrickOutArtCache {
     }
 
     /**
-     * Cozy Sunlit Handcrafted Hero Title (`块块滑出去 · BRICK OUT`, 560x138)
-     * Warm WenKai calligraphic craft + plump toy-stud beads + pillowy cocoa pill plaque!
+     * Showstopping Giant 3D Candy-Toy Hero Logo (`块块滑出去`, 660x172)
+     * 4 playful tilted 3D LEGO mini-blocks + HUGE 82px Black Rounded 3D lettering + white sticker rim + golden candy glow!
      */
     public getHeroLogo(): Laya.Texture | null {
         if (this._heroLogoTex) return this._heroLogoTex;
-        const lw = 560;
-        const lh = 138;
+        const lw = 660;
+        const lh = 172;
         const scale = 2;
         this._heroLogoTex = bakeCanvasToLayaTexture(lw * scale, lh * scale, (ctx) => {
             ctx.scale(scale, scale);
             const cx = lw * 0.5;
+            const ty = 86;
 
-            // 1. Soft Golden-Hour Peach-Honey Aura behind title
-            const aura = ctx.createRadialGradient(cx, 62, 12, cx, 62, 248);
-            aura.addColorStop(0, 'rgba(255, 228, 176, 0.28)');
-            aura.addColorStop(0.55, 'rgba(244, 196, 134, 0.09)');
-            aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            // 1. Radiant Sunny Glow Aura behind logo
+            const aura = ctx.createRadialGradient(cx, ty, 18, cx, ty, 290);
+            aura.addColorStop(0, 'rgba(255, 248, 200, 0.46)');
+            aura.addColorStop(0.52, 'rgba(130, 214, 255, 0.16)');
+            aura.addColorStop(1, 'rgba(255, 255, 255, 0)');
             ctx.fillStyle = aura;
             ctx.fillRect(0, 0, lw, lh);
 
-            // 2. Plump Handcrafted Pastel Toy-Stud Beads flanking the title (cozy & tactile!)
-            const drawToyBead = (jx: number, jy: number, r: number, cTop: string, cBot: string) => {
+            // 2. 4 Playful Tilted 3D LEGO Mini-Bricks peeking behind the logo corners!
+            const drawMiniBlock = (
+                bx: number,
+                by: number,
+                sz: number,
+                rot: number,
+                topC: string,
+                botC: string,
+                lipC: string
+            ) => {
                 ctx.save();
-                ctx.shadowColor = 'rgba(38, 18, 6, 0.34)';
-                ctx.shadowBlur = 6;
-                ctx.shadowOffsetY = 2.5;
-                ctx.beginPath();
-                ctx.arc(jx, jy, r, 0, Math.PI * 2);
-                const jg = ctx.createLinearGradient(jx - r, jy - r, jx + r, jy + r);
-                jg.addColorStop(0, cTop);
-                jg.addColorStop(1, cBot);
-                ctx.fillStyle = jg;
+                ctx.translate(bx, by);
+                ctx.rotate(rot);
+                ctx.shadowColor = 'rgba(8, 24, 72, 0.42)';
+                ctx.shadowBlur = 8;
+                ctx.shadowOffsetY = 5;
+
+                // 3D base + contour
+                roundRectPath2D(ctx, -sz * 0.5 - 1.5, -sz * 0.5 + 4, sz + 3, sz + 2, 11);
+                ctx.fillStyle = '#0A1D52';
                 ctx.fill();
-                ctx.lineWidth = 1.6;
-                ctx.strokeStyle = '#FFF5E0';
-                ctx.stroke();
+                roundRectPath2D(ctx, -sz * 0.5, -sz * 0.5 + 4.5, sz, sz, 10);
+                ctx.fillStyle = lipC;
+                ctx.fill();
 
                 ctx.shadowColor = 'transparent';
+                roundRectPath2D(ctx, -sz * 0.5 - 1.5, -sz * 0.5 - 1.5, sz + 3, sz + 3, 11);
+                ctx.fillStyle = '#0A1D52';
+                ctx.fill();
+                roundRectPath2D(ctx, -sz * 0.5, -sz * 0.5, sz, sz, 10);
+                const bg = ctx.createLinearGradient(0, -sz * 0.5, 0, sz * 0.5);
+                bg.addColorStop(0, topC);
+                bg.addColorStop(1, botC);
+                ctx.fillStyle = bg;
+                ctx.fill();
+
+                // Glossy LEGO circular stud in center
+                const sr = sz * 0.27;
                 ctx.beginPath();
-                ctx.arc(jx - r * 0.28, jy - r * 0.28, r * 0.32, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+                ctx.arc(0, 2.2, sr, 0, Math.PI * 2);
+                ctx.fillStyle = lipC;
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(0, -0.5, sr, 0, Math.PI * 2);
+                ctx.fillStyle = topC;
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(-sr * 0.28, -sr * 0.35, sr * 0.32, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
                 ctx.fill();
                 ctx.restore();
             };
 
-            drawToyBead(64, 57, 10.5, '#FF8FA3', '#E04862');
-            drawToyBead(92, 57, 8.2, '#6CE5A8', '#22A86B');
-            drawToyBead(lw - 92, 57, 8.2, '#7CD4FF', '#288EE0');
-            drawToyBead(lw - 64, 57, 10.5, '#FFE680', '#E39D24');
+            drawMiniBlock(56, 56, 42, -0.24, '#FF6677', '#E01E38', '#8F0C1E');
+            drawMiniBlock(94, 120, 34, 0.18, '#52E87A', '#1BB848', '#0D752A');
+            drawMiniBlock(lw - 56, 56, 42, 0.24, '#5CD0FF', '#1986F0', '#0D4B9C');
+            drawMiniBlock(lw - 94, 120, 34, -0.2, '#FFE054', '#F5A300', '#9E5C00');
 
-            // 3. Warm Handcrafted WenKai Master Title: `块块滑出去`
-            const font = `700 54px ${resolveBrickSerifFont()}`;
+            // 3. GIANT 82px Chunky 3D Sticker Master Title: `块块滑出去`
+            const title = '块块滑出去';
+            const font = `900 84px ${resolveBrickSerifFont()}`;
             ctx.font = font;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
             ctx.miterLimit = 2;
-            const title = '块块滑出去';
-            const ty = 55;
 
-            // Soft warm espresso shadow
+            // Grounded ambient drop shadow
             ctx.save();
-            ctx.shadowColor = 'rgba(38, 18, 6, 0.52)';
-            ctx.shadowBlur = 14;
-            ctx.shadowOffsetY = 5;
-            ctx.fillStyle = 'rgba(54, 28, 12, 0.65)';
-            ctx.fillText(title, cx, ty + 2);
+            ctx.shadowColor = 'rgba(6, 20, 64, 0.56)';
+            ctx.shadowBlur = 18;
+            ctx.shadowOffsetY = 12;
+            ctx.lineWidth = 17;
+            ctx.strokeStyle = '#0A1E56';
+            ctx.strokeText(title, cx, ty + 8);
             ctx.restore();
 
-            // Gentle toasted-caramel tactile relief
-            for (let d = 2; d >= 1; d--) {
-                ctx.fillStyle = d === 2 ? '#593318' : '#8C5932';
-                ctx.fillText(title, cx, ty + d * 1.1);
+            // Thick 3D deep-cobalt/caramel bottom extrusion block (9 steps!)
+            ctx.lineWidth = 17;
+            for (let d = 9; d >= 1; d--) {
+                ctx.strokeStyle = d >= 6 ? '#0A1F5C' : '#14388F';
+                ctx.fillStyle = d >= 6 ? '#0A1F5C' : '#14388F';
+                ctx.strokeText(title, cx, ty + d);
+                ctx.fillText(title, cx, ty + d);
             }
 
-            // Warm Cream-Butter to Soft Honey-Gold Face
-            const faceGrad = ctx.createLinearGradient(0, ty - 26, 0, ty + 24);
-            faceGrad.addColorStop(0, '#FFFFFF');
-            faceGrad.addColorStop(0.45, '#FFF6E4');
-            faceGrad.addColorStop(0.85, '#F7D79C');
-            faceGrad.addColorStop(1, '#FCE8BC');
+            // Crisp dark-navy outer contour
+            ctx.lineWidth = 17;
+            ctx.strokeStyle = '#0D266B';
+            ctx.strokeText(title, cx, ty);
+
+            // Signature bright pure-white sticker rim inside dark contour!
+            ctx.lineWidth = 7.5;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.strokeText(title, cx, ty);
+
+            // Vivid Sunshine-Gold Candy Gradient Face!
+            const faceGrad = ctx.createLinearGradient(0, ty - 42, 0, ty + 38);
+            faceGrad.addColorStop(0, '#FFFDF0');
+            faceGrad.addColorStop(0.32, '#FFEE85');
+            faceGrad.addColorStop(0.72, '#FFC21C');
+            faceGrad.addColorStop(1, '#FF8C00');
             ctx.fillStyle = faceGrad;
             ctx.fillText(title, cx, ty);
 
-            // 4. Pill-Rounded Warm Cocoa Subtitle Plaque (`B R I C K   O U T` in cozy Fredoka!)
-            const bw = 186;
-            const bh = 26;
-            const bx = cx - bw * 0.5;
-            const by = 100;
-
-            ctx.save();
-            ctx.shadowColor = 'rgba(38, 18, 6, 0.34)';
-            ctx.shadowBlur = 7;
-            ctx.shadowOffsetY = 2.5;
-            roundRectPath2D(ctx, bx, by, bw, bh, bh * 0.5);
-            ctx.fillStyle = 'rgba(66, 42, 28, 0.88)';
-            ctx.fill();
-            ctx.restore();
-
-            roundRectPath2D(ctx, bx, by, bw, bh, bh * 0.5);
-            const rimG = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
-            rimG.addColorStop(0, '#E3BA82');
-            rimG.addColorStop(0.5, '#FFF2D6');
-            rimG.addColorStop(1, '#CFA066');
-            ctx.lineWidth = 1.3;
-            ctx.strokeStyle = rimG;
-            ctx.stroke();
-
-            ctx.font = `700 12px ${resolveBrickNumFont()}`;
-            ctx.fillStyle = '#FFF2D6';
-            ctx.fillText('B R I C K   O U T', cx, by + bh * 0.52);
+            // Crisp 4-point toy sparkles twinkling around title
+            const drawSparkle = (sx: number, sy: number, r: number) => {
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.moveTo(sx, sy - r);
+                ctx.quadraticCurveTo(sx + r * 0.18, sy - r * 0.18, sx + r, sy);
+                ctx.quadraticCurveTo(sx + r * 0.18, sy + r * 0.18, sx, sy + r);
+                ctx.quadraticCurveTo(sx - r * 0.18, sy + r * 0.18, sx - r, sy);
+                ctx.quadraticCurveTo(sx - r * 0.18, sy - r * 0.18, sx, sy - r);
+                ctx.closePath();
+                ctx.fill();
+            };
+            drawSparkle(118, 34, 11);
+            drawSparkle(lw - 114, 30, 12);
+            drawSparkle(156, 134, 7.5);
+            drawSparkle(lw - 148, 132, 8.5);
         });
         return this._heroLogoTex;
     }
@@ -2205,61 +2314,66 @@ export class BrickOutArtCache {
         const cached = this._backdrops.get(themeId);
         if (cached) return cached;
         const spec = WORKSHOP_THEME_MAP[themeId] ?? WORKSHOP_THEME_MAP.lego_midnight;
+        const isSky = themeId === 'lego_midnight';
         const isNight = themeId === 'obsidian_star';
         const tex = bakeCanvasToLayaTexture(720, 1280, (ctx, w, h) => {
-            // 1. Cozy Sunlit Atelier Backdrop Gradient (warm, enveloping, zero harsh black void!)
+            // 1. Vibrant Sunny Sky-Royal / Theme Vertical Gradient
             const lin = ctx.createLinearGradient(0, 0, 0, h);
             lin.addColorStop(0, spec.backdropTop);
-            lin.addColorStop(0.5, spec.panelTop);
+            lin.addColorStop(0.52, spec.panelTop);
             lin.addColorStop(1, spec.backdropBot);
             ctx.fillStyle = lin;
             ctx.fillRect(0, 0, w, h);
 
-            // 2. Warm Golden-Hour Window Glow from Upper-Center & Soft Cozy Edge Vignette
-            const sunLight = ctx.createRadialGradient(w * 0.48, h * 0.16, 24, w * 0.5, h * 0.28, w * 0.96);
-            sunLight.addColorStop(0, isNight ? 'rgba(156, 194, 255, 0.20)' : 'rgba(255, 234, 188, 0.24)');
-            sunLight.addColorStop(0.52, isNight ? 'rgba(92, 134, 224, 0.06)' : 'rgba(244, 198, 138, 0.08)');
-            sunLight.addColorStop(1, 'rgba(22, 10, 4, 0.34)');
-            ctx.fillStyle = sunLight;
-            ctx.fillRect(0, 0, w, h);
-
-            // 3. Soft Feathered Afternoon Window Sunbeams fading seamlessly to zero (ZERO horizontal cutoff seam!)
+            // 2. Signature Top-Grossing IAA 16-Ray Soft Radial Sunburst (Royal Match / Color Block Jam!)
+            const cx = w * 0.5;
+            const cy = h * 0.36;
+            const rayR = Math.hypot(w, h);
             ctx.save();
-            const beamGrad = ctx.createLinearGradient(0, 0, 0, h * 0.74);
-            beamGrad.addColorStop(0, isNight ? 'rgba(196, 220, 255, 0.055)' : 'rgba(255, 242, 212, 0.085)');
-            beamGrad.addColorStop(0.55, isNight ? 'rgba(196, 220, 255, 0.02)' : 'rgba(255, 240, 206, 0.035)');
-            beamGrad.addColorStop(1, 'rgba(255, 240, 206, 0)');
-            ctx.fillStyle = beamGrad;
-            const beams: Array<[number, number, number]> = [
-                [90, 175, 230],
-                [320, 210, 280],
-                [560, 150, 210],
-            ];
-            for (const [bx, bw, slant] of beams) {
+            const rayMask = ctx.createRadialGradient(cx, cy, 40, cx, cy, rayR * 0.78);
+            rayMask.addColorStop(0, isSky ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 244, 214, 0.09)');
+            rayMask.addColorStop(0.55, isSky ? 'rgba(220, 244, 255, 0.065)' : 'rgba(255, 236, 200, 0.04)');
+            rayMask.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = rayMask;
+            const rayCount = 16;
+            for (let i = 0; i < rayCount; i++) {
+                const a0 = (i * 2 * Math.PI) / rayCount;
+                const a1 = a0 + Math.PI / rayCount;
                 ctx.beginPath();
-                ctx.moveTo(bx, 0);
-                ctx.lineTo(bx + bw, 0);
-                ctx.lineTo(bx + bw + slant, h * 0.74);
-                ctx.lineTo(bx + slant, h * 0.74);
+                ctx.moveTo(cx, cy);
+                ctx.arc(cx, cy, rayR, a0, a1);
                 ctx.closePath();
                 ctx.fill();
             }
             ctx.restore();
 
-            // 4. Dreamy Warm Peach-Cream Sunlit Bokeh Motes (cozy storybook depth!)
-            const bokehSeeds: Array<[number, number, number, string]> = [
-                [86, 162, 46, isNight ? 'rgba(186, 214, 255, 0.08)' : 'rgba(255, 232, 186, 0.12)'],
-                [636, 148, 54, isNight ? 'rgba(186, 214, 255, 0.08)' : 'rgba(255, 220, 176, 0.11)'],
-                [58, 490, 38, 'rgba(255, 236, 196, 0.09)'],
-                [664, 520, 44, 'rgba(255, 224, 182, 0.09)'],
-                [82, 890, 48, 'rgba(255, 232, 186, 0.08)'],
-                [642, 920, 42, 'rgba(255, 224, 182, 0.08)'],
-                [360, 1080, 62, 'rgba(255, 226, 178, 0.06)'],
+            // 3. Radiant Center-Upper Sunlit Halo (frames logo & center stage!)
+            const sunLight = ctx.createRadialGradient(cx, h * 0.24, 30, cx, h * 0.32, w * 0.82);
+            sunLight.addColorStop(
+                0,
+                isSky ? 'rgba(214, 245, 255, 0.36)' : isNight ? 'rgba(156, 194, 255, 0.22)' : 'rgba(255, 238, 194, 0.24)'
+            );
+            sunLight.addColorStop(0.58, isSky ? 'rgba(110, 200, 255, 0.10)' : 'rgba(255, 224, 172, 0.06)');
+            sunLight.addColorStop(1, isSky ? 'rgba(10, 34, 102, 0.26)' : 'rgba(18, 8, 4, 0.32)');
+            ctx.fillStyle = sunLight;
+            ctx.fillRect(0, 0, w, h);
+
+            // 4. Playful Subtle Floating Glossy Toy Bokeh Bubbles along margins
+            const bubbles: Array<[number, number, number, number]> = [
+                [64, 178, 34, 0.16],
+                [658, 168, 42, 0.15],
+                [50, 560, 28, 0.13],
+                [672, 608, 36, 0.13],
+                [88, 930, 44, 0.11],
+                [636, 956, 32, 0.11],
+                [146, 260, 14, 0.18],
+                [584, 246, 16, 0.18],
             ];
-            for (const [bx, by, br, bcol] of bokehSeeds) {
-                const bg = ctx.createRadialGradient(bx, by, 2, bx, by, br);
-                bg.addColorStop(0, bcol);
-                bg.addColorStop(1, 'rgba(255,255,255,0)');
+            for (const [bx, by, br, a] of bubbles) {
+                const bg = ctx.createRadialGradient(bx - br * 0.25, by - br * 0.25, 2, bx, by, br);
+                bg.addColorStop(0, `rgba(255, 255, 255, ${(a * 1.4).toFixed(2)})`);
+                bg.addColorStop(0.7, `rgba(204, 238, 255, ${(a * 0.55).toFixed(2)})`);
+                bg.addColorStop(1, 'rgba(255, 255, 255, 0)');
                 ctx.fillStyle = bg;
                 ctx.beginPath();
                 ctx.arc(bx, by, br, 0, Math.PI * 2);

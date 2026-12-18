@@ -61,9 +61,9 @@ export const WECHAT_GAMES = [
     tag: '暖阳原木棋匣 × 3D圆凸粒连消 × 寒晶/锁钥/导轨/分段门 × 无限解算关卡 × 木琴ASMR',
     desc: '《块块滑出去》是一款温润治愈的单指解压益智游戏。轻点彩色积木滑向同色出口，瞬间咔嚓粉碎，畅享连消与清脆木琴音效！前四关轻松上手，第5关起烧脑反转，融合寒晶、锁钥、导轨与无限解算关卡，搭配六大暖心木作主题！',
     controls: '单指点击或轻滑积木冲入同色粉碎门 · 快捷键 H提示 / B破障木槌 / S旋风连消 / Z撤回 / R重开 / P暂停',
-    bg: '#362319',
-    accent: '#3BB884',
-    cardBg: '#543A2C',
+        bg: '#1A54C4',
+        accent: '#22C944',
+        cardBg: '#2554B8',
     previewImg: 'cover-brick-out.jpg',
     coverImg: 'cover-brick-out.jpg',
   },
@@ -75,14 +75,14 @@ function makeVerticalGameHtml(game, hasCustomFonts) {
     @font-face {
       font-family: 'BrickOutSerif';
       src: url('./assets/fonts/BrickOutSerif.ttf') format('truetype');
-      font-weight: 700 800;
+      font-weight: 400 900;
       font-style: normal;
       font-display: block;
     }
     @font-face {
       font-family: 'BrickOutCinzel';
       src: url('./assets/fonts/BrickOutCinzel.ttf') format('truetype');
-      font-weight: 700 800;
+      font-weight: 400 900;
       font-style: normal;
       font-display: block;
     }`
@@ -95,7 +95,7 @@ function makeVerticalGameHtml(game, hasCustomFonts) {
       var fontBoot = (document.fonts && document.fonts.load)
         ? Promise.race([
             Promise.all([
-              document.fonts.load('700 28px BrickOutSerif'),
+              document.fonts.load('900 28px BrickOutSerif'),
               document.fonts.load('700 28px BrickOutCinzel')
             ]).catch(function () {}),
             new Promise(function (resolve) { setTimeout(resolve, 1500); })
