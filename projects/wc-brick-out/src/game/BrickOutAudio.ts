@@ -109,6 +109,11 @@ const BGM_CHORDS: readonly (readonly number[])[] = [
 const MELODY_MOTIF_A: readonly number[] = [0, -1, 2, 1, 3, -1, 2, 0];
 const MELODY_MOTIF_B: readonly number[] = [2, 3, 1, -1, 3, 2, 1, 3];
 
+interface MiniGameAudioRuntime {
+    createWebAudioContext?: () => AudioContext;
+    setInnerAudioOption?: (opt: { obeyMuteSwitch?: boolean; mixWithOther?: boolean; speakerOn?: boolean }) => void;
+}
+
 export class BrickOutAudio {
     private _ctx: AudioContext | null = null;
     private _master: GainNode | null = null;
@@ -119,6 +124,8 @@ export class BrickOutAudio {
     private _muted = false;
     private _bgmEnabled = true;
     private _adPaused = false;
+    private _primed = false;
+    private _wxAudioConfigured = false;
     private _bgmStepTimer = 0;
     private _bgmStepIdx = 0;
     private _heartbeatTimer = 0;
@@ -133,74 +140,298 @@ export class BrickOutAudio {
 
     public setMuted(muted: boolean): void {
         this._muted = muted;
+        if (!muted) {
+            this.unlock();
+        }
         this._syncMaster();
     }
 
     public setBgmEnabled(enabled: boolean): void {
         this._bgmEnabled = enabled;
+        if (enabled && !this._muted) {
+            this.unlock();
+        }
         if (this._bgmBus && this._ctx) {
-            this._bgmBus.gain.setTargetAtTime(enabled ? 0.24 : 0.0001, this._ctx.currentTime, 0.08);
+            this._safeSetTarget(this._bgmBus.gain, enabled ? 0.24 : 0.0001, this._ctx.currentTime, 0.08);
         }
     }
 
     public setAdPaused(paused: boolean): void {
         this._adPaused = paused;
+        if (paused) {
+            if (this._ctx) this._safeSuspend(this._ctx);
+        } else if (!this._muted && this._ctx) {
+            this._safeResume(this._ctx);
+        }
         this._syncMaster();
+    }
+
+    /** Cleanly suspend/resume native WebAudio across WeChat onHide/onShow & phone call interruptions */
+    public pauseForLifecycle(): void {
+        if (this._ctx) this._safeSuspend(this._ctx);
+    }
+
+    public resumeForLifecycle(): void {
+        if (this._muted || this._adPaused) return;
+        if (this._ctx) {
+            this._safeResume(this._ctx, () => this._syncMaster());
+        }
     }
 
     private _syncMaster(): void {
         if (!this._master || !this._ctx) return;
         const target = this._muted || this._adPaused ? 0.0001 : 0.88;
-        this._master.gain.setTargetAtTime(target, this._ctx.currentTime, 0.025);
+        this._safeSetTarget(this._master.gain, target, this._ctx.currentTime, 0.025);
+    }
+
+    private _safeSetValue(param: AudioParam | undefined, value: number, time: number): void {
+        if (!param) return;
+        try {
+            if (typeof param.setValueAtTime === 'function') {
+                param.setValueAtTime(value, time);
+                return;
+            }
+        } catch {
+            // fallback below
+        }
+        try {
+            param.value = value;
+        } catch {
+            // ignore
+        }
+    }
+
+    private _safeSetTarget(param: AudioParam | undefined, value: number, time: number, tc: number): void {
+        if (!param) return;
+        try {
+            if (typeof param.setTargetAtTime === 'function') {
+                param.setTargetAtTime(value, time, tc);
+                return;
+            }
+        } catch {
+            // fallback below
+        }
+        this._safeSetValue(param, value, time);
+    }
+
+    private _safeLinearRamp(param: AudioParam | undefined, value: number, endTime: number): void {
+        if (!param) return;
+        try {
+            if (typeof param.linearRampToValueAtTime === 'function') {
+                param.linearRampToValueAtTime(value, endTime);
+                return;
+            }
+        } catch {
+            // fallback below
+        }
+        this._safeSetValue(param, value, endTime);
+    }
+
+    private _safeExpRamp(param: AudioParam | undefined, value: number, endTime: number): void {
+        if (!param) return;
+        const safeVal = Math.max(0.0001, value);
+        try {
+            if (typeof param.exponentialRampToValueAtTime === 'function') {
+                param.exponentialRampToValueAtTime(safeVal, endTime);
+                return;
+            }
+        } catch {
+            // fallback below
+        }
+        this._safeLinearRamp(param, safeVal, endTime);
+    }
+
+    private _safeCancel(param: AudioParam | undefined, time: number): void {
+        if (!param) return;
+        try {
+            if (typeof param.cancelScheduledValues === 'function') {
+                param.cancelScheduledValues(time);
+            }
+        } catch {
+            // ignore
+        }
+    }
+
+    private _safeResume(ctx: AudioContext, onRunning?: () => void): void {
+        try {
+            const st = ctx.state as string | undefined;
+            if (!st || st === 'running') {
+                onRunning?.();
+                return;
+            }
+            if (typeof ctx.resume === 'function') {
+                Promise.resolve(ctx.resume())
+                    .then(() => {
+                        const next = ctx.state as string | undefined;
+                        if (!next || next === 'running') onRunning?.();
+                    })
+                    .catch(() => {});
+            }
+        } catch {
+            // ignore
+        }
+    }
+
+    private _safeSuspend(ctx: AudioContext): void {
+        try {
+            if (ctx.state === 'running' && typeof ctx.suspend === 'function') {
+                Promise.resolve(ctx.suspend()).catch(() => {});
+            }
+        } catch {
+            // ignore
+        }
+    }
+
+    private _prime(ctx: AudioContext): void {
+        if (this._primed || !this._master) return;
+        this._primed = true;
+        try {
+            if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
+                const buf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                src.connect(this._master);
+                src.onended = () => {
+                    try {
+                        src.disconnect();
+                    } catch {
+                        // ignore
+                    }
+                };
+                src.start(0);
+            }
+        } catch {
+            // ignore minimal WeChat prime quirk
+        }
     }
 
     public unlock(): void {
-        if (typeof window === 'undefined') return;
-        const AC =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!AC) return;
+        const g = globalThis as {
+            wx?: MiniGameAudioRuntime;
+            tt?: MiniGameAudioRuntime;
+            AudioContext?: typeof AudioContext;
+            webkitAudioContext?: typeof AudioContext;
+        };
+        const miniRt = g.wx ?? g.tt;
+
+        // Ensure iOS WeChat hardware mute switch does not silence active game audio
+        if (!this._wxAudioConfigured && miniRt && typeof miniRt.setInnerAudioOption === 'function') {
+            this._wxAudioConfigured = true;
+            try {
+                miniRt.setInnerAudioOption({ obeyMuteSwitch: false, mixWithOther: true });
+            } catch {
+                // ignore
+            }
+        }
 
         if (!this._ctx) {
+            // 1. Prefer WeChat / Douyin native WebAudioContext (real devices do NOT expose window.AudioContext!)
+            if (miniRt && typeof miniRt.createWebAudioContext === 'function') {
+                try {
+                    this._ctx = miniRt.createWebAudioContext();
+                } catch {
+                    this._ctx = null;
+                }
+            }
+            // 2. Standard Browser / DevTools WebAudio fallback
+            if (!this._ctx) {
+                const win = typeof window !== 'undefined' ? window : undefined;
+                const AC =
+                    (win &&
+                        (win.AudioContext ||
+                            (win as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)) ||
+                    g.AudioContext ||
+                    g.webkitAudioContext;
+                if (AC) {
+                    try {
+                        this._ctx = new AC();
+                    } catch {
+                        this._ctx = null;
+                    }
+                }
+            }
+            if (!this._ctx) return;
+
             try {
-                this._ctx = new AC();
-                const comp = this._ctx.createDynamicsCompressor();
-                comp.threshold.value = -14;
-                comp.knee.value = 18;
-                comp.ratio.value = 5;
-                comp.attack.value = 0.004;
-                comp.release.value = 0.14;
-
+                const now = this._ctx.currentTime || 0;
                 this._master = this._ctx.createGain();
-                this._master.gain.value = this._muted ? 0.0001 : 0.88;
+                this._safeSetValue(this._master.gain, this._muted || this._adPaused ? 0.0001 : 0.88, now);
 
-                this._bgmFilter = this._ctx.createBiquadFilter();
-                this._bgmFilter.type = 'lowpass';
-                this._bgmFilter.frequency.value = 16500;
-                this._bgmFilter.Q.value = 0.7;
+                // Optional dynamics compressor (isolated try/catch because WeChat native WebAudio may omit it!)
+                let masterRouted = false;
+                if (typeof this._ctx.createDynamicsCompressor === 'function') {
+                    try {
+                        const comp = this._ctx.createDynamicsCompressor();
+                        this._safeSetValue(comp.threshold, -14, now);
+                        this._safeSetValue(comp.knee, 18, now);
+                        this._safeSetValue(comp.ratio, 5, now);
+                        this._safeSetValue(comp.attack, 0.004, now);
+                        this._safeSetValue(comp.release, 0.14, now);
+                        this._master.connect(comp);
+                        comp.connect(this._ctx.destination);
+                        masterRouted = true;
+                    } catch {
+                        masterRouted = false;
+                    }
+                }
+                if (!masterRouted) {
+                    this._master.connect(this._ctx.destination);
+                }
 
+                // BGM bus + optional lowpass filter
                 this._bgmBus = this._ctx.createGain();
-                this._bgmBus.gain.value = this._bgmEnabled ? 0.24 : 0.0001;
+                this._safeSetValue(this._bgmBus.gain, this._bgmEnabled ? 0.24 : 0.0001, now);
+                let bgmRouted = false;
+                if (typeof this._ctx.createBiquadFilter === 'function') {
+                    try {
+                        this._bgmFilter = this._ctx.createBiquadFilter();
+                        this._bgmFilter.type = 'lowpass';
+                        this._safeSetValue(this._bgmFilter.frequency, 16500, now);
+                        this._safeSetValue(this._bgmFilter.Q, 0.7, now);
+                        this._bgmBus.connect(this._bgmFilter);
+                        this._bgmFilter.connect(this._master);
+                        bgmRouted = true;
+                    } catch {
+                        this._bgmFilter = null;
+                        bgmRouted = false;
+                    }
+                }
+                if (!bgmRouted) {
+                    this._bgmBus.connect(this._master);
+                }
 
-                this._bgmBus.connect(this._bgmFilter);
-                this._bgmFilter.connect(this._master);
-                this._master.connect(comp);
-                comp.connect(this._ctx.destination);
-
-                // Pre-bake 0.35s soft noise buffer during title gesture (zero runtime audio allocation spikes!)
-                const sr = this._ctx.sampleRate;
-                const len = Math.floor(sr * 0.35);
-                this._noiseBuffer = this._ctx.createBuffer(1, len, sr);
-                const ch = this._noiseBuffer.getChannelData(0);
-                for (let i = 0; i < len; i++) {
-                    ch[i] = (Math.random() * 2 - 1) * 0.65;
+                // Optional pre-baked 0.35s noise buffer (isolated so tones work even if createBuffer is limited)
+                try {
+                    if (typeof this._ctx.createBuffer === 'function') {
+                        const sr = this._ctx.sampleRate || 44100;
+                        const len = Math.max(512, Math.floor(sr * 0.35));
+                        this._noiseBuffer = this._ctx.createBuffer(1, len, sr);
+                        const ch = this._noiseBuffer.getChannelData(0);
+                        for (let i = 0; i < len; i++) {
+                            ch[i] = (Math.random() * 2 - 1) * 0.65;
+                        }
+                        if (typeof this._noiseBuffer.copyToChannel === 'function') {
+                            this._noiseBuffer.copyToChannel(ch, 0);
+                        }
+                    }
+                } catch {
+                    this._noiseBuffer = null;
                 }
             } catch {
                 this._ctx = null;
+                this._master = null;
+                this._bgmBus = null;
+                this._bgmFilter = null;
+                return;
             }
         }
-        if (this._ctx && this._ctx.state === 'suspended') {
-            this._ctx.resume().catch(() => {});
+
+        const ctx = this._ctx;
+        if (!ctx) return;
+        this._safeResume(ctx, () => this._prime(ctx));
+        const st = ctx.state as string | undefined;
+        if (!st || st === 'running') {
+            this._prime(ctx);
         }
     }
 
@@ -208,18 +439,18 @@ export class BrickOutAudio {
     public duckBgmLowpass(cutoffHz = 560, holdSec = 0.22): void {
         if (!this._ctx || !this._bgmFilter) return;
         const now = this._ctx.currentTime;
-        this._bgmFilter.frequency.cancelScheduledValues(now);
-        this._bgmFilter.frequency.setTargetAtTime(cutoffHz, now, 0.015);
-        this._bgmFilter.frequency.setTargetAtTime(16500, now + holdSec, 0.14);
+        this._safeCancel(this._bgmFilter.frequency, now);
+        this._safeSetTarget(this._bgmFilter.frequency, cutoffHz, now, 0.015);
+        this._safeSetTarget(this._bgmFilter.frequency, 16500, now + holdSec, 0.14);
     }
 
     /** Momentarily dips BGM volume before heavy smash / chokepoint burst (`combat-and-controls` §1.3) */
     private _duckBgmGain(factor = 0.45, holdSec = 0.13): void {
         if (!this._ctx || !this._bgmBus || !this._bgmEnabled) return;
         const now = this._ctx.currentTime;
-        this._bgmBus.gain.cancelScheduledValues(now);
-        this._bgmBus.gain.setTargetAtTime(0.24 * factor, now, 0.012);
-        this._bgmBus.gain.setTargetAtTime(0.24, now + holdSec, 0.12);
+        this._safeCancel(this._bgmBus.gain, now);
+        this._safeSetTarget(this._bgmBus.gain, 0.24 * factor, now, 0.012);
+        this._safeSetTarget(this._bgmBus.gain, 0.24, now + holdSec, 0.12);
     }
 
     /** Rise one pentatonic step per match, capped at one octave. */
@@ -504,9 +735,7 @@ export class BrickOutAudio {
         combo: number,
         clearProgress: number
     ): void {
-        if (!this._ready()) return;
-
-        // Subtle warm low-move lub-dub heartbeat when <= 2 moves left (non-intrusive tension!)
+        if (!this._ready(true)) return;
         if (isPlaying && lowMovesDanger) {
             this._heartbeatTimer -= dt;
             if (this._heartbeatTimer <= 0) {
@@ -570,8 +799,20 @@ export class BrickOutAudio {
         this._bgmStepIdx = (this._bgmStepIdx + 1) % 64;
     }
 
-    private _ready(): boolean {
-        return Boolean(this._ctx && this._master && !this._muted && !this._adPaused && this._ctx.state === 'running');
+    private _ready(requireRunning = false): boolean {
+        if (this._muted || this._adPaused) return false;
+        if (!this._ctx || !this._master) {
+            if (requireRunning) return false;
+            this.unlock();
+        }
+        if (!this._ctx || !this._master) return false;
+        const st = this._ctx.state as string | undefined;
+        if (st === 'closed') return false;
+        if (st && st !== 'running') {
+            this._safeResume(this._ctx);
+            if (requireRunning) return false;
+        }
+        return true;
     }
 
     private _tone(
@@ -584,20 +825,34 @@ export class BrickOutAudio {
         startTime: number
     ): void {
         if (!this._ctx || !this._master) return;
-        const osc = this._ctx.createOscillator();
-        const g = this._ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(Math.max(30, startHz), startTime);
-        if (Math.abs(endHz - startHz) > 0.5) {
-            osc.frequency.exponentialRampToValueAtTime(Math.max(30, endHz), startTime + attackSec + decaySec);
+        try {
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = type;
+            const safeStart = Math.max(30, startHz);
+            const endT = startTime + attackSec + decaySec;
+            this._safeSetValue(osc.frequency, safeStart, startTime);
+            if (Math.abs(endHz - startHz) > 0.5) {
+                this._safeExpRamp(osc.frequency, Math.max(30, endHz), endT);
+            }
+            this._safeSetValue(g.gain, 0.0001, startTime);
+            this._safeLinearRamp(g.gain, Math.max(0.0002, peakGain), startTime + attackSec);
+            this._safeExpRamp(g.gain, 0.0001, endT);
+            osc.connect(g);
+            g.connect(this._master);
+            osc.onended = () => {
+                try {
+                    osc.disconnect();
+                    g.disconnect();
+                } catch {
+                    // ignore
+                }
+            };
+            osc.start(startTime);
+            osc.stop(endT + 0.02);
+        } catch {
+            // ignore minimal runtime audio node quirks
         }
-        g.gain.setValueAtTime(0.0001, startTime);
-        g.gain.linearRampToValueAtTime(peakGain, startTime + attackSec);
-        g.gain.exponentialRampToValueAtTime(0.0001, startTime + attackSec + decaySec);
-        osc.connect(g);
-        g.connect(this._master);
-        osc.start(startTime);
-        osc.stop(startTime + attackSec + decaySec + 0.02);
     }
 
     private _filteredNoise(
@@ -610,69 +865,140 @@ export class BrickOutAudio {
         qValue = 1.6
     ): void {
         if (!this._ctx || !this._master || !this._noiseBuffer) return;
-        const src = this._ctx.createBufferSource();
-        src.buffer = this._noiseBuffer;
-        const flt = this._ctx.createBiquadFilter();
-        flt.type = filterType;
-        flt.Q.value = qValue;
-        flt.frequency.setValueAtTime(startHz, startTime);
-        if (Math.abs(endHz - startHz) > 10) {
-            flt.frequency.exponentialRampToValueAtTime(Math.max(80, endHz), startTime + durSec);
+        try {
+            const src = this._ctx.createBufferSource();
+            src.buffer = this._noiseBuffer;
+            const g = this._ctx.createGain();
+            this._safeSetValue(g.gain, Math.max(0.0002, peakGain), startTime);
+            this._safeExpRamp(g.gain, 0.0001, startTime + durSec);
+
+            let flt: BiquadFilterNode | null = null;
+            if (typeof this._ctx.createBiquadFilter === 'function') {
+                try {
+                    flt = this._ctx.createBiquadFilter();
+                    flt.type = filterType;
+                    this._safeSetValue(flt.Q, qValue, startTime);
+                    this._safeSetValue(flt.frequency, startHz, startTime);
+                    if (Math.abs(endHz - startHz) > 10) {
+                        this._safeExpRamp(flt.frequency, Math.max(80, endHz), startTime + durSec);
+                    }
+                    src.connect(flt);
+                    flt.connect(g);
+                } catch {
+                    flt = null;
+                    src.connect(g);
+                }
+            } else {
+                src.connect(g);
+            }
+            g.connect(this._master);
+            src.onended = () => {
+                try {
+                    src.disconnect();
+                    flt?.disconnect();
+                    g.disconnect();
+                } catch {
+                    // ignore
+                }
+            };
+            src.start(startTime);
+            src.stop(startTime + durSec + 0.01);
+        } catch {
+            // ignore minimal runtime noise quirks
         }
-        const g = this._ctx.createGain();
-        g.gain.setValueAtTime(peakGain, startTime);
-        g.gain.exponentialRampToValueAtTime(0.0001, startTime + durSec);
-        src.connect(flt);
-        flt.connect(g);
-        g.connect(this._master);
-        src.start(startTime);
-        src.stop(startTime + durSec + 0.01);
     }
 
     private _bgmNote(hz: number, type: OscillatorType, peak: number, attack: number, decay: number, t: number): void {
         if (!this._ctx || !this._bgmBus) return;
-        const osc = this._ctx.createOscillator();
-        const g = this._ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(hz, t);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(peak, t + attack);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-        osc.connect(g);
-        g.connect(this._bgmBus);
-        osc.start(t);
-        osc.stop(t + attack + decay + 0.02);
+        try {
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = type;
+            this._safeSetValue(osc.frequency, Math.max(30, hz), t);
+            this._safeSetValue(g.gain, 0.0001, t);
+            this._safeLinearRamp(g.gain, Math.max(0.0002, peak), t + attack);
+            this._safeExpRamp(g.gain, 0.0001, t + attack + decay);
+            osc.connect(g);
+            g.connect(this._bgmBus);
+            osc.onended = () => {
+                try {
+                    osc.disconnect();
+                    g.disconnect();
+                } catch {
+                    // ignore
+                }
+            };
+            osc.start(t);
+            osc.stop(t + attack + decay + 0.02);
+        } catch {
+            // ignore
+        }
     }
 
     private _bgmKick(peak: number, t: number): void {
         if (!this._ctx || !this._bgmBus) return;
-        const osc = this._ctx.createOscillator();
-        const g = this._ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(112, t);
-        osc.frequency.exponentialRampToValueAtTime(46, t + 0.09);
-        g.gain.setValueAtTime(peak, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-        osc.connect(g);
-        g.connect(this._bgmBus);
-        osc.start(t);
-        osc.stop(t + 0.13);
+        try {
+            const osc = this._ctx.createOscillator();
+            const g = this._ctx.createGain();
+            osc.type = 'sine';
+            this._safeSetValue(osc.frequency, 112, t);
+            this._safeExpRamp(osc.frequency, 46, t + 0.09);
+            this._safeSetValue(g.gain, Math.max(0.0002, peak), t);
+            this._safeExpRamp(g.gain, 0.0001, t + 0.11);
+            osc.connect(g);
+            g.connect(this._bgmBus);
+            osc.onended = () => {
+                try {
+                    osc.disconnect();
+                    g.disconnect();
+                } catch {
+                    // ignore
+                }
+            };
+            osc.start(t);
+            osc.stop(t + 0.13);
+        } catch {
+            // ignore
+        }
     }
 
     private _bgmShaker(peak: number, t: number): void {
         if (!this._ctx || !this._bgmBus || !this._noiseBuffer) return;
-        const src = this._ctx.createBufferSource();
-        src.buffer = this._noiseBuffer;
-        const flt = this._ctx.createBiquadFilter();
-        flt.type = 'highpass';
-        flt.frequency.value = 4800;
-        const g = this._ctx.createGain();
-        g.gain.setValueAtTime(peak, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
-        src.connect(flt);
-        flt.connect(g);
-        g.connect(this._bgmBus);
-        src.start(t);
-        src.stop(t + 0.055);
+        try {
+            const src = this._ctx.createBufferSource();
+            src.buffer = this._noiseBuffer;
+            const g = this._ctx.createGain();
+            this._safeSetValue(g.gain, Math.max(0.0002, peak), t);
+            this._safeExpRamp(g.gain, 0.0001, t + 0.045);
+            let flt: BiquadFilterNode | null = null;
+            if (typeof this._ctx.createBiquadFilter === 'function') {
+                try {
+                    flt = this._ctx.createBiquadFilter();
+                    flt.type = 'highpass';
+                    this._safeSetValue(flt.frequency, 4800, t);
+                    src.connect(flt);
+                    flt.connect(g);
+                } catch {
+                    flt = null;
+                    src.connect(g);
+                }
+            } else {
+                src.connect(g);
+            }
+            g.connect(this._bgmBus);
+            src.onended = () => {
+                try {
+                    src.disconnect();
+                    flt?.disconnect();
+                    g.disconnect();
+                } catch {
+                    // ignore
+                }
+            };
+            src.start(t);
+            src.stop(t + 0.055);
+        } catch {
+            // ignore
+        }
     }
 }

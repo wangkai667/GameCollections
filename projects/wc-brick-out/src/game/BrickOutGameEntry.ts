@@ -203,6 +203,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
         }
         this._bindPointerEvents();
         this._bindKeyboardShortcuts();
+        this._bindMiniGameAudioLifecycle();
 
         if (!this._applyUrlQueryBoot()) {
             this._model.startLevel(this._model.profile.currentLevel);
@@ -973,6 +974,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
         });
 
         const onRelease = (): void => {
+            this._audio.unlock();
             if (this._pressedId) {
                 const pid = this._pressedId;
                 this._pressedId = null;
@@ -999,6 +1001,30 @@ export class BrickOutGameEntry extends BaseGameEntry {
 
         Laya.stage.on(Laya.Event.MOUSE_UP, this, onRelease);
         Laya.stage.on(Laya.Event.MOUSE_OUT, this, onRelease);
+    }
+
+    /** Bind native WeChat/Douyin touch gesture & foreground/audio-interruption hooks for 100% real-device audio */
+    private _bindMiniGameAudioLifecycle(): void {
+        const g = globalThis as {
+            wx?: {
+                onTouchStart?: (cb: () => void) => void;
+                onShow?: (cb: () => void) => void;
+                onHide?: (cb: () => void) => void;
+                onAudioInterruptionBegin?: (cb: () => void) => void;
+                onAudioInterruptionEnd?: (cb: () => void) => void;
+            };
+        };
+        const wx = g.wx;
+        if (!wx) return;
+        try {
+            wx.onTouchStart?.(() => this._audio.unlock());
+            wx.onShow?.(() => this._audio.resumeForLifecycle());
+            wx.onHide?.(() => this._audio.pauseForLifecycle());
+            wx.onAudioInterruptionBegin?.(() => this._audio.pauseForLifecycle());
+            wx.onAudioInterruptionEnd?.(() => this._audio.resumeForLifecycle());
+        } catch {
+            // ignore
+        }
     }
 
     private _bindKeyboardShortcuts(): void {

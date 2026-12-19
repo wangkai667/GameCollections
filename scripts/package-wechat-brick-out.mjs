@@ -244,6 +244,12 @@ try {
 } catch (_) {}
 
 try {
+  if (typeof wx !== 'undefined' && typeof wx.setInnerAudioOption === 'function') {
+    wx.setInnerAudioOption({ obeyMuteSwitch: false, mixWithOther: true });
+  }
+} catch (_) {}
+
+try {
   if (typeof wx !== 'undefined' && typeof wx.setPreferredFramesPerSecond === 'function') {
     wx.setPreferredFramesPerSecond(60);
   }

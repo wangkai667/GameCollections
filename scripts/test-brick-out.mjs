@@ -78,7 +78,7 @@ const {
 
 const { CRUSHER_CAPACITY, previewPickup, applyPickup, safeDeck } = await import(pathToFileURL(tmpCrusher).href);
 const { BrickOutModel } = await import(pathToFileURL(tmpModel).href);
-const { computeBrickBgmState, BGM_CONFIG } = await import(pathToFileURL(tmpAudio).href);
+const { BrickOutAudio, computeBrickBgmState, BGM_CONFIG } = await import(pathToFileURL(tmpAudio).href);
 
 let passed = 0;
 async function suite(name, fn) {
@@ -1244,6 +1244,108 @@ await suite('34. Last-slot save, rapid pickups and warning rollback', () => {
     assert.equal(g.slots.length,count);
   }
   assert.equal(g.matchChain,0);
+});
+
+await suite('35. WeChat real-device wx.createWebAudioContext audio unlock, fallback & lifecycle', () => {
+  const prevWx = globalThis.wx;
+  let innerOpt = null;
+  let ctxCreated = 0;
+  let resumeCalls = 0;
+  let suspendCalls = 0;
+  let oscStarted = 0;
+  let bufStarted = 0;
+  let copiedToChannel = false;
+
+  const makeParam = (init = 0) => ({
+    value: init,
+    setValueAtTime(v) { this.value = v; },
+    linearRampToValueAtTime(v) { this.value = v; },
+    exponentialRampToValueAtTime(v) { this.value = v; },
+    cancelScheduledValues() {},
+    // Intentionally OMIT setTargetAtTime to verify fallback on minimal WeChat runtimes!
+  });
+
+  const mockCtx = {
+    state: 'suspended',
+    currentTime: 0.5,
+    sampleRate: 44100,
+    destination: { connect() {} },
+    resume() {
+      resumeCalls++;
+      this.state = 'running';
+      // Intentionally return undefined (non-Promise) to verify Promise.resolve safety!
+    },
+    suspend() {
+      suspendCalls++;
+      this.state = 'suspended';
+    },
+    // Intentionally OMIT createDynamicsCompressor to mirror real WeChat native WebAudioContext!
+    createGain() {
+      return { gain: makeParam(1), connect() {}, disconnect() {} };
+    },
+    createBiquadFilter() {
+      return { type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1), connect() {}, disconnect() {} };
+    },
+    createOscillator() {
+      return {
+        type: 'sine',
+        frequency: makeParam(440),
+        connect() {},
+        disconnect() {},
+        start() { oscStarted++; },
+        stop() {},
+      };
+    },
+    createBuffer(_ch, len) {
+      const data = new Float32Array(len);
+      return {
+        getChannelData: () => data,
+        copyToChannel: () => { copiedToChannel = true; },
+      };
+    },
+    createBufferSource() {
+      return {
+        buffer: null,
+        connect() {},
+        disconnect() {},
+        start() { bufStarted++; },
+        stop() {},
+      };
+    },
+  };
+
+  try {
+    globalThis.wx = {
+      setInnerAudioOption(opt) { innerOpt = opt; },
+      createWebAudioContext() {
+        ctxCreated++;
+        return mockCtx;
+      },
+    };
+    const audio = new BrickOutAudio();
+    audio.unlock();
+    assert.equal(ctxCreated, 1, 'Must create WeChat native WebAudioContext without window.AudioContext');
+    assert.equal(innerOpt?.obeyMuteSwitch, false, 'Must disable iOS mute-switch suppression via wx.setInnerAudioOption');
+    assert.ok(resumeCalls >= 1, 'Must resume suspended WeChat WebAudioContext on user gesture');
+    assert.equal(copiedToChannel, true, 'Must sync noise buffer via copyToChannel for iOS JSC bridge');
+    assert.ok(bufStarted >= 1, 'Must prime iOS audio session with 1-sample silent buffer');
+
+    const oscBefore = oscStarted;
+    audio.playUiClick(true);
+    audio.playBrickPress();
+    audio.playBrickSlideOut(3, 2, 2);
+    audio.playShredStudCrunch(1, 2, 3);
+    audio.stepBgm(0.5, true, false, false, 3, 0.4);
+    assert.ok(oscStarted > oscBefore + 5, `Expected SFX + BGM oscillators to start on real WeChat runtime (started ${oscStarted - oscBefore})`);
+
+    audio.pauseForLifecycle();
+    assert.equal(suspendCalls, 1, 'pauseForLifecycle must suspend active WeChat audio');
+    audio.resumeForLifecycle();
+    assert.equal(mockCtx.state, 'running', 'resumeForLifecycle must resume WeChat audio on foreground return');
+  } finally {
+    if (prevWx === undefined) delete globalThis.wx;
+    else globalThis.wx = prevWx;
+  }
 });
 
 console.log(`\n[test-brick-out] ALL ${passed} SUITES PASSED!`);
