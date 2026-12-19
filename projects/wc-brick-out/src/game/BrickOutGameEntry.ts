@@ -42,7 +42,7 @@ import {
     migrateBrickProfile,
     WorkshopThemeId,
 } from './BrickOutMeta';
-import { BrickOutModel } from './BrickOutModel';
+import { BrickOutModel, CRUSHER_CAPACITY } from './BrickOutModel';
 import {
     BrickFloatText,
     BrickHitRegion,
@@ -61,6 +61,14 @@ import {
     WorkshopTab,
 } from './BrickOutRenderer';
 
+type MotionSample = { x: number; y: number; z: number };
+interface MotionApi {
+    onAccelerometerChange(callback: (v: MotionSample) => void): void;
+    offAccelerometerChange(callback: (v: MotionSample) => void): void;
+    startAccelerometer(options: { interval: 'game'; fail: () => void }): void;
+    stopAccelerometer(): void;
+}
+
 const SAVE_KEY = 'wc_brick_out_save_v1';
 
 export class BrickOutGameEntry extends BaseGameEntry {
@@ -71,6 +79,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
     private _ads!: BrickOutAdManager;
 
     private _vp!: VerticalViewport;
+    private _lobbySprite!: Laya.Sprite;
     private _canvasSprite!: Laya.Sprite;
     private _vfxAddSprite!: Laya.Sprite;
 
@@ -78,6 +87,11 @@ export class BrickOutGameEntry extends BaseGameEntry {
     private readonly _particles: BrickParticle[] = [];
     private readonly _floatTexts: BrickFloatText[] = [];
     private readonly _gateFlares: GateFlareVfx[] = [];
+    private readonly _pickups = Array.from({length: 8}, () => ({
+        x: 0, y: 0, slot: 0, color: 'RED' as BrickColor, matched: false, chain: 0, held: 0, t: 1,
+    }));
+    private _pickupCursor = 0;
+    private _trayCheer = 0;
     private readonly _flyingKeys: FlyingKeyVfx[] = [];
     private readonly _flyingCoins: FlyingCoinVfx[] = [];
     private readonly _shredCubes: ShredCubeVfx[] = [];
@@ -164,7 +178,11 @@ export class BrickOutGameEntry extends BaseGameEntry {
         );
 
         this._detectSafeArea();
-        this._vp = new VerticalViewport(this.root, '#1546B5');
+        this._vp = new VerticalViewport(this.root, '#ADD6EB');
+        // Outside the 9:16 board clip so the title can fill tall phones.
+        this._lobbySprite = new Laya.Sprite();
+        this._lobbySprite.mouseEnabled = false;
+        this._vp.root.addChild(this._lobbySprite);
         this._canvasSprite = new Laya.Sprite();
         this._canvasSprite.name = 'BrickOutCanvas';
         this._canvasSprite.size(DESIGN_W, DESIGN_H);
@@ -204,7 +222,43 @@ export class BrickOutGameEntry extends BaseGameEntry {
         });
     }
 
+    private readonly motion = (globalThis as {wx?: Partial<MotionApi>}).wx;
+    private motionActive = false;
+    private motionFailed = false;
+    private lastPeak = 0;
+    private readonly onMotion = ({x, y, z}: MotionSample) => {
+        if (!this.motionActive || this._model.phase !== 'play' || this._pressedId || this._model.hammerArmed) return;
+        if (x*x + y*y + z*z < 2.1*2.1) return;
+        const now = Date.now();
+        const gap = now - this.lastPeak;
+        if (gap < 120) return;
+        this.lastPeak = now;
+        if (gap < 550) {
+            this.lastPeak = now + 1200;
+            this._handleShuffle();
+        }
+    };
+
+    private setMotion(active: boolean): void {
+        const wx = this.motion;
+        if (!wx?.onAccelerometerChange || !wx.offAccelerometerChange || !wx.startAccelerometer ||
+            !wx.stopAccelerometer || this.motionFailed || this.motionActive === active) return;
+        this.motionActive = active;
+        this.lastPeak = 0;
+        if (active) {
+            wx.onAccelerometerChange(this.onMotion);
+            wx.startAccelerometer({interval:'game', fail: () => {
+                this.setMotion(false);
+                this.motionFailed = true;
+            }});
+        } else {
+            wx.offAccelerometerChange(this.onMotion);
+            wx.stopAccelerometer();
+        }
+    }
+
     protected override onDispose(): void {
+        this.setMotion(false);
         if (this._onKeyDown && typeof window !== 'undefined') {
             window.removeEventListener('keydown', this._onKeyDown);
         }
@@ -214,6 +268,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
     private _onUpdate(rawDt: number): void {
         const frameDt = Math.min(BRICK_FEEL.MAX_DT_SEC, Math.max(0.001, rawDt));
         this._time += frameDt;
+        this.setMotion(this._model.mode === 'daily' && this._model.phase === 'play' &&
+            !this._model.shuffleUsed && this._model.bricks.length > 1);
 
         // Progressive 1-task-per-frame GPU texture warmup
         this._renderer.stepWarmup();
@@ -237,7 +293,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
 
         // 5-Layer Adaptive Woodshop BGM
         const lowMovesDanger =
-            this._model.phase === 'play' && this._model.movesLeft <= 2 && this._model.bricks.length > 1;
+            this._model.phase === 'play' && (this._model.mode === 'daily' ? this._model.slots.length >= CRUSHER_CAPACITY - 1 : this._model.movesLeft <= 2) && this._model.bricks.length > 1;
         this._audio.stepBgm(
             frameDt,
             this._model.phase === 'play',
@@ -284,7 +340,17 @@ export class BrickOutGameEntry extends BaseGameEntry {
 
         // Render complete frame into Main Canvas + Hardware WebGL Additive Particle Layer!
         this._hitRegions.length = 0;
+        const title = this._model.phase === 'title';
+        this._lobbySprite.visible = title;
+        this._vp.content.visible = !title;
+        const scale = this._vp.content.scaleX;
+        const titleInset = title ? Math.max(0,(Laya.stage.height/scale - DESIGN_H)/2) : 0;
+        if (title) {
+            this._lobbySprite.scale(scale,scale);
+            this._lobbySprite.pos((Laya.stage.width-DESIGN_W*scale)/2,(Laya.stage.height-DESIGN_H*scale)/2);
+        }
         const renderCtx: BrickRenderContext = {
+            titleInset,
             model: this._model,
             interpAlpha,
             isSteamPremium: this._ads.isSteamPremium,
@@ -304,6 +370,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
             particles: this._particles,
             floatTexts: this._floatTexts,
             gateFlares: this._gateFlares,
+            pickups: this._pickups,
+            trayCheer: this._trayCheer,
             flyingKeys: this._flyingKeys,
             flyingCoins: this._flyingCoins,
             shredCubes: this._shredCubes,
@@ -335,6 +403,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
             onClaimDailyGift: () => this._handleClaimDailyGift(),
             onTogglePause: () => this._handleTogglePause(),
             onUndoMove: () => this._handleUndo(),
+            onShuffle: () => this._handleShuffle(),
             onUseBooster: (kind) => void this._handleUseBooster(kind),
             onToggleMute: () => {
                 this._model.profile.muted = !this._model.profile.muted;
@@ -372,6 +441,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 this._activeModal = 'none';
                 this._model.startLevel(this._model.profile.currentLevel);
                 this._model.phase = 'title';
+                this._syncShareContext();
                 this._saveProfile();
             },
             onNextLevel: () => {
@@ -383,6 +453,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 } else {
                     this._model.startLevel(this._model.levelConfig.levelId + 1);
                 }
+                this._syncShareContext();
                 this._saveProfile();
             },
             onConfirmRevive: () => void this._handleConfirmRevive(),
@@ -393,7 +464,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
             },
             onClaimDoubleCoins: () => void this._handleClaimDoubleCoins(),
         };
-        this._renderer.render(this._canvasSprite.graphics, renderCtx);
+        this._renderer.render((title ? this._lobbySprite : this._canvasSprite).graphics, renderCtx);
         this._renderer.renderAdditiveVfx(this._vfxAddSprite.graphics, renderCtx);
     }
 
@@ -450,11 +521,11 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     if (this._richVfxEnabled && ev.rapidChain >= 2) {
                         this._emitCelebrationParticles(ev.cx, ev.cy, '#FFE054', 8 + ev.rapidChain * 2);
                     }
-                    if (this._richVfxEnabled && ev.rapidChain >= 3) {
+                    if (this._model.mode !== 'daily' && this._richVfxEnabled && ev.rapidChain >= 3) {
                         this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC;
                         this._uiJuice.speedLinesColor = ev.rapidChain >= 5 ? '#FF6B81' : '#FFE054';
                         if (!milestoneStampedThisTick && ev.combo !== 3 && ev.combo !== 5 && ev.combo !== 7 && ev.combo !== 10) {
-                            const stampY = Math.max(196, this._model.boardLayout.frameTop - 44);
+                            const stampY = 76;
                             const label = ev.rapidChain >= 5 ? `光速 ×${ev.rapidChain}!` : `极速 ×${ev.rapidChain}!`;
                             this._spawnComboStamp(
                                 DESIGN_W * 0.5,
@@ -581,18 +652,19 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     this._emitCelebrationParticles(DESIGN_W * 0.5, bl.gridTop + bl.gridH * 0.5, '#FFD84D', 42);
                     this._spawnComboStamp(
                         DESIGN_W * 0.5,
-                        Math.max(196, bl.frameTop - 44),
+                        this._model.mode === 'daily' ? 1000 : 76,
                         '暴走 2×!',
-                        `+${ev.bonusMoves} 步`,
+                        ev.bonusMoves > 0 ? `+${ev.bonusMoves} 步` : '',
                         '#FFFFFF',
                         '#FFD84D',
                         '#783600',
                         1.08
                     );
-                    this._spawnFloatText(DESIGN_W * 0.5, Math.max(96, this._safeTop + 82), `+${ev.bonusMoves}`, '#FFE054', 28);
+                    if (ev.bonusMoves > 0) this._spawnFloatText(DESIGN_W * 0.5, Math.max(96, this._safeTop + 82), `+${ev.bonusMoves}`, '#FFE054', 28);
                     break;
                 }
                 case 'combo_tier': {
+                    if (this._model.mode === 'daily') break;
                     milestoneStampedThisTick = true;
                     this._audio.playComboMilestone(ev.combo, this._model.rapidChain);
                     this._uiJuice.comboBadgePopT = 1;
@@ -602,7 +674,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                         this._uiJuice.speedLinesT = BRICK_FEEL.SPEED_LINES_SEC;
                         this._uiJuice.speedLinesColor = ev.color;
                     }
-                    const stampY = Math.max(196, this._model.boardLayout.frameTop - 44);
+                    const stampY = 76;
                     const strokeC = ev.combo >= 10 ? '#4C1D95' : ev.combo >= 7 ? '#7A0A22' : '#783600';
                     const sub = this._model.rapidChain >= 3 ? `极速连滑!` : '';
                     this._spawnComboStamp(
@@ -626,6 +698,16 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 }
                 case 'deadlock_detected': {
                     this._audio.playBlockedBump(true, false);
+                    this._saveProfile();
+                    break;
+                }
+                case 'pickup': {
+                    const flight = this._pickups[this._pickupCursor++ % this._pickups.length];
+                    Object.assign(flight, ev, {t: 0});
+                    break;
+                }
+                case 'crusher_full': {
+                    this._audio.playLockedRattle('lock');
                     this._saveProfile();
                     break;
                 }
@@ -693,8 +775,20 @@ export class BrickOutGameEntry extends BaseGameEntry {
         }
     }
 
+    private _handleShuffle(): void {
+        const result = this._model.shuffleDaily();
+        if (result === 'ok') {
+            this._audio.playFlowActivated();
+            if (this._richVfxEnabled) this._shakeMag = 9;
+            this._showToast('已重排颜色，方向不变');
+        } else {
+            this._showToast(result === 'undo' ? '先撤回一步，再重排' : '当前无需重排');
+        }
+    }
+
     private _handleUndo(): void {
         if (this._model.undoLastMove()) {
+            if (this._model.mode === 'daily') this._clearBoardVfx();
             this._audio.playUiClick(true);
             this._showToast('↩ 已撤回上一步');
         }
@@ -936,7 +1030,13 @@ export class BrickOutGameEntry extends BaseGameEntry {
                     void this._handleStartCampaign(false);
                 } else if (this._model.phase === 'victory') {
                     this._clearBoardVfx();
-                    this._model.startLevel(this._model.levelConfig.levelId + 1);
+                    if (this._model.mode === 'daily') {
+                        this._model.startLevel(this._model.profile.currentLevel);
+                        this._model.phase = 'title';
+                    } else {
+                        this._model.startLevel(this._model.levelConfig.levelId + 1);
+                    }
+                    this._syncShareContext();
                 }
             }
         };
@@ -1116,6 +1216,22 @@ export class BrickOutGameEntry extends BaseGameEntry {
     }
 
     private _stepVfxPools(dt: number): void {
+        this._trayCheer = Math.max(0, this._trayCheer - dt);
+        for (const f of this._pickups) {
+            if (f.t >= 1) continue;
+            f.t += dt / BRICK_FEEL.DAILY_FLIGHT_SEC;
+            if (f.t < 1 || this._model.phase !== 'play') continue;
+            if (f.matched) {
+                this._audio.playTrayMatch(f.chain);
+                if (f.chain === this._model.matchChain) this._trayCheer = BRICK_FEEL.DAILY_CHEER_SEC;
+                if (this._richVfxEnabled) {
+                    this._emitCelebrationParticles(150 + f.slot * 70, 197, BRICK_PALETTE[f.color].faceTop, 14);
+                    if (f.chain >= 2) this._emitCelebrationParticles(220 + f.slot * 70, 197, '#FFCF4B', 8);
+                }
+            } else if (f.held === CRUSHER_CAPACITY - 1 && this._model.slots.length === f.held) {
+                this._audio.playTrayWarning();
+            }
+        }
         for (let i = 0; i < this._particles.length; i++) {
             const p = this._particles[i];
             if (!p.active) continue;
@@ -1405,6 +1521,8 @@ export class BrickOutGameEntry extends BaseGameEntry {
     }
 
     private _clearBoardVfx(): void {
+        this._trayCheer = 0;
+        for (const f of this._pickups) f.t = 1;
         for (const p of this._particles) p.active = false;
         for (const f of this._floatTexts) f.active = false;
         for (const fl of this._gateFlares) fl.active = false;
@@ -1768,6 +1886,11 @@ export class BrickOutGameEntry extends BaseGameEntry {
     }
 
     private _applyUrlQueryBoot(): boolean {
+        const wx = (globalThis as {wx?: {getLaunchOptionsSync?: () => {query?: {daily?: string}}}}).wx;
+        if (wx?.getLaunchOptionsSync?.().query?.daily === '1') {
+            this._model.startLevel(1, {mode:'daily', dailyDateKey:getTodayDateKey()});
+            return true;
+        }
         if (typeof window === 'undefined' || !window.location?.search) return false;
         const params = new URLSearchParams(window.location.search);
         const lvStr = params.get('level');
@@ -1782,7 +1905,7 @@ export class BrickOutGameEntry extends BaseGameEntry {
                 themeParam
             )
         ) {
-            this._model.profile.equippedTheme = themeParam as typeof this._model.profile.equippedTheme;
+            this._model.profile.equippedTheme = themeParam as WorkshopThemeId;
         }
         if (tab === 'finishes') {
             this._workshopTab = 'finishes';
@@ -1849,7 +1972,10 @@ export class BrickOutGameEntry extends BaseGameEntry {
 
     private _syncShareContext(): void {
         const g = globalThis as { __BRICK_OUT_SHARE_CONTEXT__?: { title: string; query: string } };
-        g.__BRICK_OUT_SHARE_CONTEXT__ = {
+        g.__BRICK_OUT_SHARE_CONTEXT__ = this._model.mode === 'daily' ? {
+            title: '七个空位，三块同色就能消！来挑战今天的《块块滑出去》',
+            query: 'daily=1',
+        } : {
             title: `我在《块块滑出去》已闯到第 ${this._model.profile.currentLevel} 关！单指滑出连消超解压！`,
             query: `level=${this._model.profile.currentLevel}`,
         };

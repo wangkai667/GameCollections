@@ -24,7 +24,8 @@ export const LAYOUT = {
     dockH: 114,
 } as const;
 
-export type BrickColor = 'RED' | 'BLUE' | 'YELLOW' | 'GREEN';
+type ClassicColor = 'RED' | 'BLUE' | 'YELLOW' | 'GREEN';
+export type BrickColor = ClassicColor | 'VIOLET' | 'ORANGE' | 'CYAN' | 'PINK' | 'INDIGO';
 /** 0 = Top (RED), 1 = Right (BLUE), 2 = Bottom (YELLOW), 3 = Left (GREEN) */
 export type BrickDir = 0 | 1 | 2 | 3;
 export type GateSide = 'top' | 'right' | 'bottom' | 'left';
@@ -109,6 +110,7 @@ export interface GridCoord {
 }
 
 export interface GateSegmentSpec {
+    acceptsAnyColor?: boolean;
     color: BrickColor;
     /** Legacy inclusive [minIdx, maxIdx] range from v1.0 schema */
     range: [number, number];
@@ -124,6 +126,9 @@ export interface LevelGates {
 }
 
 export interface BrickConfig {
+    /** Further layers share the footprint and exit direction of the visible piece. */
+    layers?: readonly BrickColor[];
+    concealed?: boolean;
     id: number;
     color: BrickColor;
     dir: BrickDir;
@@ -192,7 +197,8 @@ export interface BrickPaletteSpec {
 
 export const BRICK_COLORS: readonly BrickColor[] = ['RED', 'BLUE', 'YELLOW', 'GREEN'] as const;
 
-export const COLOR_TO_DIR: Record<BrickColor, BrickDir> = {
+export const DAILY_COLORS: readonly BrickColor[] = [...BRICK_COLORS, 'VIOLET','ORANGE','CYAN','PINK','INDIGO'];
+export const COLOR_TO_DIR: Record<ClassicColor, BrickDir> = {
     RED: 0,
     BLUE: 1,
     YELLOW: 2,
@@ -220,27 +226,55 @@ export const DIR_VECTORS: Record<BrickDir, { dr: number; dc: number }> = {
     3: { dr: 0, dc: -1 },
 };
 
-/** High-Saturation Glossy 3D LEGO Block Palettes matching & surpassing reference videos */
+/** Soft-Touch Matte Creamy-Candy Toy Palettes unified with top-left studio lighting */
+function dailyPalette(color: BrickColor, labelZh: string, light: string, mid: string, dark: string): BrickPaletteSpec {
+    return {
+        color,
+        labelZh,
+        dir: 0,
+        side: 'top',
+        arrowGlyph: '',
+        faceTop: light,
+        faceBot: mid,
+        studTop: light,
+        studSide: mid,
+        lipDark: dark,
+        rimLight: light,
+        inlayLight: '#FFFDF7',
+        inlayShadow: dark,
+        gateGlow: light,
+        particleHex: mid,
+        cubeLight: light,
+        cubeMid: mid,
+        cubeDark: dark,
+    };
+}
+
 export const BRICK_PALETTE: Record<BrickColor, BrickPaletteSpec> = {
+    VIOLET: dailyPalette('VIOLET', '薰衣紫', '#B690EA', '#8C5ED3', '#5E389B'),
+    ORANGE: dailyPalette('ORANGE', '蜜杏橙', '#FFA85C', '#EC7726', '#B04D0E'),
+    CYAN: dailyPalette('CYAN', '薄荷青', '#69D8DC', '#2CAAB3', '#16727A'),
+    PINK: dailyPalette('PINK', '樱桃粉', '#F89BC3', '#E05B98', '#A33469'),
+    INDIGO: dailyPalette('INDIGO', '海雾蓝', '#567588', '#335265', '#1C3646'),
     RED: {
         color: 'RED',
         dir: 0,
         side: 'top',
-        labelZh: '绯红上出',
+        labelZh: '珊瑚上出',
         arrowGlyph: '▲',
-        faceTop: '#FF4B5C',
-        faceBot: '#DF1D33',
-        studTop: '#FF6B7A',
-        studSide: '#B51224',
-        lipDark: '#8E0E1D',
-        rimLight: '#FFB8C0',
-        inlayLight: '#FFF5F6',
-        inlayShadow: '#7A0A17',
-        gateGlow: '#FF3B4E',
-        particleHex: '#FF6372',
-        cubeLight: '#FF9AA4',
-        cubeMid: '#FF3347',
-        cubeDark: '#B81124',
+        faceTop: '#F9726A',
+        faceBot: '#E44844',
+        studTop: '#FA7E77',
+        studSide: '#BF2F2C',
+        lipDark: '#A82825',
+        rimLight: '#FFACA6',
+        inlayLight: '#FFFDF7',
+        inlayShadow: '#8F211E',
+        gateGlow: '#F25852',
+        particleHex: '#F9726A',
+        cubeLight: '#FFA6A0',
+        cubeMid: '#E64B46',
+        cubeDark: '#A82825',
     },
     BLUE: {
         color: 'BLUE',
@@ -248,59 +282,59 @@ export const BRICK_PALETTE: Record<BrickColor, BrickPaletteSpec> = {
         side: 'right',
         labelZh: '晴蓝右出',
         arrowGlyph: '▶',
-        faceTop: '#33C5FF',
-        faceBot: '#0B84E6',
-        studTop: '#63D4FF',
-        studSide: '#0864B5',
-        lipDark: '#074B8C',
-        rimLight: '#B8ECFF',
-        inlayLight: '#F0FAFF',
-        inlayShadow: '#063C73',
-        gateGlow: '#22BDFF',
-        particleHex: '#5CE1E6',
-        cubeLight: '#A6E9FF',
-        cubeMid: '#18A8FF',
-        cubeDark: '#095CA8',
+        faceTop: '#4EB4F7',
+        faceBot: '#2188E0',
+        studTop: '#64C2FA',
+        studSide: '#1566B2',
+        lipDark: '#125A9D',
+        rimLight: '#9DD9FF',
+        inlayLight: '#FFFDF7',
+        inlayShadow: '#0E4B85',
+        gateGlow: '#329BE8',
+        particleHex: '#59BCFA',
+        cubeLight: '#A2DDFE',
+        cubeMid: '#248CE3',
+        cubeDark: '#125A9D',
     },
     YELLOW: {
         color: 'YELLOW',
         dir: 2,
         side: 'bottom',
-        labelZh: '琥珀下出',
+        labelZh: '奶黄下出',
         arrowGlyph: '▼',
-        faceTop: '#FFDB3A',
-        faceBot: '#F29F05',
-        studTop: '#FFE869',
-        studSide: '#C47704',
-        lipDark: '#9E5A03',
-        rimLight: '#FFF5B8',
-        inlayLight: '#FFFDF2',
-        inlayShadow: '#7D4402',
-        gateGlow: '#FFC719',
-        particleHex: '#FFE047',
-        cubeLight: '#FFF3A1',
-        cubeMid: '#FFBF12',
-        cubeDark: '#C27204',
+        faceTop: '#FFDA5E',
+        faceBot: '#F2B824',
+        studTop: '#FFE378',
+        studSide: '#C98C0E',
+        lipDark: '#B87E0B',
+        rimLight: '#FFEDA8',
+        inlayLight: '#FFFDF7',
+        inlayShadow: '#966608',
+        gateGlow: '#F7C431',
+        particleHex: '#FFD959',
+        cubeLight: '#FFF0A8',
+        cubeMid: '#F2BA26',
+        cubeDark: '#B87E0B',
     },
     GREEN: {
         color: 'GREEN',
         dir: 3,
         side: 'left',
-        labelZh: '翡翠左出',
+        labelZh: '青苹果左出',
         arrowGlyph: '◀',
-        faceTop: '#2CE68B',
-        faceBot: '#09AD5E',
-        studTop: '#5CF2A8',
-        studSide: '#068245',
-        lipDark: '#056334',
-        rimLight: '#B5FCE0',
-        inlayLight: '#F2FFF9',
-        inlayShadow: '#044F29',
-        gateGlow: '#1EE082',
-        particleHex: '#4FF5A5',
-        cubeLight: '#A6FCD2',
-        cubeMid: '#14CC72',
-        cubeDark: '#06753E',
+        faceTop: '#5CD693',
+        faceBot: '#34BC77',
+        studTop: '#72E0A4',
+        studSide: '#228F58',
+        lipDark: '#1E804E',
+        rimLight: '#AAECC6',
+        inlayLight: '#FFFDF7',
+        inlayShadow: '#16663D',
+        gateGlow: '#43C983',
+        particleHex: '#5ED895',
+        cubeLight: '#A8F0C8',
+        cubeMid: '#36BF7A',
+        cubeDark: '#1E804E',
     },
 };
 
@@ -354,6 +388,10 @@ export const DIFFICULTY_META: Record<
 
 /** Quantized Game-Feel, Input Buffering, Hitstop & Pool Constants (zero magic numbers!) */
 export const BRICK_FEEL = {
+    DAILY_CHAIN_MOVES: 3,
+    DAILY_FLIGHT_SEC: 0.28,
+    DAILY_CHEER_SEC: 1.1,
+    DAILY_WARNING_HZ: 1.4,
     FIXED_DT_SEC: 1 / 60,
     MAX_DT_SEC: 0.05,
     MAX_SUBSTEPS: 4,
@@ -576,28 +614,28 @@ export function computeLevelBlueprint(levelId: number, mode: GameMode = 'campaig
             levelId: lv,
             chapter,
             cyclePos: 5,
-            chapterArchetype: '每日精选全机制',
-            rows: 9,
-            cols: 9,
-            maskKind: 'COURTYARD',
+            chapterArchetype: '每日粉碎机',
+            rows: 8,
+            cols: 8,
+            maskKind: 'RECT',
             difficulty: 'HARD',
-            moveDelta: 1,
+            moveDelta: 0,
             targetFreeMin: 1,
-            targetFreeMax: 2,
-            targetMinDepth: 15,
-            obstacleCount: 4,
-            iceBrickCount: 4,
-            maxIceLayers: 14,
-            keyLockPairs: 2,
-            segmentedGateSides: 2,
-            slideStopCount: 2,
-            longBarWeight: 0.22,
-            lShapeWeight: 0.24,
-            smallBlockBias: 0.72,
-            gateTightness: 0.48,
+            targetFreeMax: 48,
+            targetMinDepth: 0,
+            obstacleCount: 0,
+            iceBrickCount: 0,
+            maxIceLayers: 0,
+            keyLockPairs: 0,
+            segmentedGateSides: 0,
+            slideStopCount: 0,
+            longBarWeight: 0,
+            lShapeWeight: 0,
+            smallBlockBias: 1,
+            gateTightness: 0,
             startFlowPct: 15,
-            introMechanicTag: '每日同题棋局',
-            introMechanicDesc: '石柱 · 冰封 · 铜钥 · 分段门全机制同台竞技',
+            introMechanicTag: '七格粉碎机',
+            introMechanicDesc: '按箭头滑出，三块同色自动粉碎，七格全满则失败',
         };
     }
 

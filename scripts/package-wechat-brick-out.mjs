@@ -149,6 +149,10 @@ export async function packageWeChatBrickOut() {
   }
 
   // Copy subsetted SIL OFL luxury display fonts (BrickOutSerif.ttf + BrickOutCinzel.ttf)
+  const textures = path.join(OUT_DIR, 'assets', 'textures');
+  fs.mkdirSync(textures, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'projects', 'wc-brick-out', 'assets', 'textures', 'toy.jpg'), path.join(textures, 'toy.jpg'));
+
   const fontsSrcDir = path.join(ROOT, 'projects', 'wc-brick-out', 'assets', 'fonts');
   const fontsDstDir = path.join(OUT_DIR, 'assets', 'fonts');
   let hasCustomFonts = false;
@@ -282,7 +286,7 @@ Laya.init({
   alignH: Laya.Stage.ALIGN_CENTER,
   alignV: Laya.Stage.ALIGN_MIDDLE,
   screenMode: Laya.Stage.SCREEN_VERTICAL,
-  backgroundColor: '#1A54C4',
+  backgroundColor: '#ADD6EB',
 }).then(function () {
   try {
     if (Laya.PAL && Laya.PAL.browser && Laya.PAL.browser._pixelRatio) {

@@ -170,8 +170,8 @@ function chamferPath2D(
     ctx.closePath();
 }
 
-/** Draws a rounded rectangle with selective per-corner radii [topLeft, topRight, bottomRight, bottomLeft] */
-function selectiveRoundRectPath2D(
+/** Appends a selective-radius rounded rectangle subpath WITHOUT resetting the active path (for seamless union fills!) */
+function appendSelectiveRoundRectSubpath(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
@@ -182,7 +182,6 @@ function selectiveRoundRectPath2D(
     rBR: number,
     rBL: number
 ): void {
-    ctx.beginPath();
     ctx.moveTo(x + rTL, y);
     ctx.lineTo(x + w - rTR, y);
     if (rTR > 0) ctx.arcTo(x + w, y, x + w, y + rTR, rTR);
@@ -199,12 +198,29 @@ function selectiveRoundRectPath2D(
     ctx.closePath();
 }
 
+/** Draws a rounded rectangle with selective per-corner radii [topLeft, topRight, bottomRight, bottomLeft] */
+function selectiveRoundRectPath2D(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rTL: number,
+    rTR: number,
+    rBR: number,
+    rBL: number
+): void {
+    ctx.beginPath();
+    appendSelectiveRoundRectSubpath(ctx, x, y, w, h, rTL, rTR, rBR, rBL);
+}
+
 export interface BakedPolyominoSprite {
     tex: Laya.Texture;
     minR: number;
     minC: number;
     spanW: number;
     spanH: number;
+    padBottom: number;
 }
 
 export interface BakedDisplayLabel {
@@ -214,6 +230,7 @@ export interface BakedDisplayLabel {
 }
 
 export type ParticleSpriteKind = 'spark' | 'streak' | 'shard';
+export type RobotFaceExpr = 'happy' | 'blink' | 'wink' | 'curious' | 'excited';
 
 export class BrickOutArtCache {
     private readonly _backdrops = new Map<WorkshopThemeId, Laya.Texture>();
@@ -229,6 +246,13 @@ export class BrickOutArtCache {
     private readonly _polySprites = new Map<string, BakedPolyominoSprite>();
     private readonly _uiIcons = new Map<UiIconKind, Laya.Texture>();
     private readonly _particleSprites = new Map<ParticleSpriteKind, Laya.Texture>();
+    private readonly _toyBoardFrames = new Map<string, { tex: Laya.Texture; pad: number }>();
+    private readonly _toyGateBumpers = new Map<string, Laya.Texture>();
+    private readonly _toyCollectorTrays = new Map<string, { tex: Laya.Texture; pad: number; w: number; h: number }>();
+    private readonly _toyMiniBricks = new Map<string, Laya.Texture>();
+    private readonly _toyCircleButtons = new Map<number, { tex: Laya.Texture; pad: number }>();
+    private readonly _robotFaces = new Map<RobotFaceExpr, Laya.Texture>();
+    private _robotVisorGlassTex: Laya.Texture | null = null;
     private _heroLogoTex: Laya.Texture | null = null;
     private _wakeRibbonTex: Laya.Texture | null = null;
     private _softShadowTex: Laya.Texture | null = null;
@@ -250,7 +274,6 @@ export class BrickOutArtCache {
         this.getBackdrop(activeTheme);
         this.getSoftShadow();
         this.getCoinIcon();
-        this.getHeroLogo();
         this.getWakeRibbonTex();
         this.getParticleSprite('spark');
         this.getParticleSprite('streak');
@@ -2097,7 +2120,7 @@ export class BrickOutArtCache {
         const spanW = spanCols * cellSize;
         const spanH = spanRows * cellSize;
         if (hit) {
-            return { tex: hit.tex, minR, minC, spanW, spanH };
+            return { tex: hit.tex, minR, minC, spanW, spanH, padBottom: hit.padBottom };
         }
 
         if (this._polySprites.size > 128) {
@@ -2113,19 +2136,27 @@ export class BrickOutArtCache {
             return false;
         };
 
+        const isSoftToy = finishId === 'lego_stud';
         const scale = 2;
-        const padBottom = 4;
+        const padBottom = isSoftToy ? 10 : 4;
         const tex = bakeCanvasToLayaTexture(
             Math.round(spanW * scale),
             Math.round((spanH + padBottom) * scale),
             (ctx) => {
                 ctx.scale(scale, scale);
 
-                const gap = Math.max(1.7, Math.min(2.6, cellSize * 0.036));
-                const lipH = Math.max(4.4, Math.min(8.5, cellSize * 0.1));
-                const outerR = Math.max(7.5, Math.min(15, cellSize * 0.175));
+                const gap = isSoftToy
+                    ? Math.max(2.0, Math.min(3.2, cellSize * 0.042))
+                    : Math.max(1.7, Math.min(2.6, cellSize * 0.036));
+                const lipH = isSoftToy
+                    ? Math.max(6.2, Math.min(12.2, cellSize * 0.145))
+                    : Math.max(4.4, Math.min(8.5, cellSize * 0.1));
+                const outerR = isSoftToy
+                    ? Math.max(9.5, Math.min(26, cellSize * 0.275))
+                    : Math.max(7.5, Math.min(24, cellSize * 0.22));
 
                 const traceUnion = (yOffset: number, inset: number): void => {
+                    ctx.beginPath();
                     for (let i = 0; i < localCells.length; i++) {
                         const { r, c } = localCells[i];
                         const nbT = hasCell(r - 1, c);
@@ -2138,44 +2169,135 @@ export class BrickOutArtCache {
                         const y0 = r * cellSize + (nbT ? -0.6 : gap + inset) + yOffset;
                         const y1 = (r + 1) * cellSize - (nbB ? -0.6 : gap + lipH + inset) + yOffset;
 
-                        const rad = Math.max(3, outerR - inset * 0.7);
+                        const rad = Math.max(3, outerR - inset * 0.72);
                         const rTL = !nbT && !nbL ? rad : 0;
                         const rTR = !nbT && !nbR ? rad : 0;
                         const rBR = !nbB && !nbR ? rad : 0;
                         const rBL = !nbB && !nbL ? rad : 0;
 
-                        selectiveRoundRectPath2D(ctx, x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0), rTL, rTR, rBR, rBL);
-                        ctx.fill();
+                        appendSelectiveRoundRectSubpath(
+                            ctx,
+                            x0,
+                            y0,
+                            Math.max(2, x1 - x0),
+                            Math.max(2, y1 - y0),
+                            rTL,
+                            rTR,
+                            rBR,
+                            rBL
+                        );
                     }
+                    ctx.fill();
                 };
 
-                // 1. Solid 3D Extruded Bottom Lip (`lipDark`)
-                ctx.fillStyle = pal.lipDark;
-                traceUnion(lipH, 0);
+                if (isSoftToy) {
+                    // 1. Grounded Soft Contact Shadow seated inside recessed teal pocket
+                    ctx.save();
+                    ctx.shadowColor = 'rgba(3, 22, 31, 0.48)';
+                    ctx.shadowBlur = 5.5;
+                    ctx.shadowOffsetX = 0.8;
+                    ctx.shadowOffsetY = 2.8;
+                    ctx.fillStyle = pal.lipDark;
+                    traceUnion(lipH, 0.2);
+                    ctx.restore();
 
-                // 2. Outer Rim Base (`rimLight` or bright gold highlight when hovered/hinted)
-                ctx.fillStyle = highlighted ? '#FFFBEB' : pal.rimLight;
-                traceUnion(0, 0);
+                    // 2. Sculpted 3D Rounded Silicone/ABS Sidewall Thickness
+                    const sideGrad = ctx.createLinearGradient(0, gap + lipH, 0, spanH);
+                    sideGrad.addColorStop(0, pal.lipDark);
+                    sideGrad.addColorStop(0.75, pal.lipDark);
+                    sideGrad.addColorStop(1, pal.inlayShadow);
+                    ctx.fillStyle = sideGrad;
+                    traceUnion(lipH, 0);
 
-                // 3. Continuous Full-Polyomino Satin Top Face Gradient
-                const grad = ctx.createLinearGradient(0, gap, 0, spanH - gap);
-                grad.addColorStop(0, pal.faceTop);
-                grad.addColorStop(1, pal.faceBot);
-                ctx.fillStyle = grad;
-                traceUnion(0.6, 1.6);
+                    // Subtle matte tabletop bounce along lower-front plastic chamfer
+                    const bounceGrad = ctx.createLinearGradient(0, spanH - lipH - 2, 0, spanH);
+                    bounceGrad.addColorStop(0, 'rgba(255, 252, 244, 0)');
+                    bounceGrad.addColorStop(0.78, 'rgba(255, 252, 244, 0.09)');
+                    bounceGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
+                    ctx.fillStyle = bounceGrad;
+                    traceUnion(lipH, 0.6);
 
-                // 4. Tactile Top Specular Gloss Strip on True Top-Exposed Cell Edges
-                ctx.fillStyle = `rgba(255, 255, 255, ${(finish.glossAlpha + (highlighted ? 0.14 : 0)).toFixed(2)})`;
-                for (let i = 0; i < localCells.length; i++) {
-                    const { r, c } = localCells[i];
-                    if (!hasCell(r - 1, c)) {
-                        const nbL = hasCell(r, c - 1);
-                        const nbR = hasCell(r, c + 1);
-                        const x0 = c * cellSize + (nbL ? 0 : gap + 6);
-                        const x1 = (c + 1) * cellSize - (nbR ? 0 : gap + 6);
-                        const y0 = r * cellSize + gap + 2.2;
-                        roundRectPath2D(ctx, x0, y0, Math.max(4, x1 - x0), 4.5, 2.25);
-                        ctx.fill();
+                    // 3. Full Pillowy Matte-Satin Top Face (ZERO harsh wireframe outer stroke!)
+                    const faceGrad = ctx.createLinearGradient(gap, gap, spanW - gap, spanH - lipH);
+                    faceGrad.addColorStop(0, pal.faceTop);
+                    faceGrad.addColorStop(0.58, pal.faceBot);
+                    faceGrad.addColorStop(1, pal.faceBot);
+                    ctx.fillStyle = faceGrad;
+                    traceUnion(0, 0);
+
+                    // 4. Unified Top-Left Studio Softbox Diffusion & Rounded Shoulder Falloff
+                    const softbox = ctx.createLinearGradient(gap, gap, spanW * 0.78, spanH - lipH);
+                    softbox.addColorStop(0, highlighted ? 'rgba(255, 253, 242, 0.34)' : 'rgba(255, 253, 246, 0.24)');
+                    softbox.addColorStop(0.36, highlighted ? 'rgba(255, 253, 242, 0.14)' : 'rgba(255, 253, 246, 0.06)');
+                    softbox.addColorStop(0.72, 'rgba(255, 253, 246, 0)');
+                    softbox.addColorStop(1, 'rgba(8, 28, 38, 0.12)');
+                    ctx.fillStyle = softbox;
+                    traceUnion(0, 0);
+
+                    // Soft curved vertical cushion wrap (smooth dome shoulder, zero abrupt top stripe!)
+                    const pillowInset = Math.max(2.0, Math.min(3.8, cellSize * 0.048));
+                    const cushion = ctx.createLinearGradient(0, gap, 0, spanH - lipH - gap);
+                    cushion.addColorStop(0, 'rgba(255, 253, 246, 0.18)');
+                    cushion.addColorStop(0.24, 'rgba(255, 253, 246, 0.04)');
+                    cushion.addColorStop(0.76, 'rgba(10, 30, 42, 0.02)');
+                    cushion.addColorStop(1, 'rgba(10, 30, 42, 0.18)');
+                    ctx.fillStyle = cushion;
+                    traceUnion(0.3, pillowInset);
+
+                    // Whisper-soft top-edge satin catchlight on true top-exposed cells
+                    const sheenA = highlighted ? 0.36 : 0.22;
+                    for (let i = 0; i < localCells.length; i++) {
+                        const { r, c } = localCells[i];
+                        if (!hasCell(r - 1, c)) {
+                            const nbL = hasCell(r, c - 1);
+                            const nbR = hasCell(r, c + 1);
+                            const x0 = c * cellSize + (nbL ? 0 : gap + Math.max(6, outerR * 0.45));
+                            const x1 = (c + 1) * cellSize - (nbR ? 0 : gap + Math.max(6, outerR * 0.45));
+                            const y0 = r * cellSize + gap + 2.4;
+                            const hStrip = Math.max(2.2, Math.min(3.6, cellSize * 0.044));
+                            const stripG = ctx.createLinearGradient(0, y0, 0, y0 + hStrip);
+                            stripG.addColorStop(0, `rgba(255, 253, 246, ${sheenA.toFixed(2)})`);
+                            stripG.addColorStop(1, 'rgba(255, 253, 246, 0)');
+                            ctx.fillStyle = stripG;
+                            roundRectPath2D(ctx, x0, y0, Math.max(4, x1 - x0), hStrip, hStrip * 0.5);
+                            ctx.fill();
+                        }
+                    }
+
+                    // Gentle warm cream contour lift only when actively hovered/hinted
+                    if (highlighted) {
+                        ctx.fillStyle = 'rgba(255, 251, 232, 0.14)';
+                        traceUnion(0, 0);
+                    }
+                } else {
+                    // 1. Solid 3D Extruded Bottom Lip (`lipDark`)
+                    ctx.fillStyle = pal.lipDark;
+                    traceUnion(lipH, 0);
+
+                    // 2. Outer Rim Base (`rimLight` or bright gold highlight when hovered/hinted)
+                    ctx.fillStyle = highlighted ? '#FFFBEB' : pal.rimLight;
+                    traceUnion(0, 0);
+
+                    // 3. Continuous Full-Polyomino Satin Top Face Gradient
+                    const grad = ctx.createLinearGradient(0, gap, 0, spanH - gap);
+                    grad.addColorStop(0, pal.faceTop);
+                    grad.addColorStop(1, pal.faceBot);
+                    ctx.fillStyle = grad;
+                    traceUnion(0.6, 1.6);
+
+                    // 4. Tactile Top Specular Gloss Strip on True Top-Exposed Cell Edges
+                    ctx.fillStyle = `rgba(255, 255, 255, ${(finish.glossAlpha + (highlighted ? 0.14 : 0)).toFixed(2)})`;
+                    for (let i = 0; i < localCells.length; i++) {
+                        const { r, c } = localCells[i];
+                        if (!hasCell(r - 1, c)) {
+                            const nbL = hasCell(r, c - 1);
+                            const nbR = hasCell(r, c + 1);
+                            const x0 = c * cellSize + (nbL ? 0 : gap + 6);
+                            const x1 = (c + 1) * cellSize - (nbR ? 0 : gap + 6);
+                            const y0 = r * cellSize + gap + 2.2;
+                            roundRectPath2D(ctx, x0, y0, Math.max(4, x1 - x0), 4.5, 2.25);
+                            ctx.fill();
+                        }
                     }
                 }
 
@@ -2238,7 +2360,7 @@ export class BrickOutArtCache {
                 }
 
                 // Subtle molded bevel contour between connected cells
-                if (localCells.length >= 2) {
+                if (localCells.length >= 2 && finishId !== 'lego_stud') {
                     for (let i = 0; i < localCells.length; i++) {
                         const { r, c } = localCells[i];
                         if (hasCell(r, c + 1)) {
@@ -2276,31 +2398,33 @@ export class BrickOutArtCache {
                     }
                 }
 
-                // 6. Slide-Stop Continuous Twin Brushed-Brass Mechanical Guide Rails
+                // 6. Slide-Stop Soft Molded Cream-Ivory Guide Grooves
                 if (isSlideStop) {
-                    ctx.fillStyle = 'rgba(254, 240, 138, 0.78)';
-                    ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
-                    ctx.lineWidth = 1;
+                    const railThick = Math.max(3.2, Math.min(4.6, cellSize * 0.056));
                     for (let i = 0; i < localCells.length; i++) {
                         const { r, c } = localCells[i];
-                        const x0 = c * cellSize + (hasCell(r, c - 1) ? 0 : gap + 6);
-                        const x1 = (c + 1) * cellSize - (hasCell(r, c + 1) ? 0 : gap + 6);
-                        const y0 = r * cellSize + (hasCell(r - 1, c) ? 0 : gap + 6);
-                        const y1 = (r + 1) * cellSize - (hasCell(r + 1, c) ? 0 : gap + lipH + 4);
+                        const x0 = c * cellSize + (hasCell(r, c - 1) ? 0 : gap + 8);
+                        const x1 = (c + 1) * cellSize - (hasCell(r, c + 1) ? 0 : gap + 8);
+                        const y0 = r * cellSize + (hasCell(r - 1, c) ? 0 : gap + 8);
+                        const y1 = (r + 1) * cellSize - (hasCell(r + 1, c) ? 0 : gap + lipH + 6);
+                        const drawGroove = (gx: number, gy: number, gw: number, gh: number) => {
+                            ctx.fillStyle = 'rgba(8, 34, 44, 0.24)';
+                            roundRectPath2D(ctx, gx, gy + 1.1, gw, gh, railThick * 0.5);
+                            ctx.fill();
+                            ctx.fillStyle = isSoftToy ? 'rgba(255, 250, 236, 0.64)' : 'rgba(254, 240, 138, 0.78)';
+                            roundRectPath2D(ctx, gx, gy, gw, gh, railThick * 0.5);
+                            ctx.fill();
+                        };
                         if (dir === 1 || dir === 3) {
-                            const ry1 = r * cellSize + cellSize * 0.22;
+                            const ry1 = r * cellSize + cellSize * 0.18;
                             const ry2 = r * cellSize + cellSize * 0.68;
-                            roundRectPath2D(ctx, x0, ry1, Math.max(4, x1 - x0), 3.5, 1.5);
-                            ctx.fill();
-                            roundRectPath2D(ctx, x0, ry2, Math.max(4, x1 - x0), 3.5, 1.5);
-                            ctx.fill();
+                            drawGroove(x0, ry1, Math.max(4, x1 - x0), railThick);
+                            drawGroove(x0, ry2, Math.max(4, x1 - x0), railThick);
                         } else {
-                            const rx1 = c * cellSize + cellSize * 0.22;
+                            const rx1 = c * cellSize + cellSize * 0.18;
                             const rx2 = c * cellSize + cellSize * 0.68;
-                            roundRectPath2D(ctx, rx1, y0, 3.5, Math.max(4, y1 - y0), 1.5);
-                            ctx.fill();
-                            roundRectPath2D(ctx, rx2, y0, 3.5, Math.max(4, y1 - y0), 1.5);
-                            ctx.fill();
+                            drawGroove(rx1, y0, railThick, Math.max(4, y1 - y0));
+                            drawGroove(rx2, y0, railThick, Math.max(4, y1 - y0));
                         }
                     }
                 }
@@ -2308,9 +2432,53 @@ export class BrickOutArtCache {
         );
 
         if (!tex) return null;
-        const entry: BakedPolyominoSprite = { tex, minR, minC, spanW, spanH };
+        const entry: BakedPolyominoSprite = { tex, minR, minC, spanW, spanH, padBottom };
         this._polySprites.set(key, entry);
         return entry;
+    }
+
+    private readonly arrows = new Map<number, Laya.Texture>();
+
+    public getToyArrow(dir: number): Laya.Texture | null {
+        const cached = this.arrows.get(dir);
+        if (cached) return cached;
+        const tex = bakeCanvasToLayaTexture(96, 96, (ctx) => {
+            ctx.save();
+            ctx.translate(48, 46);
+            ctx.rotate((dir * Math.PI) / 2);
+
+            // Soft recessed warm-teal shadow under raised creamy silicone arrow
+            ctx.beginPath();
+            ctx.moveTo(-24, 1);
+            ctx.lineTo(0, -24);
+            ctx.lineTo(24, 1);
+            ctx.moveTo(0, -21);
+            ctx.lineTo(0, 26);
+            ctx.strokeStyle = '#FCF7EC';
+            ctx.lineWidth = 17.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.shadowColor = 'rgba(10, 42, 54, 0.34)';
+            ctx.shadowBlur = 4.5;
+            ctx.shadowOffsetX = 0.8;
+            ctx.shadowOffsetY = 3.8;
+            ctx.stroke();
+
+            // Subtle creamy top highlight so arrow looks molded & tactile
+            ctx.shadowColor = 'transparent';
+            ctx.beginPath();
+            ctx.moveTo(-22, 0);
+            ctx.lineTo(0, -22);
+            ctx.lineTo(22, 0);
+            ctx.moveTo(0, -19);
+            ctx.lineTo(0, 24);
+            ctx.strokeStyle = '#FFFDF8';
+            ctx.lineWidth = 12.5;
+            ctx.stroke();
+            ctx.restore();
+        });
+        if (tex) this.arrows.set(dir, tex);
+        return tex;
     }
 
     public getBackdrop(themeId: WorkshopThemeId): Laya.Texture | null {
@@ -2318,16 +2486,18 @@ export class BrickOutArtCache {
         if (cached) return cached;
         const spec = WORKSHOP_THEME_MAP[themeId] ?? WORKSHOP_THEME_MAP.lego_midnight;
         const isSky = themeId === 'lego_midnight';
-        const isNight = themeId === 'obsidian_star';
         const tex = bakeCanvasToLayaTexture(720, 1280, (ctx, w, h) => {
-            // 1. Vibrant Sunny Sky-Royal / Theme Vertical Gradient
-            const lin = ctx.createLinearGradient(0, 0, 0, h);
-            lin.addColorStop(0, spec.backdropTop);
-            lin.addColorStop(0.52, spec.panelTop);
-            lin.addColorStop(1, spec.backdropBot);
+            // 1. Unified Top-Left Studio Light Sweep (Baby-Blue Toy Studio for default theme)
+            const lin = isSky
+                ? ctx.createLinearGradient(0, 0, w * 0.45, h)
+                : ctx.createLinearGradient(0, 0, 0, h);
+            lin.addColorStop(0, isSky ? '#BCE0F2' : spec.backdropTop);
+            lin.addColorStop(0.52, isSky ? '#AED6EC' : spec.panelTop);
+            lin.addColorStop(1, isSky ? '#9CC9E5' : spec.backdropBot);
             ctx.fillStyle = lin;
             ctx.fillRect(0, 0, w, h);
 
+            if (isSky) return;
             // 2. Signature Top-Grossing IAA 16-Ray Soft Radial Sunburst (Royal Match / Color Block Jam!)
             const cx = w * 0.5;
             const cy = h * 0.36;
@@ -2533,6 +2703,63 @@ export class BrickOutArtCache {
         return this._wakeRibbonTex;
     }
 
+    private readonly keyShadows = new Map<number, Laya.Texture>();
+    public getLobbyShadow(width: number, height: number): Laya.Texture | null {
+        const existing = this.keyShadows.get(width);
+        if (existing) return existing;
+        const texture = bakeCanvasToLayaTexture(width+64, height+64, ctx => {
+            ctx.fillStyle = '#1A5168';
+            ctx.shadowColor = 'rgba(13,52,75,0.65)';
+            ctx.shadowBlur = 18;
+            ctx.shadowOffsetY = 14;
+            roundRectPath2D(ctx, 34, 34, width-4, height-4, height/2-2);
+            ctx.fill();
+        });
+        if (texture) this.keyShadows.set(width, texture);
+        return texture;
+    }
+
+    private placeholder?: Laya.Texture | null;
+    public getLobbyPlaceholder(): Laya.Texture | null {
+        if (this.placeholder !== undefined) return this.placeholder;
+        this.placeholder = bakeCanvasToLayaTexture(512,512,ctx => {
+            const box = (x:number, y:number, w:number, h:number, r:number, color:string) => {
+                ctx.fillStyle = color;
+                roundRectPath2D(ctx,x,y,w,h,r);
+                ctx.fill();
+            };
+            ctx.translate(256,256);
+            ctx.rotate(0.15);
+            box(-207,-194,414,422,42,'#BCAB94');
+            box(-207,-212,414,422,42,'#FFF4E2');
+            box(-178,-183,356,364,24,'#114858');
+            ['#46D893','#FF5A55','#FFBD24','#329BF5'].forEach((color,i)=>{
+                const x = (i%2)*173 - 167, y = Math.floor(i/2)*176 - 168;
+                box(x,y,161,159,26,color);
+                ctx.font = 'bold 100px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillText('←↑↓→'[i],x+80,y+109);
+            });
+        });
+        return this.placeholder;
+    }
+
+    private trayShadow?: Laya.Texture | null;
+
+    public getTrayShadow(): Laya.Texture | null {
+        if (this.trayShadow !== undefined) return this.trayShadow;
+        this.trayShadow = bakeCanvasToLayaTexture(400, 400, ctx => {
+            ctx.fillStyle = '#1D4D62';
+            ctx.shadowColor = 'rgba(12,60,80,0.48)';
+            ctx.shadowBlur = 16;
+            ctx.shadowOffsetY = 8;
+            roundRectPath2D(ctx, 34, 34, 332, 332, 18);
+            ctx.fill();
+        });
+        return this.trayShadow;
+    }
+
     public getSoftShadow(): Laya.Texture | null {
         if (this._softShadowTex) return this._softShadowTex;
         this._softShadowTex = bakeCanvasToLayaTexture(96, 96, (ctx, w, h) => {
@@ -2547,86 +2774,784 @@ export class BrickOutArtCache {
     }
 
     /**
-     * Cozy Hand-Carved Warm Maple & Cream-Inlay Rounded Wooden Peg Obstacle Block
-     * (replaces harsh dark steel/black-iron metal lock crates with warm heirloom woodwork!).
+     * Sculpted Cream-Ivory & Ocean-Teal Molded Toy Bumper Stopper (Unified with toy.jpg aesthetic!)
      */
     public getStonePillar(): Laya.Texture | null {
         if (this._stonePillarTex) return this._stonePillarTex;
         this._stonePillarTex = bakeCanvasToLayaTexture(144, 144, (ctx, w, h) => {
             const pad = 7;
             const bw = w - pad * 2;
-            const bh = h - pad * 2 - 5;
+            const lipH = 14;
+            const bh = h - pad * 2 - lipH;
 
-            // Warm toasted-walnut lower lip
-            roundRectPath2D(ctx, pad, pad + 5, bw, bh, 22);
-            ctx.fillStyle = '#3B2316';
+            // Grounded ambient occlusion shadow inside recessed teal grid pocket
+            ctx.save();
+            ctx.shadowColor = 'rgba(3, 22, 31, 0.48)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetX = 1;
+            ctx.shadowOffsetY = 5;
+            roundRectPath2D(ctx, pad, pad + lipH, bw, bh, 28);
+            ctx.fillStyle = '#B7A086';
+            ctx.fill();
+            ctx.restore();
+
+            // Thick cream-ivory 3D molded sidewall
+            const sideG = ctx.createLinearGradient(0, pad + lipH, 0, pad + lipH + bh);
+            sideG.addColorStop(0, '#C7B196');
+            sideG.addColorStop(1, '#AC967B');
+            roundRectPath2D(ctx, pad, pad + lipH, bw, bh, 28);
+            ctx.fillStyle = sideG;
             ctx.fill();
 
-            // Plush Rounded Warm Terracotta-Maple Wooden Body
-            roundRectPath2D(ctx, pad, pad, bw, bh, 22);
-            const bodyG = ctx.createLinearGradient(0, pad, 0, pad + bh);
-            bodyG.addColorStop(0, '#A87858');
-            bodyG.addColorStop(0.55, '#82573C');
-            bodyG.addColorStop(1, '#613E29');
+            // Pillowy matte cream-ivory top face (unified top-left studio light!)
+            roundRectPath2D(ctx, pad, pad, bw, bh, 28);
+            const bodyG = ctx.createLinearGradient(pad, pad, pad + bw, pad + bh);
+            bodyG.addColorStop(0, '#FFFDF7');
+            bodyG.addColorStop(0.52, '#F2E5D2');
+            bodyG.addColorStop(1, '#DFCBB2');
             ctx.fillStyle = bodyG;
             ctx.fill();
-            ctx.lineWidth = 2.0;
-            ctx.strokeStyle = '#DFB994';
-            ctx.stroke();
 
-            // Soft upper wood sheen
-            roundRectPath2D(ctx, pad + 14, pad + 5, bw - 28, 7, 3.5);
-            ctx.fillStyle = 'rgba(255, 244, 224, 0.30)';
+            // Subtle top-left pillow highlight
+            roundRectPath2D(ctx, pad + 18, pad + 6, bw - 36, 7, 3.5);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
             ctx.fill();
 
-            // Cozy Recessed Cream-Caramel Circular Wooden Dowel Medallion
+            // Carved Ocean-Teal Recessed Circular Socket
             const mcx = w * 0.5;
             const mcy = pad + bh * 0.5;
             ctx.beginPath();
             ctx.arc(mcx, mcy, 36, 0, Math.PI * 2);
-            const wellG = ctx.createLinearGradient(mcx, mcy - 36, mcx, mcy + 36);
-            wellG.addColorStop(0, '#4E3120');
-            wellG.addColorStop(1, '#754C34');
+            const bezelG = ctx.createLinearGradient(mcx - 28, mcy - 28, mcx + 28, mcy + 28);
+            bezelG.addColorStop(0, '#BCA68B');
+            bezelG.addColorStop(1, '#FFFBF3');
+            ctx.fillStyle = bezelG;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(mcx, mcy, 31.5, 0, Math.PI * 2);
+            const wellG = ctx.createLinearGradient(mcx - 24, mcy - 24, mcx + 24, mcy + 24);
+            wellG.addColorStop(0, '#0A3744');
+            wellG.addColorStop(0.55, '#125364');
+            wellG.addColorStop(1, '#1B687C');
             ctx.fillStyle = wellG;
             ctx.fill();
-            ctx.lineWidth = 2.2;
-            ctx.strokeStyle = '#EBCBA6';
-            ctx.stroke();
 
-            // Carved Botanical 4-Petal Cream-Wood Marquetry Rosette (cozy heirloom peg!)
-            ctx.fillStyle = '#F7DFC0';
-            for (let i = 0; i < 4; i++) {
-                ctx.save();
-                ctx.translate(mcx, mcy);
-                ctx.rotate((i * Math.PI) / 2);
-                ctx.beginPath();
-                ctx.ellipse(0, -14, 7.5, 11, 0, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.restore();
-            }
-            ctx.beginPath();
-            ctx.arc(mcx, mcy, 9, 0, Math.PI * 2);
-            ctx.fillStyle = '#C98A54';
+            // Plump Molded Cream-Ivory Cross-Bumper Peg (unmistakable fixed obstacle cue!)
+            ctx.save();
+            ctx.translate(mcx, mcy);
+            ctx.rotate(Math.PI / 4);
+            ctx.shadowColor = 'rgba(4, 24, 34, 0.45)';
+            ctx.shadowBlur = 5;
+            ctx.shadowOffsetY = 3;
+            ctx.fillStyle = '#F7EFE0';
+            roundRectPath2D(ctx, -20, -6.5, 40, 13, 6.5);
             ctx.fill();
-            ctx.lineWidth = 1.8;
-            ctx.strokeStyle = '#FFF3E0';
-            ctx.stroke();
+            roundRectPath2D(ctx, -6.5, -20, 13, 40, 6.5);
+            ctx.fill();
+            ctx.restore();
 
-            // 4 Tiny Warm Cream Wood-Peg Dots in Corners
-            const pins = [
-                [pad + 15, pad + 15],
-                [pad + bw - 15, pad + 15],
-                [pad + 15, pad + bh - 15],
-                [pad + bw - 15, pad + bh - 15],
-            ];
-            ctx.fillStyle = 'rgba(255, 238, 210, 0.65)';
-            for (const [rx, ry] of pins) {
-                ctx.beginPath();
-                ctx.arc(rx, ry, 3.0, 0, Math.PI * 2);
-                ctx.fill();
-            }
+            // Center soft dimple
+            ctx.beginPath();
+            ctx.arc(mcx, mcy, 5.2, 0, Math.PI * 2);
+            ctx.fillStyle = '#D5C0A6';
+            ctx.fill();
         });
         return this._stonePillarTex;
+    }
+
+    /**
+     * 2x-Retina Physical Molded Cream-Ivory Toy Board Shell with Recessed Inner Cavity & Contact Shadow!
+     */
+    public getToyBoardFrameTex(
+        frameW: number,
+        frameH: number,
+        wellX: number,
+        wellY: number,
+        wellW: number,
+        wellH: number
+    ): { tex: Laya.Texture; pad: number } | null {
+        const key = `${Math.round(frameW)}|${Math.round(frameH)}|${Math.round(wellX)}|${Math.round(wellY)}|${Math.round(wellW)}|${Math.round(wellH)}`;
+        const hit = this._toyBoardFrames.get(key);
+        if (hit) return hit;
+        if (this._toyBoardFrames.size > 12) this._toyBoardFrames.clear();
+
+        const pad = 38;
+        const scale = 2;
+        const cw = Math.round((frameW + pad * 2) * scale);
+        const ch = Math.round((frameH + pad * 2 + 12) * scale);
+        const tex = bakeCanvasToLayaTexture(cw, ch, (ctx) => {
+            ctx.scale(scale, scale);
+            const fx = pad;
+            const fy = pad;
+            const outerR = 36;
+            const skirtH = 12;
+
+            // 1. Wide Ambient Tabletop Shadow + Grounded Contact Shadow
+            ctx.save();
+            ctx.shadowColor = 'rgba(15, 62, 88, 0.25)';
+            ctx.shadowBlur = 28;
+            ctx.shadowOffsetX = 3;
+            ctx.shadowOffsetY = 18;
+            roundRectPath2D(ctx, fx + 3, fy + skirtH + 1, frameW - 6, frameH - 4, outerR);
+            ctx.fillStyle = '#B8A286';
+            ctx.fill();
+            ctx.restore();
+
+            ctx.save();
+            ctx.shadowColor = 'rgba(10, 48, 70, 0.34)';
+            ctx.shadowBlur = 9;
+            ctx.shadowOffsetX = 1;
+            ctx.shadowOffsetY = 6;
+            roundRectPath2D(ctx, fx + 1, fy + skirtH, frameW - 2, frameH - 2, outerR);
+            ctx.fillStyle = '#B8A286';
+            ctx.fill();
+            ctx.restore();
+
+            // 2. Thick Sculpted Cream-Ivory Plastic Underside Skirt
+            const skirtG = ctx.createLinearGradient(fx, fy + frameH - 16, fx, fy + frameH + skirtH);
+            skirtG.addColorStop(0, '#D2BD9F');
+            skirtG.addColorStop(0.65, '#C0A98C');
+            skirtG.addColorStop(1, '#AE967A');
+            roundRectPath2D(ctx, fx, fy + skirtH, frameW, frameH, outerR);
+            ctx.fillStyle = skirtG;
+            ctx.fill();
+
+            // 3. Main Matte Cream-Ivory Molded Housing (Unified Top-Left Studio Light!)
+            const bodyG = ctx.createLinearGradient(fx, fy, fx + frameW, fy + frameH);
+            bodyG.addColorStop(0, '#FFFDF8');
+            bodyG.addColorStop(0.38, '#F6ECDC');
+            bodyG.addColorStop(0.76, '#ECE0CE');
+            bodyG.addColorStop(1, '#E2D0B7');
+            roundRectPath2D(ctx, fx, fy, frameW, frameH, outerR);
+            ctx.fillStyle = bodyG;
+            ctx.fill();
+
+            // Soft sculpted outer rim catchlight (top-left) & gentle bottom-right bevel shade
+            ctx.save();
+            roundRectPath2D(ctx, fx, fy, frameW, frameH, outerR);
+            ctx.clip();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+            ctx.lineWidth = 4;
+            roundRectPath2D(ctx, fx + 2, fy + 2, frameW - 4, frameH - 4, outerR - 2);
+            ctx.stroke();
+
+            const botRimG = ctx.createLinearGradient(0, fy + frameH - 22, 0, fy + frameH);
+            botRimG.addColorStop(0, 'rgba(156, 130, 98, 0)');
+            botRimG.addColorStop(1, 'rgba(145, 118, 86, 0.24)');
+            ctx.fillStyle = botRimG;
+            ctx.fillRect(fx, fy + frameH - 22, frameW, 22);
+            ctx.restore();
+
+            // 4. Genuine Carved Inner Recess Bevel (`内凹结构`) sloping down into the teal well!
+            const wx = fx + wellX;
+            const wy = fy + wellY;
+            const bevelW = 6.5;
+            const outerWellR = 21;
+            const innerWellR = 16;
+
+            // Sloped inward-facing cream wall bevel (top-left in shade, bottom-right catching soft studio light!)
+            const slopeG = ctx.createLinearGradient(wx - bevelW, wy - bevelW, wx + wellW + bevelW, wy + wellH + bevelW);
+            slopeG.addColorStop(0, '#BBA489');
+            slopeG.addColorStop(0.45, '#D4C0A6');
+            slopeG.addColorStop(0.55, '#EFE2CE');
+            slopeG.addColorStop(1, '#FFFDF8');
+            roundRectPath2D(ctx, wx - bevelW, wy - bevelW, wellW + bevelW * 2, wellH + bevelW * 2, outerWellR);
+            ctx.fillStyle = slopeG;
+            ctx.fill();
+
+            // Subtle shadow lip just before the deep cavity drop-off
+            roundRectPath2D(ctx, wx - 1.5, wy - 1.5, wellW + 3, wellH + 3, innerWellR + 1);
+            ctx.fillStyle = '#08323F';
+            ctx.fill();
+
+            // 5. Recessed Deep Ocean-Teal Cavity Baseplate + Feathered Interior Wall AO Shadow!
+            ctx.save();
+            roundRectPath2D(ctx, wx, wy, wellW, wellH, innerWellR);
+            const wellBg = ctx.createLinearGradient(wx, wy, wx + wellW, wy + wellH);
+            wellBg.addColorStop(0, '#0B3F4E');
+            wellBg.addColorStop(0.5, '#0F4D5D');
+            wellBg.addColorStop(1, '#125668');
+            ctx.fillStyle = wellBg;
+            ctx.fill();
+            ctx.clip();
+
+            // Deep interior shadow cast by top cream overhang onto teal well
+            const topAo = ctx.createLinearGradient(0, wy, 0, wy + 20);
+            topAo.addColorStop(0, 'rgba(2, 20, 28, 0.56)');
+            topAo.addColorStop(0.45, 'rgba(2, 20, 28, 0.22)');
+            topAo.addColorStop(1, 'rgba(2, 20, 28, 0)');
+            ctx.fillStyle = topAo;
+            ctx.fillRect(wx, wy, wellW, 20);
+
+            // Interior shadow cast by left cream overhang
+            const leftAo = ctx.createLinearGradient(wx, 0, wx + 15, 0);
+            leftAo.addColorStop(0, 'rgba(2, 20, 28, 0.42)');
+            leftAo.addColorStop(0.5, 'rgba(2, 20, 28, 0.14)');
+            leftAo.addColorStop(1, 'rgba(2, 20, 28, 0)');
+            ctx.fillStyle = leftAo;
+            ctx.fillRect(wx, wy, 15, wellH);
+
+            // Subtle reflected bottom-right rim highlight inside the well wall
+            const botBounce = ctx.createLinearGradient(0, wy + wellH - 10, 0, wy + wellH);
+            botBounce.addColorStop(0, 'rgba(130, 210, 224, 0)');
+            botBounce.addColorStop(1, 'rgba(130, 210, 224, 0.12)');
+            ctx.fillStyle = botBounce;
+            ctx.fillRect(wx, wy + wellH - 10, wellW, 10);
+            ctx.restore();
+        });
+        if (!tex) return null;
+        const result = { tex, pad };
+        this._toyBoardFrames.set(key, result);
+        return result;
+    }
+
+    /**
+     * Flush Molded Toy Gate Bumper nestled inside carved cream frame notch (matching toy.jpg!)
+     */
+    public getToyGateBumperTex(
+        w: number,
+        h: number,
+        topHex: string,
+        botHex: string,
+        lipHex: string,
+        horizontal: boolean
+    ): Laya.Texture | null {
+        const qw = Math.max(16, Math.round(w));
+        const qh = Math.max(16, Math.round(h));
+        const key = `${qw}|${qh}|${topHex}|${botHex}|${lipHex}|${horizontal ? 1 : 0}`;
+        const hit = this._toyGateBumpers.get(key);
+        if (hit) return hit;
+        if (this._toyGateBumpers.size > 48) this._toyGateBumpers.clear();
+
+        const scale = 2;
+        const pad = 4;
+        const tex = bakeCanvasToLayaTexture((qw + pad * 2) * scale, (qh + pad * 2) * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const r = Math.min(11, Math.min(qw, qh) * 0.36);
+
+            // Carved cream frame notch recess shadow
+            roundRectPath2D(ctx, pad - 2.2, pad - 2.2, qw + 4.4, qh + 4.4, r + 2.5);
+            ctx.fillStyle = 'rgba(132, 110, 84, 0.52)';
+            ctx.fill();
+
+            // Molded 3D candy gate bumper thickness
+            roundRectPath2D(ctx, pad, pad + 2.6, qw, qh - 1.4, r);
+            ctx.fillStyle = lipHex;
+            ctx.fill();
+
+            // Matte pillowed candy top dome
+            roundRectPath2D(ctx, pad, pad, qw, qh - 2.8, r);
+            const g = horizontal
+                ? ctx.createLinearGradient(pad, pad, pad, pad + qh - 2.8)
+                : ctx.createLinearGradient(pad, pad, pad + qw, pad);
+            g.addColorStop(0, topHex);
+            g.addColorStop(1, botHex);
+            ctx.fillStyle = g;
+            ctx.fill();
+
+            // Soft studio pillow diffusion (zero sharp wireframe!)
+            const sheen = horizontal
+                ? ctx.createLinearGradient(0, pad, 0, pad + qh - 2.8)
+                : ctx.createLinearGradient(pad, 0, pad + qw, 0);
+            sheen.addColorStop(0, 'rgba(255, 253, 246, 0.28)');
+            sheen.addColorStop(0.35, 'rgba(255, 253, 246, 0.05)');
+            sheen.addColorStop(0.75, 'rgba(8, 28, 38, 0)');
+            sheen.addColorStop(1, 'rgba(8, 28, 38, 0.16)');
+            ctx.fillStyle = sheen;
+            roundRectPath2D(ctx, pad + 1.5, pad + 1.2, qw - 3, qh - 5.2, Math.max(4, r - 1.5));
+            ctx.fill();
+        });
+        if (tex) this._toyGateBumpers.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * 2x-Retina Physical Molded Cream-Ivory 7-Slot Toy Collector Tray (unified with the board housing!)
+     */
+    public getToyCollectorTrayTex(
+        slots: number,
+        slotSize: number,
+        slotGap: number,
+        padX: number,
+        padY: number
+    ): { tex: Laya.Texture; pad: number; w: number; h: number } | null {
+        const key = `${slots}|${slotSize}|${slotGap}|${padX}|${padY}`;
+        const hit = this._toyCollectorTrays.get(key);
+        if (hit) return hit;
+
+        const w = slots * slotSize + (slots - 1) * slotGap + padX * 2;
+        const h = slotSize + padY * 2;
+        const pad = 26;
+        const skirtH = 9;
+        const scale = 2;
+
+        const tex = bakeCanvasToLayaTexture(
+            Math.round((w + pad * 2) * scale),
+            Math.round((h + pad * 2 + skirtH) * scale),
+            (ctx) => {
+                ctx.scale(scale, scale);
+                const fx = pad;
+                const fy = pad;
+                const outerR = 24;
+
+                // 1. Soft Tabletop Studio Shadow + Grounded Contact Shadow
+                ctx.save();
+                ctx.shadowColor = 'rgba(14, 58, 82, 0.24)';
+                ctx.shadowBlur = 18;
+                ctx.shadowOffsetX = 2;
+                ctx.shadowOffsetY = 12;
+                roundRectPath2D(ctx, fx + 2, fy + skirtH, w - 4, h - 2, outerR);
+                ctx.fillStyle = '#B9A388';
+                ctx.fill();
+                ctx.restore();
+
+                ctx.save();
+                ctx.shadowColor = 'rgba(10, 46, 66, 0.30)';
+                ctx.shadowBlur = 6;
+                ctx.shadowOffsetY = 4;
+                roundRectPath2D(ctx, fx, fy + skirtH, w, h, outerR);
+                ctx.fillStyle = '#C0A98D';
+                ctx.fill();
+                ctx.restore();
+
+                // 2. Molded Cream-Ivory Thick Plastic Underside
+                const skirtG = ctx.createLinearGradient(0, fy + h - 10, 0, fy + h + skirtH);
+                skirtG.addColorStop(0, '#D4BFA3');
+                skirtG.addColorStop(1, '#AE967A');
+                roundRectPath2D(ctx, fx, fy + skirtH, w, h, outerR);
+                ctx.fillStyle = skirtG;
+                ctx.fill();
+
+                // 3. Cream-Ivory Top Shell
+                const bodyG = ctx.createLinearGradient(fx, fy, fx + w, fy + h);
+                bodyG.addColorStop(0, '#FFFDF8');
+                bodyG.addColorStop(0.5, '#F4E8D6');
+                bodyG.addColorStop(1, '#E3D1B8');
+                roundRectPath2D(ctx, fx, fy, w, h, outerR);
+                ctx.fillStyle = bodyG;
+                ctx.fill();
+
+                ctx.save();
+                roundRectPath2D(ctx, fx, fy, w, h, outerR);
+                ctx.clip();
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+                ctx.lineWidth = 3;
+                roundRectPath2D(ctx, fx + 1.5, fy + 1.5, w - 3, h - 3, outerR - 1.5);
+                ctx.stroke();
+                ctx.restore();
+
+                // 4. Seven Individually Recessed Ocean-Teal Toy Sockets!
+                for (let i = 0; i < slots; i++) {
+                    const sx = fx + padX + i * (slotSize + slotGap);
+                    const sy = fy + padY;
+                    const sr = 14;
+
+                    // Outer carved bevel rim sloping downward
+                    const rimG = ctx.createLinearGradient(sx - 2.5, sy - 2.5, sx + slotSize + 2.5, sy + slotSize + 2.5);
+                    rimG.addColorStop(0, '#B9A389');
+                    rimG.addColorStop(0.48, '#D7C4AA');
+                    rimG.addColorStop(1, '#FFFDF8');
+                    roundRectPath2D(ctx, sx - 2.5, sy - 2.5, slotSize + 5, slotSize + 5, sr + 2);
+                    ctx.fillStyle = rimG;
+                    ctx.fill();
+
+                    // Recessed deep teal socket pocket + interior top-left AO shadow
+                    ctx.save();
+                    roundRectPath2D(ctx, sx, sy, slotSize, slotSize, sr);
+                    const sockG = ctx.createLinearGradient(sx, sy, sx + slotSize, sy + slotSize);
+                    sockG.addColorStop(0, '#0B3E4D');
+                    sockG.addColorStop(0.55, '#104E5F');
+                    sockG.addColorStop(1, '#155C6F');
+                    ctx.fillStyle = sockG;
+                    ctx.fill();
+                    ctx.clip();
+
+                    const topAo = ctx.createLinearGradient(0, sy, 0, sy + 12);
+                    topAo.addColorStop(0, 'rgba(2, 20, 28, 0.54)');
+                    topAo.addColorStop(1, 'rgba(2, 20, 28, 0)');
+                    ctx.fillStyle = topAo;
+                    ctx.fillRect(sx, sy, slotSize, 12);
+
+                    const leftAo = ctx.createLinearGradient(sx, 0, sx + 9, 0);
+                    leftAo.addColorStop(0, 'rgba(2, 20, 28, 0.36)');
+                    leftAo.addColorStop(1, 'rgba(2, 20, 28, 0)');
+                    ctx.fillStyle = leftAo;
+                    ctx.fillRect(sx, sy, 9, slotSize);
+
+                    // Subtle molded center dimple inside empty socket
+                    ctx.beginPath();
+                    ctx.arc(sx + slotSize * 0.5, sy + slotSize * 0.52, slotSize * 0.14, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(5, 29, 38, 0.36)';
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+        );
+
+        if (!tex) return null;
+        const result = { tex, pad, w, h };
+        this._toyCollectorTrays.set(key, result);
+        return result;
+    }
+
+    /**
+     * 2x-Retina Soft-Touch Matte Candy Mini-Brick for Daily 7-Slot Toy Collector Tray!
+     */
+    public getToyMiniBrickTex(color: BrickColor, size: number): Laya.Texture | null {
+        const q = Math.max(24, Math.round(size));
+        const key = `${color}|${q}`;
+        const hit = this._toyMiniBricks.get(key);
+        if (hit) return hit;
+
+        const pal = BRICK_PALETTE[color];
+        const scale = 2;
+        const pad = 4;
+        const tex = bakeCanvasToLayaTexture((q + pad * 2) * scale, (q + pad * 2) * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const lipH = Math.max(5.5, q * 0.13);
+            const bodyH = q - lipH;
+            const r = Math.max(8, q * 0.24);
+
+            // Grounded shadow inside socket
+            ctx.save();
+            ctx.shadowColor = 'rgba(3, 22, 31, 0.45)';
+            ctx.shadowBlur = 4;
+            ctx.shadowOffsetY = 2;
+            roundRectPath2D(ctx, pad, pad + lipH, q, bodyH, r);
+            ctx.fillStyle = pal.lipDark;
+            ctx.fill();
+            ctx.restore();
+
+            // Thick 3D sidewall
+            roundRectPath2D(ctx, pad, pad + lipH, q, bodyH, r);
+            ctx.fillStyle = pal.lipDark;
+            ctx.fill();
+
+            // Pillowy matte top face
+            roundRectPath2D(ctx, pad, pad, q, bodyH, r);
+            const g = ctx.createLinearGradient(pad, pad, pad + q, pad + bodyH);
+            g.addColorStop(0, pal.faceTop);
+            g.addColorStop(1, pal.faceBot);
+            ctx.fillStyle = g;
+            ctx.fill();
+
+            // Soft top-left studio diffusion
+            const diff = ctx.createLinearGradient(pad, pad, pad + q * 0.78, pad + bodyH);
+            diff.addColorStop(0, 'rgba(255, 253, 246, 0.28)');
+            diff.addColorStop(0.4, 'rgba(255, 253, 246, 0.06)');
+            diff.addColorStop(0.75, 'rgba(10, 28, 38, 0)');
+            diff.addColorStop(1, 'rgba(10, 28, 38, 0.16)');
+            ctx.fillStyle = diff;
+            roundRectPath2D(ctx, pad + 1.5, pad + 1.5, q - 3, bodyH - 3, Math.max(4, r - 1.5));
+            ctx.fill();
+
+            // Gentle sculpted center dimple emblem (cohesive soft toy detail!)
+            const cx = pad + q * 0.5;
+            const cy = pad + bodyH * 0.5;
+            const dotR = Math.max(4.5, q * 0.13);
+            ctx.beginPath();
+            ctx.arc(cx, cy + 1.2, dotR, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(8, 34, 44, 0.22)';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(cx, cy, dotR, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 252, 244, 0.88)';
+            ctx.fill();
+        });
+        if (tex) this._toyMiniBricks.set(key, tex);
+        return tex;
+    }
+
+    /**
+     * Sculpted Cream-Ivory Circular Toy Button (Pause / Action Disc matching toy.jpg!)
+     */
+    public getToyCircleButtonTex(diameter: number): { tex: Laya.Texture; pad: number } | null {
+        const d = Math.max(36, Math.round(diameter));
+        const hit = this._toyCircleButtons.get(d);
+        if (hit) return hit;
+
+        const pad = 18;
+        const skirtH = Math.max(5, Math.round(d * 0.085));
+        const scale = 2;
+        const tex = bakeCanvasToLayaTexture((d + pad * 2) * scale, (d + pad * 2 + skirtH) * scale, (ctx) => {
+            ctx.scale(scale, scale);
+            const r = d * 0.5;
+            const cx = pad + r;
+            const cy = pad + r;
+
+            // Tabletop contact shadow
+            ctx.save();
+            ctx.shadowColor = 'rgba(14, 58, 82, 0.28)';
+            ctx.shadowBlur = 12;
+            ctx.shadowOffsetX = 1;
+            ctx.shadowOffsetY = 7;
+            ctx.beginPath();
+            ctx.arc(cx, cy + skirtH, r - 0.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#BDA78B';
+            ctx.fill();
+            ctx.restore();
+
+            // Thick cream plastic skirt
+            const skirtG = ctx.createLinearGradient(cx, cy, cx, cy + r + skirtH);
+            skirtG.addColorStop(0, '#D4BFA4');
+            skirtG.addColorStop(1, '#B39B7E');
+            ctx.beginPath();
+            ctx.arc(cx, cy + skirtH, r, 0, Math.PI * 2);
+            ctx.fillStyle = skirtG;
+            ctx.fill();
+
+            // Soft cream pillowed face (NO sharp harsh outline!)
+            const faceG = ctx.createLinearGradient(cx - r * 0.7, cy - r * 0.8, cx + r * 0.7, cy + r * 0.85);
+            faceG.addColorStop(0, '#FFFDF8');
+            faceG.addColorStop(0.55, '#F4E8D6');
+            faceG.addColorStop(1, '#E2CEB4');
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fillStyle = faceG;
+            ctx.fill();
+
+            // Soft upper-left pillow rim sheen
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, r - 1.5, 0, Math.PI * 2);
+            ctx.clip();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r - 1.8, Math.PI * 0.95, Math.PI * 1.95);
+            ctx.stroke();
+            ctx.restore();
+        });
+        if (!tex) return null;
+        const result = { tex, pad };
+        this._toyCircleButtons.set(d, result);
+        return result;
+    }
+
+    /**
+     * Seamless Feathered Dark-Teal Glass Visor Mask for the Lobby Robot's Live Animated Face!
+     * Matches toy.jpg's sampled visor interior gradient with smooth radial edge feathering (zero seam!).
+     */
+    public getRobotVisorGlassTex(): Laya.Texture | null {
+        if (this._robotVisorGlassTex) return this._robotVisorGlassTex;
+        this._robotVisorGlassTex = bakeCanvasToLayaTexture(240, 150, (ctx, w, h) => {
+            const cx = w * 0.5;
+            const cy = h * 0.5;
+
+            // 1. Sampled dark-teal curved glass body
+            ctx.save();
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, w * 0.44, h * 0.41, 0, 0, Math.PI * 2);
+            const glassG = ctx.createLinearGradient(cx - 20, cy - h * 0.42, cx + 20, cy + h * 0.42);
+            glassG.addColorStop(0, '#185463');
+            glassG.addColorStop(0.42, '#0D4654');
+            glassG.addColorStop(0.82, '#093440');
+            glassG.addColorStop(1, '#072A34');
+            ctx.fillStyle = glassG;
+            ctx.fill();
+
+            // 2. Soft curved studio glass reflection crescent across upper-left visor
+            ctx.clip();
+            const glossG = ctx.createLinearGradient(cx, cy - h * 0.44, cx, cy - 2);
+            glossG.addColorStop(0, 'rgba(155, 224, 236, 0.24)');
+            glossG.addColorStop(0.55, 'rgba(120, 200, 214, 0.08)');
+            glossG.addColorStop(1, 'rgba(120, 200, 214, 0)');
+            ctx.beginPath();
+            ctx.ellipse(cx - 4, cy - h * 0.22, w * 0.36, h * 0.22, -0.05, 0, Math.PI * 2);
+            ctx.fillStyle = glossG;
+            ctx.fill();
+            ctx.restore();
+
+            // 3. Smooth radial alpha feather on outer 14px so edges dissolve invisibly into toy.jpg's visor!
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-in';
+            ctx.translate(cx, cy);
+            ctx.scale(1, (h * 0.42) / (w * 0.45));
+            const maskG = ctx.createRadialGradient(0, 0, w * 0.32, 0, 0, w * 0.45);
+            maskG.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            maskG.addColorStop(0.76, 'rgba(255, 255, 255, 1)');
+            maskG.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = maskG;
+            ctx.beginPath();
+            ctx.arc(0, 0, w * 0.46, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+        return this._robotVisorGlassTex;
+    }
+
+    /**
+     * 2x-Retina Seamless Animated Robot LED Face Expression (`happy`, `blink`, `wink`, `curious`, `excited`).
+     * Drawn in the exact 3/4 tilted visor coordinate frame with smooth feathered dark-teal glass edges!
+     */
+    public getRobotFaceTex(expr: RobotFaceExpr): Laya.Texture | null {
+        const hit = this._robotFaces.get(expr);
+        if (hit) return hit;
+
+        const tex = bakeCanvasToLayaTexture(240, 150, (ctx, w, h) => {
+            const cx = w * 0.5;
+            const cy = h * 0.5;
+
+            // 1. Seamless Dark-Teal Glass Base matching toy.jpg's sampled visor interior
+            ctx.save();
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, w * 0.44, h * 0.41, 0, 0, Math.PI * 2);
+            const glassG = ctx.createLinearGradient(cx - 18, cy - h * 0.42, cx + 18, cy + h * 0.42);
+            glassG.addColorStop(0, '#185463');
+            glassG.addColorStop(0.45, '#0D4553');
+            glassG.addColorStop(0.84, '#08333F');
+            glassG.addColorStop(1, '#062933');
+            ctx.fillStyle = glassG;
+            ctx.fill();
+            ctx.clip();
+
+            // Soft curved upper glass reflection crescent
+            const glossG = ctx.createLinearGradient(cx, cy - h * 0.44, cx, cy);
+            glossG.addColorStop(0, 'rgba(165, 232, 242, 0.24)');
+            glossG.addColorStop(0.55, 'rgba(130, 206, 220, 0.06)');
+            glossG.addColorStop(1, 'rgba(130, 206, 220, 0)');
+            ctx.beginPath();
+            ctx.ellipse(cx - 4, cy - h * 0.22, w * 0.36, h * 0.21, -0.04, 0, Math.PI * 2);
+            ctx.fillStyle = glossG;
+            ctx.fill();
+
+            // 2. Expressive Crisp LED Eyes & Soft Rosy Cheeks (exact 3/4 perspective!)
+            const lx = 80;
+            const rx = 176;
+            const ey = 77;
+
+            // Cute subtle rosy coral blush dots below outer eyes
+            const blushAlpha = expr === 'excited' ? 0.56 : expr === 'wink' ? 0.44 : 0.30;
+            ctx.fillStyle = `rgba(255, 134, 126, ${blushAlpha})`;
+            ctx.beginPath();
+            ctx.ellipse(lx - 14, ey + 21, 13, 7.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(rx + 14, ey + 20, 12, 7.0, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            const drawLedArc = (x: number, y: number, radX: number, radY: number, up: boolean) => {
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                // Subtle cyan phosphor backing (tight crisp 5px blur, ZERO fuzzy halo!)
+                ctx.shadowColor = 'rgba(130, 248, 255, 0.65)';
+                ctx.shadowBlur = 6;
+                ctx.strokeStyle = '#E8FFFF';
+                ctx.lineWidth = 10.5;
+                ctx.beginPath();
+                if (up) {
+                    ctx.ellipse(x, y + radY * 0.35, radX, radY, 0, Math.PI * 1.12, Math.PI * 1.88);
+                } else {
+                    ctx.ellipse(x, y - radY * 0.35, radX, radY, 0, Math.PI * 0.14, Math.PI * 0.86);
+                }
+                ctx.stroke();
+                ctx.shadowColor = 'transparent';
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.lineWidth = 6.2;
+                ctx.stroke();
+                ctx.restore();
+            };
+
+            if (expr === 'happy') {
+                drawLedArc(lx, ey, 22, 19, true);
+                drawLedArc(rx, ey - 1, 20, 18, true);
+            } else if (expr === 'blink') {
+                // Crisp gentle closed eyelids
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.shadowColor = 'rgba(130, 248, 255, 0.55)';
+                ctx.shadowBlur = 5;
+                ctx.strokeStyle = '#E4FFFF';
+                ctx.lineWidth = 9.5;
+                ctx.beginPath();
+                ctx.moveTo(lx - 19, ey + 2);
+                ctx.quadraticCurveTo(lx, ey + 7, lx + 19, ey + 2);
+                ctx.moveTo(rx - 18, ey + 1);
+                ctx.quadraticCurveTo(rx, ey + 6, rx + 18, ey + 1);
+                ctx.stroke();
+                ctx.restore();
+            } else if (expr === 'wink') {
+                // Left eye happy arc, right eye playful wink `<` + tiny cute smile!
+                drawLedArc(lx, ey, 22, 19, true);
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.shadowColor = 'rgba(130, 248, 255, 0.65)';
+                ctx.shadowBlur = 6;
+                ctx.strokeStyle = '#F0FFFF';
+                ctx.lineWidth = 9.8;
+                ctx.beginPath();
+                ctx.moveTo(rx + 15, ey - 10);
+                ctx.lineTo(rx - 11, ey + 1);
+                ctx.lineTo(rx + 15, ey + 11);
+                ctx.stroke();
+                // Cute micro-smile in center
+                ctx.lineWidth = 6.2;
+                ctx.beginPath();
+                ctx.arc((lx + rx) * 0.5 + 3, ey + 12, 10, Math.PI * 0.18, Math.PI * 0.82);
+                ctx.stroke();
+                ctx.restore();
+            } else if (expr === 'curious') {
+                // Glossy wide cute cyan-white oval eyes looking slightly right toward the popping red brick!
+                const drawOrbEye = (x: number, y: number, rX: number, rY: number) => {
+                    ctx.save();
+                    ctx.shadowColor = 'rgba(120, 244, 255, 0.55)';
+                    ctx.shadowBlur = 6;
+                    ctx.fillStyle = '#DDFEFF';
+                    ctx.beginPath();
+                    ctx.ellipse(x + 4, y - 1, rX, rY, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowColor = 'transparent';
+                    // Deep teal cute pupil glancing toward brick
+                    ctx.fillStyle = '#0B3E4C';
+                    ctx.beginPath();
+                    ctx.ellipse(x + 8, y - 2, rX * 0.46, rY * 0.52, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    // Crisp white sparkle catchlight
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.beginPath();
+                    ctx.arc(x + 4.5, y - 7, 4.2, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                };
+                drawOrbEye(lx, ey, 16.5, 19.5);
+                drawOrbEye(rx, ey - 1, 15.5, 18.5);
+            } else {
+                // 'excited': extra-bright joyful high arcs + delighted little grin!
+                drawLedArc(lx, ey - 3, 23, 21, true);
+                drawLedArc(rx, ey - 4, 21, 20, true);
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.shadowColor = 'rgba(130, 248, 255, 0.65)';
+                ctx.shadowBlur = 5;
+                ctx.strokeStyle = '#F2FFFF';
+                ctx.lineWidth = 7.0;
+                ctx.beginPath();
+                ctx.arc((lx + rx) * 0.5 + 2, ey + 11, 12.5, Math.PI * 0.14, Math.PI * 0.86);
+                ctx.stroke();
+                ctx.restore();
+            }
+            ctx.restore();
+
+            // 3. Smooth radial alpha feather on outer 15px so edges dissolve invisibly into toy.jpg's dark teal visor!
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-in';
+            ctx.translate(cx, cy);
+            ctx.scale(1, (h * 0.42) / (w * 0.45));
+            const maskG = ctx.createRadialGradient(0, 0, w * 0.31, 0, 0, w * 0.44);
+            maskG.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            maskG.addColorStop(0.75, 'rgba(255, 255, 255, 1)');
+            maskG.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = maskG;
+            ctx.beginPath();
+            ctx.arc(0, 0, w * 0.46, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+        if (tex) this._robotFaces.set(expr, tex);
+        return tex;
     }
 
     public getIceOverlay(): Laya.Texture | null {
@@ -2664,115 +3589,117 @@ export class BrickOutArtCache {
         return this._iceOverlayTex;
     }
 
+    /** Plump Matte-Satin Honey-Gold Silicone Toy Key (Unified with toy.jpg aesthetic!) */
     public getKeyBadge(): Laya.Texture | null {
         if (this._keyBadgeTex) return this._keyBadgeTex;
         this._keyBadgeTex = bakeCanvasToLayaTexture(96, 96, (ctx, w, h) => {
             ctx.save();
             ctx.translate(w * 0.5, h * 0.5);
-            ctx.rotate(-Math.PI / 4);
+            ctx.rotate(-Math.PI / 5);
 
-            // Soft diffused studio drop shadow
+            // Soft warm-teal drop shadow + sculpted honey-gold body
             ctx.save();
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.52)';
-            ctx.shadowBlur = 7;
-            ctx.shadowOffsetY = 4;
-            const gold = ctx.createLinearGradient(-28, -16, 28, 16);
-            gold.addColorStop(0, '#FFFDF4');
-            gold.addColorStop(0.42, '#F2CE82');
-            gold.addColorStop(0.8, '#C4923B');
-            gold.addColorStop(1, '#8C621D');
+            ctx.shadowColor = 'rgba(8, 38, 48, 0.42)';
+            ctx.shadowBlur = 6;
+            ctx.shadowOffsetY = 3.5;
 
+            const gold = ctx.createLinearGradient(-28, -18, 28, 18);
+            gold.addColorStop(0, '#FFF1A6');
+            gold.addColorStop(0.45, '#FFC542');
+            gold.addColorStop(1, '#DF8B14');
             ctx.fillStyle = gold;
+
+            // Plump circular bow
             ctx.beginPath();
-            ctx.arc(-14, 0, 14.5, 0, Math.PI * 2);
+            ctx.arc(-15, 0, 16.5, 0, Math.PI * 2);
             ctx.fill();
 
-            roundRectPath2D(ctx, -2, -4.2, 31, 8.4, 3.2);
+            // Chubby rounded shaft & two toy teeth
+            roundRectPath2D(ctx, -3, -5.5, 32, 11, 5.5);
             ctx.fill();
-            roundRectPath2D(ctx, 15, 3, 5, 8.5, 1.8);
+            roundRectPath2D(ctx, 13, 3.5, 6.5, 10, 3.2);
             ctx.fill();
-            roundRectPath2D(ctx, 23, 3, 5, 10.5, 1.8);
+            roundRectPath2D(ctx, 22, 3.5, 6.5, 12, 3.2);
             ctx.fill();
             ctx.restore();
 
-            // Crisp champagne specular rim on bow & shaft
-            ctx.lineWidth = 1.1;
-            ctx.strokeStyle = 'rgba(255, 250, 234, 0.82)';
+            // Soft cream rim sheen on upper bow
+            ctx.strokeStyle = 'rgba(255, 253, 245, 0.72)';
+            ctx.lineWidth = 2.0;
             ctx.beginPath();
-            ctx.arc(-14, 0, 14, 0, Math.PI * 2);
+            ctx.arc(-15, 0, 14.5, Math.PI * 0.9, Math.PI * 1.9);
             ctx.stroke();
 
-            // Faceted Imperial-Jade Emerald Cabochon inside key bow!
-            const gemG = ctx.createRadialGradient(-16, -2, 1, -14, 0, 7);
-            gemG.addColorStop(0, '#6EE7B7');
-            gemG.addColorStop(0.55, '#10B981');
-            gemG.addColorStop(1, '#065F46');
-            ctx.fillStyle = gemG;
+            // Recessed ocean-teal bow eyelet (matches toy board well!)
             ctx.beginPath();
-            ctx.arc(-14, 0, 6.4, 0, Math.PI * 2);
+            ctx.arc(-15, 0, 6.2, 0, Math.PI * 2);
+            ctx.fillStyle = '#0F4E5F';
             ctx.fill();
-            ctx.lineWidth = 1.2;
-            ctx.strokeStyle = '#FDF2D6';
+            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = '#FFF7DC';
             ctx.stroke();
             ctx.restore();
         });
         return this._keyBadgeTex;
     }
 
+    /** Molded Cream-Ivory & Ocean-Teal Soft Toy Padlock (Unified with toy.jpg aesthetic!) */
     public getLockBadge(): Laya.Texture | null {
         if (this._lockBadgeTex) return this._lockBadgeTex;
         this._lockBadgeTex = bakeCanvasToLayaTexture(96, 96, (ctx, w, h) => {
             const cx = w * 0.5;
-            const cy = h * 0.55;
+            const cy = h * 0.56;
 
-            // Brushed Titanium-Steel Shackle
+            // Thick Matte Cream-Ivory Rounded Shackle
             ctx.save();
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+            ctx.shadowColor = 'rgba(8, 38, 48, 0.36)';
             ctx.shadowBlur = 5;
             ctx.shadowOffsetY = 3;
-            ctx.lineWidth = 7.5;
-            ctx.strokeStyle = '#6B7791';
+            ctx.lineWidth = 8.5;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = '#DEC9AE';
             ctx.beginPath();
             ctx.arc(cx, cy - 13, 13.5, Math.PI, 0);
             ctx.stroke();
             ctx.restore();
 
-            ctx.lineWidth = 3.2;
-            ctx.strokeStyle = '#E6ECF8';
+            ctx.lineWidth = 5.2;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = '#FFFDF7';
             ctx.beginPath();
-            ctx.arc(cx, cy - 13, 13.5, Math.PI * 1.08, Math.PI * 1.92);
+            ctx.arc(cx, cy - 13.5, 13.5, Math.PI * 1.06, Math.PI * 1.94);
             ctx.stroke();
 
-            // Vault Body: Brushed Champagne-Brass Bezel + Obsidian-Gold Core
+            // Plump Molded Cream-Ivory Outer Padlock Housing
             ctx.save();
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+            ctx.shadowColor = 'rgba(8, 38, 48, 0.44)';
             ctx.shadowBlur = 7;
             ctx.shadowOffsetY = 4;
-            roundRectPath2D(ctx, cx - 22, cy - 11, 44, 35, 8.5);
-            const g = ctx.createLinearGradient(0, cy - 11, 0, cy + 24);
-            g.addColorStop(0, '#FDF2D6');
-            g.addColorStop(0.45, '#D4A552');
-            g.addColorStop(1, '#8C621D');
-            ctx.fillStyle = g;
+            roundRectPath2D(ctx, cx - 23, cy - 11, 46, 36, 12);
+            const outerG = ctx.createLinearGradient(cx - 22, cy - 11, cx + 22, cy + 25);
+            outerG.addColorStop(0, '#FFFDF7');
+            outerG.addColorStop(0.58, '#F2E5D2');
+            outerG.addColorStop(1, '#D6C1A6');
+            ctx.fillStyle = outerG;
             ctx.fill();
             ctx.restore();
 
-            // Inset Obsidian Vault Faceplate
-            roundRectPath2D(ctx, cx - 18.5, cy - 7.5, 37, 28, 6);
-            const coreG = ctx.createLinearGradient(0, cy - 7.5, 0, cy + 20.5);
-            coreG.addColorStop(0, '#262D40');
-            coreG.addColorStop(1, '#121622');
+            // Recessed Ocean-Teal Faceplate
+            roundRectPath2D(ctx, cx - 18.5, cy - 6.5, 37, 27, 8.5);
+            const coreG = ctx.createLinearGradient(cx, cy - 6.5, cx, cy + 20.5);
+            coreG.addColorStop(0, '#186174');
+            coreG.addColorStop(1, '#0C3E4C');
             ctx.fillStyle = coreG;
             ctx.fill();
 
-            // Brushed-Gold Keyhole Inlay
-            ctx.fillStyle = '#F7DFAC';
+            // Warm Buttercup-Cream Keyhole
+            ctx.fillStyle = '#FFE488';
             ctx.beginPath();
-            ctx.arc(cx, cy + 3.5, 4.4, 0, Math.PI * 2);
-            ctx.moveTo(cx - 2.2, cy + 4.5);
+            ctx.arc(cx, cy + 4, 4.6, 0, Math.PI * 2);
+            ctx.moveTo(cx - 2.4, cy + 5);
             ctx.lineTo(cx - 3.6, cy + 14.5);
             ctx.lineTo(cx + 3.6, cy + 14.5);
-            ctx.lineTo(cx + 2.2, cy + 4.5);
+            ctx.lineTo(cx + 2.4, cy + 5);
             ctx.fill();
         });
         return this._lockBadgeTex;

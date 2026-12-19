@@ -17,6 +17,7 @@ import {
     BrickShapeId,
     computeLevelBlueprint,
     deriveLevelSeed32,
+    DAILY_COLORS,
     DIR_TO_COLOR,
     DIR_TO_SIDE,
     DIR_VECTORS,
@@ -529,6 +530,9 @@ export function generateLevelConfig(
 ): LevelConfig {
     const mode = options?.mode ?? 'campaign';
     const lv = Math.max(1, Math.min(MAX_INFINITE_LEVEL, Math.floor(levelId)));
+    if (mode === 'daily') {
+        return generateCrusherBoard(lv, options?.customSeed ?? hashSeedFromDateKey('crusher-v2-' + options?.dailyDateKey));
+    }
     const cacheKey = `${mode}|${lv}|${options?.customSeed ?? ''}|${options?.dailyDateKey ?? ''}`;
 
     const cached = LEVEL_LRU_CACHE.get(cacheKey);
@@ -540,9 +544,7 @@ export function generateLevelConfig(
     const baseSeed =
         options?.customSeed !== undefined
             ? options.customSeed >>> 0
-            : mode === 'daily' && options?.dailyDateKey
-              ? hashSeedFromDateKey(`BRICK_OUT_DAILY_${options.dailyDateKey}`)
-              : deriveLevelSeed32(lv);
+            : deriveLevelSeed32(lv);
 
     let bestLevel: LevelConfig | null = null;
     let bestFitness = -Infinity;
@@ -1513,4 +1515,61 @@ function buildSinglePipelineCandidate(bp: LevelBlueprint, rng: DeterministicRng,
         bricks: assignedBricks,
         metrics: finalMetrics,
     };
+}
+
+// Peel from an exposed edge. IDs record a witness solution. Each six successive
+// pieces in that solution contain two triples, so even a full batch fits.
+function generateCrusherBoard(levelId: number, seed: number): LevelConfig {
+    const rng = new DeterministicRng(seed);
+    const size = 8;
+    const gates = buildFullOpenGates(size, size);
+    for (const gate of Object.values(gates)) gate.acceptsAnyColor = true;
+    const remaining: BrickConfig[] = [];
+    for (let r = 0; r < size; r += 2) {
+        for (let c = 0; c < size; c += 2) {
+            const vertical = rng.int(0, 1) === 1;
+            const offset = rng.int(0, 1);
+            const cell = (a: number, b: number) => vertical ? {r: r+b, c: c+a} : {r: r+a, c: c+b};
+            for (const cells of [[cell(offset,0), cell(offset,1)], [cell(1-offset,0)], [cell(1-offset,1)]]) {
+                remaining.push({ id: remaining.length + 1, dir: 0, color: 'RED', cells,
+                    shape: cells.length === 1 ? '1x1' : vertical ? '2x1' : '1x2',
+                    iceCount: 0, lockId: null, keyForLockId: null });
+            }
+        }
+    }
+    // The first eight moves are single pieces. Twelve doubles and six triples
+    // add 24 lower pieces. Consecutive IDs encode the safe order, including layers.
+    const positions = rng.shuffle(Array.from({length: 40}, (_, i) => i + 8));
+    const depths = new Array<number>(48).fill(1);
+    positions.slice(0,18).forEach((pos, i) => depths[pos] = i < 6 ? 3 : 2);
+    const palette = DAILY_COLORS.slice(0, rng.int(6,9));
+    const triples = rng.shuffle(Array.from({length:24}, (_,i) => palette[i % palette.length]));
+    const deck: BrickColor[] = [];
+    while (triples.length) {
+        const pair = [triples.pop()!, triples.pop()!];
+        deck.push(...rng.shuffle([...pair, ...pair, ...pair]));
+    }
+    const bricks: BrickConfig[] = [];
+    let id = 1;
+    while (remaining.length) {
+        const grid = buildOccupancyGrid(size, size, [], remaining);
+        const choices: {index: number; dir: BrickDir}[] = [];
+        remaining.forEach((brick, index) => {
+            for (const dir of [0,1,2,3] as const) {
+                brick.dir = dir;
+                if (sweepBrickOnGrid(size, size, grid, gates, brick).canExit) choices.push({index, dir});
+            }
+        });
+        const {index, dir} = choices[rng.int(0, choices.length-1)];
+        const [brick] = remaining.splice(index,1);
+        const depth = depths[bricks.length];
+        const [color, ...layers] = deck.splice(0, depth);
+        bricks.push({...brick, id, dir, color, layers});
+        id += depth;
+    }
+    const dag = evaluateBrickDag(size,size,[],gates,bricks);
+    const blocked = bricks.filter(b => (dag.inDegree.get(b.id) ?? 0) > 0);
+    for (const brick of rng.shuffle(blocked).slice(0,8)) brick.concealed = true;
+    return {levelId, grid:{rows:size,cols:size}, gates, bricks, obstacles:[], shapeName:'RECT',
+        difficulty:'HARD', moveLimit:id-1, metrics:{...dag.metrics,minMoves:id-1,seedUsed:seed}};
 }

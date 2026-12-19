@@ -28,7 +28,9 @@ import {
     LevelConfig,
     LevelGates,
 } from './BrickOutConfig';
-import { generateLevelConfig } from './BrickOutGenerator';
+import { applyPickup, previewPickup, safeDeck, CRUSHER_CAPACITY } from './BrickOutCrusher';
+export { CRUSHER_CAPACITY } from './BrickOutCrusher';
+import { generateLevelConfig, DeterministicRng } from './BrickOutGenerator';
 import {
     advanceDailyQuest,
     BrickOutProfileV1,
@@ -49,6 +51,8 @@ export type BrickGamePhase = 'title' | 'play' | 'paused' | 'revive' | 'deadlock'
 export type BrickAnimState = 'idle' | 'exiting' | 'sliding_stop' | 'bumping' | 'rattling';
 
 export interface LiveBrick {
+    layers?: readonly BrickColor[];
+    concealed?: boolean;
     id: number;
     color: BrickColor;
     dir: BrickDir;
@@ -122,6 +126,8 @@ export interface BlockedRayFeedback {
 }
 
 export type BrickDomainEvent =
+    | { type: 'pickup'; color: BrickColor; slot: number; matched: boolean; chain: number; held: number; x: number; y: number }
+    | { type: 'crusher_full' }
     | {
           type: 'brick_press';
           brickId: number;
@@ -252,6 +258,11 @@ export type BrickDomainEvent =
       };
 
 interface UndoSnapshot {
+    shuffleUsed: boolean;
+    matchChain: number;
+    chainLeft: number;
+    slots: BrickColor[];
+    maxCombo: number;
     bricks: BrickConfig[];
     movesLeft: number;
     movesUsed: number;
@@ -271,7 +282,7 @@ export function computeBoardLayout(rows: number, cols: number): BoardLayoutMetri
     const pad = LAYOUT.gateThickness + LAYOUT.framePadding;
     const availW = LAYOUT.maxBoardOuterW - pad * 2;
     const availH = LAYOUT.maxBoardOuterH - pad * 2;
-    const cellSize = Math.floor(Math.min(90, availW / Math.max(1, cols), availH / Math.max(1, rows)));
+    const cellSize = Math.floor(Math.min(120, availW / Math.max(1, cols), availH / Math.max(1, rows)));
     const gridW = cols * cellSize;
     const gridH = rows * cellSize;
     const gridLeft = Math.round(LAYOUT.boardCenterX - gridW * 0.5);
@@ -316,6 +327,11 @@ export class BrickOutModel {
     public movesUsed = 0;
     public ddaBonusMovesApplied = 0;
 
+    public readonly slots: BrickColor[] = [];
+    public slotPulse = 0;
+    public shuffleUsed = false;
+    public matchChain = 0;
+    public chainLeft = 0;
     public score = 0;
     public combo = 0;
     public maxCombo = 0;
@@ -397,6 +413,10 @@ export class BrickOutModel {
     }
 
     public loadLevelConfig(cfg: LevelConfig, headstartBuff = false): void {
+        this.shuffleUsed = false;
+        this.matchChain = this.chainLeft = 0;
+        this.slots.length = 0;
+        this.slotPulse = 0;
         this.levelConfig = cfg;
         if (!this.blueprint || this.blueprint.levelId !== cfg.levelId) {
             this.blueprint = computeLevelBlueprint(cfg.levelId, this.mode);
@@ -415,7 +435,7 @@ export class BrickOutModel {
 
         this.bricks = cfg.bricks.map((b) => this._createLiveBrick(b));
         this.exitingBricks.length = 0;
-        this.totalInitialBricks = this.bricks.length;
+        this.totalInitialBricks = this.bricks.reduce((n,b) => n + 1 + (b.layers?.length ?? 0), 0);
         this.clearedCount = 0;
         this.hasSlideStopBricks = this.bricks.some((b) => b.slideStop);
 
@@ -696,6 +716,7 @@ export class BrickOutModel {
 
         // Armed Hammer Mode: smash ANY brick on the board immediately with 0 move cost!
         if (this.hammerArmed) {
+            if (brick.concealed) return false;
             return this._executeHammerOnBrick(brick);
         }
 
@@ -802,7 +823,7 @@ export class BrickOutModel {
             this.levelConfig.levelId <= BRICK_RULES.onboardingMercyMaxLevel &&
             !this.onboardingMercyUsed;
 
-        if (isOnboardingMercy) {
+        if (isOnboardingMercy || this.mode === 'daily') {
             this.onboardingMercyUsed = true;
         } else {
             this._pushUndoSnapshot();
@@ -883,7 +904,7 @@ export class BrickOutModel {
             cy: center.y,
             impactX,
             impactY,
-            mercyFree: isOnboardingMercy,
+            mercyFree: isOnboardingMercy || this.mode === 'daily',
             hitClosedGate: sw.hitClosedGate,
             hitObstacle: sw.hitObstacle,
         });
@@ -941,6 +962,34 @@ export class BrickOutModel {
         viaBooster: boolean,
         smashedByHammer: boolean
     ): void {
+        if (this.mode === 'daily') {
+            if (brick.layers?.length) {
+                const next = this._createLiveBrick({
+                    ...brick, id: brick.id + 1, color: brick.layers[0], layers: brick.layers.slice(1),
+                });
+                next.awakeTimer = BRICK_FEEL.UNLOCK_AWAKE_SEC;
+                const index = this.bricks.findIndex(b => b.id > next.id);
+                this.bricks.splice(index < 0 ? this.bricks.length : index, 0, next);
+            }
+            const pickup = applyPickup(this.slots, brick.color);
+            // Count settled pickups only. Pauses, hints and blocked taps cost no moves.
+            if (pickup.matched) {
+                this.score += 150;
+                this.matchChain++;
+                this.chainLeft = BRICK_FEEL.DAILY_CHAIN_MOVES;
+            } else if (this.chainLeft > 0 && --this.chainLeft === 0) {
+                this.matchChain = 0;
+            }
+            const bl = this.boardLayout;
+            const dir = brick.dir;
+            this._events.push({
+                type: 'pickup', color: brick.color, slot: pickup.slot, matched: pickup.matched,
+                chain: this.matchChain, held: this.slots.length,
+                x: smashedByHammer ? cx : dir === 1 ? bl.gridLeft+bl.gridW : dir === 3 ? bl.gridLeft : cx,
+                y: smashedByHammer ? cy : dir === 0 ? bl.gridTop : dir === 2 ? bl.gridTop+bl.gridH : cy,
+            });
+            this.slotPulse = 0.24;
+        }
         this.clearedCount++;
         this.profile.totalBricksCleared++;
         this._recordShapeCodex(brick.shape);
@@ -993,6 +1042,7 @@ export class BrickOutModel {
                 unlockBurst++;
                 const newlyFree = this.getBrickById(id);
                 if (newlyFree) {
+                    newlyFree.concealed = false;
                     newlyFree.awakeTimer = BRICK_FEEL.UNLOCK_AWAKE_SEC;
                 }
             }
@@ -1028,7 +1078,7 @@ export class BrickOutModel {
                 this.flowTimerSec = BRICK_RULES.flowDurationSec;
                 // Cap Flow bonus moves: 0 on zero-tolerance SUPER_HARD peaks, at most +1 once per level elsewhere!
                 const grantBonus =
-                    this.difficulty !== 'SUPER_HARD' && this._flowBonusMovesGrantedThisLevel === 0
+                    this.mode === 'campaign' && this.difficulty !== 'SUPER_HARD' && this._flowBonusMovesGrantedThisLevel === 0
                         ? BRICK_RULES.flowBonusMoves
                         : 0;
                 if (grantBonus > 0) {
@@ -1087,6 +1137,7 @@ export class BrickOutModel {
     public useBooster(kind: BoosterKind): 'activated' | 'armed' | 'disarmed' | 'empty' | 'no_target' {
         if (this.phase !== 'play' || this._victoryCountdownSec >= 0) return 'no_target';
 
+        if (this.mode === 'daily' && kind === 'sweep') return 'no_target';
         if (kind === 'hammer') {
             if (this.hammerArmed) {
                 this.hammerArmed = false;
@@ -1162,14 +1213,55 @@ export class BrickOutModel {
         return true;
     }
 
+    public shuffleDaily(): 'ok' | 'unavailable' | 'undo' {
+        if (this.mode !== 'daily' || this.phase !== 'play' || this.shuffleUsed ||
+            this._victoryCountdownSec >= 0 || this._heldBrickId !== null) return 'unavailable';
+
+        // All layers of a footprint have the same direction. Removing any subset
+        // cannot obstruct the original ID-ordered path. Only colors change.
+        const pool: BrickColor[] = [];
+        for (const b of this.bricks) {
+            pool.push(b.color);
+            if (b.layers) pool.push(...b.layers);
+        }
+        const rng = new DeterministicRng((this.levelConfig.metrics.seedUsed ?? 0) ^ this.clearedCount ^ 0x91b4);
+        const deck = safeDeck(pool, this.slots, () => rng.next());
+        if (!deck) return 'undo';
+        if (deck.every((color,i) => color === pool[i])) return 'unavailable';
+
+        this._pushUndoSnapshot();
+        this.shuffleUsed = true;
+        this.hintBrickId = null;
+        this.hammerArmed = false;
+        this.blockedRay.active = false;
+        let cursor = 0;
+        for (const b of this.bricks) {
+            b.color = deck[cursor++];
+            const count = b.layers?.length ?? 0;
+            b.layers = deck.slice(cursor, cursor + count);
+            cursor += count;
+            b.awakeTimer = BRICK_FEEL.UNLOCK_AWAKE_SEC;
+        }
+        return 'ok';
+    }
+
     public undoLastMove(): boolean {
-        if ((this.phase !== 'play' && this.phase !== 'deadlock') || this._undoStack.length === 0) {
+        if (this._victoryCountdownSec >= 0 || (this.phase !== 'play' && this.phase !== 'deadlock') || this._undoStack.length === 0) {
             return false;
         }
         const snap = this._undoStack.pop()!;
         this.bricks = snap.bricks.map((b) => this._createLiveBrick(b));
         this.exitingBricks.length = 0;
         this._pendingSweepQueue.length = 0;
+        this._bufferedTap = null;
+        this._heldBrickId = null;
+        this.shuffleUsed = snap.shuffleUsed;
+        this.matchChain = snap.matchChain;
+        this.chainLeft = snap.chainLeft;
+        this.slots.splice(0, this.slots.length, ...snap.slots);
+        this.slotPulse = 0;
+        this.maxCombo = snap.maxCombo;
+        this.hintBrickId = null;
         this.movesLeft = snap.movesLeft;
         this.movesUsed = snap.movesUsed;
         this.clearedCount = snap.clearedCount;
@@ -1241,6 +1333,7 @@ export class BrickOutModel {
 
     /** Fixed 60Hz Simulation Step (`dt = 1/60`) */
     public step(dt: number): void {
+        this.slotPulse = Math.max(0, this.slotPulse - dt);
         // Snapshot previous visual offsets for 60Hz/120Hz render interpolation
         for (let i = 0; i < this.bricks.length; i++) {
             const b = this.bricks[i];
@@ -1507,6 +1600,11 @@ export class BrickOutModel {
     }
 
     private _checkPostActionState(didSlideStop: boolean): void {
+        if (this.mode === 'daily' && this.slots.length >= CRUSHER_CAPACITY) {
+            this._events.push({ type: 'crusher_full' });
+            this._completeFail();
+            return;
+        }
         // Priority 1: All bricks cleared -> VICTORY (even if movesLeft just hit 0 on the final brick!)
         if (this.bricks.length === 0) {
             this._pendingSweepQueue.length = 0;
@@ -1517,6 +1615,7 @@ export class BrickOutModel {
 
         if (this._pendingSweepQueue.length > 0) return;
 
+        if (this.mode === 'daily') return;
         // Priority 2: Out of moves while bricks remain -> Clutch Revive (first time) or Fail
         if (this.movesLeft <= 0) {
             if (!this.reviveUsedThisRun) {
@@ -1552,6 +1651,7 @@ export class BrickOutModel {
         this.phase = 'victory';
         const minMoves = this.levelConfig.metrics.minMoves || this.totalInitialBricks;
         this.lastStars = computeStarRating(this.movesUsed, minMoves, this.moveLimit);
+        if (this.mode === 'daily') this.movesLeft = 0;
         this.score += this.movesLeft * BRICK_RULES.unusedMoveBonusScore;
 
         const diffMult =
@@ -1623,6 +1723,17 @@ export class BrickOutModel {
     }
 
     private _computeOptimalHintAction(): { brickId: number; kind: 'exit' | 'slide' } | null {
+        if (this.mode === 'daily') {
+            const ready = this._computeCurrentlyExitableBrickIds();
+            let target: LiveBrick | undefined;
+            for (const brick of this.bricks) {
+                if (!ready.has(brick.id)) continue;
+                const pickup = previewPickup(this.slots, brick.color);
+                if (pickup.matched) return { brickId: brick.id, kind: 'exit' };
+                if (!pickup.full && !target) target = brick;
+            }
+            return target ? {brickId: target.id, kind: 'exit'} : null;
+        }
         const curConfigs = this._exportLiveBrickConfigs();
         const res = solveStateSpace(
             this.boardLayout.rows,
@@ -1698,7 +1809,14 @@ export class BrickOutModel {
             this._undoStack.shift();
         }
         this._undoStack.push({
+            shuffleUsed: this.shuffleUsed,
+            matchChain: this.matchChain,
+            chainLeft: this.chainLeft,
+            slots: this.slots.slice(),
+            maxCombo: this.maxCombo,
             bricks: this.bricks.map((b) => ({
+                layers: b.layers,
+                concealed: b.concealed,
                 id: b.id,
                 color: b.color,
                 dir: b.dir,
@@ -1736,6 +1854,8 @@ export class BrickOutModel {
     private _createLiveBrick(cfg: BrickConfig): LiveBrick {
         return {
             id: cfg.id,
+            layers: cfg.layers,
+            concealed: cfg.concealed,
             color: cfg.color,
             dir: cfg.dir,
             shape: cfg.shape,

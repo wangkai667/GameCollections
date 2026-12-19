@@ -53,7 +53,7 @@ export function isGateOpenAt(
 ): boolean {
     const side = DIR_TO_SIDE[dir];
     const spec = gates[side];
-    if (!spec || spec.color !== brickColor) return false;
+    if (!spec || (!spec.acceptsAnyColor && spec.color !== brickColor)) return false;
     const idx = dir === 0 || dir === 2 ? c : r;
     if (Array.isArray(spec.openCells) && spec.openCells.length > 0) {
         return spec.openCells.includes(idx);

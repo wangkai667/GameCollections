@@ -9,6 +9,7 @@
  * 6. Zero-GC Sub-Pixel Exact UV Shredder Gate Clipping + Twin Stud-Aligned Laser Wakes + 3D Cubelet Confetti Spray
  */
 
+import { BrickOutLobby } from './BrickOutLobby';
 import { VfxDraw } from '../framework/mvp/VfxDraw';
 import { BrickOutArtCache, ParticleSpriteKind, resolveBrickFontFor, UiIconKind } from './BrickOutArtCache';
 import {
@@ -23,10 +24,8 @@ import {
     computeDailyPercentile,
     DESIGN_H,
     DESIGN_W,
-    DIFFICULTY_META,
     DIR_VECTORS,
     GateSide,
-    getProceduralChapterTitle,
     GridCoord,
     LAYOUT,
 } from './BrickOutConfig';
@@ -36,19 +35,17 @@ import {
     CODEX_ENTRIES,
     CODEX_MILESTONES,
     DAILY_ALL_QUEST_BONUS_COINS,
-    DAILY_FREE_GIFT_COINS,
     DailyQuestId,
     getTodayDateKey,
     getUnlockedCodexCount,
-    hasAnyClaimableMetaReward,
     WORKSHOP_THEME_MAP,
     WORKSHOP_THEMES,
     WorkshopThemeId,
     WorkshopThemeSpec,
 } from './BrickOutMeta';
-import { BoardLayoutMetrics, BrickOutModel, LiveBrick } from './BrickOutModel';
+import { CRUSHER_CAPACITY, BoardLayoutMetrics, BrickOutModel, LiveBrick } from './BrickOutModel';
 
-export type BrickOverlayModal = 'none' | 'workshop' | 'codex' | 'quests';
+export type BrickOverlayModal = 'menu' | 'none' | 'workshop' | 'codex' | 'quests';
 export type WorkshopTab = 'themes' | 'finishes';
 
 export interface BrickHitRegion {
@@ -206,6 +203,7 @@ export interface BrickRenderContext {
     workshopTab: WorkshopTab;
     codexPage: number;
     time: number;
+    titleInset: number;
     safeTop: number;
     safeBottom: number;
     pressedId: string | null;
@@ -216,6 +214,8 @@ export interface BrickRenderContext {
     particles: readonly BrickParticle[];
     floatTexts: readonly BrickFloatText[];
     gateFlares: readonly GateFlareVfx[];
+    trayCheer: number;
+    pickups: readonly { x:number; y:number; slot:number; color:BrickColor; matched:boolean; t:number }[];
     flyingKeys: readonly FlyingKeyVfx[];
     flyingCoins: readonly FlyingCoinVfx[];
     shredCubes: readonly ShredCubeVfx[];
@@ -236,6 +236,7 @@ export interface BrickRenderContext {
     onClaimDailyGift: () => void;
     onTogglePause: () => void;
     onUndoMove: () => void;
+    onShuffle: () => void;
     onUseBooster: (kind: BoosterKind) => void;
     onToggleMute: () => void;
     onToggleBgm: () => void;
@@ -482,8 +483,214 @@ export class BrickOutRenderer {
         return m;
     }
 
+    private readonly lobby = new BrickOutLobby();
+    private _activeToyTheme = true;
+
+    // Circular UV masks keep the photographic button edges independent of
+    // the background and the current press animation.
+    private readonly toolMeshes = [767, 944, 1121].map(cx => {
+        const vertices = [0,0];
+        const uv = [cx / 1254, 1099 / 1254];
+        const triangles: number[] = [];
+        for (let i = 0; i < 48; i++) {
+            const a = i * Math.PI / 24;
+            const x = Math.cos(a), y = Math.sin(a);
+            vertices.push(72*x, 74*y);
+            uv.push((cx+69*x)/1254, (1099+72*y)/1254);
+            triangles.push(0,i+1,1+(i+1)%48);
+        }
+        return {vertices: new Float32Array(vertices), uv: new Float32Array(uv), indices: new Uint16Array(triangles)};
+    });
+
+    private _toyMenu(g: Laya.Graphics, ctx: BrickRenderContext): void {
+        const p = ctx.model.profile;
+        const ink = '#104857';
+        const height = ctx.isSteamPremium ? 714 : 804;
+        const top = (DESIGN_H - height) / 2;
+        this._draw3DCushion(g, 88, top, 544, height, 54, '#FFF8EB', '#F4DEC5', '#BFA88A', '#FFFFFF', '#E9D2B4', 10, 3);
+        this._drawCreamText(g, '设置', 360, top + 66, 43, ink, 'center');
+        this._drawCreamText(g, '×', 571, top + 56, 48, ink, 'center');
+        ctx.registerHit('settings_close', 520, top+12, 96, 94, () => ctx.onOpenModal('none'));
+        const entries: [string, () => void][] = [
+            ['工坊', () => ctx.onOpenModal('workshop')],
+            ['收藏', () => ctx.onOpenModal('codex')],
+            ['每日委托', () => ctx.onOpenModal('quests')],
+            [p.muted ? '开启声音' : '关闭声音', ctx.onToggleMute],
+            [p.bgmEnabled ? '关闭音乐' : '开启音乐', ctx.onToggleBgm],
+            [p.dailyGiftClaimDate === getTodayDateKey() ? '今日金币已领取' : '领取每日金币', ctx.onClaimDailyGift],
+        ];
+        if (!ctx.isSteamPremium) entries.push(['视频加步开局', () => ctx.onStartCampaign(true)]);
+        entries.forEach(([title, action], i) => {
+            const y = top + 121 + i * 91;
+            const id = 'more_' + i;
+            const pressed = ctx.pressedId === id;
+            const dy = pressed ? 4 : 0;
+            this._draw3DCushion(g, 145, y+dy, 430, 69, 34, '#FFFEF3', '#FBEAD4', '#D5B493', '#FFFFFF', '#F4DEC5', 5-dy, 2);
+            this._drawCreamText(g, title, 360, y+dy+35, 29, ink, 'center');
+            ctx.registerHit(id, 145, y, 430, 80, action);
+        });
+    }
+
+    private _toyControls(g: Laya.Graphics, ctx: BrickRenderContext, sky: boolean): void {
+        const {model: m, time} = ctx;
+        const daily = m.mode === 'daily';
+        const ink = sky ? '#073F4B' : '#FFFFFF';
+        const label = (text: string, y: number, size: number, color = ink) =>
+            VfxDraw.drawText(g, text, 360, y - size * 0.54, '900 ' + size + 'px sans-serif', color, color, 0, 'center');
+        const pad = Math.max(0, ctx.safeTop - 20);
+        const py = 36 + pad + (ctx.pressedId === 'hud_pause' ? 4 : 0);
+        const pauseBtn = this.art.getToyCircleButtonTex(84);
+        if (pauseBtn) {
+            g.drawTexture(pauseBtn.tex, 39 - pauseBtn.pad, py - pauseBtn.pad, 84 + pauseBtn.pad * 2, 84 + pauseBtn.pad * 2 + 7);
+        } else {
+            this._draw3DCushion(g, 38, py, 86, 84, 42, '#FFFEF3', '#F4DEC5', '#B49A84', '#FFFFFF', '#EAD3B7', 5, 2);
+        }
+        for (const x of [66, 86]) g.drawPath(x, py + 24, roundRectPath(10, 35, 5), { fillStyle: '#0E4A59' });
+        if (m.phase === 'play') ctx.registerHit('hud_pause', 22, py - 10, 116, 110, ctx.onTogglePause);
+
+        if (daily) {
+            const danger = m.slots.length === CRUSHER_CAPACITY - 1;
+            const caution = m.slots.length === CRUSHER_CAPACITY - 2;
+            const pulse = Math.sin(time * Math.PI * 2 * BRICK_FEEL.DAILY_WARNING_HZ);
+            let paired = false;
+            for (let i = 1; i < m.slots.length; i++) {
+                if (m.slots[i] === m.slots[i - 1]) paired = true;
+            }
+            label('每日挑战  ' + m.clearedCount + '/' + m.totalInitialBricks, 64 + pad, 37);
+            const tip = m.clearedCount === 0
+                ? '按箭头滑出 · 同色三消 · 满格失败'
+                : m.clearedCount < 4
+                  ? '先凑同色 · 尽量少开新颜色'
+                  : m.clearedCount < 8
+                    ? '数字是层数 · 问号在通道打开后显色'
+                    : '按箭头滑出 · 同色三消 · 满格失败';
+            const lineY = 114 + pad * 0.45;
+            if (danger) {
+                label(paired ? '最后一格 · 找亮框同色块' : '没有同色对 · 先撤回一步', lineY, 24, '#B42A36');
+            } else if (caution) {
+                label('还剩两格 · 优先消除同色', lineY, 24, '#A1540B');
+            } else if (m.matchChain > 0 && ctx.trayCheer > 0) {
+                const progress = 1 - ctx.trayCheer / BRICK_FEEL.DAILY_CHEER_SEC;
+                const pop = Math.sin(Math.min(1, progress * 4) * Math.PI);
+                label(m.matchChain > 1 ? '连消 ×' + m.matchChain : '三消！', lineY, 29 + Math.round(pop * 5), '#B8470F');
+            } else if (m.matchChain > 0) {
+                label(m.chainLeft + ' 步内三消 · 继续连击', lineY, 24);
+            } else label(tip, lineY, 24, '#135060');
+
+            // Physical Molded Cream-Ivory 7-Slot Toy Collector Tray unified with the Board!
+            const slotSize = 62;
+            const slotGap = 8;
+            const trayPadX = 16;
+            const trayPadY = 12;
+            const trayCy = Math.min(197 + pad * 0.2, m.boardLayout.frameTop - 64);
+            const bump = 4.5 * Math.sin((Math.PI * m.slotPulse) / 0.24);
+            const trayTex = this.art.getToyCollectorTrayTex(CRUSHER_CAPACITY, slotSize, slotGap, trayPadX, trayPadY);
+            if (trayTex) {
+                const tx = 360 - trayTex.w * 0.5 - trayTex.pad;
+                const ty = trayCy - trayTex.h * 0.5 - trayTex.pad;
+                g.drawTexture(trayTex.tex, tx, ty, trayTex.w + trayTex.pad * 2, trayTex.h + trayTex.pad * 2 + 9);
+            }
+            for (let i = 0; i < CRUSHER_CAPACITY; i++) {
+                const sx = 150 + i * (slotSize + slotGap);
+                const sy = trayCy;
+                const color = m.slots[i];
+                const isTargetPair = danger && color && (color === m.slots[i - 1] || color === m.slots[i + 1]);
+                if (!trayTex) {
+                    g.drawPath(sx - 31, sy - 31, roundRectPath(62, 62, 14), { fillStyle: '#104E5F' });
+                }
+                if (isTargetPair) {
+                    g.drawPath(sx - 31, sy - 31, roundRectPath(62, 62, 14), undefined, {
+                        strokeStyle: '#FFE784',
+                        lineWidth: 3.2,
+                    });
+                } else if (!color && danger) {
+                    VfxDraw.withAlpha(g, 0.72 + 0.24 * pulse, () => {
+                        g.drawPath(sx - 30, sy - 30, roundRectPath(60, 60, 13), { fillStyle: 'rgba(220, 64, 72, 0.42)' }, {
+                            strokeStyle: '#FF9B9B',
+                            lineWidth: 2.4,
+                        });
+                    });
+                    g.drawCircle(sx, sy, 6.5 + 2.2 * pulse, '#FFF5E1');
+                } else if (!color && caution) {
+                    g.drawPath(sx - 30, sy - 30, roundRectPath(60, 60, 13), undefined, {
+                        strokeStyle: 'rgba(244, 178, 62, 0.72)',
+                        lineWidth: 2.0,
+                    });
+                }
+                if (color) {
+                    const miniSize = 54;
+                    const miniTex = this.art.getToyMiniBrickTex(color, miniSize);
+                    const pieceY = sy - bump;
+                    if (miniTex) {
+                        g.drawTexture(miniTex, sx - (miniSize + 8) * 0.5, pieceY - (miniSize + 8) * 0.5 + 1, miniSize + 8, miniSize + 8);
+                    } else {
+                        const pal = BRICK_PALETTE[color];
+                        this._draw3DCushion(g, sx - 26, pieceY - 26, 52, 48, 12, pal.faceTop, pal.faceBot, pal.lipDark, pal.rimLight, pal.faceBot, 4, 2);
+                    }
+                }
+            }
+        } else {
+            const cy = Math.min(126 + pad, m.boardLayout.frameTop - 118);
+            label('第 ' + m.levelConfig.levelId + ' 关', cy, 56);
+            label('剩余 ' + m.movesLeft + ' 步', cy + 64, 34, m.movesLeft <= 2 ? '#C43538' : ink);
+            // Sculpted recessed cream-and-teal toy progress groove
+            g.drawPath(226, cy + 98, roundRectPath(268, 12, 6), { fillStyle: '#F4EBDC' });
+            g.drawPath(229, cy + 100.5, roundRectPath(262, 7, 3.5), { fillStyle: '#86BBD0' });
+            if (m.flow > 2) {
+                g.drawPath(229, cy + 100.5, roundRectPath(2.62 * m.flow, 7, 3.5), {
+                    fillStyle: m.isFlowActive() ? '#F5B526' : '#1E92A8',
+                });
+            }
+        }
+
+        const toolY = Math.min(1092, DESIGN_H - ctx.safeBottom - 124);
+        const tools = ['undo', 'hint', 'hammer'] as const;
+        tools.forEach((kind, i) => {
+            const x = 180 + 180 * i;
+            const y = toolY + (ctx.pressedId === kind ? 6 : 0);
+            if (this.lobby.sheet && sky) {
+                const mesh = this.toolMeshes[i];
+                const shadow = this.art.getSoftShadow();
+                if (shadow) g.drawTexture(shadow, x - 90, y - 68, 180, 172, null, 0.54);
+                g.drawTriangles(this.lobby.sheet, x, y, mesh.vertices, mesh.uv, mesh.indices);
+            } else {
+                const btnTex = this.art.getToyCircleButtonTex(134);
+                if (btnTex) {
+                    g.drawTexture(btnTex.tex, x - 67 - btnTex.pad, y - 67 - btnTex.pad, 134 + btnTex.pad * 2, 134 + btnTex.pad * 2 + 11);
+                } else {
+                    this._draw3DCushion(g, x - 67, y - 67, 134, 134, 67, '#FFFDF2', '#ECD9BA', '#BA9970', '#FFFFFF', '#E9C79C', 6, 2);
+                }
+                const icon = this.art.getUiIcon(kind);
+                if (icon) g.drawTexture(icon, x - 39, y - 39, 78, 78);
+            }
+            if (kind !== 'undo') {
+                const count = m.profile.boosters[kind];
+                const text = count > 0 ? String(count) : BRICK_RULES.boosterCoinCost[kind] + '币';
+                const width = count > 0 ? 38 : 68;
+                g.drawPath(x + 44 - width / 2, y + 32, roundRectPath(width, 36, 18), { fillStyle: '#0F4E5F' }, {
+                    strokeStyle: '#FAF3E7',
+                    lineWidth: 2.5,
+                });
+                g.fillText(text, x + 44, y + 38, 'bold 20px sans-serif', '#FFFBF2', 'center');
+            }
+            if (m.phase === 'play') {
+                ctx.registerHit(kind, x - 75, y - 75, 150, 150, kind === 'undo' ? ctx.onUndoMove : () => ctx.onUseBooster(kind));
+            }
+        });
+        if (m.hammerArmed) label(daily ? '只能锤已显色积木 · 再按取消' : '点击积木使用锤子 · 再按取消', toolY+109, 24);
+        else if (daily) {
+            const y = toolY+111;
+            label(m.shuffleUsed ? '本局已重排' : '点此或摇一摇重排  ×1', y, 25);
+            if (!m.shuffleUsed && m.phase === 'play') ctx.registerHit('shuffle',208,y-30,304,60,ctx.onShuffle);
+        } else {
+            label('一键滑出  ' + (m.profile.boosters.sweep ? '×' + m.profile.boosters.sweep : BRICK_RULES.boosterCoinCost.sweep + '币'), toolY+110, 23);
+            if (m.phase === 'play') ctx.registerHit('sweep',248,toolY+84,224,58,()=>ctx.onUseBooster('sweep'));
+        }
+    }
+
     public warmup(themeId: WorkshopThemeId): void {
         this.art.enqueueWarmup(themeId);
+        void this.lobby.load();
     }
 
     public stepWarmup(): void {
@@ -502,19 +709,15 @@ export class BrickOutRenderer {
 
         const { model, time } = ctx;
         const theme = WORKSHOP_THEME_MAP[model.profile.equippedTheme] ?? WORKSHOP_THEME_MAP.lego_midnight;
+        this._activeToyTheme = theme.id === 'lego_midnight';
         const chrome = resolveUiChrome(theme);
 
-        // 1. Royal Stage Backdrop
-        const bgTex = this.art.getBackdrop(theme.id);
-        if (bgTex) {
-            g.drawTexture(bgTex, 0, 0, DESIGN_W, DESIGN_H);
-        } else {
-            g.drawRect(0, 0, DESIGN_W, DESIGN_H, theme.backdropTop);
-        }
-
         if (model.phase === 'title') {
-            this._renderTitleLobby(g, ctx, theme, chrome);
+            this.lobby.draw(g, ctx, this.art);
         } else {
+            const bgTex = this.art.getBackdrop(theme.id);
+            if (bgTex) g.drawTexture(bgTex, 0, 0, DESIGN_W, DESIGN_H);
+            else g.drawRect(0, 0, DESIGN_W, DESIGN_H, theme.backdropTop);
             this._renderGameplayScene(g, ctx, theme, chrome);
         }
 
@@ -528,9 +731,15 @@ export class BrickOutRenderer {
             model.phase === 'fail';
 
         if (showModal) {
-            const scrimA = 0.60 * Math.min(1, ctx.uiJuice.modalAnimT * 2.5);
+            const scrimA = (this._activeToyTheme ? 0.46 : 0.60) * Math.min(1, ctx.uiJuice.modalAnimT * 2.5);
             VfxDraw.withAlpha(g, scrimA, () => {
-                g.drawRect(0, 0, DESIGN_W, DESIGN_H, '#1F120A');
+                g.drawRect(
+                    0,
+                    -ctx.titleInset,
+                    DESIGN_W,
+                    DESIGN_H + 2 * ctx.titleInset,
+                    this._activeToyTheme ? '#092B38' : '#1F120A'
+                );
             });
 
             if (ctx.activeModal === 'none' && model.phase === 'victory' && ctx.qualityTier !== 'low') {
@@ -541,7 +750,9 @@ export class BrickOutRenderer {
             g.save();
             g.scale(scale, scale, DESIGN_W * 0.5, DESIGN_H * 0.5);
 
-            if (ctx.activeModal === 'workshop') {
+            if (ctx.activeModal === 'menu') {
+                this._toyMenu(g, ctx);
+            } else if (ctx.activeModal === 'workshop') {
                 this._renderWorkshopModal(g, ctx, theme, chrome);
             } else if (ctx.activeModal === 'codex') {
                 this._renderCodexModal(g, ctx, theme, chrome);
@@ -635,816 +846,6 @@ export class BrickOutRenderer {
     }
 
     // =========================================================================
-    // TITLE LOBBY — PROVEN #1 TOP-GROSSING IAA CASUAL LAYOUT (Royal Match / Color Block Jam / Screw Jam!)
-    // Top Resource Pills + Giant 3D Logo + Left/Right Floating IAA Side Badges + Center Diorama +
-    // High-Contrast Cream Chapter Chest Bar + Giant Breathing Emerald Play CTA + Edge-to-Edge Royal Bottom Dock!
-    // =========================================================================
-
-    private _renderTitleLobby(
-        g: Laya.Graphics,
-        ctx: BrickRenderContext,
-        theme: WorkshopThemeSpec,
-        chrome: UiChromeTokens
-    ): void {
-        const { model, time, safeTop, safeBottom } = ctx;
-        const p = model.profile;
-        const claims = hasAnyClaimableMetaReward(p);
-        const allowHits = ctx.activeModal === 'none';
-
-        const isWeChatRuntime =
-            typeof globalThis !== 'undefined' &&
-            typeof (globalThis as { wx?: { getMenuButtonBoundingClientRect?: unknown } }).wx
-                ?.getMenuButtonBoundingClientRect === 'function';
-
-        // Helper for Left/Right Floating IAA Side-Rail Glossy 3D Toy Icon Badges!
-        const drawSideBadge = (
-            cx: number,
-            topY: number,
-            hitId: string,
-            icon: UiIconKind,
-            label: string,
-            topC: string,
-            botC: string,
-            lipC: string,
-            rimT: string,
-            rimB: string,
-            contourC: string,
-            opts: {
-                tagText?: string;
-                tagBg?: string;
-                tagStroke?: string;
-                showDot?: boolean;
-                dimmed?: boolean;
-                bobAmp?: number;
-                onClick?: () => void;
-            }
-        ): void => {
-            const boxS = 94;
-            const pressed = ctx.pressedId === hitId;
-            const bob = opts.bobAmp && !pressed ? Math.sin(time * 4.2) * opts.bobAmp : 0;
-            const bx = cx - boxS * 0.5;
-            const by = topY + bob + (pressed ? 3 : 0);
-
-            VfxDraw.withAlpha(g, opts.dimmed ? 0.62 : 1, () => {
-                const tex = this.art.get3DCushionCardTex(
-                    boxS,
-                    boxS,
-                    26,
-                    topC,
-                    botC,
-                    lipC,
-                    rimT,
-                    rimB,
-                    pressed ? 2 : 7,
-                    3.2,
-                    true,
-                    contourC
-                );
-                if (tex) {
-                    g.drawTexture(tex, bx, by, boxS, boxS + (pressed ? 2 : 7) + 6);
-                }
-
-                const icTex = this.art.getUiIcon(icon);
-                if (icTex) {
-                    g.drawTexture(icTex, cx - 30, by + 7, 60, 60);
-                }
-
-                // Crisp Bold Label overlapping bottom edge of the 3D squircle (Royal Match signature!)
-                this._drawDisplayText(
-                    g,
-                    label,
-                    cx,
-                    by + boxS - 1,
-                    22,
-                    '#FFFFFF',
-                    '#FFF9DB',
-                    '#0A1D54',
-                    '#051036',
-                    5.2,
-                    3.0
-                );
-
-                // Optional top-right value pill tag (e.g. `+60`, `+2步`)
-                if (opts.tagText) {
-                    const tw = Math.max(58, opts.tagText.length * 14 + 20);
-                    const th = 28;
-                    const tx = bx + boxS - tw + 12;
-                    const ty = by - 10;
-                    g.drawPath(tx, ty + 2, roundRectPath(tw, th, 14), { fillStyle: '#0A1D54' });
-                    g.drawPath(
-                        tx,
-                        ty,
-                        roundRectPath(tw, th, 14),
-                        { fillStyle: opts.tagBg ?? '#FFCC29' },
-                        { strokeStyle: '#FFFFFF', lineWidth: 2.0 }
-                    );
-                    this._drawDisplayText(
-                        g,
-                        opts.tagText,
-                        tx + tw * 0.5,
-                        ty + th * 0.5,
-                        16,
-                        '#FFFFFF',
-                        '#FFFBEB',
-                        opts.tagStroke ?? '#6E3200',
-                        opts.tagStroke ?? '#4A2000',
-                        3.6,
-                        1.6
-                    );
-                }
-
-                // Classic Bouncing Crimson Notification Dot (moves cleanly to top-left when tagText sits at top-right!)
-                if (opts.showDot) {
-                    const dcx = opts.tagText ? bx + 5 : bx + boxS - 4;
-                    const dcy = by + 4;
-                    const pulseR = 13 + Math.sin(time * 6) * 1.2;
-                    g.drawCircle(dcx, dcy + 2, pulseR + 1.5, 'rgba(8, 20, 56, 0.45)');
-                    g.drawCircle(dcx, dcy, pulseR, '#FF2E4D', '#FFFFFF', 2.6);
-                    this._drawDisplayText(g, '!', dcx, dcy, 16, '#FFFFFF', '#FFFBEB', '#7A081A', '#4D0410', 2.4, 1.0);
-                }
-            });
-
-            if (allowHits && opts.onClick) {
-                ctx.registerHit(hitId, bx - 8, topY - 12, boxS + 16, boxS + 34, opts.onClick);
-            }
-        };
-
-        // ---------------------------------------------------------------------
-        // VERTICAL PROPORTIONAL LAYOUT (720 x 1280 — balanced & airy!)
-        // ---------------------------------------------------------------------
-        const railY = Math.max(28, safeTop + 14);
-        const pillH = 56;
-        const barH = 132;
-        const barY = DESIGN_H - barH - Math.max(0, safeBottom);
-
-        const crestY = railY + pillH + 14;
-        const logoH = 170;
-        const midTop = crestY + logoH + 14;
-        const showH = 356;
-        const journeyH = 122;
-        const ctaH = 132;
-
-        // Distribute remaining vertical space gracefully so Hero Play CTA is DEAD-CENTERED between Chapter Card & Bottom Dock!
-        const dockVisualTop = barY - 22;
-        const freeH = dockVisualTop - (midTop + showH + journeyH + ctaH);
-        const gapShowToJourney = Math.max(22, Math.min(34, Math.round(freeH * 0.20)));
-        const remForCta = Math.max(40, dockVisualTop - (midTop + showH + gapShowToJourney + journeyH + ctaH));
-        const journeyY = midTop + showH + gapShowToJourney;
-        const ctaY = journeyY + journeyH + Math.round(remForCta * 0.5);
-
-        // ---------------------------------------------------------------------
-        // ROW 1: COMPACT TOP RESOURCE BAR (Royal Match Style — Clear of WeChat Capsule!)
-        // ---------------------------------------------------------------------
-        // 1A. Coin Pill (Left: x = 28..236)
-        const coinPillX = 30;
-        const coinPillW = 206;
-        const coinScale = 1 + ctx.uiJuice.coinPopT * 0.12;
-        g.save();
-        if (Math.abs(coinScale - 1) > 0.002) {
-            g.scale(coinScale, coinScale, coinPillX + coinPillW * 0.5, railY + pillH * 0.5);
-        }
-        this._draw3DCushion(
-            g,
-            coinPillX,
-            railY,
-            coinPillW,
-            pillH,
-            28,
-            '#183D8C',
-            '#0F2966',
-            '#081945',
-            '#8AD0FF',
-            '#3C8CEB',
-            4,
-            2.8,
-            false
-        );
-        const coinTex = this.art.getCoinIcon();
-        if (coinTex) {
-            g.drawTexture(coinTex, coinPillX - 16, railY - 4, 64, 64);
-        }
-        this._drawDisplayText(
-            g,
-            `${Math.round(ctx.uiJuice.displayCoins)}`,
-            coinPillX + coinPillW * 0.5 + 4,
-            railY + pillH * 0.5,
-            28,
-            '#FFFFFF',
-            '#FFF5C2',
-            '#081B4D',
-            '#041033',
-            4.8,
-            2.6
-        );
-        // Juicy Green `+` Medallion overlapping right edge of Coin Pill
-        const plusCx = coinPillX + coinPillW - 4;
-        const plusCy = railY + pillH * 0.5;
-        g.drawCircle(plusCx, plusCy + 2.5, 20, '#074F19');
-        g.drawCircle(plusCx, plusCy, 19, '#24CC47', '#FFFFFF', 2.8);
-        this._drawDisplayText(g, '+', plusCx, plusCy - 1, 25, '#FFFFFF', '#E6FFEC', '#064715', '#03290B', 3.4, 1.4);
-        g.restore();
-
-        // 1B. Win-Streak Pill (`x = 264..404`)
-        const streakX = 266;
-        const streakW = 138;
-        this._draw3DCushion(
-            g,
-            streakX,
-            railY,
-            streakW,
-            pillH,
-            28,
-            '#183D8C',
-            '#0F2966',
-            '#081945',
-            '#8AD0FF',
-            '#3C8CEB',
-            4,
-            2.8,
-            false
-        );
-        const flameTex = this.art.getUiIcon('flame');
-        if (flameTex) {
-            g.drawTexture(flameTex, streakX - 10, railY - 2, 58, 58);
-        }
-        this._drawDisplayText(
-            g,
-            `${p.winStreak}`,
-            streakX + streakW * 0.5 + 14,
-            railY + pillH * 0.5,
-            28,
-            '#FFFFFF',
-            p.winStreak > 0 ? '#FFE054' : '#E2ECFF',
-            '#081B4D',
-            '#041033',
-            4.8,
-            2.6
-        );
-
-        // 1C. Compact Glossy Sky-Blue Round Audio Button (Clear of wx top-right capsule on WeChat!)
-        const audSize = 60;
-        const muteX = isWeChatRuntime ? 426 : DESIGN_W - audSize - 24;
-        const audioPressed = ctx.pressedId === 'lobby_audio';
-        const ay = railY - 2 + (audioPressed ? 3 : 0);
-        const audTexBg = this.art.get3DCushionCardTex(
-            audSize,
-            audSize,
-            20,
-            '#54C8FF',
-            '#1C7CF0',
-            '#0D469E',
-            '#D6F2FF',
-            '#5EB8FF',
-            audioPressed ? 2 : 6,
-            2.8,
-            true,
-            '#082259'
-        );
-        if (audTexBg) {
-            g.drawTexture(audTexBg, muteX, ay, audSize, audSize + (audioPressed ? 2 : 6) + 6);
-        }
-        const audioTex = this.art.getUiIcon(p.muted ? 'audio_off' : 'audio_on');
-        if (audioTex) {
-            VfxDraw.withAlpha(g, p.muted ? 0.65 : 1, () => {
-                g.drawTexture(audioTex, muteX + 10, ay + 10, 40, 40);
-            });
-        }
-        if (allowHits) {
-            ctx.registerHit('lobby_audio', muteX - 8, railY - 8, audSize + 16, audSize + 18, () => {
-                if (!p.muted && p.bgmEnabled) ctx.onToggleBgm();
-                else if (!p.muted && !p.bgmEnabled) ctx.onToggleMute();
-                else {
-                    ctx.onToggleMute();
-                    if (!p.bgmEnabled) ctx.onToggleBgm();
-                }
-            });
-        }
-
-        // ---------------------------------------------------------------------
-        // ROW 2: GIANT 3D CANDY-TOY HERO GAME LOGO (`块块滑出去`)
-        // ---------------------------------------------------------------------
-        const logoTex = this.art.getHeroLogo();
-        if (logoTex) {
-            g.drawTexture(logoTex, (DESIGN_W - 650) * 0.5, crestY, 650, logoH);
-        } else {
-            this._drawDisplayText(g, '块块滑出去', DESIGN_W * 0.5, crestY + 84, 78, '#FFFFFF', '#FFB800', '#0D266B', '#061440', 10, 6);
-        }
-
-        // ---------------------------------------------------------------------
-        // ROW 3: CENTER 3D DIORAMA BOARD + LEFT & RIGHT FLOATING IAA SIDE-RAIL BADGES!
-        // ---------------------------------------------------------------------
-        const showW = 436;
-        const showX = Math.round((DESIGN_W - showW) * 0.5); // Exact 142..578!
-        this._drawLobbyShowcaseBoard(g, showX, midTop, showW, showH, theme, chrome, time);
-
-        const leftRailCx = 68;
-        const rightRailCx = DESIGN_W - 68;
-        const sideRow1Y = midTop + 26;
-        const sideRow2Y = midTop + 194;
-
-        // Left Rail 1: Daily Challenge (`每日挑战`)
-        const dailyBest = p.dailyBestByDate[getTodayDateKey()] ?? 0;
-        drawSideBadge(
-            leftRailCx,
-            sideRow1Y,
-            'btn_daily',
-            'calendar',
-            '每日挑战',
-            '#54C8FF',
-            '#1B76EB',
-            '#0C4299',
-            '#D4F2FF',
-            '#60B8FF',
-            '#072259',
-            {
-                tagText: dailyBest > 0 ? '★已通' : '今日',
-                tagBg: dailyBest > 0 ? '#20C742' : '#FF9F1C',
-                tagStroke: dailyBest > 0 ? '#09591A' : '#7A3800',
-                onClick: ctx.onStartDaily,
-            }
-        );
-
-        // Left Rail 2: Daily Quests (`每日委托`)
-        drawSideBadge(
-            leftRailCx,
-            sideRow2Y,
-            'nav_quests',
-            'quests',
-            '每日委托',
-            '#B980FF',
-            '#7636E0',
-            '#461799',
-            '#EBD9FF',
-            '#A66BFF',
-            '#270A5C',
-            {
-                showDot: claims.quests,
-                bobAmp: claims.quests ? 2.5 : 0,
-                onClick: () => ctx.onOpenModal('quests'),
-            }
-        );
-
-        // Right Rail 1: Daily Free Coins (`领金币`)
-        const giftReady = claims.dailyGift;
-        drawSideBadge(
-            rightRailCx,
-            sideRow1Y,
-            'btn_daily_gift',
-            'gift',
-            giftReady ? '领金币' : '已领取',
-            '#FF6B84',
-            '#DE1D42',
-            '#8C0A24',
-            '#FFD9E0',
-            '#FF7A92',
-            '#520413',
-            {
-                tagText: giftReady ? `+${DAILY_FREE_GIFT_COINS}` : '✓',
-                tagBg: giftReady ? '#FFC929' : '#64748B',
-                tagStroke: giftReady ? '#783600' : '#1E293B',
-                showDot: giftReady,
-                dimmed: !giftReady,
-                bobAmp: giftReady ? 3.2 : 0,
-                onClick: giftReady ? ctx.onClaimDailyGift : undefined,
-            }
-        );
-
-        // Right Rail 2: Headstart IAA Video Boost (`开局助力`, hidden on Steam Premium)
-        if (!ctx.isSteamPremium) {
-            drawSideBadge(
-                rightRailCx,
-                sideRow2Y,
-                'btn_play_headstart',
-                'video',
-                '开局助力',
-                '#FFD647',
-                '#F08000',
-                '#994800',
-                '#FFF5C2',
-                '#FFB629',
-                '#5C2700',
-                {
-                    tagText: '+2步',
-                    tagBg: '#22C944',
-                    tagStroke: '#095C1B',
-                    bobAmp: 2.0,
-                    onClick: () => ctx.onStartCampaign(true),
-                }
-            );
-        }
-
-        // ---------------------------------------------------------------------
-        // ROW 4: BRIGHT CREAM-WHITE CHAPTER CHEST PROGRESS BAR (High Contrast!)
-        // ---------------------------------------------------------------------
-        this._drawChapterJourneyRail(g, 36, journeyY, DESIGN_W - 72, journeyH, p.currentLevel, chrome, time);
-
-        // ---------------------------------------------------------------------
-        // ROW 5: GIANT HEARTBEAT-BREATHING EMERALD HERO PLAY CTA (`第 3 关`)!
-        // ---------------------------------------------------------------------
-        const ctaW = 496;
-        const ctaX = Math.round((DESIGN_W - ctaW) * 0.5);
-        const ctaPressed = ctx.pressedId === 'btn_play_main';
-        const curBp = model.blueprint;
-        const breathe = ctaPressed ? 1 : 1 + 0.018 * Math.sin(time * 3.0);
-
-        g.save();
-        if (Math.abs(breathe - 1) > 0.001) {
-            g.scale(breathe, breathe, DESIGN_W * 0.5, ctaY + ctaH * 0.5);
-        }
-        this._drawCommercialButton(
-            g,
-            ctaX,
-            ctaY,
-            ctaW,
-            ctaH,
-            'primary',
-            `第 ${p.currentLevel} 关`,
-            undefined,
-            ctaPressed,
-            time,
-            true,
-            'play'
-        );
-
-        // Optional High-Difficulty Crown Tag perched cleanly on top-right of Hero CTA
-        if (curBp.difficulty === 'HARD' || curBp.difficulty === 'SUPER_HARD') {
-            const isSup = curBp.difficulty === 'SUPER_HARD';
-            const tagW = 132;
-            const tagH = 34;
-            const tagX = ctaX + ctaW - tagW - 18;
-            const tagY = ctaY - 16;
-            this._draw3DCushion(
-                g,
-                tagX,
-                tagY,
-                tagW,
-                tagH,
-                17,
-                isSup ? '#A855F7' : '#FF4769',
-                isSup ? '#6D28D9' : '#C81034',
-                isSup ? '#431291' : '#78081E',
-                '#FFF5CC',
-                '#FFB824',
-                3,
-                2.2,
-                true
-            );
-            this._drawDisplayText(
-                g,
-                isSup ? '★ 宗师关' : '★ 困难关',
-                tagX + tagW * 0.5,
-                tagY + tagH * 0.5,
-                18,
-                '#FFFFFF',
-                '#FFF6CC',
-                '#2B0738',
-                '#180321',
-                3.6,
-                1.6
-            );
-        }
-        g.restore();
-
-        if (allowHits) {
-            ctx.registerHit('btn_play_main', ctaX - 8, ctaY - 6, ctaW + 16, ctaH + 18, () => ctx.onStartCampaign(false));
-        }
-
-        // ---------------------------------------------------------------------
-        // ROW 6: FULL-WIDTH EDGE-TO-EDGE ROYAL BOTTOM TAB BAR (`工坊 | [主页] | 图鉴`)!
-        // ---------------------------------------------------------------------
-        // Full-bleed royal cobalt dock grounded to bottom edge of viewport
-        g.drawRect(0, barY, DESIGN_W, DESIGN_H - barY, '#14358A');
-        g.drawRect(0, barY, DESIGN_W, 46, '#2358C7');
-        g.drawRect(0, barY, DESIGN_W, 5, '#80CEFF');
-        g.drawRect(0, barY - 2, DESIGN_W, 2.5, '#091E54');
-
-        const segW = DESIGN_W / 3; // Exact 240px per tab!
-
-        // Subtle vertical separator seams
-        for (const sx of [segW, segW * 2]) {
-            VfxDraw.withAlpha(g, 0.35, () => {
-                g.drawLine(sx, barY + 18, sx, barY + barH - 18, '#081845', 3);
-                g.drawLine(sx + 2.5, barY + 18, sx + 2.5, barY + barH - 18, '#7DCBFF', 1.2);
-            });
-        }
-
-        // Tab 0 (Left): Workshop (`工坊`)
-        const wsPressed = ctx.pressedId === 'nav_workshop';
-        const wsDot = p.coins >= 180 && p.unlockedThemes.length <= 2;
-        const wsCx = segW * 0.5;
-        const wsIc = this.art.getUiIcon('workshop');
-        if (wsIc) {
-            g.drawTexture(wsIc, wsCx - 29, barY + 16 + (wsPressed ? 3 : 0), 58, 58);
-        }
-        this._drawDisplayText(g, '工坊', wsCx, barY + 96 + (wsPressed ? 3 : 0), 25, '#FFFFFF', '#DCEEFF', '#081C52', '#041033', 4.4, 2.4);
-        if (wsDot) {
-            g.drawCircle(wsCx + 30, barY + 24, 12.5, '#FF2E4D', '#FFFFFF', 2.4);
-            this._drawDisplayText(g, '!', wsCx + 30, barY + 24, 15, '#FFFFFF', '#FFFBEB', '#7A081A', '#4D0410', 2.2, 1.0);
-        }
-        if (allowHits) {
-            ctx.registerHit('nav_workshop', 0, barY - 6, segW, barH + 10, () => ctx.onOpenModal('workshop'));
-        }
-
-        // Tab 1 (Center — ACTIVE RAISED POP-OUT HOME TAB!): `主页`
-        const homeCx = DESIGN_W * 0.5;
-        const activeTabW = segW - 14;
-        const activeTabX = homeCx - activeTabW * 0.5;
-        const activeTabY = barY - 22;
-        const activeTabH = barH + 14;
-        this._draw3DCushion(
-            g,
-            activeTabX,
-            activeTabY,
-            activeTabW,
-            activeTabH,
-            26,
-            '#54C6FF',
-            '#1D75EB',
-            '#0C4199',
-            '#FFF5C2',
-            '#FFD24C',
-            4,
-            3.4,
-            true
-        );
-        const homeIc = this.art.getUiIcon('home');
-        if (homeIc) {
-            g.drawTexture(homeIc, homeCx - 34, activeTabY + 14, 68, 68);
-        }
-        this._drawDisplayText(g, '主页', homeCx, activeTabY + 102, 27, '#FFFFFF', '#FFF7CC', '#092363', '#051440', 5.0, 2.8);
-
-        // Tab 2 (Right): Codex (`图鉴`)
-        const cdPressed = ctx.pressedId === 'nav_codex';
-        const cdCx = segW * 2.5;
-        const cdIc = this.art.getUiIcon('codex');
-        if (cdIc) {
-            g.drawTexture(cdIc, cdCx - 29, barY + 16 + (cdPressed ? 3 : 0), 58, 58);
-        }
-        this._drawDisplayText(g, '图鉴', cdCx, barY + 96 + (cdPressed ? 3 : 0), 25, '#FFFFFF', '#DCEEFF', '#081C52', '#041033', 4.4, 2.4);
-        if (claims.codex) {
-            g.drawCircle(cdCx + 30, barY + 24, 12.5, '#FF2E4D', '#FFFFFF', 2.4);
-            this._drawDisplayText(g, '!', cdCx + 30, barY + 24, 15, '#FFFFFF', '#FFFBEB', '#7A081A', '#4D0410', 2.2, 1.0);
-        }
-        if (allowHits) {
-            ctx.registerHit('nav_codex', segW * 2, barY - 6, segW, barH + 10, () => ctx.onOpenModal('codex'));
-        }
-    }
-
-    private _drawLobbyShowcaseBoard(
-        g: Laya.Graphics,
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        theme: WorkshopThemeSpec,
-        chrome: UiChromeTokens,
-        time: number
-    ): void {
-        const shadowTex = this.art.getSoftShadow();
-        if (shadowTex) {
-            VfxDraw.withAlpha(g, 0.72, () => {
-                g.drawTexture(shadowTex, x - 24, y + 18, w + 48, h + 32);
-            });
-        }
-
-        // Bright Sunny Honey-Wood & Pure-Gold Rim 3D Toy Showcase Frame!
-        const frameTex = this.art.get3DCushionCardTex(
-            w,
-            h,
-            28,
-            theme.boardFrameInner,
-            theme.boardFrameOuter,
-            '#7A4614',
-            '#FFF9DB',
-            '#FFCB52',
-            9,
-            4.2,
-            false,
-            '#0B235E'
-        );
-        if (frameTex) {
-            g.drawTexture(frameTex, x, y, w, h + 15);
-        }
-
-        const padX = 22;
-        const padY = 22;
-        const wellX = x + padX;
-        const wellY = y + padY;
-        const wellW = w - padX * 2;
-        const wellH = h - padY * 2;
-
-        g.drawPath(wellX, wellY, roundRectPath(wellW, wellH, 16), { fillStyle: theme.boardWellBg }, {
-            strokeStyle: 'rgba(10, 26, 74, 0.72)',
-            lineWidth: 2.5,
-        });
-
-        const drawMiniGate = (gx: number, gy: number, gw: number, gh: number, col: BrickColor) => {
-            const pal = BRICK_PALETTE[col];
-            g.drawPath(gx, gy, roundRectPath(gw, gh, 6), { fillStyle: pal.lipDark });
-            g.drawPath(gx + 1.5, gy + 1.5, roundRectPath(gw - 3, gh - 3, 4.5), { fillStyle: pal.gateGlow });
-            VfxDraw.withAlpha(g, 0.45, () => {
-                if (gw > gh) g.drawRect(gx + 8, gy + 2.2, gw - 16, 2.5, '#FFFFFF');
-                else g.drawRect(gx + 2.2, gy + 8, 2.5, gh - 16, '#FFFFFF');
-            });
-        };
-
-        // Crisp 6x4 Chunky 62px Toy Diorama Grid centered cleanly inside 436x356 frame!
-        const cols = 6;
-        const rows = 4;
-        const cs = 60;
-        const gridW = cols * cs; // 360
-        const gridH = rows * cs; // 240
-        const gx = Math.round(x + (w - gridW) * 0.5);
-        const gy = Math.round(y + (h - gridH) * 0.5);
-
-        // 4 Bright Color Shredder Gates centered on all 4 borders!
-        drawMiniGate(gx + 60, y + 6, gridW - 120, 12, 'RED');
-        drawMiniGate(gx + 60, y + h - 18, gridW - 120, 12, 'YELLOW');
-        drawMiniGate(x + 6, gy + 36, 12, gridH - 72, 'GREEN');
-        drawMiniGate(x + w - 18, gy + 36, 12, gridH - 72, 'BLUE');
-
-        for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-                const cx = gx + c * cs;
-                const cy = gy + r * cs;
-                g.drawPath(
-                    cx + 2,
-                    cy + 2,
-                    roundRectPath(cs - 4, cs - 4, 8),
-                    { fillStyle: (r + c) % 2 === 0 ? theme.cellEven : theme.cellOdd }
-                );
-                VfxDraw.withAlpha(g, 0.22, () => {
-                    g.drawCircle(cx + cs * 0.5, cy + cs * 0.5, cs * 0.16, '#081433', chrome.wellBounce, 1.1);
-                });
-            }
-        }
-
-        const slidePulse = Math.max(0, Math.sin(time * 2.4)) * 9;
-        const demoBricks: Array<{ color: BrickColor; dir: BrickDir; cells: GridCoord[]; ox: number; oy: number }> = [
-            { color: 'RED', dir: 0, cells: [{ r: 0, c: 2 }, { r: 0, c: 3 }], ox: 0, oy: -slidePulse },
-            {
-                color: 'GREEN',
-                dir: 3,
-                cells: [{ r: 1, c: 0 }, { r: 1, c: 1 }, { r: 2, c: 1 }],
-                ox: -slidePulse * 0.35,
-                oy: 0,
-            },
-            {
-                color: 'BLUE',
-                dir: 1,
-                cells: [{ r: 1, c: 4 }, { r: 1, c: 5 }, { r: 2, c: 4 }],
-                ox: slidePulse * 0.35,
-                oy: 0,
-            },
-            { color: 'YELLOW', dir: 2, cells: [{ r: 3, c: 1 }, { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 3, c: 4 }], ox: 0, oy: 0 },
-        ];
-
-        const fakeLayout: BoardLayoutMetrics = {
-            rows,
-            cols,
-            cellSize: cs,
-            gridW,
-            gridH,
-            gridLeft: gx,
-            gridTop: gy,
-            frameLeft: x,
-            frameTop: y,
-            frameW: w,
-            frameH: h,
-        };
-
-        for (const db of demoBricks) {
-            this._drawPolyominoBody(g, fakeLayout, db.cells, db.color, db.dir, db.ox, db.oy, 'lego_stud', false, false);
-        }
-
-        const pillarTex = this.art.getStonePillar();
-        if (pillarTex) {
-            g.drawTexture(pillarTex, gx + 2 * cs + 2, gy + 1 * cs + 2, cs - 4, cs - 4);
-            g.drawTexture(pillarTex, gx + 3 * cs + 2, gy + 2 * cs + 2, cs - 4, cs - 4);
-        }
-    }
-
-    /** High-Contrast Warm Cream-White Royal Chapter Chest Bar (648 x 122 — Giant Legible Typography!) */
-    private _drawChapterJourneyRail(
-        g: Laya.Graphics,
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        currentLevel: number,
-        _chrome: UiChromeTokens,
-        time: number
-    ): void {
-        const chapter = Math.floor((currentLevel - 1) / 10) + 1;
-        const curPos = ((currentLevel - 1) % 10) + 1;
-        const chName = getProceduralChapterTitle(chapter);
-        const chLabel = `第 ${chapter} 章 · ${chName}`;
-
-        const cardTex = this.art.get3DCushionCardTex(
-            w,
-            h,
-            26,
-            '#FFFFFF',
-            '#FFF3DB',
-            '#1444A6',
-            '#FFFFFF',
-            '#94D2FF',
-            7,
-            3.4,
-            false,
-            '#0B235E'
-        );
-        if (cardTex) {
-            g.drawTexture(cardTex, x, y, w, h + 13);
-        }
-
-        // Top Header Row: Big Golden Crown + 24px Dark-Navy Title | 24px Warm-Gold Progress Ratio
-        const crownTex = this.art.getUiIcon('crown');
-        if (crownTex) {
-            g.drawTexture(crownTex, x + 22, y + 11, 32, 32);
-        }
-        this._drawCreamText(g, chLabel, x + 60, y + 27, 23, '#102A66', 'left');
-
-        this._drawCreamText(g, `${curPos} / 10`, x + w - 26, y + 27, 23, '#C2640A', 'right');
-
-        // Symmetrical 10-Node Progress Track (Big Chunky Orbs + Bouncing Chest!)
-        const railLeft = x + 42;
-        const railRight = x + w - 42;
-        const railY = y + 80;
-        const stepX = (railRight - railLeft) / 9;
-
-        this._drawCreamInsetWell(g, railLeft - 10, railY - 8, railRight - railLeft + 20, 16, 8);
-        if (curPos > 1) {
-            const fw = (curPos - 1) * stepX;
-            g.drawPath(railLeft, railY - 5, roundRectPath(fw, 10, 5), { fillStyle: '#22C944' });
-            g.drawPath(railLeft + 3, railY - 3.5, roundRectPath(Math.max(4, fw - 6), 3.5, 1.75), { fillStyle: '#C4FFD0' });
-        }
-
-        const chestTex = this.art.getUiIcon('chest');
-        for (let pos = 1; pos <= 10; pos++) {
-            const nx = railLeft + (pos - 1) * stepX;
-            const done = pos < curPos;
-            const active = pos === curPos;
-            const isHard = pos === 5;
-            const isSuper = pos === 9;
-            const isReward = pos === 10;
-
-            if (isReward && chestTex && !done) {
-                const cs = active ? 52 + Math.sin(time * 5.2) * 2.5 : 46;
-                g.drawTexture(chestTex, nx - cs * 0.5, railY - cs * 0.54, cs, cs);
-                continue;
-            }
-
-            const r = active ? 21 : 16;
-
-            const lipCol = done
-                ? '#0D6E25'
-                : active
-                  ? '#B35900'
-                  : isSuper
-                    ? '#5B21B6'
-                    : isHard
-                      ? '#9F1239'
-                      : '#9E8560';
-            const capCol = done
-                ? '#24CC47'
-                : active
-                  ? '#FFC41C'
-                  : isSuper
-                    ? '#9333EA'
-                    : isHard
-                      ? '#F43F5E'
-                      : '#E8D8BC';
-            const rimCol = active ? '#FFFFFF' : done ? '#C4FFD0' : isHard || isSuper ? '#FFFFFF' : '#FFFFFF';
-
-            g.drawCircle(nx, railY + 3.2, r + 1.4, '#0B235E');
-            g.drawCircle(nx, railY + 2.8, r, lipCol);
-            g.drawCircle(nx, railY, r, capCol, rimCol, active ? 3.0 : 2.0);
-
-            const label = done ? '✓' : `${pos}`;
-            if (active) {
-                this._drawDisplayText(g, label, nx, railY, 22, '#FFFFFF', '#FFF8CC', '#783600', '#4A2000', 4.2, 2.0);
-            } else if (done || isHard || isSuper) {
-                this._drawDisplayText(
-                    g,
-                    label,
-                    nx,
-                    railY,
-                    17,
-                    '#FFFFFF',
-                    '#FFFFFF',
-                    done ? '#09591A' : isSuper ? '#3B0764' : '#780A20',
-                    '#0A1D54',
-                    3.0,
-                    1.2
-                );
-            } else {
-                this._drawCreamText(g, label, nx, railY, 16, '#5C4424', 'center');
-            }
-        }
-    }
-
-    // =========================================================================
     // IN-GAME PLAY SCENE (<= 12% HUD Budget + UV-Clipped Shredder Gates)
     // =========================================================================
 
@@ -1457,11 +858,13 @@ export class BrickOutRenderer {
         const { model, time, interpAlpha } = ctx;
         const bl = model.boardLayout;
 
-        // 1. Compact Top Tactical HUD (y <= 92, strictly avoiding top-right WeChat capsule x > 512!)
-        this._renderTopHud(g, ctx, chrome);
-
-        // 2. Recessed Plasma Flow Gauge Strip (`流光槽`)
-        this._renderFlowBar(g, ctx, chrome);
+        const sky = theme.id === 'lego_midnight';
+        const compact = sky || model.mode === 'daily';
+        if (compact) this._toyControls(g, ctx, sky);
+        else {
+            this._renderTopHud(g, ctx, chrome);
+            this._renderFlowBar(g, ctx, chrome);
+        }
 
         // 3. Artisan Puzzle Box & 4-Sided Color Shredder Gates (ZERO blurry edge glow bars!)
         this._renderArtisanBoardAndGates(g, ctx, theme, chrome, bl);
@@ -1469,20 +872,21 @@ export class BrickOutRenderer {
         // 4b. Persistent Twin Stud-Aligned Neon Comet Laser Wakes & Twinkling Grid Stardust
         this._renderLaserWakesAndStardust(g, ctx, bl);
 
-        // 5. Fixed 3D Yellow-and-Black Hazard Caution Pillars (`obstacles`)
+        // 5. Fixed Sculpted Cream-Ivory & Teal Toy Bumper Stoppers (`obstacles`)
         const pillarTex = this.art.getStonePillar();
         const shadowTex = this.art.getSoftShadow();
+        const isToyTheme = theme.id === 'lego_midnight';
         for (let i = 0; i < model.obstacles.length; i++) {
             const ob = model.obstacles[i];
             const px = bl.gridLeft + ob.c * bl.cellSize;
             const py = bl.gridTop + ob.r * bl.cellSize;
-            if (shadowTex && ctx.qualityTier !== 'low') {
+            if (!isToyTheme && shadowTex && ctx.qualityTier !== 'low') {
                 VfxDraw.withAlpha(g, 0.55, () => {
                     g.drawTexture(shadowTex, px - 4, py + 2, bl.cellSize + 8, bl.cellSize + 8);
                 });
             }
             if (pillarTex) {
-                g.drawTexture(pillarTex, px + 2, py + 2, bl.cellSize - 4, bl.cellSize - 4);
+                g.drawTexture(pillarTex, px + 1, py + 1, bl.cellSize - 2, bl.cellSize + 1);
             } else {
                 g.drawRect(px + 4, py + 4, bl.cellSize - 8, bl.cellSize - 8, '#334155', '#94A3B8', 2);
             }
@@ -1543,6 +947,24 @@ export class BrickOutRenderer {
         }
 
         // 12. Particles, Juicy Bouncy 3D Score Popups & Timed Combo Stamps
+        if (model.mode === 'daily' && ctx.richVfxEnabled) {
+            const trayCy = Math.min(197 + Math.max(0, ctx.safeTop - 20) * 0.2, bl.frameTop - 64);
+            for (const flight of ctx.pickups) {
+                if (flight.t >= 1) continue;
+                const t = 1 - (1 - flight.t) ** 2;
+                const x = flight.x + (150 + flight.slot * 70 - flight.x) * t;
+                const y = flight.y + (trayCy - flight.y) * t - 44 * Math.sin(Math.PI * t);
+                const miniSize = Math.round(32 + 22 * t);
+                const miniTex = this.art.getToyMiniBrickTex(flight.color, 54);
+                if (miniTex) {
+                    const drawSz = miniSize + 8;
+                    g.drawTexture(miniTex, x - drawSz * 0.5, y - drawSz * 0.5, drawSz, drawSz);
+                } else {
+                    const pal = BRICK_PALETTE[flight.color];
+                    g.drawCircle(x, y, 10 + 9 * t, pal.faceBot, '#FFFFFF', 2);
+                }
+            }
+        }
         this._renderParticlesAndFloats(g, ctx.particles, ctx.floatTexts, chrome);
         this._renderComboStamps(g, ctx.comboStamps, time);
 
@@ -1552,7 +974,7 @@ export class BrickOutRenderer {
         }
 
         // 14. Bottom Sculpted Tactical Booster Dock (safely above #hub-back!)
-        this._renderBottomBoosterDock(g, ctx, chrome);
+        if (!compact) this._renderBottomBoosterDock(g, ctx, chrome);
 
         // 15. Flying Reward Coins
         this._renderFlyingCoins(g, ctx.flyingCoins);
@@ -1961,42 +1383,81 @@ export class BrickOutRenderer {
     ): void {
         const { model, time } = ctx;
         const shadowTex = this.art.getSoftShadow();
+        const isToyTheme = theme.id === 'lego_midnight';
+        const wellPad = 8;
 
-        if (shadowTex && ctx.qualityTier !== 'low') {
-            VfxDraw.withAlpha(g, 0.80, () => {
-                g.drawTexture(shadowTex, bl.frameLeft - 24, bl.frameTop + 16, bl.frameW + 48, bl.frameH + 36);
-            });
+        if (isToyTheme) {
+            // 2x-Retina Physical Molded Cream-Ivory Toy Board Shell with Carved Inner Recess & Studio Tabletop Shadow!
+            const wellRelX = bl.gridLeft - wellPad - bl.frameLeft;
+            const wellRelY = bl.gridTop - wellPad - bl.frameTop;
+            const wellW = bl.gridW + wellPad * 2;
+            const wellH = bl.gridH + wellPad * 2;
+            const frameBaked = this.art.getToyBoardFrameTex(bl.frameW, bl.frameH, wellRelX, wellRelY, wellW, wellH);
+            if (frameBaked) {
+                g.drawTexture(
+                    frameBaked.tex,
+                    bl.frameLeft - frameBaked.pad,
+                    bl.frameTop - frameBaked.pad,
+                    bl.frameW + frameBaked.pad * 2,
+                    bl.frameH + frameBaked.pad * 2 + 12
+                );
+            } else {
+                this._draw3DCushion(
+                    g,
+                    bl.frameLeft,
+                    bl.frameTop,
+                    bl.frameW,
+                    bl.frameH,
+                    32,
+                    theme.boardFrameInner,
+                    theme.boardFrameOuter,
+                    '#BFA88A',
+                    '#FFFFFF',
+                    '#E1CBAF',
+                    10,
+                    5.5,
+                    false
+                );
+                g.drawPath(bl.gridLeft - wellPad, bl.gridTop - wellPad, roundRectPath(wellW, wellH, 16), {
+                    fillStyle: theme.boardWellBg,
+                });
+            }
+        } else {
+            if (shadowTex && ctx.qualityTier !== 'low') {
+                VfxDraw.withAlpha(g, 0.8, () => {
+                    g.drawTexture(shadowTex, bl.frameLeft - 24, bl.frameTop + 16, bl.frameW + 48, bl.frameH + 36);
+                });
+            }
+
+            // Precision-Molded 3D Matte-Satin Toy Board Housing with Theme-Harmonious Bevel!
+            const flowActive = model.isFlowActive();
+            this._draw3DCushion(
+                g,
+                bl.frameLeft,
+                bl.frameTop,
+                bl.frameW,
+                bl.frameH,
+                30,
+                theme.boardFrameInner,
+                theme.boardFrameOuter,
+                chrome.cardLip,
+                flowActive ? '#FFF6C2' : chrome.subRimTop,
+                flowActive ? '#D97706' : chrome.subRimBot,
+                10,
+                5.5,
+                false
+            );
+
+            g.drawPath(
+                bl.gridLeft - wellPad,
+                bl.gridTop - wellPad,
+                roundRectPath(bl.gridW + wellPad * 2, bl.gridH + wellPad * 2, 14),
+                { fillStyle: theme.boardWellBg },
+                { strokeStyle: 'rgba(2, 4, 14, 0.90)', lineWidth: 3 }
+            );
         }
 
-        // Precision-Molded 3D Matte-Satin Toy Board Housing with Theme-Harmonious Bevel!
-        const flowActive = model.isFlowActive();
-        this._draw3DCushion(
-            g,
-            bl.frameLeft,
-            bl.frameTop,
-            bl.frameW,
-            bl.frameH,
-            30,
-            theme.boardFrameInner,
-            theme.boardFrameOuter,
-            chrome.cardLip,
-            flowActive ? '#FFF6C2' : chrome.subRimTop,
-            flowActive ? '#D97706' : chrome.subRimBot,
-            10,
-            5.5,
-            false
-        );
-
-        const wellPad = 8;
-        g.drawPath(
-            bl.gridLeft - wellPad,
-            bl.gridTop - wellPad,
-            roundRectPath(bl.gridW + wellPad * 2, bl.gridH + wellPad * 2, 14),
-            { fillStyle: theme.boardWellBg },
-            { strokeStyle: 'rgba(2, 4, 14, 0.90)', lineWidth: 3 }
-        );
-
-        // Tactile Injection-Molded LEGO Baseplate Cells with Recessed Circular Stud Sockets!
+        // Tactile Molded Recessed Grid Pockets inside the Deep Teal Well!
         const cs = bl.cellSize;
         for (let r = 0; r < bl.rows; r++) {
             for (let c = 0; c < bl.cols; c++) {
@@ -2004,10 +1465,22 @@ export class BrickOutRenderer {
                 const tx = bl.gridLeft + c * cs;
                 const ty = bl.gridTop + r * cs;
                 if (activeCell) {
+                    if (isToyTheme) {
+                        const cellR = Math.max(7, Math.min(12, cs * 0.14));
+                        // Subtle top-left carved recess shadow groove + molded teal pocket floor + whisper bottom-right catchlight
+                        g.drawPath(tx + 2.2, ty + 2.2, roundRectPath(cs - 4.4, cs - 4.4, cellR), { fillStyle: '#093946' });
+                        g.drawPath(tx + 3.2, ty + 3.4, roundRectPath(cs - 5.4, cs - 5.6, Math.max(5, cellR - 1)), {
+                            fillStyle: '#135768',
+                        });
+                        VfxDraw.withAlpha(g, 0.12, () => {
+                            g.drawRect(tx + 8, ty + cs - 3.6, cs - 16, 1.4, '#8CE2EE');
+                        });
+                        continue;
+                    }
                     const fill = (r + c) % 2 === 0 ? theme.cellEven : theme.cellOdd;
                     g.drawPath(tx + 2, ty + 2, roundRectPath(cs - 4, cs - 4, 8), { fillStyle: fill });
                     // Subtle top tile bevel highlight
-                    VfxDraw.withAlpha(g, 0.10, () => {
+                    VfxDraw.withAlpha(g, 0.1, () => {
                         g.drawRect(tx + 7, ty + 3, cs - 14, 1.5, '#FFFFFF');
                     });
                     // Soft recessed circular baseplate socket matching active warm theme
@@ -2023,8 +1496,8 @@ export class BrickOutRenderer {
                         );
                     });
                 } else {
-                    VfxDraw.withAlpha(g, 0.16, () => {
-                        g.drawCircle(tx + cs * 0.5, ty + cs * 0.5, 3.2, chrome.subRimTop);
+                    VfxDraw.withAlpha(g, isToyTheme ? 0.22 : 0.16, () => {
+                        g.drawCircle(tx + cs * 0.5, ty + cs * 0.5, 3.0, isToyTheme ? '#1D6B7E' : chrome.subRimTop);
                     });
                 }
             }
@@ -2052,6 +1525,65 @@ export class BrickOutRenderer {
         const thick = 21;
         const gapFromGrid = 7;
 
+        if (theme.id === 'lego_midnight' || spec.acceptsAnyColor) {
+            const horizontal = side === 'top' || side === 'bottom';
+            const start = horizontal ? bl.gridLeft : bl.gridTop;
+            // Seated cleanly flush inside the 32px molded cream housing rim!
+            const bumperThick = 24;
+            const edge =
+                side === 'top'
+                    ? bl.gridTop - 36
+                    : side === 'bottom'
+                      ? bl.gridTop + bl.gridH + 12
+                      : side === 'left'
+                        ? bl.gridLeft - 36
+                        : bl.gridLeft + bl.gridW + 12;
+
+            // Track whether any brick is actively shredding through this side for tactile push feedback
+            let sideActive = false;
+            for (let e = 0; e < ctx.model.exitingBricks.length; e++) {
+                const eb = ctx.model.exitingBricks[e];
+                const ebSide = eb.dir === 0 ? 'top' : eb.dir === 1 ? 'right' : eb.dir === 2 ? 'bottom' : 'left';
+                if (ebSide === side && eb.shredActive) {
+                    sideActive = true;
+                    break;
+                }
+            }
+
+            for (let i = 0; i < span; i++) {
+                if (!spec.openCells.includes(i)) continue;
+                const first = i;
+                while (i + 1 < span && spec.openCells.includes(i + 1)) i++;
+                const full = first === 0 && i === span - 1;
+                const len = full ? Math.min(116, Math.max(82, cs * 1.38)) : (i - first + 1) * cs - 6;
+                const pos = start + ((first + i + 1) * cs) / 2 - len / 2;
+                const neutral = spec.acceptsAnyColor;
+                const gw = horizontal ? len : bumperThick;
+                const gh = horizontal ? bumperThick : len;
+                const gx = horizontal ? pos : edge;
+                const gy = horizontal ? edge : pos;
+                const push = sideActive ? (side === 'top' ? -2 : side === 'bottom' ? 2 : 0) : 0;
+                const pushX = sideActive ? (side === 'left' ? -2 : side === 'right' ? 2 : 0) : 0;
+
+                const topHex = neutral ? '#6ED0D4' : pal.faceTop;
+                const botHex = neutral ? '#27939F' : pal.faceBot;
+                const lipHex = neutral ? '#145D6C' : pal.lipDark;
+                const bumperTex = this.art.getToyGateBumperTex(gw, gh, topHex, botHex, lipHex, horizontal);
+                if (bumperTex) {
+                    g.drawTexture(bumperTex, gx + pushX - 4, gy + push - 4, gw + 8, gh + 8);
+                } else {
+                    g.drawPath(gx + pushX, gy + push, roundRectPath(gw, gh, 9), { fillStyle: botHex });
+                }
+                if (sideActive) {
+                    VfxDraw.withAlpha(g, 0.34, () => {
+                        g.drawPath(gx + pushX + 2, gy + push + 2, roundRectPath(Math.max(4, gw - 4), Math.max(4, gh - 4), 7), {
+                            fillStyle: '#FFFDF6',
+                        });
+                    });
+                }
+            }
+            return;
+        }
         const activeShredSet = new Set<number>();
         for (let e = 0; e < ctx.model.exitingBricks.length; e++) {
             const eb = ctx.model.exitingBricks[e];
@@ -2226,7 +1758,7 @@ export class BrickOutRenderer {
         const rawDx = bl.gridLeft + baked.minC * cs + ox;
         const rawDy = bl.gridTop + baked.minR * cs + oy;
         const rawDw = baked.spanW;
-        const rawDh = baked.spanH + 4;
+        const rawDh = baked.spanH + baked.padBottom;
 
         // Subtle velocity stretch computed purely in screen coordinates (zero matrix bug!)
         let sx = 1;
@@ -2285,7 +1817,7 @@ export class BrickOutRenderer {
                 finish.giltInlay ? '#FEF08A' : pal.inlayLight,
                 pal.inlayShadow,
                 eb.slideStop,
-                finish.hasLegoStuds ? 0.84 : 1.0
+                finish.hasLegoStuds ? 0.84 : cs / 46
             );
         }
     }
@@ -2388,7 +1920,7 @@ export class BrickOutRenderer {
             g,
             bl,
             b.cells,
-            b.color,
+            b.concealed ? 'INDIGO' : b.color,
             b.dir,
             ox,
             oy,
@@ -2401,98 +1933,146 @@ export class BrickOutRenderer {
 
         const hub = this._getPolyominoHubPixel(bl, b.cells, ox, oy);
 
-        // Crystal-Clear Vector Frost Rim & Corner Ice Shards + Offset Counter K
+        if (b.concealed || b.layers?.length) {
+            const cell = b.cells[0];
+            const radius = Math.max(10.5, Math.min(13.5, bl.cellSize * 0.16));
+            const x = bl.gridLeft + (cell.c + 0.225) * bl.cellSize + ox;
+            const y = bl.gridTop + (cell.r + 0.215) * bl.cellSize + oy;
+            const fontPx = Math.round(radius * 1.46);
+            // Soft grounded shadow + molded cream/teal toy micro-badge
+            g.drawCircle(x, y + 1.8, radius + 0.4, 'rgba(6, 30, 40, 0.34)');
+            g.drawCircle(
+                x,
+                y,
+                radius,
+                b.concealed ? '#FAF2E1' : '#0E4B5B',
+                b.concealed ? '#D9C3A4' : '#FAF3E7',
+                1.8
+            );
+            g.fillText(
+                b.concealed ? '?' : String(1 + (b.layers?.length ?? 0)),
+                x,
+                y - fontPx * 0.56,
+                `900 ${fontPx}px sans-serif`,
+                b.concealed ? '#0F4B5C' : '#FFFBF2',
+                'center'
+            );
+        }
+
+        // Soft Frosted Milky-Aqua Rounded Silicone Ice Sleeve (unified seamless sleeve for rectangular polyominoes!)
         if (!isExiting && b.iceCount > 0) {
             const cs = bl.cellSize;
             const cellScale = Math.max(0.66, Math.min(1.0, cs / 76));
-            const shardA = Math.round(14 * cellScale);
-            const shardB = Math.round(13 * cellScale);
-            for (let i = 0; i < b.cells.length; i++) {
-                const cx = bl.gridLeft + b.cells[i].c * cs + ox + 2.5;
-                const cy = bl.gridTop + b.cells[i].r * cs + oy + 2;
-                const cw = cs - 5;
-                const ch = cs - Math.max(6.5, cs * 0.11);
-                const cr = Math.max(7, Math.min(10, cs * 0.14));
-                VfxDraw.withAlpha(g, 0.16, () => {
-                    g.drawPath(cx, cy, roundRectPath(cw, ch, cr), { fillStyle: '#0369A1' });
+            const lipOff = finishId === 'lego_stud' ? Math.max(6.2, Math.min(12.2, cs * 0.145)) : Math.max(6.5, cs * 0.11);
+            const gap = finishId === 'lego_stud' ? Math.max(2.0, Math.min(3.2, cs * 0.042)) : 2.5;
+            const cr = finishId === 'lego_stud' ? Math.max(9.5, Math.min(24, cs * 0.26)) : Math.max(7, Math.min(10, cs * 0.14));
+
+            let minR = b.cells[0].r, maxR = b.cells[0].r, minC = b.cells[0].c, maxC = b.cells[0].c;
+            for (let i = 1; i < b.cells.length; i++) {
+                if (b.cells[i].r < minR) minR = b.cells[i].r;
+                if (b.cells[i].r > maxR) maxR = b.cells[i].r;
+                if (b.cells[i].c < minC) minC = b.cells[i].c;
+                if (b.cells[i].c > maxC) maxC = b.cells[i].c;
+            }
+            const isRectSpan = (maxR - minR + 1) * (maxC - minC + 1) === b.cells.length;
+            const drawFrostRect = (cx: number, cy: number, cw: number, ch: number) => {
+                VfxDraw.withAlpha(g, 0.34, () => {
+                    g.drawPath(cx, cy, roundRectPath(cw, ch, cr), { fillStyle: '#D6F5FF' });
                 });
-                VfxDraw.withAlpha(g, 0.92, () => {
-                    g.drawPath(cx + 1, cy + 1, roundRectPath(cw - 2, ch - 2, cr), undefined, {
-                        strokeStyle: '#E0F2FE',
-                        lineWidth: Math.max(2.2, 3.2 * cellScale),
+                VfxDraw.withAlpha(g, 0.88, () => {
+                    g.drawPath(cx + 1.5, cy + 1.5, roundRectPath(cw - 3, ch - 3, Math.max(6, cr - 1.5)), undefined, {
+                        strokeStyle: '#F0FBFF',
+                        lineWidth: Math.max(2.4, 3.6 * cellScale),
                     });
                 });
-                VfxDraw.withAlpha(g, 0.65, () => {
-                    g.drawPath(cx + 3, cy + 3, roundRectPath(cw - 6, ch - 6, Math.max(5, cr - 2)), undefined, {
-                        strokeStyle: '#38BDF8',
-                        lineWidth: 1.4,
+                VfxDraw.withAlpha(g, 0.54, () => {
+                    const pillW = Math.max(12, Math.min(cw * 0.36, cs * 0.52));
+                    g.drawPath(cx + 9 * cellScale, cy + 5.5 * cellScale, roundRectPath(pillW, 4.2 * cellScale, 2.1 * cellScale), {
+                        fillStyle: '#FFFFFF',
                     });
-                    g.drawPoly(cx + 2, cy + 2, [0, 0, shardA, 0, 0, shardA], '#F0F9FF');
-                    g.drawPoly(cx + cw - 2, cy + ch - 2, [0, 0, -shardB, 0, 0, -shardB], '#BAE6FD');
                 });
+            };
+            if (isRectSpan) {
+                const rx = bl.gridLeft + minC * cs + ox + gap;
+                const ry = bl.gridTop + minR * cs + oy + gap;
+                const rw = (maxC - minC + 1) * cs - gap * 2;
+                const rh = (maxR - minR + 1) * cs - gap * 2 - lipOff;
+                drawFrostRect(rx, ry, rw, rh);
+            } else {
+                for (let i = 0; i < b.cells.length; i++) {
+                    const cx = bl.gridLeft + b.cells[i].c * cs + ox + gap;
+                    const cy = bl.gridTop + b.cells[i].r * cs + oy + gap;
+                    drawFrostRect(cx, cy, cs - gap * 2, cs - gap * 2 - lipOff);
+                }
             }
             this._drawDirectionalChevronInlay(
                 g,
                 hub.x,
-                hub.y - 2 * cellScale,
+                hub.y - 3 * cellScale,
                 b.dir,
-                '#F0F9FF',
-                '#083344',
+                '#FFFDF8',
+                '#0E4B5B',
                 b.slideStop,
-                0.9 * cellScale
+                finishId === 'lego_stud' ? cs / 48 : 0.9 * cellScale
             );
 
-            const badgeX = hub.x + cs * 0.24;
-            const badgeY = hub.y + cs * 0.23;
-            const iceR = Math.max(10.5, Math.min(14.5, cs * 0.205));
+            // Molded Ocean-Teal & Cream Ice Layer Badge
+            const badgeX = hub.x + cs * 0.26;
+            const badgeY = hub.y + cs * 0.22;
+            const iceR = Math.max(11, Math.min(15, cs * 0.21));
             const isTwoDigit = b.iceCount >= 10;
-            const iceFont = Math.max(10.0, Math.min(14.5, cs * (isTwoDigit ? 0.175 : 0.21)));
-            g.drawCircle(badgeX, badgeY, iceR, '#083344', '#E0F2FE', Math.max(1.8, 2.2 * cellScale));
-            this._drawTierText(g, `${b.iceCount}`, badgeX, badgeY, iceFont, 'T2', '#F0F9FF', 'center');
+            const iceFont = Math.max(10.5, Math.min(15, cs * (isTwoDigit ? 0.175 : 0.215)));
+            g.drawCircle(badgeX, badgeY + 2, iceR + 0.5, 'rgba(6, 30, 40, 0.34)');
+            g.drawCircle(badgeX, badgeY, iceR, '#0E4E5E', '#FAF3E7', Math.max(2.0, 2.4 * cellScale));
+            this._drawTierText(g, `${b.iceCount}`, badgeX, badgeY, iceFont, 'T2', '#FFFDF8', 'center');
         }
 
-        // 3D Golden Skeleton Key Medallion (Zero Emoji! Scales cleanly on dense 10x10..12x11 boards!)
+        // Plump Matte Honey-Gold Silicone Toy Key (cleanly positioned so arrow stays crisp!)
         if (!isExiting && b.keyForLockId !== null) {
             const cs = bl.cellSize;
-            const keySize = Math.round(Math.max(30, Math.min(46, cs * 0.60)));
+            const keySize = Math.round(Math.max(28, Math.min(44, cs * 0.54)));
             const keyTex = this.art.getKeyBadge();
-            const bob = Math.sin(ctx.time * 4.5 + b.id) * 1.8;
-            const kx = b.iceCount > 0 ? hub.x + cs * 0.22 : hub.x;
-            const ky = (b.iceCount > 0 ? hub.y - cs * 0.20 : hub.y) + bob;
+            const bob = Math.sin(ctx.time * 4.2 + b.id) * 1.6;
+            const offsetX = b.cells.length > 1 ? cs * 0.28 : cs * 0.22;
+            const offsetY = -cs * 0.22;
+            const kx = hub.x + offsetX;
+            const ky = hub.y + offsetY + bob;
             if (keyTex) {
                 g.drawTexture(keyTex, kx - keySize * 0.5, ky - keySize * 0.5, keySize, keySize);
             } else {
-                g.drawCircle(kx, ky, keySize * 0.28, '#FACC15', '#78350F', 2);
+                g.drawCircle(kx, ky, keySize * 0.28, '#FFC542', '#B87E0B', 2);
             }
         }
 
-        // Obsidian & Brushed-Brass Precision Cross-Straps + Boutique Vault Padlock Overlay
+        // Molded Cream-Ivory Toy Clasp Bands + Cream/Teal Toy Padlock Overlay
         const isLocked = b.lockId !== null && !ctx.model.unlockedLockIds.has(b.lockId);
         if (!isExiting && isLocked) {
             const cs = bl.cellSize;
             const cellScale = Math.max(0.66, Math.min(1.0, cs / 76));
-            const span = cs * 0.34;
-            VfxDraw.withAlpha(g, 0.90, () => {
-                g.drawLine(hub.x - span, hub.y - span, hub.x + span, hub.y + span, '#4A2F20', 6.2 * cellScale);
-                g.drawLine(hub.x + span, hub.y - span, hub.x - span, hub.y + span, '#4A2F20', 6.2 * cellScale);
-                g.drawLine(hub.x - span, hub.y - span, hub.x + span, hub.y + span, '#F5D8A8', Math.max(1.5, 2.0 * cellScale));
-                g.drawLine(hub.x + span, hub.y - span, hub.x - span, hub.y + span, '#F5D8A8', Math.max(1.5, 2.0 * cellScale));
-                const rivetR = Math.max(2.0, 2.8 * cellScale);
+            const span = cs * 0.31;
+            const lockCy = hub.y - 2 * cellScale;
+            // Soft rounded cream-ivory toy clasp straps (replaces dark brown/iron straps!)
+            VfxDraw.withAlpha(g, 0.92, () => {
+                g.drawLine(hub.x - span, lockCy - span + 1.8, hub.x + span, lockCy + span + 1.8, 'rgba(8, 36, 46, 0.30)', 6.6 * cellScale);
+                g.drawLine(hub.x + span, lockCy - span + 1.8, hub.x - span, lockCy + span + 1.8, 'rgba(8, 36, 46, 0.30)', 6.6 * cellScale);
+                g.drawLine(hub.x - span, lockCy - span, hub.x + span, lockCy + span, '#F6ECDC', 5.6 * cellScale);
+                g.drawLine(hub.x + span, lockCy - span, hub.x - span, lockCy + span, '#F6ECDC', 5.6 * cellScale);
+                const rivetR = Math.max(2.2, 3.0 * cellScale);
                 for (const [rx, ry] of [
-                    [hub.x - span, hub.y - span],
-                    [hub.x + span, hub.y - span],
-                    [hub.x - span, hub.y + span],
-                    [hub.x + span, hub.y + span],
+                    [hub.x - span, lockCy - span],
+                    [hub.x + span, lockCy - span],
+                    [hub.x - span, lockCy + span],
+                    [hub.x + span, lockCy + span],
                 ]) {
-                    g.drawCircle(rx, ry, rivetR, '#FCECC4', '#141824', 1.0);
+                    g.drawCircle(rx, ry, rivetR, '#14586A', '#FFFDF7', 1.2);
                 }
             });
-            const lockSize = Math.round(Math.max(32, Math.min(48, cs * 0.62)));
+            const lockSize = Math.round(Math.max(34, Math.min(50, cs * 0.64)));
             const lockTex = this.art.getLockBadge();
             if (lockTex) {
-                g.drawTexture(lockTex, hub.x - lockSize * 0.5, hub.y - lockSize * 0.52, lockSize, lockSize);
+                g.drawTexture(lockTex, hub.x - lockSize * 0.5, lockCy - lockSize * 0.54, lockSize, lockSize);
             } else {
-                g.drawCircle(hub.x, hub.y, lockSize * 0.31, '#D4A552', '#141824', 1.5);
+                g.drawCircle(hub.x, lockCy, lockSize * 0.31, '#F6ECDC', '#0F4E5F', 2);
             }
         }
 
@@ -2536,7 +2116,8 @@ export class BrickOutRenderer {
         const cs = bl.cellSize;
 
         const shadowTex = this.art.getSoftShadow();
-        if (drawShadow && shadowTex) {
+        // Soft-toy bricks already carry a baked grounded AO contact shadow inside their 2x texture!
+        if (drawShadow && shadowTex && finishId !== 'lego_stud') {
             VfxDraw.withAlpha(g, 0.45, () => {
                 for (let i = 0; i < cells.length; i++) {
                     const cx = bl.gridLeft + cells[i].c * cs + ox;
@@ -2558,7 +2139,7 @@ export class BrickOutRenderer {
         if (baked) {
             const dx = bl.gridLeft + baked.minC * cs + ox;
             const dy = bl.gridTop + baked.minR * cs + oy;
-            g.drawTexture(baked.tex, dx, dy, baked.spanW, baked.spanH + 4);
+            g.drawTexture(baked.tex, dx, dy, baked.spanW, baked.spanH + baked.padBottom);
             if (hitFlashed) {
                 VfxDraw.withAlpha(g, 0.72, () => {
                     for (let i = 0; i < cells.length; i++) {
@@ -2583,7 +2164,7 @@ export class BrickOutRenderer {
         }
 
         const hub = this._getPolyominoHubPixel(bl, cells, ox, oy);
-        const studOffsetY = finish.hasLegoStuds ? -cs * 0.045 : -2;
+        const studOffsetY = finish.hasLegoStuds ? -cs * 0.045 : finishId === 'lego_stud' ? -cs * 0.065 : -2;
         const cellScale = Math.max(0.68, Math.min(1.0, cs / 76));
         this._drawDirectionalChevronInlay(
             g,
@@ -2593,7 +2174,7 @@ export class BrickOutRenderer {
             finish.giltInlay ? '#FEF08A' : pal.inlayLight,
             pal.inlayShadow,
             isSlideStop,
-            (finish.hasLegoStuds ? 0.84 : 1.0) * cellScale
+            finish.hasLegoStuds ? 0.84 * cellScale : cs / 48
         );
     }
 
@@ -2664,6 +2245,12 @@ export class BrickOutRenderer {
         const sin = Math.sin(rot) * chevronScale;
 
         // Transform polygon points directly in JS (zero g.translate/g.scale mismatch!)
+        const arrow = this.art.getToyArrow(dir);
+        if (arrow && !doubleChevron && fillHex !== '#FEF08A') {
+            const side = 29 * chevronScale;
+            g.drawTexture(arrow, cx-side/2, cy-side/2, side, side);
+            return;
+        }
         const rawPts = [0, -12, 11, 4, 5, 4, 5, 11, -5, 11, -5, 4, -11, 4];
         const pts: number[] = new Array(rawPts.length);
         for (let i = 0; i < rawPts.length; i += 2) {
@@ -2677,7 +2264,7 @@ export class BrickOutRenderer {
             g.drawPoly(cx, cy + 2.2, pts, shadowHex);
         });
         VfxDraw.withAlpha(g, 0.96, () => {
-            g.drawPoly(cx, cy, pts, fillHex, shadowHex, 1.5);
+            g.drawPoly(cx, cy, pts, fillHex, shadowHex, 1.3);
         });
 
         if (doubleChevron) {
@@ -3290,6 +2877,85 @@ export class BrickOutRenderer {
         ribbonVariant: 'crimson' | 'gold' | 'azure',
         onClose?: () => void
     ): void {
+        if (this._activeToyTheme) {
+            // Soft Molded Cream-Ivory Toy Modal Shell unified with toy.jpg!
+            this._draw3DCushion(
+                g,
+                mx,
+                my,
+                mw,
+                mh,
+                38,
+                '#FFFBF2',
+                '#F3E4CE',
+                '#BEA689',
+                '#FFFFFF',
+                '#E5D1B6',
+                10,
+                3.5,
+                false
+            );
+            // Sculpted Matte Header Pill Badge (Coral / Honey / Ocean-Teal)
+            const pillW = Math.min(mw - 124, 340);
+            const pillH = 56;
+            const pillX = (DESIGN_W - pillW) * 0.5;
+            const pillY = my - 24;
+            const headColors =
+                ribbonVariant === 'crimson'
+                    ? { top: '#F9726A', bot: '#E24844', lip: '#A82825' }
+                    : ribbonVariant === 'gold'
+                      ? { top: '#FFA83E', bot: '#F07414', lip: '#B54E0C' }
+                      : { top: '#247E92', bot: '#125566', lip: '#0A3744' };
+            this._draw3DCushion(
+                g,
+                pillX,
+                pillY,
+                pillW,
+                pillH,
+                pillH * 0.5,
+                headColors.top,
+                headColors.bot,
+                headColors.lip,
+                '#FFFDF8',
+                headColors.bot,
+                5,
+                2.0,
+                false
+            );
+            const titleSize = title.length >= 10 ? 24 : 28;
+            VfxDraw.drawText(
+                g,
+                title,
+                DESIGN_W * 0.5,
+                pillY + pillH * 0.5 - titleSize * 0.54,
+                `900 ${titleSize}px sans-serif`,
+                '#FFFDF8',
+                '#FFFDF8',
+                0,
+                'center'
+            );
+            if (onClose) {
+                const closeR = 54;
+                const cx = mx + mw - 42;
+                const cy = my - 18 + (ctx.pressedId === 'modal_close' ? 3 : 0);
+                const btnTex = this.art.getToyCircleButtonTex(closeR);
+                if (btnTex) {
+                    g.drawTexture(
+                        btnTex.tex,
+                        cx - btnTex.pad,
+                        cy - btnTex.pad,
+                        closeR + btnTex.pad * 2,
+                        closeR + btnTex.pad * 2 + 5
+                    );
+                } else {
+                    g.drawCircle(cx + closeR * 0.5, cy + closeR * 0.5, closeR * 0.5, '#FFF8EB');
+                }
+                this._drawCreamText(g, '×', cx + closeR * 0.5, cy + closeR * 0.5 - 1, 34, '#0F4D5D', 'center');
+                ctx.registerHit('modal_close', cx - 10, cy - 10, 76, 74, onClose);
+            }
+            return;
+        }
+
         const casing =
             ribbonVariant === 'crimson'
                 ? { top: '#E83354', bot: '#B51635', lip: '#6E081C' }
@@ -4001,7 +3667,17 @@ export class BrickOutRenderer {
             const cy = my + 60 + row * (cardH + 16);
 
             this._drawCreamCard(g, cx, cy, cardW, cardH, 24, t.on ? 'mint' : 'cream');
-            this._draw3DSunkenSlot(g, cx + 18, cy + 25, 68, 68, 20, '#1D49A8', '#123175', 'rgba(255,255,255,0.9)');
+            this._draw3DSunkenSlot(
+                g,
+                cx + 18,
+                cy + 25,
+                68,
+                68,
+                20,
+                this._activeToyTheme ? '#175E70' : '#1D49A8',
+                this._activeToyTheme ? '#0B3E4C' : '#123175',
+                'rgba(255,255,255,0.9)'
+            );
             const icTex = this.art.getUiIcon(t.icon);
             if (icTex) {
                 VfxDraw.withAlpha(g, t.on ? 1 : 0.45, () => {
@@ -4009,7 +3685,7 @@ export class BrickOutRenderer {
                 });
             }
 
-            this._drawCreamText(g, t.label, cx + 154, cy + 38, 22, '#102A66', 'center');
+            this._drawCreamText(g, t.label, cx + 154, cy + 38, 22, this._activeToyTheme ? '#0E4A59' : '#102A66', 'center');
             const swX = cx + 106;
             const swY = cy + 62;
             const swW = 96;
@@ -4017,11 +3693,11 @@ export class BrickOutRenderer {
             const swBtn = this.art.getGlossyButtonTex(
                 swW,
                 swH,
-                t.on ? '#50EC6A' : '#8EA6CC',
-                t.on ? '#22C944' : '#6B84AD',
-                t.on ? '#109E2D' : '#50678F',
-                t.on ? '#096B1D' : '#314366',
-                0.35,
+                t.on ? (this._activeToyTheme ? '#5DD794' : '#50EC6A') : this._activeToyTheme ? '#C9BCA8' : '#8EA6CC',
+                t.on ? (this._activeToyTheme ? '#36BF7A' : '#22C944') : this._activeToyTheme ? '#B2A28C' : '#6B84AD',
+                t.on ? (this._activeToyTheme ? '#249E62' : '#109E2D') : this._activeToyTheme ? '#9A8A74' : '#50678F',
+                t.on ? (this._activeToyTheme ? '#1A7B4B' : '#096B1D') : this._activeToyTheme ? '#7B6D59' : '#314366',
+                this._activeToyTheme ? 0.16 : 0.35,
                 false
             );
             if (swBtn) {
@@ -4035,10 +3711,10 @@ export class BrickOutRenderer {
                 18,
                 '#FFFFFF',
                 '#FFFCE0',
-                t.on ? '#075417' : '#1E2D4D',
-                t.on ? '#04330E' : '#101A33',
-                3.6,
-                1.6
+                t.on ? (this._activeToyTheme ? '#16633D' : '#075417') : '#384654',
+                t.on ? (this._activeToyTheme ? '#0E4529' : '#04330E') : '#242F3B',
+                this._activeToyTheme ? 2.4 : 3.6,
+                this._activeToyTheme ? 1.4 : 1.6
             );
             ctx.registerHit(t.id, cx, cy, cardW, cardH + 4, t.fn);
         }
@@ -4329,7 +4005,7 @@ export class BrickOutRenderer {
         const mx = (DESIGN_W - mw) * 0.5;
         const my = (DESIGN_H - mh) * 0.5;
 
-        this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, '步数耗尽', 'crimson');
+        this._drawRoyalModalShell(g, ctx, mx, my, mw, mh, model.mode === 'daily' ? '七格已满' : '步数耗尽', 'crimson');
 
         const pct = Math.round(model.getClearProgress() * 100);
         this._drawCreamCard(g, mx + 38, my + 58, mw - 76, 132, 22, 'cream');
@@ -4594,7 +4270,8 @@ export class BrickOutRenderer {
             rimBotHex,
             lipH,
             rimW,
-            withJellyBean
+            withJellyBean,
+            topHex === '#FFF8EB' || topHex === '#FFFEF3' ? '#D5BA98' : '#0D2461'
         );
         if (tex) {
             g.drawTexture(tex, x, y, Math.round(w), Math.round(h) + lipH + 4);
@@ -4652,69 +4329,134 @@ export class BrickOutRenderer {
                 textExtrude: string;
                 sub: string;
                 gloss: number;
+                flatInk?: string;
             }
-        > = {
-            primary: {
-                top: '#52EE6C',
-                mid: '#22C944',
-                bot: '#109E2D',
-                lip: '#096B1D',
-                contour: '#063D10',
-                textBot: '#F2FFF5',
-                textStroke: '#075417',
-                textExtrude: '#04330E',
-                sub: '#E6FFEC',
-                gloss: 0.40,
-            },
-            amber: {
-                top: '#FFD84D',
-                mid: '#FFA714',
-                bot: '#E57A00',
-                lip: '#994800',
-                contour: '#592500',
-                textBot: '#FFFBE6',
-                textStroke: '#783600',
-                textExtrude: '#4A2000',
-                sub: '#FFF4CC',
-                gloss: 0.40,
-            },
-            accent: {
-                top: '#54C8FF',
-                mid: '#228EF5',
-                bot: '#1262CC',
-                lip: '#0A3A85',
-                contour: '#062254',
-                textBot: '#F0F8FF',
-                textStroke: '#0A2E75',
-                textExtrude: '#061B4A',
-                sub: '#E0F2FF',
-                gloss: 0.38,
-            },
-            danger: {
-                top: '#FF6B81',
-                mid: '#EB2646',
-                bot: '#BF1330',
-                lip: '#78081C',
-                contour: '#4A0410',
-                textBot: '#FFF2F4',
-                textStroke: '#6E081B',
-                textExtrude: '#450410',
-                sub: '#FFE0E6',
-                gloss: 0.36,
-            },
-            ghost: {
-                top: '#8EA6CC',
-                mid: '#6B84AD',
-                bot: '#50678F',
-                lip: '#314366',
-                contour: '#1C2945',
-                textBot: '#F4F8FF',
-                textStroke: '#223252',
-                textExtrude: '#141E36',
-                sub: '#E2ECFF',
-                gloss: 0.28,
-            },
-        };
+        > = this._activeToyTheme
+            ? {
+                  primary: {
+                      top: '#FFA942',
+                      mid: '#F47616',
+                      bot: '#E35E08',
+                      lip: '#B24709',
+                      contour: '#963A06',
+                      textBot: '#FFFDF8',
+                      textStroke: '#8F3906',
+                      textExtrude: '#6B2804',
+                      sub: '#FFF5E0',
+                      gloss: 0.16,
+                  },
+                  amber: {
+                      top: '#FFDB5E',
+                      mid: '#F2B520',
+                      bot: '#DE980C',
+                      lip: '#AC7208',
+                      contour: '#8C5B06',
+                      textBot: '#FFFDF6',
+                      textStroke: '#855505',
+                      textExtrude: '#5E3B03',
+                      sub: '#FFF6D6',
+                      gloss: 0.16,
+                  },
+                  accent: {
+                      top: '#52B6F7',
+                      mid: '#238AE2',
+                      bot: '#1872C9',
+                      lip: '#115494',
+                      contour: '#0D4378',
+                      textBot: '#F7FCFF',
+                      textStroke: '#0E4880',
+                      textExtrude: '#08325C',
+                      sub: '#E6F5FF',
+                      gloss: 0.16,
+                  },
+                  danger: {
+                      top: '#F9756D',
+                      mid: '#E44945',
+                      bot: '#CD3430',
+                      lip: '#9C221F',
+                      contour: '#7E1A18',
+                      textBot: '#FFF6F5',
+                      textStroke: '#801C1A',
+                      textExtrude: '#5C1110',
+                      sub: '#FFE8E6',
+                      gloss: 0.16,
+                  },
+                  ghost: {
+                      top: '#FFFDF7',
+                      mid: '#F5E9D6',
+                      bot: '#EAD9C1',
+                      lip: '#C2AA8D',
+                      contour: '#B0987C',
+                      textBot: '#0F4C5C',
+                      textStroke: '#0F4C5C',
+                      textExtrude: '#0F4C5C',
+                      sub: '#165D70',
+                      gloss: 0.10,
+                      flatInk: '#0F4C5C',
+                  },
+              }
+            : {
+                  primary: {
+                      top: '#52EE6C',
+                      mid: '#22C944',
+                      bot: '#109E2D',
+                      lip: '#096B1D',
+                      contour: '#063D10',
+                      textBot: '#F2FFF5',
+                      textStroke: '#075417',
+                      textExtrude: '#04330E',
+                      sub: '#E6FFEC',
+                      gloss: 0.4,
+                  },
+                  amber: {
+                      top: '#FFD84D',
+                      mid: '#FFA714',
+                      bot: '#E57A00',
+                      lip: '#994800',
+                      contour: '#592500',
+                      textBot: '#FFFBE6',
+                      textStroke: '#783600',
+                      textExtrude: '#4A2000',
+                      sub: '#FFF4CC',
+                      gloss: 0.4,
+                  },
+                  accent: {
+                      top: '#54C8FF',
+                      mid: '#228EF5',
+                      bot: '#1262CC',
+                      lip: '#0A3A85',
+                      contour: '#062254',
+                      textBot: '#F0F8FF',
+                      textStroke: '#0A2E75',
+                      textExtrude: '#061B4A',
+                      sub: '#E0F2FF',
+                      gloss: 0.38,
+                  },
+                  danger: {
+                      top: '#FF6B81',
+                      mid: '#EB2646',
+                      bot: '#BF1330',
+                      lip: '#78081C',
+                      contour: '#4A0410',
+                      textBot: '#FFF2F4',
+                      textStroke: '#6E081B',
+                      textExtrude: '#450410',
+                      sub: '#FFE0E6',
+                      gloss: 0.36,
+                  },
+                  ghost: {
+                      top: '#8EA6CC',
+                      mid: '#6B84AD',
+                      bot: '#50678F',
+                      lip: '#314366',
+                      contour: '#1C2945',
+                      textBot: '#F4F8FF',
+                      textStroke: '#223252',
+                      textExtrude: '#141E36',
+                      sub: '#E2ECFF',
+                      gloss: 0.28,
+                  },
+              };
 
         const st = styles[variant];
         const maxLip = w >= 220 && h >= 84 ? 10 : w >= 120 && h >= 54 ? 6.5 : 4.5;
@@ -4788,19 +4530,23 @@ export class BrickOutRenderer {
                 g.drawTexture(iconTex, startLeft, mainCy - iconSize * 0.5, iconSize, iconSize);
             }
             const textCx = iconTex ? startLeft + iconSize + gap + textW * 0.5 : x + w * 0.5;
-            this._drawDisplayText(
-                g,
-                label,
-                textCx,
-                mainCy,
-                mainSize,
-                '#FFFFFF',
-                st.textBot,
-                st.textStroke,
-                st.textExtrude,
-                strokePx,
-                extrudePx
-            );
+            if (st.flatInk) {
+                this._drawCreamText(g, label, textCx, mainCy, mainSize, st.flatInk, 'center');
+            } else {
+                this._drawDisplayText(
+                    g,
+                    label,
+                    textCx,
+                    mainCy,
+                    mainSize,
+                    '#FFFFFF',
+                    st.textBot,
+                    st.textStroke,
+                    st.textExtrude,
+                    this._activeToyTheme ? Math.min(2.6, strokePx) : strokePx,
+                    this._activeToyTheme ? Math.min(1.6, extrudePx) : extrudePx
+                );
+            }
             this._drawDisplayText(
                 g,
                 subLabel,
@@ -4839,19 +4585,23 @@ export class BrickOutRenderer {
                 g.drawTexture(iconTex, startLeft, mainCy - iconSize * 0.5, iconSize, iconSize);
             }
             const textCx = iconTex ? startLeft + iconSize + gap + textW * 0.5 : x + w * 0.5;
-            this._drawDisplayText(
-                g,
-                label,
-                textCx,
-                mainCy,
-                mainSize,
-                '#FFFFFF',
-                st.textBot,
-                st.textStroke,
-                st.textExtrude,
-                strokePx,
-                extrudePx
-            );
+            if (st.flatInk) {
+                this._drawCreamText(g, label, textCx, mainCy, mainSize, st.flatInk, 'center');
+            } else {
+                this._drawDisplayText(
+                    g,
+                    label,
+                    textCx,
+                    mainCy,
+                    mainSize,
+                    '#FFFFFF',
+                    st.textBot,
+                    st.textStroke,
+                    st.textExtrude,
+                    this._activeToyTheme ? Math.min(2.6, strokePx) : strokePx,
+                    this._activeToyTheme ? Math.min(1.6, extrudePx) : extrudePx
+                );
+            }
         }
     }
 

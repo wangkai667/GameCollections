@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { ROOT, loadEsbuild, makeTempMjsPath } from './env.mjs';
 
 const esbuild = loadEsbuild();
+const tmpCrusher = makeTempMjsPath('brick_out_crusher');
 const tmpCfg = makeTempMjsPath('brick_out_cfg');
 const tmpSolver = makeTempMjsPath('brick_out_solver');
 const tmpGen = makeTempMjsPath('brick_out_gen');
@@ -29,6 +30,7 @@ const bundleOpts = (entry, out) => ({
 });
 
 await Promise.all([
+  esbuild.build(bundleOpts('projects/wc-brick-out/src/game/BrickOutCrusher.ts', tmpCrusher)),
   esbuild.build(bundleOpts('projects/wc-brick-out/src/game/BrickOutConfig.ts', tmpCfg)),
   esbuild.build(bundleOpts('projects/wc-brick-out/src/game/BrickOutSolver.ts', tmpSolver)),
   esbuild.build(bundleOpts('projects/wc-brick-out/src/game/BrickOutGenerator.ts', tmpGen)),
@@ -74,6 +76,7 @@ const {
   BrickOutAdManager,
 } = await import(pathToFileURL(tmpMeta).href);
 
+const { CRUSHER_CAPACITY, previewPickup, applyPickup, safeDeck } = await import(pathToFileURL(tmpCrusher).href);
 const { BrickOutModel } = await import(pathToFileURL(tmpModel).href);
 const { computeBrickBgmState, BGM_CONFIG } = await import(pathToFileURL(tmpAudio).href);
 
@@ -1095,4 +1098,179 @@ await suite('29. Continuous Difficulty Escalation (Lv.5 -> Lv.15 -> Lv.20 -> Lv.
   assert.equal(sh.movesLeft, shMoves0 - 1, 'SUPER_HARD Flow fever must grant 2x score ONLY (0 extra bailout moves!)');
 });
 
-console.log(`\n[test-brick-out] ALL ${passed}/29 COMMERCIAL SUITES PASSED!`);
+await suite('30. Daily tray: 30 deterministic solutions, undo, loss and last-slot triple', () => {
+  for (let day = 1; day <= 30; day++) {
+    const game = new BrickOutModel();
+    const opts = {mode:'daily', dailyDateKey:String(20261100 + day)};
+    game.startLevel(1, opts);
+    assert.deepEqual(game.levelConfig, generateLevelConfig(1, opts));
+    assert.equal(game.totalInitialBricks, 72);
+    assert.ok(game.bricks.some(b => b.concealed));
+    const path = Array.from({length:game.totalInitialBricks}, (_,i) => i+1);
+    for (const id of path) {
+      assert.equal(game.phase, 'play');
+      game.tapBrickById(id);
+      assert.equal(game.clearedCount, id);
+      assert.ok(game.slots.length < 7);
+    }
+    for (let i = 0; i < 120; i++) game.step(1/60);
+    assert.equal(game.phase, 'victory');
+    assert.deepEqual(game.slots, []);
+  }
+  for (const finalColor of ['RED','GREEN']) {
+    const m = new BrickOutModel();
+    m.startLevel(1, {mode:'daily',dailyDateKey:'20261218'});
+    const sequence = ['RED','BLUE','YELLOW','RED','BLUE','YELLOW',finalColor];
+    sequence.forEach((color, i) => {
+      m.bricks[0].color = color;
+      m.tapBrickById(i+1);
+    });
+    if (finalColor === 'RED') {
+      assert.equal(m.phase, 'play');
+      assert.equal(m.slots.length, 4);
+      assert.ok(m.undoLastMove());
+      assert.deepEqual(m.slots,['RED','RED','BLUE','BLUE','YELLOW','YELLOW']);
+      assert.equal(m.bricks.length,42);
+    } else {
+      assert.equal(m.phase, 'fail');
+      assert.equal(m.slots.length, 7);
+    }
+  }
+});
+
+await suite('31. Pickup previews agree with settlement across nine colors and all legal tray sizes', () => {
+  const colors = Array.from({length: 9}, (_, i) => 'color-' + i);
+  function check(slots, index) {
+    if (index < colors.length) {
+      for (let n = 0; n <= 2 && n + slots.length < CRUSHER_CAPACITY; n++) {
+        check([...slots, ...Array(n).fill(colors[index])], index + 1);
+      }
+      return;
+    }
+    Object.freeze(slots);
+    for (const color of colors) {
+      const count = slots.filter(c => c === color).length;
+      const slot = count ? slots.indexOf(color) : slots.length;
+      const expected = count === 2 ? slots.filter(c => c !== color)
+        : [...slots.slice(0, slot), color, ...slots.slice(slot)];
+      const result = {slot, matched: count === 2, full: expected.length === 7};
+      assert.deepEqual(previewPickup(slots, color), result);
+      const actual = [...slots];
+      assert.deepEqual(applyPickup(actual, color), result);
+      assert.deepEqual(actual, expected);
+    }
+  }
+  check([], 0);
+});
+
+await suite('32. Layer reveal, undo and deterministic rescue across 30 boards', () => {
+  const stock = g => g.bricks.flatMap(b => [b.color, ...b.layers]).sort();
+  const visible = g => g.bricks.map(b => [b.id, b.color, b.concealed, b.layers, b.dir]);
+  const sizes = new Set();
+  for (let day = 1; day <= 30; day++) {
+    const g = new BrickOutModel();
+    g.startLevel(1, {mode:'daily',dailyDateKey:String(20261100 + day)});
+    sizes.add(new Set(stock(g)).size);
+    while (!g.bricks[0].layers.length) g.tapBrickById(g.bricks[0].id);
+    const before = visible(g);
+    const top = g.bricks[0];
+    g.tapBrickById(top.id);
+    assert.equal(g.bricks[0].color, top.layers[0]);
+    assert.deepEqual(g.bricks[0].cells, top.cells);
+    assert.ok(g.undoLastMove());
+    assert.deepEqual(visible(g), before);
+    const tray = [...g.slots];
+    const pool = stock(g);
+    assert.equal(g.shuffleDaily(), 'ok');
+    assert.deepEqual(g.slots,tray);
+    assert.deepEqual(stock(g),pool);
+    const rescue = visible(g);
+    assert.equal(g.shuffleDaily(),'unavailable');
+    assert.ok(g.undoLastMove());
+    assert.deepEqual(visible(g),before);
+    assert.equal(g.shuffleDaily(),'ok');
+    assert.deepEqual(visible(g),rescue);
+    for (let i=0; i<72 && g.bricks.length; i++) {
+      assert.equal(g.phase,'play');
+      assert.ok(!g.bricks[0].concealed);
+      g.tapBrickById(g.bricks[0].id);
+    }
+    assert.equal(g.clearedCount,72);
+    assert.deepEqual(g.slots,[]);
+  }
+  assert.deepEqual([...sizes].sort(),[6,7,8,9]);
+  assert.equal(safeDeck([...'aabbccddeeff'],[...'abcdef'],()=>0.5),null);
+  assert.equal(safeDeck(['a'],[],()=>0.5),null);
+  const classic = new BrickOutModel();
+  classic.startLevel(1);
+  assert.equal(classic.shuffleDaily(),'unavailable');
+});
+
+await suite('33. Daily chains count pickups, survive thinking and roll back on undo', () => {
+  const g = new BrickOutModel();
+  g.startLevel(1, {mode:'daily',dailyDateKey:'20261101'});
+  function take(color) {
+    g.bricks[0].color = color;
+    g.tapBrickById(g.bricks[0].id);
+    return g.drainEvents().find(e => e.type === 'pickup');
+  }
+  for (const color of ['RED','RED','RED','BLUE','BLUE']) take(color);
+  for (let i = 0; i < 300; i++) g.step(1/60);
+  assert.equal(g.chainLeft,1);
+  assert.equal(take('BLUE').chain,2);
+  assert.ok(g.undoLastMove());
+  assert.deepEqual([g.matchChain,g.chainLeft],[1,1]);
+  assert.equal(take('BLUE').chain,2);
+  for (const color of ['GREEN','RED','GREEN']) take(color);
+  assert.deepEqual([g.matchChain,g.chainLeft],[0,0]);
+  assert.equal(take('GREEN').chain,1);
+  g.startLevel(1);
+  assert.deepEqual([g.matchChain,g.chainLeft],[0,0]);
+});
+
+await suite('34. Last-slot save, rapid pickups and warning rollback', () => {
+  const g = new BrickOutModel();
+  g.startLevel(1, {mode:'daily',dailyDateKey:'20261102'});
+  for (const color of ['RED','BLUE','GREEN','RED','BLUE','GREEN','RED','BLUE']) {
+    g.bricks[0].color = color;
+    g.tapBrickById(g.bricks[0].id);
+  }
+  const events = g.drainEvents();
+  assert.deepEqual(events.filter(e=>e.type==='pickup').map(e=>e.held),[1,2,3,4,5,6,4,2]);
+  assert.ok(!events.some(e=>e.type==='crusher_full'));
+  assert.equal(g.matchChain,2);
+  for (const count of [4,6,5]) {
+    assert.ok(g.undoLastMove());
+    assert.equal(g.slots.length,count);
+  }
+  assert.equal(g.matchChain,0);
+});
+
+console.log(`\n[test-brick-out] ALL ${passed} SUITES PASSED!`);
+if (process.argv.includes('--simulate')) {
+  for (const policy of ['random', 'match', 'pair']) {
+    let wins = 0, exits = 0;
+    for (let run = 0; run < 300; run++) {
+      const m = new BrickOutModel();
+      m.startLevel(1, {mode:'daily', dailyDateKey:String(20261101 + run%30)});
+      let seed = deriveLevelSeed32(run+1);
+      const {rows,cols} = m.boardLayout;
+      while (m.phase === 'play' && m.bricks.length) {
+        const grid = buildOccupancyGrid(rows, cols, m.obstacles, m.bricks);
+        const ready = m.bricks.filter(b => sweepBrickOnGrid(rows,cols,grid,m.gates,b).canExit);
+        assert.ok(ready.length && ready.every(b => !b.concealed));
+        const weights = ready.map(b => {
+          const n = m.slots.filter(c=>c===b.color).length;
+          return policy === 'random' ? 0 : policy === 'match' ? Number(n === 2) : n;
+        });
+        const max = Math.max(...weights);
+        const best = ready.filter((_,i)=>weights[i] === max);
+        seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+        m.tapBrickById(best[Math.floor(seed / 4294967296 * best.length)].id);
+      }
+      exits += m.clearedCount;
+      if (!m.bricks.length && !m.slots.length) wins++;
+    }
+    console.log(policy, wins + '/300', 'mean cleared', (exits/300).toFixed(1));
+  }
+}

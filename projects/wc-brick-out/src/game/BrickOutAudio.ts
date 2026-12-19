@@ -222,7 +222,23 @@ export class BrickOutAudio {
         this._bgmBus.gain.setTargetAtTime(0.24, now + holdSec, 0.12);
     }
 
-    /** Instant 0ms authentic ABS-plastic LEGO tap-down click ("TAK-POP!") */
+    /** Rise one pentatonic step per match, capped at one octave. */
+    public playTrayMatch(chain: number): void {
+        if (!this._ready()) return;
+        const now = this._ctx!.currentTime;
+        const hz = PENTATONIC_HZ[Math.min(5, Math.max(0, chain - 1))];
+        this._tone(hz, hz, 'sine', 0.2, 0.003, 0.19, now);
+        this._tone(hz * 1.5, hz * 1.5, 'sine', 0.11, 0.003, 0.18, now + 0.052);
+        if (chain >= 3) this._tone(hz * 2, hz * 2, 'sine', 0.06, 0.003, 0.15, now + 0.102);
+    }
+
+    public playTrayWarning(): void {
+        if (!this._ready()) return;
+        const now = this._ctx!.currentTime;
+        this._tone(185, 112, 'sine', 0.16, 0.006, 0.12, now);
+        this._tone(164, 98, 'sine', 0.12, 0.006, 0.16, now + 0.14);
+    }
+
     public playBrickPress(): void {
         if (!this._ready()) return;
         const now = this._ctx!.currentTime;

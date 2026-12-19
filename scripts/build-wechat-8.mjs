@@ -58,12 +58,12 @@ export const WECHAT_GAMES = [
     id: 'wc-brick-out',
     tier: '竖屏四向色门滑出 · 拓扑连消',
     title: '块块滑出去 (Brick Out)',
-    tag: '暖阳原木棋匣 × 3D圆凸粒连消 × 寒晶/锁钥/导轨/分段门 × 无限解算关卡 × 木琴ASMR',
-    desc: '《块块滑出去》是一款温润治愈的单指解压益智游戏。轻点彩色积木滑向同色出口，瞬间咔嚓粉碎，畅享连消与清脆木琴音效！前四关轻松上手，第5关起烧脑反转，融合寒晶、锁钥、导轨与无限解算关卡，搭配六大暖心木作主题！',
+    tag: '发条机器人 × 奶油玩具棋盘 × 每日七槽三消 × 寒晶/锁钥/导轨/分段门 × 无限解算关卡 × 木琴ASMR',
+    desc: '《块块滑出去》是一款温润治愈的单指解压益智游戏。轻点彩色积木滑向同色出口，瞬间咔嚓粉碎，畅享连消与清脆木琴音效！前四关轻松上手，第5关起烧脑反转，融合寒晶、锁钥、导轨与无限解算关卡，每日还有七格粉碎机挑战，凑齐三块同色就能消除！',
     controls: '单指点击或轻滑积木冲入同色粉碎门 · 快捷键 H提示 / B破障木槌 / S旋风连消 / Z撤回 / R重开 / P暂停',
-        bg: '#1A54C4',
-        accent: '#22C944',
-        cardBg: '#2554B8',
+    bg: '#ADD6EB',
+    accent: '#22C944',
+    cardBg: '#2554B8',
     previewImg: 'cover-brick-out.jpg',
     coverImg: 'cover-brick-out.jpg',
   },
@@ -137,6 +137,10 @@ function makeVerticalGameHtml(game, hasCustomFonts) {
     }
     #hub-back:hover { background: rgba(45, 20, 77, 0.94); transform: scale(1.1); }
     #hub-back:active { transform: scale(0.92); }
+    ${game.id === 'wc-brick-out' ? `
+    #hub-back { width: 32px; height: 32px; background: #fff3dc; border: 1px solid white;
+      color: #104857; box-shadow: 0 4px 8px #10485740; }
+    #hub-back:hover { background: #fff9ea; }` : ''}
   </style>
 </head>
 <body>
